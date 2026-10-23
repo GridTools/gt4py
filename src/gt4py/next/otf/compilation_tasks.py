@@ -19,6 +19,7 @@ memory-mapped file references).
 from __future__ import annotations
 
 import dataclasses
+import functools
 import os
 import pathlib
 import tempfile
@@ -231,4 +232,10 @@ def make_compilation_task(
     compilable = backend.transforms(
         stages.ConcreteProgramDef(data=definition_stage, args=compile_time_args)
     )
-    return runners.CompilationTask(name=name, compilable=compilable, executor=backend.executor)
+    lookup = getattr(backend.executor, "lookup", None)
+    return runners.CompilationTask(
+        name=name,
+        compilable=compilable,
+        executor=backend.executor,
+        lookup=functools.partial(lookup, compilable) if lookup is not None else None,
+    )

@@ -300,6 +300,45 @@ class DaCeCompiler(
         ):
             object.__setattr__(self, "dace_config_nondefaults", dace.Config._data.nondefaults())
 
+    def lookup(self, inp: SDFGExtensionSource) -> DaCeCompilationArtifact | None:
+        """Return the artifact of a completed build of `inp`, or None, without building."""
+        with gtx_wfdcommon.dace_context(
+            device_type=self.device_type,
+            cmake_build_type=self.cmake_build_type,
+        ):
+            # `compiler.use_cache` is not implied by `dace_context`: a `DACE_compiler_use_cache`
+            # env var overrides the value set there, and with it off dace rebuilds every time.
+            if not dace.Config.get_bool("compiler", "use_cache"):
+                return None
+            if self.add_gpu_trace_markers and self.device_type == core_defs.CUPY_DEVICE_TYPE:
+                inp, sdfg = _add_tx_markers(inp)
+                sdfg_name = sdfg.name
+            else:
+                sdfg_name = inp.program_source.source_code["attributes"]["name"]  # type: ignore[index] # The source code is typed as a `str`, but it is a JSON dictionary.
+            sdfg_build_folder = gtx_cache.get_cache_folder(
+                inp,
+                self.cache_lifetime,
+                build_context_id=fingerprinting.strict_fingerprinter(self.dace_config_nondefaults),
+            )
+            # The marker is written only after a completed compile and removed under the
+            # lock before a rebuild, so it can be checked without the lock.
+            if not (sdfg_build_folder / _COMPILE_COMPLETE_MARKER).exists():
+                return None
+            library_path = dace_compiler.get_binary_name(
+                object_folder=sdfg_build_folder, sdfg_name=sdfg_name
+            )
+            if not library_path.exists():
+                return None
+
+        assert inp.binding_source is not None
+        return DaCeCompilationArtifact(
+            library_path=library_path,
+            sdfg_json=json.dumps(inp.program_source.source_code),
+            binding_source_code=inp.binding_source.source_code,
+            bind_func_name=self.bind_func_name,
+            device_type=self.device_type,
+        )
+
     def __call__(self, inp: SDFGExtensionSource) -> DaCeCompilationArtifact:
         with gtx_wfdcommon.dace_context(
             device_type=self.device_type,
