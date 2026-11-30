@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 import gt4py.next as gtx
+from gt4py.next import broadcast
 from gt4py.next.ffront.experimental import as_offset
 
 from next_tests.integration_tests import cases
@@ -230,4 +231,32 @@ def test_unstructured_shift_half_shift_as_offset(unstructured_case_3d):
         offset_field,
         out=out,
         ref=a.asnumpy()[e2v_table[:, 0], 1:],
+    )
+
+
+def test_unstructured_unused_full_level_param(unstructured_case_3d):
+    # `KDim` only appears in the type of the unused parameter `a`, i.e. neither in the output
+    # domain nor in a shift. The gtfn bindings still refer to the tag of this dimension.
+    @gtx.field_operator
+    def testee(
+        a: gtx.Field[[Vertex, KDim], np.int32],
+    ) -> gtx.Field[[Vertex, KHalfDim], np.int32]:
+        return broadcast(1, (Vertex, KHalfDim))
+
+    nvertices = unstructured_case_3d.default_sizes[Vertex]
+    ksize = unstructured_case_3d.default_sizes[KDim]
+    a = cases.allocate(unstructured_case_3d, testee, "a")()
+    out = cases.allocate(
+        unstructured_case_3d,
+        testee,
+        cases.RETURN,
+        domain={Vertex: (0, nvertices), KHalfDim: (0, ksize + 1)},
+    )()
+
+    cases.verify(
+        unstructured_case_3d,
+        testee,
+        a,
+        out=out,
+        ref=np.ones((nvertices, ksize + 1), dtype=np.int32),
     )
