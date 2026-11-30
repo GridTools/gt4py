@@ -137,18 +137,28 @@ def _collect_dimensions_from_params(
 ) -> dict[str, TagDefinition]:
     # gtfn references `generated::<dim>_t` for every parameter field dimension; declare a tag
     # for each here so that dimensions appearing only in argument types (not in any domain or
-    # offset) are still defined. Restricted to cartesian: unstructured dimension tags need the
-    # horizontal/vertical aliases that the domain and connectivity collection provide.
+    # offset) are still defined. In the unstructured case, horizontal and vertical dimensions are
+    # aliases to the gtfn dimensions, and the tags of local dimensions are provided by the
+    # connectivities.
     offset_definitions: dict[str, TagDefinition] = {}
-    if grid_type != common.GridType.CARTESIAN:
-        return offset_definitions
     for param in params:
         if param.type is None:
             continue
         for type_ in type_info.primitive_constituents(param.type):
             if isinstance(type_, ts.FieldType):
                 for dim in type_.dims:
-                    offset_definitions[dim.value] = TagDefinition(name=Sym(id=dim.value))
+                    if grid_type == common.GridType.CARTESIAN:
+                        offset_definitions[dim.value] = TagDefinition(name=Sym(id=dim.value))
+                        continue
+                    assert grid_type == common.GridType.UNSTRUCTURED
+                    if dim.kind == common.DimensionKind.HORIZONTAL:
+                        offset_definitions[dim.value] = TagDefinition(
+                            name=Sym(id=dim.value), alias=_horizontal_dimension
+                        )
+                    elif dim.kind == common.DimensionKind.VERTICAL:
+                        offset_definitions[dim.value] = TagDefinition(
+                            name=Sym(id=dim.value), alias=_vertical_dimension
+                        )
     return offset_definitions
 
 
