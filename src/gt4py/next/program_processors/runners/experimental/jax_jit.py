@@ -83,7 +83,25 @@ class JaxJitBackend(next_backend.EmbeddedBackend):
     buffer: the jitted function returns the new buffer of each field it assigned
     to, and the caller's fields get them. A field passed more than once is one
     field in the trace, so its aliases see the assignment.
+
+    The buffers of the fields in the parameters named in `donate` are donated to
+    XLA, which can then write the results into them instead of copying: see
+    `with_donation`.
     """
+
+    donate: tuple[str, ...] = ()
+
+    def with_donation(self, *params: str) -> JaxJitBackend:
+        """
+        Return this backend donating the buffers of the fields in `params`.
+
+        A donated buffer is invalid after the call, so every donated field gets the
+        buffer the call returns for it, also when it was not written. Arrays taken
+        from a donated field with `ndarray` before the call are invalid afterwards.
+        """
+        return dataclasses.replace(
+            self, name=f"{self.name}[donate={','.join(params)}]", donate=params
+        )
 
     def wrap(
         self,
@@ -91,18 +109,30 @@ class JaxJitBackend(next_backend.EmbeddedBackend):
         signature: inspect.Signature,
         static_params: Sequence[str],
     ) -> Callable[..., None]:
+        if unknown := set(self.donate) - signature.parameters.keys():
+            raise ValueError(f"Cannot donate {sorted(unknown)}: not parameters of the entry point.")
+        if static := set(self.donate) & set(static_params):
+            raise ValueError(f"Cannot donate the static parameters {sorted(static)}.")
+
         def traced(*args: Any, **kwargs: Any) -> list[Any]:
             fields = _assignable_fields((args, kwargs))
+            arguments = signature.bind(*args, **kwargs).arguments
+            donated = {
+                id(field)
+                for field in _assignable_fields(
+                    [arguments[name] for name in self.donate if name in arguments]
+                )
+            }
             buffers = [field.ndarray for field in fields]
             args, kwargs = _resolve_aliases((args, kwargs))
             entry(*args, **kwargs)
             return [
-                field.ndarray if field.ndarray is not buffer else None
+                field.ndarray if field.ndarray is not buffer or id(field) in donated else None
                 for field, buffer in zip(fields, buffers, strict=True)
             ]
 
         traced.__signature__ = signature  # type: ignore[attr-defined] # for `static_argnames`
-        jitted = jax.jit(traced, static_argnames=tuple(static_params))
+        jitted = jax.jit(traced, static_argnames=tuple(static_params), donate_argnames=self.donate)
 
         def run(*args: Any, **kwargs: Any) -> None:
             args, kwargs = _mark_aliases((args, kwargs))
