@@ -12,9 +12,17 @@ import gt4py.next as gtx
 from gt4py.next import broadcast, float64, int32
 
 from next_tests.integration_tests import cases
-from next_tests.integration_tests.cases import IDim, JDim, cartesian_case
+from next_tests.integration_tests.cases import (
+    Cell,
+    IDim,
+    JDim,
+    Vertex,
+    cartesian_case,
+    unstructured_case,
+)
 from next_tests.integration_tests.cases_utils import (
     exec_alloc_descriptor,
+    mesh_descriptor,
 )
 
 
@@ -89,4 +97,24 @@ def test_implicit_broadcast_mixed_dim(cartesian_case):
 
     cases.verify_with_default_data(
         cartesian_case, fieldop_implicit_broadcast_2, ref=lambda inp: inp + 2
+    )
+
+
+def test_unstructured_broadcast_scalar_unused_param(unstructured_case):
+    # `Vertex` only appears in the type of the unused parameter `a`. The offset provider is empty
+    # because any connectivity on `Vertex` would also define the tag of this dimension in gtfn.
+    @gtx.field_operator
+    def testee(a: gtx.Field[[Vertex], int32]) -> gtx.Field[[Cell], int32]:
+        return broadcast(1, (Cell,))
+
+    a = cases.allocate(unstructured_case, testee, "a")()
+    out = cases.allocate(unstructured_case, testee, cases.RETURN)()
+
+    cases.verify(
+        unstructured_case,
+        testee,
+        a,
+        out=out,
+        offset_provider={},
+        ref=np.ones(unstructured_case.default_sizes[Cell], dtype=int32),
     )
