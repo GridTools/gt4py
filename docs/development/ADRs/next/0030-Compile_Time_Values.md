@@ -35,7 +35,7 @@ This covers:
 
 Types and dimensions, e.g. the target of `astype`, the dimensions of `broadcast` or the `axis` of a scan, are static by construction. Every other scalar use, e.g. arithmetic, `astype(m, float64)` or a broadcast scalar mask in `where`, does not determine a type or a domain: it can be a run time value, and it can still be made static.
 
-A value that is not known at compile time is an error at the first call, which names the parameter and suggests `with_static_params`.
+A value that is not known at compile time is an error at the first call, which suggests `with_static_params`.
 
 ### Implementation
 

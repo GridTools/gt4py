@@ -414,27 +414,11 @@ def _shift_by_scalar_program():
     return testee
 
 
-_NAMED_HINT = "Make 'm' a static parameter, e.g. 'with_static_params(\"m\")', or use a literal."
-_TRACED_HINT = (
-    "Make the distance a static parameter, e.g. 'with_static_params(\"<name>\")', or use a literal."
-)
-
-
-@pytest.mark.parametrize(
-    "backend_name, label, hint",
-    [
-        ("gtfn_cpu", "depends on 'm'", _NAMED_HINT),
-        ("dace_cpu", "depends on 'm'", _NAMED_HINT),
-        pytest.param("jax_jit", "a traced value", _TRACED_HINT, marks=pytest.mark.requires_jax),
-    ],
-)
-def test_non_static_shift_distance(backend_name, label, hint):
-    if backend_name == "jax_jit":
-        from gt4py.next.program_processors.runners.experimental.jax_jit import jax_jit as backend
-    else:
-        backend = getattr(gtx, backend_name)
-    a = gtx.zeros({IDim: 5}, dtype=float64, allocator=backend)
-    out = gtx.zeros({IDim: 5}, dtype=float64, allocator=backend)
+@pytest.mark.parametrize("backend_name", ["gtfn_cpu", "dace_cpu"])
+def test_non_static_shift_distance(backend_name):
+    backend = getattr(gtx, backend_name)
+    a = gtx.zeros({IDim: 5}, dtype=float64)
+    out = gtx.zeros({IDim: 5}, dtype=float64)
 
     with pytest.raises(errors.NonStaticShiftError) as exc_info:
         _shift_by_scalar_program().with_backend(backend)(a, gtx.int32(1), out, offset_provider={})
@@ -443,11 +427,29 @@ def test_non_static_shift_distance(backend_name, label, hint):
     assert err.message == (
         "The distance of a Cartesian shift along 'IDim' is not known at compile time."
     )
-    assert err.label == label
+    assert err.label == "depends on 'm'"
+    assert err.hints == [
+        "Make 'm' a static parameter, e.g. 'with_static_params(\"m\")', or use a literal."
+    ]
     rendered = str(err)
     assert "return a(IDim + (m - 1))" in rendered
     assert re.search(r"\| +\^{14}(?!\^)", rendered), rendered
-    assert err.hints == [hint]
+
+
+@pytest.mark.requires_jax
+def test_traced_shift_distance_under_jax_jit_notes_static_params():
+    import jax
+
+    from gt4py.next import backend as next_backend
+    from gt4py.next.program_processors.runners.experimental.jax_jit import jax_jit
+
+    a = gtx.zeros({IDim: 5}, dtype=float64, allocator=jax_jit)
+    out = gtx.zeros({IDim: 5}, dtype=float64, allocator=jax_jit)
+
+    with pytest.raises(jax.errors.ConcretizationTypeError) as exc_info:
+        _shift_by_scalar_program().with_backend(jax_jit)(a, gtx.int32(1), out, offset_provider={})
+
+    assert next_backend.TRACED_ARGUMENT_NOTE in exc_info.value.__notes__
 
 
 def test_dsl_error_survives_pickling():

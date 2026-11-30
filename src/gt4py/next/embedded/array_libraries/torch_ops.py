@@ -51,7 +51,7 @@ import torch.utils._pytree as torch_pytree
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
-from gt4py.next.embedded import array_ops, exceptions as embedded_exceptions, nd_array_field
+from gt4py.next.embedded import array_ops, nd_array_field
 from gt4py.next.ffront import experimental, fbuiltins
 
 
@@ -201,15 +201,6 @@ def _connectivity(data: torch.Tensor, /, *args: Any, **kwargs: Any) -> Any:
 
 
 common._connectivity.register(torch.Tensor, _connectivity)
-
-
-def _shift_distance(offset: torch.Tensor, dim: common.Dimension) -> Any:
-    if not _is_concrete(offset):
-        raise embedded_exceptions.traced_shift_distance(dim)
-    return offset.item()
-
-
-common._shift_distance.register(torch.Tensor, _shift_distance)
 
 
 # pytree contexts are plain constants: objects created in the region, as the domains of

@@ -35,7 +35,7 @@ import numpy as np
 
 from gt4py._core import definitions as core_defs, ndarray_utils as core_ndarray_utils
 from gt4py.next import common
-from gt4py.next.embedded import array_ops, exceptions as embedded_exceptions, nd_array_field
+from gt4py.next.embedded import array_ops, nd_array_field
 from gt4py.next.ffront import experimental, fbuiltins
 
 
@@ -252,10 +252,3 @@ jax.tree_util.register_pytree_node(
 
 # e.g. the `Dimension`s of an offset provider in the arguments of `jax.jit`
 jax.tree_util.register_static(common.Dimension)
-
-
-def _shift_distance(offset: jax.core.Tracer, dim: common.Dimension) -> Any:
-    raise embedded_exceptions.traced_shift_distance(dim)
-
-
-common._shift_distance.register(jax.core.Tracer, _shift_distance)

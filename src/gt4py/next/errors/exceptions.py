@@ -238,14 +238,14 @@ class NonStaticShiftError(DSLError):
         self,
         location: Optional[SourceLocation],
         dim_name: str,
-        symbols: Sequence[str] = (),
+        symbols: Sequence[str],
     ) -> None:
         names = ", ".join(f"'{s}'" for s in symbols)
-        static_params = ", ".join(f'"{s}"' for s in symbols) if symbols else '"<name>"'
+        static_params = ", ".join(f'"{s}"' for s in symbols)
         super().__init__(
             location,
             f"The distance of a Cartesian shift along '{dim_name}' is not known at compile time.",
-            label=f"depends on {names}" if symbols else "a traced value",
+            label=f"depends on {names}",
             notes=[
                 (
                     "Shift distances must be known at compile time, as they determine the "
@@ -254,7 +254,7 @@ class NonStaticShiftError(DSLError):
             ],
             hints=[
                 (
-                    f"Make {names or 'the distance'} a static parameter, e.g. "
+                    f"Make {names} a static parameter, e.g. "
                     f"'with_static_params({static_params})', or use a literal."
                 )
             ],
