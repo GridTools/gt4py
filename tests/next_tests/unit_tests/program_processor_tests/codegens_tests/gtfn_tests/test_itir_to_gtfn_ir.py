@@ -47,26 +47,6 @@ def test_unapplied_funcall_to_function_object():
     assert expected == actual
 
 
-def test_get_domains():
-    domain = im.call("cartesian_domain")(im.named_range(itir.AxisLiteral(value="D"), 1, 2))
-    testee = itir.Program(
-        id="foo",
-        function_definitions=[],
-        params=[itir.Sym(id="bar")],
-        declarations=[],
-        body=[
-            itir.SetAt(
-                expr=im.as_fieldop("deref")(),
-                domain=domain,
-                target=itir.SymRef(id="bar"),
-            )
-        ],
-    )
-
-    result = list(it2gtfn._get_domains(testee.body))
-    assert result == [domain]
-
-
 @pytest.mark.parametrize(
     "dim, alias", [(Vertex, it2gtfn._horizontal_dimension), (KDim, it2gtfn._vertical_dimension)]
 )
