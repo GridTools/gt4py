@@ -96,8 +96,7 @@ def _collect_tag_definitions(
     grid_type: common.GridType,
     offset_provider_type: common.OffsetProviderType,
 ) -> dict[str, TagDefinition]:
-    # gtfn references `generated::<dim>_t` for every dimension of a parameter, a domain, a shift
-    # or a connectivity, so every one of them needs a tag, even if only used in a parameter type.
+    """Collect dimension and offset tags from parameters, domains, shifts and connectivities."""
     dims: OrderedSet[common.Dimension] = OrderedSet()
     for param in node.params:
         if param.type is not None:
