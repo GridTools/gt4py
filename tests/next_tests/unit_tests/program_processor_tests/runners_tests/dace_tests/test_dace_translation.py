@@ -43,6 +43,7 @@ from dace import nodes as dace_nodes
 
 FLOAT_TYPE = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
 IFTYPE = ts.FieldType(dims=[IDim], dtype=FLOAT_TYPE)
+IJFTYPE = ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)
 
 
 @pytest.fixture(
@@ -343,19 +344,19 @@ def test_find_constant_symbols_tuple_args(unit_stride_kind, disable_field_origin
 
 
 @pytest.mark.parametrize(
-    "param_type, field_name",
+    "param_type, field_names",
     [
-        pytest.param(IJFTYPE, "x", id="field"),
-        pytest.param(ts.TupleType(types=[IFTYPE, IJFTYPE]), "x_1", id="tuple"),
+        pytest.param(IJFTYPE, ["x"], id="field"),
+        pytest.param(ts.TupleType(types=[IFTYPE, IJFTYPE]), ["x_0", "x_1"], id="tuple"),
         pytest.param(
             ts.TupleType(types=[IFTYPE, ts.TupleType(types=[IFTYPE, IJFTYPE])]),
-            "x_1_1",
+            ["x_0", "x_1_0", "x_1_1"],
             id="nested_tuple",
         ),
     ],
 )
-def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_name):
-    """Unit stride is ambiguous on a field with multiple horizontal dimensions."""
+def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_names):
+    """Unit stride is set on the first one of multiple horizontal dimensions only."""
     ir = itir.Program(
         id="find_constant_symbols_multiple_horizontal_dims",
         function_definitions=[],
@@ -370,20 +371,12 @@ def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_name):
         "disable_field_origin_on_program_arguments": False,
     }
 
-    with pytest.raises(
-        NotImplementedError, match=rf"multiple horizontal dimensions '{field_name}'"
-    ):
-        dace_wf_translation.find_constant_symbols(
-            **kwargs, unstructured_horizontal_has_unit_stride=True
-        )
+    assert dace_wf_translation.find_constant_symbols(
+        **kwargs, unit_stride_kind=gtx_common.DimensionKind.HORIZONTAL
+    ) == {f"__{name}_IDim_stride": 1 for name in field_names}
 
-    # the same field is supported when the unit-stride option is disabled
-    assert (
-        dace_wf_translation.find_constant_symbols(
-            **kwargs, unstructured_horizontal_has_unit_stride=False
-        )
-        == {}
-    )
+    # no symbol is replaced when the unit-stride option is disabled
+    assert dace_wf_translation.find_constant_symbols(**kwargs, unit_stride_kind=None) == {}
 
 
 def _are_streams_set_to_default_stream(sdfg: dace.SDFG) -> bool:
