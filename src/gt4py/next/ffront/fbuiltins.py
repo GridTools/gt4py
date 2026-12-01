@@ -336,6 +336,13 @@ def scan(
     return scan_operator
 
 
+SCAN_DEFAULTS: Final[dict[str, Any]] = {
+    name: param.default
+    for name, param in inspect.signature(scan.function).parameters.items()
+    if param.default is not inspect.Parameter.empty
+}
+
+
 @WhereBuiltinFunction
 def where(
     mask: common.Field,

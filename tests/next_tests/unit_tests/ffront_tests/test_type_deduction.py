@@ -844,7 +844,9 @@ def test_scan_call_non_vertical_axis():
     def non_vertical_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, axis=TDim)(a)
 
-    with pytest.raises(errors.DSLError, match=r"'axis' to 'scan' must be a vertical dimension"):
+    with pytest.raises(
+        errors.DSLError, match=r"'axis' to scan operator '_scan_pass' must be a vertical dimension"
+    ):
         _ = FieldOperatorParser.apply_to_function(non_vertical_axis)
 
 
@@ -854,7 +856,10 @@ def test_scan_call_non_constant_init():
     ) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, axis=KDim, init=init)(a)
 
-    with pytest.raises(errors.DSLError, match=r"'init' to 'scan' must be a compile-time constant"):
+    with pytest.raises(
+        errors.DSLError,
+        match=r"'init' to scan operator '_scan_pass' must be a compile-time constant",
+    ):
         _ = FieldOperatorParser.apply_to_function(non_constant_init)
 
 
