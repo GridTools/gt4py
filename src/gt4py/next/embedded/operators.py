@@ -43,6 +43,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
     forward: bool
     init: xtyping.MaybeNestedInTuple[core_defs.ScalarT | common.Field]
     axis: common.Dimension
+    range: Optional[common.UnitRange] = None
 
     def __call__(  # type: ignore[override]
         self,
@@ -52,8 +53,11 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         common.Field[Any, core_defs.ScalarT]
         | tuple[common.Field[Any, core_defs.ScalarT] | tuple, ...]
     ):
-        scan_range = embedded_context.get_closure_column_range()
-        assert self.axis == scan_range.dim
+        if self.range is None:
+            scan_range = embedded_context.get_closure_column_range()
+            assert self.axis == scan_range.dim
+        else:
+            scan_range = common.NamedRange(self.axis, self.range)
         scan_axis = scan_range.dim
         all_args = [*args, *kwargs.values()]
         domain_intersection = _intersect_scan_args(*all_args, self.init)
@@ -227,14 +231,17 @@ def _tuple_at(
 
 def _scan(
     scan_pass: Callable,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],  # noqa: A002 # shadowing a Python built-in
     forward: bool,
     init: core_defs.Scalar | tuple,
     /,
     *args: Any,
     **kwargs: Any,
 ) -> common.Field | tuple:
-    return ScanOperator(scan_pass, forward, init, axis)(*args, **kwargs)
+    axis, start, stop = range
+    return ScanOperator(scan_pass, forward, init, axis, common.UnitRange(start, stop))(
+        *args, **kwargs
+    )
 
 
 # Registered here, not in `nd_array_field` like the other builtins: `nd_array_field` cannot

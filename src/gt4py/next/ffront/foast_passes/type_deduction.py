@@ -167,25 +167,39 @@ def _is_scan_builtin(expr: foast.Expr) -> bool:
     return isinstance(expr, foast.Name) and expr.id == "scan"
 
 
+def _check_scan_axis(axis: foast.Expr, description: str) -> Dimension:
+    if not isinstance(axis.type, ts.DimensionType):
+        raise errors.DSLError(axis.location, f"{description} must be a dimension.")
+    if axis.type.dim.kind != DimensionKind.VERTICAL:
+        raise errors.DSLError(axis.location, f"{description} must be a vertical dimension.")
+    return axis.type.dim
+
+
+def _check_scan_range(range_: foast.Expr, name: str) -> Dimension:
+    if not (
+        isinstance(range_, foast.TupleExpr)
+        and len(range_.elts) == 3
+        and all(type_info.is_integral_scalar(bound.type) for bound in range_.elts[1:])
+    ):
+        raise errors.DSLError(
+            range_.location,
+            f"Argument 'range' to scan operator '{name}' must be a tuple '(dim, start, stop)' "
+            "of a dimension and two integers.",
+        )
+    return _check_scan_axis(
+        range_.elts[0], f"The dimension in argument 'range' to scan operator '{name}'"
+    )
+
+
 def _check_scan_args(
     location: eve.SourceLocation,
     name: str,
     pass_type: ts.FunctionType,
     *,
-    axis: foast.Expr,
     forward: Optional[foast.Expr],
     init: foast.Expr,
-) -> Dimension:
-    """Check the arguments of a scan operator and return its axis. An absent `forward` is checked by its default."""
-    if not isinstance(axis.type, ts.DimensionType):
-        raise errors.DSLError(
-            axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
-        )
-    if axis.type.dim.kind != DimensionKind.VERTICAL:
-        raise errors.DSLError(
-            axis.location,
-            f"Argument 'axis' to scan operator '{name}' must be a vertical dimension.",
-        )
+) -> None:
+    """Check the arguments of a scan operator. An absent `forward` is checked by its default."""
     if forward is not None and not foast_utils.is_literal(forward):
         raise errors.DSLError(
             forward.location,
@@ -239,7 +253,6 @@ def _check_scan_args(
         raise errors.DSLError(
             location, f"Scan operator '{name}' must take and return scalars or tuples of scalars."
         )
-    return axis.type.dim
 
 
 def _check_scan_column_init(
@@ -349,13 +362,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_forward = self.visit(node.forward, **kwargs)
         new_init = self.visit(node.init, **kwargs)
         new_definition = self.visit(node.definition, **kwargs)
-        axis = _check_scan_args(
-            node.location,
-            node.id,
-            new_definition.type,
-            axis=new_axis,
-            forward=new_forward,
-            init=new_init,
+        axis = _check_scan_axis(new_axis, f"Argument 'axis' to scan operator '{node.id}'")
+        _check_scan_args(
+            node.location, node.id, new_definition.type, forward=new_forward, init=new_init
         )
 
         new_type = ts_ffront.ScanOperatorType(axis=axis, definition=new_definition.type)
@@ -372,19 +381,19 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     def _visit_scan_call(
         self, node: foast.Call, scan_arg_types: list[ts.TypeSpec], **kwargs: Any
     ) -> foast.Call:
-        """Type `scan(pass, axis=..., forward=..., init=...)`, the callee of a call-site scan."""
+        """Type `scan(pass, range=..., forward=..., init=...)`, the callee of a call-site scan."""
         new_func = self.visit(node.func, **kwargs)
         if len(node.args) != 1:
             raise errors.DSLError(
                 node.location,
                 f"'scan' takes exactly one positional argument (the scan pass), got {len(node.args)}.",
             )
-        if unexpected := set(node.kwargs) - {"axis", "forward", "init"}:
+        if unexpected := set(node.kwargs) - {"range", "forward", "init"}:
             raise errors.DSLError(
                 node.location,
                 f"Unexpected keyword argument(s) {', '.join(sorted(unexpected))} to 'scan'.",
             )
-        if missing := [name for name in ("axis", "init") if name not in node.kwargs]:
+        if missing := [name for name in ("range", "init") if name not in node.kwargs]:
             raise errors.DSLError(
                 node.location,
                 f"Missing argument(s) {', '.join(repr(name) for name in missing)} to 'scan'.",
@@ -398,11 +407,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         pass_type = new_pass.type.definition
 
         new_kwargs = {name: self.visit(arg, **kwargs) for name, arg in node.kwargs.items()}
-        axis = _check_scan_args(
+        axis = _check_scan_range(new_kwargs["range"], str(new_pass))
+        _check_scan_args(
             node.location,
             str(new_pass),
             pass_type,
-            axis=new_kwargs["axis"],
             forward=new_kwargs.get("forward"),
             init=new_kwargs["init"],
         )

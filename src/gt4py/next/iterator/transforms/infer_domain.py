@@ -361,6 +361,11 @@ def _infer_if(
     return result_expr, actual_domains
 
 
+def _is_scan(expr: itir.Expr) -> bool:
+    _, expr = ir_misc.extract_projector(expr)
+    return cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan")
+
+
 def _infer_concat_where(
     expr: itir.Expr,
     domain: DomainAccess,
@@ -386,6 +391,11 @@ def _infer_concat_where(
             return domain_utils.domain_intersection(d, promoted_cond)
 
         domain_ = mapper(domain)
+
+        # A scan is computed on its own vertical range, which can exceed the selected domain.
+        # Backends take a branch's domain as the region it is written to, so restrict it.
+        if _is_scan(arg):
+            arg = im.as_fieldop("deref")(arg)
 
         infered_arg_expr, actual_domains_arg = infer_expr(arg, domain_, **kwargs)
         infered_args_expr.append(infered_arg_expr)
@@ -519,6 +529,23 @@ def infer_expr(
             else d
         )
     )(domain, el_types, additional_dims)
+
+    # A scan is computed on the vertical range of its domain argument, independent of the
+    # domain it is accessed on.
+    if (
+        cpm.is_applied_as_fieldop(expr)
+        and cpm.is_call_to(expr.fun.args[0], "scan")
+        and len(expr.fun.args) == 2
+        and cpm.is_call_to(expr.fun.args[1], ("cartesian_domain", "unstructured_domain"))
+    ):
+        scan_range = _extract_vertical_dims(SymbolicDomain.from_expr(expr.fun.args[1]))
+        domain = gtx_utils.tree_map(
+            lambda d: (
+                SymbolicDomain(d.grid_type, {**d.ranges, **scan_range})
+                if isinstance(d, SymbolicDomain)
+                else d
+            )
+        )(domain)
 
     inferred_expr, accessed_domains = _infer_expr(
         expr,
