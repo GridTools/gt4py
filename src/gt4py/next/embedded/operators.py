@@ -139,13 +139,14 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
             container_extracted_out,
             common.MutableField,  # type: ignore[type-abstract]  # MutableField is abstract/generic
         )
-        out_domain = (
-            utils.tree_map(common.domain)(domain)
-            if domain is not None
-            else _get_out_domain(container_extracted_out)
-        )
+        if domain is not None:
+            out_domain = utils.tree_map(common.domain)(domain)
+            column_domain = out_domain
+        else:
+            out_domain = utils.tree_map(lambda f: f.domain)(container_extracted_out)
+            column_domain = _get_out_domain(container_extracted_out)
 
-        new_context_kwargs["closure_column_range"] = _get_vertical_range(out_domain)
+        new_context_kwargs["closure_column_range"] = _get_vertical_range(column_domain)
 
         with embedded_context.update(**new_context_kwargs):
             res = op(*args, **kwargs)
