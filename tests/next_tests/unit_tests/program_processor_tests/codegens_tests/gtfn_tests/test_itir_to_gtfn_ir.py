@@ -6,10 +6,23 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import pytest
+
 import gt4py.next as gtx
+from gt4py.next import common, dimension_tags
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.codegens.gtfn import gtfn_ir, itir_to_gtfn_ir as it2gtfn
+from gt4py.next.type_system import type_specifications as ts
+
+
+class Cell(gtx.DimensionIndex): ...
+
+
+class Vertex(gtx.DimensionIndex): ...
+
+
+class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 def test_funcall_to_op():
@@ -38,24 +51,30 @@ def test_unapplied_funcall_to_function_object():
     assert expected == actual
 
 
-class D(gtx.CartesianAxisIndex): ...
-
-
-def test_get_domains():
-    domain = im.call("cartesian_domain")(im.named_range(itir.AxisLiteral(dim=D), 1, 2))
+@pytest.mark.parametrize(
+    "dim, alias", [(Vertex, it2gtfn._horizontal_dimension), (KDim, it2gtfn._vertical_dimension)]
+)
+def test_unstructured_param_dimension_tag(dim, alias):
+    # `dim` only appears in the type of the unused parameter, i.e. neither in the output domain
+    # nor in an offset. The gtfn bindings still refer to the tag of this dimension.
+    int32 = ts.ScalarType(kind=ts.ScalarKind.INT32)
+    domain = im.domain(common.GridType.UNSTRUCTURED, {Cell: (0, 10)})
     testee = itir.Program(
-        id="foo",
+        id="testee",
         function_definitions=[],
-        params=[itir.Sym(id="bar")],
+        params=[
+            im.sym("unused", ts.FieldType(dims=[dim], dtype=int32)),
+            im.sym("out", ts.FieldType(dims=[Cell], dtype=int32)),
+        ],
         declarations=[],
         body=[
             itir.SetAt(
-                expr=im.as_fieldop("deref")(),
+                expr=im.as_fieldop(im.lambda_()(im.literal("1", "int32")), domain)(),
                 domain=domain,
-                target=itir.SymRef(id="bar"),
+                target=im.ref("out"),
             )
         ],
     )
-
-    result = list(it2gtfn._get_domains(testee.body))
-    assert result == [domain]
+    result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={}, column_axis=None)
+    aliases = {str(tag.name.id): tag.alias for tag in result.offset_definitions}
+    assert aliases[dimension_tags.codegen_name(dim.tag)] == alias

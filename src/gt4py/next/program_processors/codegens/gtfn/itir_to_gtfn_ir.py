@@ -81,136 +81,44 @@ def _is_tuple_of_ref_or_literal(expr: itir.Expr) -> bool:
     return False
 
 
-def _get_domains(nodes: Iterable[itir.Stmt]) -> Iterable[itir.FunCall]:
-    # Ordered, here and in the collectors below: this order ends up in the generated code.
-    result: OrderedSet[itir.FunCall] = OrderedSet()
-    for node in nodes:
-        result.update(node.walk_values().if_isinstance(itir.SetAt).getattr("domain").to_list())
-    return result
+def _dimension_tag(dim: common.DimensionRef, grid_type: common.GridType) -> TagDefinition:
+    alias = None
+    if grid_type == common.GridType.UNSTRUCTURED:
+        alias = {
+            common.DimensionKind.HORIZONTAL: _horizontal_dimension,
+            common.DimensionKind.VERTICAL: _vertical_dimension,
+        }.get(dim.kind)
+    return TagDefinition(name=Sym(id=dimension_tags.codegen_name(dim.tag)), alias=alias)
 
 
-def _name_from_named_range(named_range_call: itir.FunCall) -> str:
-    assert isinstance(named_range_call, itir.FunCall) and named_range_call.fun == itir.SymRef(
-        id="named_range"
-    )
-    assert isinstance(named_range_call.args[0], itir.AxisLiteral)
-    return named_range_call.args[0].value
-
-
-def _collect_dimensions_from_domain(
-    body: Iterable[itir.Stmt],
-) -> dict[str, TagDefinition]:
-    domains = _get_domains(body)
-    offset_definitions = {}
-    for domain in domains:
-        if domain.fun == itir.SymRef(id="cartesian_domain"):
-            for nr in domain.args:
-                assert isinstance(nr, itir.FunCall)
-                dim_name = _name_from_named_range(nr)
-                offset_definitions[dim_name] = TagDefinition(
-                    name=Sym(id=dimension_tags.codegen_name(dim_name))
-                )
-        elif domain.fun == itir.SymRef(id="unstructured_domain"):
-            if len(domain.args) > 2:
-                raise ValueError("Unstructured_domain must not have more than 2 arguments.")
-            if len(domain.args) > 0:
-                horizontal_range = domain.args[0]
-                assert isinstance(horizontal_range, itir.FunCall)
-                horizontal_name = _name_from_named_range(horizontal_range)
-                offset_definitions[horizontal_name] = TagDefinition(
-                    name=Sym(id=dimension_tags.codegen_name(horizontal_name)),
-                    alias=_horizontal_dimension,
-                )
-            if len(domain.args) > 1:
-                vertical_range = domain.args[1]
-                assert isinstance(vertical_range, itir.FunCall)
-                vertical_name = _name_from_named_range(vertical_range)
-                offset_definitions[vertical_name] = TagDefinition(
-                    name=Sym(id=dimension_tags.codegen_name(vertical_name)),
-                    alias=_vertical_dimension,
-                )
-        else:
-            raise AssertionError(
-                "Expected either a call to 'cartesian_domain' or to 'unstructured_domain'."
-            )
-    return offset_definitions
-
-
-def _collect_dimensions_from_params(
-    params: Iterable[itir.Sym], grid_type: common.GridType
-) -> dict[str, TagDefinition]:
-    # gtfn references `generated::<dim>_t` for every parameter field dimension; declare a tag
-    # for each here so that dimensions appearing only in argument types (not in any domain or
-    # offset) are still defined. Restricted to cartesian: unstructured dimension tags need the
-    # horizontal/vertical aliases that the domain and connectivity collection provide.
-    offset_definitions: dict[str, TagDefinition] = {}
-    if grid_type != common.GridType.CARTESIAN:
-        return offset_definitions
-    for param in params:
-        if param.type is None:
-            continue
-        for type_ in type_info.primitive_constituents(param.type):
-            if isinstance(type_, ts.FieldType):
-                for dim in type_.dims:
-                    offset_definitions[dim.tag] = TagDefinition(
-                        name=Sym(id=dimension_tags.codegen_name(dim.tag))
-                    )
-    return offset_definitions
-
-
-def _collect_offset_definitions(
-    node: itir.Node,
+def _collect_tag_definitions(
+    node: itir.Program,
     grid_type: common.GridType,
     offset_provider_type: common.OffsetProviderType,
 ) -> dict[str, TagDefinition]:
-    offset_definitions = {}
-    offset_provider_type = {**offset_provider_type}
-
-    cartesian_offsets: OrderedSet[itir.CartesianOffset] = OrderedSet(
-        node.walk_values().if_isinstance(itir.CartesianOffset).to_list()
+    """Collect dimension and offset tags from parameters, domains, shifts and connectivities."""
+    dims: OrderedSet[common.DimensionRef] = OrderedSet()
+    for param in node.params:
+        if param.type is not None:
+            for type_ in type_info.primitive_constituents(param.type):
+                if isinstance(type_, ts.FieldType):
+                    dims.update(type_.dims)
+    dims.update(
+        node.pre_walk_values()
+        .if_isinstance(itir.AxisLiteral)
+        .map(ir_utils_misc.dim_from_axis_literal)
+        .to_list()
     )
-    for cart_offset in cartesian_offsets:
-        dims = [
-            ir_utils_misc.dim_from_axis_literal(v)
-            for v in (cart_offset.domain, cart_offset.codomain)
-        ]
-        for dim in dims:
-            if grid_type == common.GridType.CARTESIAN:
-                offset_definitions[dim.tag] = TagDefinition(
-                    name=Sym(id=dimension_tags.codegen_name(dim.tag))
-                )
-            else:
-                assert grid_type == common.GridType.UNSTRUCTURED
-                if dim.kind != common.DimensionKind.VERTICAL:
-                    raise ValueError(
-                        "Mapping an offset to a horizontal dimension in unstructured is not allowed."
-                    )
-                offset_definitions[dim.tag] = TagDefinition(
-                    name=Sym(id=dimension_tags.codegen_name(dim.tag)), alias=_vertical_dimension
-                )
-
-    for offset_name, connectivity_type in offset_provider_type.items():
-        if isinstance(connectivity_type, common.NeighborConnectivityType):
-            assert grid_type == common.GridType.UNSTRUCTURED
-            offset_definitions[offset_name] = TagDefinition(
-                name=Sym(id=dimension_tags.codegen_name(offset_name))
-            )
-            if offset_name != connectivity_type.neighbor_dim.tag:
-                offset_definitions[connectivity_type.neighbor_dim.tag] = TagDefinition(
-                    name=Sym(id=dimension_tags.codegen_name(connectivity_type.neighbor_dim.tag))
-                )
-
-            for dim in [connectivity_type.source_dim, connectivity_type.codomain]:
-                if dim.kind != common.DimensionKind.HORIZONTAL:
-                    raise NotImplementedError()
-                offset_definitions[dim.tag] = TagDefinition(
-                    name=Sym(id=dimension_tags.codegen_name(dim.tag)), alias=_horizontal_dimension
-                )
-        else:
-            raise AssertionError(
-                "Elements of the offset provider type need to be a 'NeighborConnectivityType'."
-            )
-    return offset_definitions
+    for connectivity_type in offset_provider_type.values():
+        assert isinstance(connectivity_type, common.NeighborConnectivityType)
+        dims.update([*connectivity_type.domain, connectivity_type.codomain])
+    return {
+        **{dim.tag: _dimension_tag(dim, grid_type) for dim in dims},
+        **{
+            name: TagDefinition(name=Sym(id=dimension_tags.codegen_name(name)))
+            for name in offset_provider_type
+        },
+    }
 
 
 def _collect_staggered_bases(node: itir.Program) -> dict[str, str]:
@@ -737,13 +645,9 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         executions = self.visit(node.body, extracted_functions=extracted_functions)
         executions = self._merge_scans(executions)
         function_definitions = self.visit(node.function_definitions) + extracted_functions
-        offset_definitions = {
-            **_collect_dimensions_from_params(node.params, self.grid_type),
-            **_collect_dimensions_from_domain(node.body),
-            **_collect_offset_definitions(node, self.grid_type, self.offset_provider_type),
-        }
         offset_definitions = _add_staggered_aliases(
-            offset_definitions, _collect_staggered_bases(node)
+            _collect_tag_definitions(node, self.grid_type, self.offset_provider_type),
+            _collect_staggered_bases(node),
         )
         return Program(
             id=SymbolName(node.id),

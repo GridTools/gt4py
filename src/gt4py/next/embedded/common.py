@@ -129,7 +129,13 @@ def domain_intersection(*domains: common.Domain) -> common.Domain:
         ... )  # doctest: +ELLIPSIS
         Domain(dims=(gt4py.next.embedded.common:I[horizontal],), ranges=(UnitRange(1, 3),))
     """
-    return functools.reduce(operator.and_, domains, common.Domain(dims=tuple(), ranges=tuple()))
+    if not domains:
+        return common.Domain()
+    first, *rest = domains
+    if all(d == first for d in rest):
+        common.check_dims(first.dims)
+        return first
+    return functools.reduce(operator.and_, domains)
 
 
 def restrict_to_intersection(
