@@ -217,12 +217,15 @@ class GTFNTranslationStep(
             ]
         )
 
-        return artifacts.ProgramSource(
-            entry_point=function,
-            library_deps=(interface.LibraryDependency(self._library_name(), "master"),),
-            source_code=source_code,
-            code_spec=self._code_spec(),
+        module: artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec] = (
+            artifacts.ProgramSource(
+                entry_point=function,
+                library_deps=(interface.LibraryDependency(self._library_name(), "master"),),
+                source_code=source_code,
+                code_spec=self._code_spec(),
+            )
         )
+        return module
 
     def _backend_header(self) -> str:
         match self.device_type:

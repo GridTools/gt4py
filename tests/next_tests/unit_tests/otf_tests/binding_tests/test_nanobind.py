@@ -15,5 +15,5 @@ from next_tests.unit_tests.otf_tests.compilation_tests.build_systems_tests.conft
 
 
 def test_bindings(program_source_example):
-    module = nanobind.create_bindings(program_source_example, config.UNIT_STRIDE_DIMENSION)
+    module = nanobind.create_bindings(program_source_example, config.UNIT_STRIDE_KIND)
     assert module.library_deps[0].name == "nanobind"

@@ -72,7 +72,7 @@ def _translate_gtir_to_sdfg(
             auto_optimize=auto_optimize,
             auto_optimize_args=None,
             async_sdfg_call=async_sdfg_call,
-            unit_stride_dimension=None,
+            unit_stride_kind=None,
             use_metrics=use_metrics,
         ).generate_sdfg(ir, offset_provider=offset_provider, column_axis=None)
 
@@ -103,10 +103,10 @@ def _make_unstructured_program(program_id: str) -> itir.Program:
 
 
 @pytest.mark.parametrize(
-    "unit_stride_dimension", [None, gtx_common.DimensionKind.HORIZONTAL], ids=["none", "horizontal"]
+    "unit_stride_kind", [None, gtx_common.DimensionKind.HORIZONTAL], ids=["none", "horizontal"]
 )
 @pytest.mark.parametrize("disable_field_origin", [False, True])
-def test_find_constant_symbols(unit_stride_dimension, disable_field_origin):
+def test_find_constant_symbols(unit_stride_kind, disable_field_origin):
     """Unit stride must only be set on the horizontal dimension, not on the vertical one."""
     SKIP_VALUE_MESH = skip_value_mesh(None)
     ir = _make_unstructured_program("find_constant_symbols_sdfg")
@@ -124,11 +124,11 @@ def test_find_constant_symbols(unit_stride_dimension, disable_field_origin):
         sdfg=sdfg,
         offset_provider_type=SKIP_VALUE_MESH.offset_provider_type,
         disable_field_origin_on_program_arguments=disable_field_origin,
-        unit_stride_dimension=unit_stride_dimension,
+        unit_stride_kind=unit_stride_kind,
     )
 
     expected = {}
-    if unit_stride_dimension is not None:
+    if unit_stride_kind is not None:
         # The vertical dimension stride symbols must not be set to 1.
         expected |= {
             "__x_Edge_stride": 1,
@@ -166,21 +166,17 @@ def _make_cartesian_program(program_id: str) -> itir.Program:
 
 
 @pytest.mark.parametrize(
-    "grid_type, unit_stride_dimension, expected_horizontal_unit_stride",
+    "grid_type, unit_stride_kind, expected_horizontal_unit_stride",
     [
         (gtx_common.GridType.UNSTRUCTURED, gtx_common.DimensionKind.HORIZONTAL, True),
         (gtx_common.GridType.UNSTRUCTURED, None, False),
-        # cartesian: unit stride on the configured dimension only
-        (gtx_common.GridType.CARTESIAN, IDim, True),
         (gtx_common.GridType.CARTESIAN, None, False),
         # cartesian with several horizontal dimensions: a dimension kind applies
         # to the leading dimension of that kind, as the standard allocator lays out
         (gtx_common.GridType.CARTESIAN, gtx_common.DimensionKind.HORIZONTAL, True),
     ],
 )
-def test_translation_unit_strides(
-    grid_type, unit_stride_dimension, expected_horizontal_unit_stride
-):
+def test_translation_unit_strides(grid_type, unit_stride_kind, expected_horizontal_unit_stride):
     """The emitted SDFG has unit stride on the dimensions configured in the translator."""
     if grid_type == gtx_common.GridType.UNSTRUCTURED:
         ir = _make_unstructured_program("translation_unit_strides_unstructured")
@@ -226,7 +222,7 @@ def test_translation_unit_strides(
         auto_optimize=False,
         auto_optimize_args=None,
         async_sdfg_call=False,
-        unit_stride_dimension=unit_stride_dimension,
+        unit_stride_kind=unit_stride_kind,
         use_metrics=False,
     )
 
@@ -262,7 +258,7 @@ def test_translation_unit_strides_auto_optimize():
         auto_optimize=True,
         auto_optimize_args=None,
         async_sdfg_call=False,
-        unit_stride_dimension=IDim,
+        unit_stride_kind=gtx_common.DimensionKind.HORIZONTAL,
         use_metrics=False,
     )
 
@@ -277,16 +273,14 @@ def test_translation_unit_strides_auto_optimize():
         if isinstance(map_entry, dace_nodes.MapEntry)
     ]
     assert map_params, "expected at least one Map"
-    for params in map_params:
-        if idim_map_variable in params:
-            assert params[-1] == idim_map_variable
+    assert all(params[-1] == idim_map_variable for params in map_params)
 
 
 @pytest.mark.parametrize(
-    "unit_stride_dimension", [None, gtx_common.DimensionKind.HORIZONTAL], ids=["none", "horizontal"]
+    "unit_stride_kind", [None, gtx_common.DimensionKind.HORIZONTAL], ids=["none", "horizontal"]
 )
 @pytest.mark.parametrize("disable_field_origin", [False, True])
-def test_find_constant_symbols_tuple_args(unit_stride_dimension, disable_field_origin):
+def test_find_constant_symbols_tuple_args(unit_stride_kind, disable_field_origin):
     """Fields nested in tuple arguments, both inputs and targets, are also considered."""
     vftype = ts.FieldType(dims=[Vertex], dtype=FLOAT_TYPE)
     domain = im.get_field_domain(
@@ -321,7 +315,7 @@ def test_find_constant_symbols_tuple_args(unit_stride_dimension, disable_field_o
         auto_optimize=False,
         auto_optimize_args=None,
         async_sdfg_call=False,
-        unit_stride_dimension=unit_stride_dimension,
+        unit_stride_kind=unit_stride_kind,
         use_metrics=False,
         disable_field_origin_on_program_arguments=disable_field_origin,
     ).generate_sdfg(ir, offset_provider={}, column_axis=None)
@@ -331,12 +325,12 @@ def test_find_constant_symbols_tuple_args(unit_stride_dimension, disable_field_o
         sdfg=sdfg,
         offset_provider_type={},
         disable_field_origin_on_program_arguments=disable_field_origin,
-        unit_stride_dimension=unit_stride_dimension,
+        unit_stride_kind=unit_stride_kind,
     )
 
     field_names = ["x_0", "y_0", "y_1_0", "y_1_1"]
     expected = {}
-    if unit_stride_dimension is not None:
+    if unit_stride_kind is not None:
         expected |= {f"__{name}_Vertex_stride": 1 for name in field_names}
     if disable_field_origin:
         expected |= {f"__{name}_Vertex_range_0": 0 for name in field_names}
@@ -344,7 +338,7 @@ def test_find_constant_symbols_tuple_args(unit_stride_dimension, disable_field_o
 
     # check that the symbols have been replaced in the translated SDFG
     for name in field_names:
-        expected_stride = "1" if unit_stride_dimension is not None else f"__{name}_Vertex_stride"
+        expected_stride = "1" if unit_stride_kind is not None else f"__{name}_Vertex_stride"
         assert [str(stride) for stride in sdfg.arrays[name].strides] == [expected_stride]
 
 
@@ -746,7 +740,7 @@ def test_translation_source_code_invariant_under_guid_change():
         auto_optimize=False,
         auto_optimize_args=None,
         async_sdfg_call=False,
-        unit_stride_dimension=None,
+        unit_stride_kind=None,
         use_metrics=False,
     )
 

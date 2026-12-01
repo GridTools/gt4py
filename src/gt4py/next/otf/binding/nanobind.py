@@ -204,10 +204,10 @@ def _tuple_get(index: int, var: str) -> str:
 
 
 def make_argument(
-    name: str, type_: ts.TypeSpec, unit_stride_dimension: common.UnitStrideDimension
+    name: str, type_: ts.TypeSpec, unit_stride_kind: common.DimensionKind | None
 ) -> str | BufferSID | Tuple:
     if isinstance(type_, ts.FieldType):
-        unit_stride_dim = common.resolve_unit_stride_dimension(type_.dims, unit_stride_dimension)
+        unit_stride_dim = common.unit_stride_dimension(type_.dims, unit_stride_kind)
         return BufferSID(
             source_buffer=name,
             dimensions=[
@@ -221,7 +221,7 @@ def make_argument(
         )
     elif isinstance(type_, ts.TupleType):
         elements = [
-            make_argument(_tuple_get(i, name), t, unit_stride_dimension)
+            make_argument(_tuple_get(i, name), t, unit_stride_kind)
             for i, t in enumerate(type_.types)
         ]
         return Tuple(elems=elements)
@@ -233,7 +233,7 @@ def make_argument(
 
 def create_bindings(
     program_source: artifacts.ProgramSource[CodeSpecT],
-    unit_stride_dimension: common.UnitStrideDimension,
+    unit_stride_kind: common.DimensionKind | None,
 ) -> artifacts.BindingSource[CodeSpecT, artifacts.PythonCodeSpec]:
     """
     Generate Python bindings through which a C++ function can be called.
@@ -242,10 +242,10 @@ def create_bindings(
     ----------
     program_source
         The program source for which the bindings are created
-    unit_stride_dimension
-        Dimension or dimension kind that is assumed to have unit stride in the
-        memory layout of the field arguments, see
-        `common.resolve_unit_stride_dimension()`.
+    unit_stride_kind
+        Dimension kind for which the first dimension is assumed to have unit
+        stride in the memory layout of the field arguments, see
+        `common.unit_stride_dimension()`.
     """
     if not isinstance(program_source.code_spec, artifacts.CPPLikeCodeSpec):
         raise ValueError(
@@ -283,7 +283,7 @@ def create_bindings(
                 expr=FunctionCall(
                     target=program_source.entry_point,
                     args=[
-                        make_argument(param.name, param.type_, unit_stride_dimension)
+                        make_argument(param.name, param.type_, unit_stride_kind)
                         for param in program_source.entry_point.parameters
                     ],
                 )
@@ -319,14 +319,14 @@ class ExtensionGenerator:
     Generate a Python extension module that contains the bindings for a C++ function.
     """
 
-    unit_stride_dimension: common.UnitStrideDimension = dataclasses.field(
-        default_factory=lambda: config.UNIT_STRIDE_DIMENSION
+    unit_stride_kind: common.DimensionKind | None = dataclasses.field(
+        default_factory=lambda: config.UNIT_STRIDE_KIND
     )
 
     def __call__(
         self, program_source: artifacts.ProgramSource[CodeSpecT]
     ) -> artifacts.ExtensionSource[CodeSpecT, artifacts.PythonCodeSpec]:
-        binding_source = create_bindings(program_source, self.unit_stride_dimension)
+        binding_source = create_bindings(program_source, self.unit_stride_kind)
         return artifacts.ExtensionSource(
             program_source=program_source, binding_source=binding_source
         )

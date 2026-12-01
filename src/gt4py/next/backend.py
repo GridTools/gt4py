@@ -256,13 +256,11 @@ class ToolchainConfig:
     cache_lifetime: config.BuildCacheLifetime = dataclasses.field(
         default_factory=lambda: config.BUILD_CACHE_LIFETIME
     )
-    #: Dimension or dimension kind that is assumed to have unit stride in the
-    #: memory layout of the field arguments, see
-    #: `common.resolve_unit_stride_dimension()`. E.g. `DimensionKind.HORIZONTAL`
-    #: for an unstructured mesh, or a single dimension like `IDim` on a
-    #: cartesian grid; `None` disables the assumption.
-    unit_stride_dimension: common.UnitStrideDimension = dataclasses.field(
-        default_factory=lambda: config.UNIT_STRIDE_DIMENSION
+    #: Assume unit stride in the first dimension of this kind in the memory
+    #: layout of the field arguments, see `common.unit_stride_dimension()`.
+    #: `None` disables the assumption.
+    unit_stride_kind: common.DimensionKind | None = dataclasses.field(
+        default_factory=lambda: config.UNIT_STRIDE_KIND
     )
 
     @property

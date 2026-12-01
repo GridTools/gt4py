@@ -130,40 +130,28 @@ class Dimension:
         return NotImplemented
 
 
-#: A dimension or a dimension kind that a toolchain may assume to have unit
-#: stride in the memory layout of the field arguments, or `None` for no
-#: assumption.
-UnitStrideDimension: TypeAlias = Dimension | DimensionKind | None
-
-
-def resolve_unit_stride_dimension(
-    dims: Iterable[Dimension], unit_stride_dimension: UnitStrideDimension, /
+def unit_stride_dimension(
+    dims: Iterable[Dimension], kind: Optional[DimensionKind], /
 ) -> Optional[Dimension]:
     """
-    Resolve the dimension of a field that is assumed to have unit stride.
+    Find the dimension of a field that is assumed to have unit stride.
 
-    A `Dimension` argument selects exactly this dimension, while a
-    `DimensionKind` argument selects the first dimension of that kind in
-    `dims`: in a field with several dimensions of the same kind, e.g. a
-    cartesian ``IJ`` field, only the leading one can have unit stride. This
-    is also the memory layout the standard GT4Py allocators produce. `None`
-    disables the assumption.
+    This is the first dimension of the given kind, because within each kind the
+    dimensions appearing earlier in `dims` get smaller strides, see
+    `custom_layout_allocators.horizontal_first_layout_mapper()`.
 
     Args:
         dims: The dimensions of a field, in the order given by its type.
-        unit_stride_dimension: The configured unit-stride assumption.
+        kind: The dimension kind assumed to have unit stride, or `None` for no
+            assumption.
 
     Returns:
-        The dimension assumed to have unit stride, or `None` if the
-        assumption does not apply to `dims`.
+        The dimension assumed to have unit stride, or `None` if the assumption
+        does not apply to `dims`.
     """
-    match unit_stride_dimension:
-        case DimensionKind() as kind:
-            return next((dim for dim in dims if dim.kind == kind), None)
-        case Dimension():
-            return unit_stride_dimension if unit_stride_dimension in dims else None
-        case None:
-            return None
+    if kind is None:
+        return None
+    return next((dim for dim in dims if dim.kind == kind), None)
 
 
 if TYPE_CHECKING:

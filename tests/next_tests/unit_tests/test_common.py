@@ -634,7 +634,7 @@ def test_dimension_promotion_repeated_calls():
 
 
 @pytest.mark.parametrize(
-    "dims, unit_stride_dimension, expected",
+    "dims, unit_stride_kind, expected",
     [
         # a dimension kind applies to the leading dimension of that kind
         ((Dimension("I"), Dimension("J")), DimensionKind.HORIZONTAL, Dimension("I")),
@@ -644,19 +644,16 @@ def test_dimension_promotion_repeated_calls():
             Dimension("J"),
         ),
         ((Dimension("K", kind=DimensionKind.VERTICAL),), DimensionKind.HORIZONTAL, None),
-        # a dimension applies only if the field actually has it
-        ((Dimension("I"), Dimension("J")), Dimension("I"), Dimension("I")),
-        ((Dimension("I"), Dimension("J")), Dimension("K"), None),
         # no assumption
         ((Dimension("I"),), None, None),
     ],
 )
-def test_resolve_unit_stride_dimension(
+def test_unit_stride_dimension(
     dims: tuple[Dimension, ...],
-    unit_stride_dimension: common.UnitStrideDimension,
+    unit_stride_kind: Optional[DimensionKind],
     expected: Optional[Dimension],
 ):
-    assert common.resolve_unit_stride_dimension(dims, unit_stride_dimension) == expected
+    assert common.unit_stride_dimension(dims, unit_stride_kind) == expected
 
 
 def _read_only(array):

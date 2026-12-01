@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from gt4py.next import config
+from gt4py.next import common, config
 
 
 @pytest.fixture
@@ -48,6 +48,28 @@ def test_env_flag_to_bool_invalid(env_var):
 def test_env_flag_to_bool_unset(env_var):
     _ = os.environ.pop(env_var, None)
     assert config.env_flag_to_bool(env_var, default=False) is False
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (None, None),
+        ("none", None),
+        ("horizontal", common.DimensionKind.HORIZONTAL),
+        ("VERTICAL", common.DimensionKind.VERTICAL),
+    ],
+)
+def test_unit_stride_kind_from_env(monkeypatch, value, expected):
+    monkeypatch.delenv("GT4PY_UNIT_STRIDE_KIND", raising=False)
+    if value is not None:
+        monkeypatch.setenv("GT4PY_UNIT_STRIDE_KIND", value)
+    assert config._unit_stride_kind_from_env() == expected
+
+
+def test_unit_stride_kind_from_env_invalid(monkeypatch):
+    monkeypatch.setenv("GT4PY_UNIT_STRIDE_KIND", "IDim")
+    with pytest.raises(ValueError, match="GT4PY_UNIT_STRIDE_KIND"):
+        config._unit_stride_kind_from_env()
 
 
 def test_python_debug_mode_warning_is_off_by_default():

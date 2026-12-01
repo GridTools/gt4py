@@ -34,7 +34,7 @@ def find_constant_symbols(
     sdfg: dace.SDFG,
     offset_provider_type: common.OffsetProviderType,
     disable_field_origin_on_program_arguments: bool,
-    unit_stride_dimension: common.UnitStrideDimension,
+    unit_stride_kind: common.DimensionKind | None,
 ) -> dict[str, int]:
     """Helper function to find symbols to replace with constant values."""
     constant_symbols: dict[str, int] = {}
@@ -51,13 +51,11 @@ def find_constant_symbols(
             (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
         )
 
-    if unit_stride_dimension is not None:
+    if unit_stride_kind is not None:
         # Search the stride symbols of the dimensions with unit stride
         for name, field_type in field_params:
             if (
-                unit_stride_dim := common.resolve_unit_stride_dimension(
-                    field_type.dims, unit_stride_dimension
-                )
+                unit_stride_dim := common.unit_stride_dimension(field_type.dims, unit_stride_kind)
             ) is not None:
                 sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, unit_stride_dim)
                 constant_symbols[sdfg_stride_symbol.name] = 1
@@ -69,12 +67,7 @@ def find_constant_symbols(
             ):
                 assert not sdfg.arrays[conn_id].transient
                 assert conn_type.source_dim.kind == common.DimensionKind.HORIZONTAL
-                if (
-                    common.resolve_unit_stride_dimension(
-                        (conn_type.source_dim,), unit_stride_dimension
-                    )
-                    is not None
-                ):
+                if conn_type.source_dim.kind == unit_stride_kind:
                     sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
                         conn_id, conn_type.source_dim, offset_provider_type
                     )
@@ -338,7 +331,7 @@ def make_sdfg_call_sync(sdfg: dace.SDFG, gpu: bool) -> None:
 #: The parameters of `gt_auto_optimize()` that the translation step derives from
 #: its own configuration, and which therefore cannot be customized.
 _DERIVED_OPTIMIZATION_ARGS: Final[frozenset[str]] = frozenset(
-    {"gpu", "constant_symbols", "unit_strides_kind", "unit_strides_dimension"}
+    {"gpu", "constant_symbols", "unit_strides_kind"}
 )
 
 #: The accepted values of the `scan_fusion_scope` option in `auto_optimize_args`.
@@ -403,7 +396,7 @@ class DaCeTranslator(
     auto_optimize: bool
     auto_optimize_args: dict[str, Any] | None
     async_sdfg_call: bool
-    unit_stride_dimension: common.UnitStrideDimension
+    unit_stride_kind: common.DimensionKind | None
     use_metrics: bool
 
     disable_field_origin_on_program_arguments: bool = False
@@ -465,28 +458,15 @@ class DaCeTranslator(
             sdfg,
             offset_provider_type,
             self.disable_field_origin_on_program_arguments,
-            self.unit_stride_dimension,
+            self.unit_stride_kind,
         )
-
-        # `gt_auto_optimize()` distinguishes between dimension kinds and concrete
-        # dimensions: forward the configured unit-stride assumption in the form
-        # it expects, and explicitly disable the other one.
-        unit_strides_kwargs: dict[str, Any] = {
-            "unit_strides_kind": None,
-            "unit_strides_dimension": None,
-        }
-        match self.unit_stride_dimension:
-            case common.Dimension():
-                unit_strides_kwargs["unit_strides_dimension"] = self.unit_stride_dimension
-            case common.DimensionKind() | None as kind:
-                unit_strides_kwargs["unit_strides_kind"] = kind
 
         if self.auto_optimize:
             gtx_transformations.gt_auto_optimize(
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols=constant_symbols,
-                **unit_strides_kwargs,
+                unit_strides_kind=self.unit_stride_kind,
                 **auto_optimize_args,
             )
         elif on_gpu:

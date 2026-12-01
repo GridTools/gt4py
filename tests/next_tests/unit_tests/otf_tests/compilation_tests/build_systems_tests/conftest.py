@@ -91,7 +91,5 @@ def program_source_example():
 def extension_source_example(program_source_example):
     return artifacts.ExtensionSource(
         program_source=program_source_example,
-        binding_source=nanobind.create_bindings(
-            program_source_example, config.UNIT_STRIDE_DIMENSION
-        ),
+        binding_source=nanobind.create_bindings(program_source_example, config.UNIT_STRIDE_KIND),
     )

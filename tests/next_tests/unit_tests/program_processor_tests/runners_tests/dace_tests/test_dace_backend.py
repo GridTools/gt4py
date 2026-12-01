@@ -36,7 +36,7 @@ from gt4py.next.program_processors.runners.dace.workflow import (
 )
 
 from next_tests.integration_tests import cases, cases_utils
-from next_tests.integration_tests.cases_utils import JDim, KDim
+from next_tests.integration_tests.cases_utils import KDim
 
 
 @pytest.fixture(
@@ -105,12 +105,12 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
     monkeypatch.setattr(gtx_transformations, "gt_auto_optimize", mocked_auto_optimize)
     monkeypatch.setattr(gtx_transformations, "gt_gpu_transformation", mocked_gpu_transformation)
 
-    # the unit-stride is configured with the concrete dimension
+    # unit stride applies to the first horizontal dimension, i.e. `IDim`
     custom_backend = dace_wf_backend.make_dace_toolchain(
         dace_wf_factory.DaCeConfig(
             gpu=on_gpu,
             auto_optimize=auto_optimize,
-            unit_stride_dimension=JDim,
+            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
         ),
         translation=functools.partial(
             dace_wf_factory.make_dace_translator,
@@ -132,23 +132,21 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
         mock_gpu_transformation.assert_not_called()
 
     # check call to `gt_auto_optimize()`
-    # the configured unit-stride dimension is forwarded to `gt_auto_optimize()`
     if auto_optimize:
         if on_gpu:
             mock_auto_optimize.assert_called_once_with(
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols={
-                    "__a_JDim_stride": 1,
-                    "__b_JDim_stride": 1,
-                    "__out_JDim_stride": 1,
+                    "__a_IDim_stride": 1,
+                    "__b_IDim_stride": 1,
+                    "__out_IDim_stride": 1,
                 },
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 gpu_block_size=optimization_args["gpu_block_size"],
                 gpu_block_size_2d=optimization_args["gpu_block_size_2d"],
                 optimization_hooks=optimization_args["optimization_hooks"],
-                unit_strides_kind=None,
-                unit_strides_dimension=JDim,
+                unit_strides_kind=gtx.common.DimensionKind.HORIZONTAL,
             )
             mock_top_level_dataflow_hook1.assert_called_once_with(sdfg)
             mock_top_level_dataflow_hook2.assert_not_called()
@@ -157,16 +155,15 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols={
-                    "__a_JDim_stride": 1,
-                    "__b_JDim_stride": 1,
-                    "__out_JDim_stride": 1,
+                    "__a_IDim_stride": 1,
+                    "__b_IDim_stride": 1,
+                    "__out_IDim_stride": 1,
                 },
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 blocking_dim=optimization_args["blocking_dim"],
                 blocking_size=optimization_args["blocking_size"],
                 optimization_hooks=optimization_args["optimization_hooks"],
-                unit_strides_kind=None,
-                unit_strides_dimension=JDim,
+                unit_strides_kind=gtx.common.DimensionKind.HORIZONTAL,
             )
             mock_top_level_dataflow_hook1.assert_not_called()
             mock_top_level_dataflow_hook2.assert_called_once_with(sdfg)
@@ -328,7 +325,7 @@ def test_make_dace_backend_is_deprecated():
             async_sdfg_call=False,
             optimization_args={"blocking_size": 10},
             external_workspace=workspace,
-            unit_stride_dimension=gtx.common.DimensionKind.HORIZONTAL,
+            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
             use_metrics=False,
             use_zero_origin=True,
             use_max_domain_range_on_unstructured_shift=True,
@@ -336,7 +333,7 @@ def test_make_dace_backend_is_deprecated():
     toolchain = dace_wf_backend.make_dace_toolchain(
         dace_wf_factory.DaCeConfig(
             external_workspace=workspace,
-            unit_stride_dimension=gtx.common.DimensionKind.HORIZONTAL,
+            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
         ),
         translation=functools.partial(
             dace_wf_factory.make_dace_translator,
@@ -367,7 +364,7 @@ def test_translator_rejects_derived_optimization_args_on_every_route():
             auto_optimize=False,
             auto_optimize_args={"gpu": True},
             async_sdfg_call=False,
-            unit_stride_dimension=None,
+            unit_stride_kind=None,
             use_metrics=False,
         )
     translator = dace_wf_backend.run_dace_cpu.executor.translation.step

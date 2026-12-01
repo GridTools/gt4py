@@ -77,7 +77,10 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
     The second way is to specify `unit_strides_kind`, which is a GT4Py `DimensionKind`
     enum value. In that case the all dimensions that are associated to this kind
     will be ordered such that they are the inner most. If a Map has multiple
-    dimensions of the same kind, then their relative order is undefined.
+    dimensions of the same kind, then the first one, according to the canonical
+    order of `gtx_common.order_dimensions()`, is the inner most. This matches the
+    memory layout, where the first dimension of a kind has the smallest stride,
+    e.g. `Map[IDim, JDim, KDim]` -> `Map[KDim, JDim, IDim]` for `HORIZONTAL`.
 
     In any case the order of the non matches dimensions is unspecific.
 
@@ -217,8 +220,22 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
         if not map_params_to_order:
             return None
 
-        # The final parameter order is that the "leading ones" are right most.
-        #  However, their order, if there are multiple of the same kind, is unspecific.
+        # The final parameter order is that the "leading ones" are right most. Since
+        #  the first dimension of a kind has the smallest stride, it must be last. The
+        #  order must not depend on the current one, otherwise the transformation
+        #  would not be idempotent.
+        # NOTE: We have to compare the dimension names, i.e. without the decoration added
+        #   by `get_map_variable()` and `LoopBlocking`, to obtain the same order as
+        #   `gtx_common.order_dimensions()`.
+        map_params_to_order.sort(
+            key=lambda map_param: (
+                map_param.removeprefix("__gtx_coarse_")
+                .removeprefix("i_")
+                .removesuffix(kind_to_look_for)
+                .removesuffix("_gtx")
+            ),
+            reverse=True,
+        )
         new_map_params: list[str] = [
             map_param for map_param in map_params if map_param not in map_params_to_order
         ]

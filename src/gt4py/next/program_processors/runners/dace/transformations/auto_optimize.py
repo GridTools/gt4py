@@ -147,7 +147,6 @@ def gt_auto_optimize(
     sdfg: dace.SDFG,
     gpu: bool,
     unit_strides_kind: Optional[gtx_common.DimensionKind] = None,
-    unit_strides_dimension: Optional[gtx_common.UnitStrideDimension] = None,
     transient_memory_mode: TransientMemoryMode = TransientMemoryMode.POOL,
     gpu_block_size: Optional[Sequence[int | str] | str] = (32, 8, 1),
     gpu_block_size_1d: Optional[Sequence[int | str] | str] = (64, 1, 1),
@@ -211,14 +210,7 @@ def gt_auto_optimize(
         sdfg: The SDFG that should be optimized in place.
         gpu: Optimize for GPU or CPU.
         unit_strides_kind: All dimensions of this kind are considered to have unit
-            strides, see `gt_set_iteration_order()` for more. Mutually exclusive
-            with `unit_strides_dimension`.
-        unit_strides_dimension: The dimension(s) that have unit stride: a GT4Py
-            `Dimension`, which is used to set the Map order and the strides of the
-            transients such that this dimension is the fastest varying one, see
-            `gt_set_iteration_order()` and `gt_change_strides()`; or a
-            `DimensionKind`, which behaves like `unit_strides_kind`. Mutually
-            exclusive with `unit_strides_kind`.
+            strides, see `gt_set_iteration_order()` for more.
         transient_memory_mode: Lifetime for transient arrays.
         gpu_block_size: This is used as default thread block size for GPU Maps. See
             also the `gpu_block_size_*d` arguments
@@ -293,9 +285,6 @@ def gt_auto_optimize(
     uids = gtx_utils.IDGeneratorPool()
     device = dace.DeviceType.GPU if gpu else dace.DeviceType.CPU
     optimization_hooks = optimization_hooks or {}
-
-    if unit_strides_kind is not None and unit_strides_dimension is not None:
-        raise ValueError("Specified both 'unit_strides_kind' and 'unit_strides_dimension'.")
 
     with dace.config.temporary_config():
         # Do not store which transformations were applied inside the SDFG.
@@ -452,7 +441,6 @@ def gt_auto_optimize(
             sdfg=sdfg,
             gpu=gpu,
             unit_strides_kind=unit_strides_kind,
-            unit_strides_dimension=unit_strides_dimension,
             gpu_block_size=gpu_block_size,
             gpu_launch_factor=gpu_launch_factor,
             gpu_launch_bounds=gpu_launch_bounds,
@@ -935,7 +923,6 @@ def _gt_auto_configure_maps_and_strides(
     sdfg: dace.SDFG,
     gpu: bool,
     unit_strides_kind: Optional[gtx_common.DimensionKind],
-    unit_strides_dimension: Optional[gtx_common.UnitStrideDimension],
     gpu_block_size: Optional[Sequence[int | str] | str],
     gpu_launch_bounds: Optional[int | str],
     gpu_launch_factor: Optional[int],
@@ -955,70 +942,53 @@ def _gt_auto_configure_maps_and_strides(
     For a description of the arguments see the `gt_auto_optimize()` function.
     """
 
-    match unit_strides_dimension:
-        case gtx_common.Dimension():
-            # The concrete unit-stride dimension is known, so the Map order and the
-            # strides can be set based on it, without relying on dimension kinds.
-            gtx_transformations.gt_set_iteration_order(
-                sdfg=sdfg,
-                unit_strides_dim=unit_strides_dimension,
-                validate=False,
-                validate_all=validate_all,
-            )
-            gtx_transformations.gt_change_strides(sdfg, unit_strides_dim=unit_strides_dimension)
-            prefered_direction_kind: Optional[gtx_common.DimensionKind] = (
-                unit_strides_dimension.kind
-            )
-        case _:
-            # If `unit_strides_kind` is unknown we will not modify the Map order nor the
-            #  strides, except if we are on GPU. The reason for this is that the maximal
-            #  number of blocks is different for each dimension. If the largest dimension
-            #  is for example associated with the `z` dimension, we would get launch errors
-            #  at some point. Thus in that case we pretend that it is horizontal. Which is
-            #  a valid assumption for any ICON-like code or if the GT4Py allocator is used.
-            # TODO(phimuell): Make this selection more intelligent.
-            kind: Optional[gtx_common.DimensionKind] = unit_strides_kind
-            if kind is None and isinstance(unit_strides_dimension, gtx_common.DimensionKind):
-                kind = unit_strides_dimension
-            if kind is None and gpu:
-                kind = gtx_common.DimensionKind.HORIZONTAL
-            prefered_direction_kind = kind
+    # If `unit_strides_kind` is unknown we will not modify the Map order nor the
+    #  strides, except if we are on GPU. The reason for this is that the maximal
+    #  number of blocks is different for each dimension. If the largest dimension
+    #  is for example associated with the `z` dimension, we would get launch errors
+    #  at some point. Thus in that case we pretend that it is horizontal. Which is
+    #  a valid assumption for any ICON-like code or if the GT4Py allocator is used.
+    # TODO(phimuell): Make this selection more intelligent.
+    if unit_strides_kind is None and gpu:
+        prefered_direction_kind: Optional[gtx_common.DimensionKind] = (
+            gtx_common.DimensionKind.HORIZONTAL
+        )
+    else:
+        prefered_direction_kind = unit_strides_kind
 
-            # We should actually use a `gtx.Dimension` here and not a `gtx.DimensionKind`,
-            #  since they are unique. However at this stage, especially after the expansion
-            #  of non standard Memlets (which happens in the GPU transformation) associating
-            #  Map parameters with GT4Py dimension is very hard to impossible. At this stage
-            #  the kind is the most reliable indicator we have.
-            # NOTE: This is not the only location where we manipulate the Map order, we also
-            #   do it in the GPU transformation, where we have to set the order of the
-            #   expanded Memlets.
-            if prefered_direction_kind is not None:
-                gtx_transformations.gt_set_iteration_order(
-                    sdfg=sdfg,
-                    unit_strides_kind=prefered_direction_kind,
-                    validate=False,
-                    validate_all=validate_all,
-                )
+    # We should actually use a `gtx.Dimension` here and not a `gtx.DimensionKind`,
+    #  since they are unique. However at this stage, especially after the expansion
+    #  of non standard Memlets (which happens in the GPU transformation) associating
+    #  Map parameters with GT4Py dimension is very hard to impossible. At this stage
+    #  the kind is the most reliable indicator we have.
+    # NOTE: This is not the only location where we manipulate the Map order, we also
+    #   do it in the GPU transformation, where we have to set the order of the
+    #   expanded Memlets.
+    if prefered_direction_kind is not None:
+        gtx_transformations.gt_set_iteration_order(
+            sdfg=sdfg,
+            unit_strides_kind=prefered_direction_kind,
+            validate=False,
+            validate_all=validate_all,
+        )
 
-            # NOTE: We have to set the strides of transients before the non-standard Memlets
-            #   get expanded, i.e. turned into Maps because no matching `cudaMemcpy*()` call
-            #   exists, which requires that the final strides are there. Furthermore, Memlet
-            #   expansion has to happen before the GPU block size is set. There are several
-            #   possible solutions for that, of which none is really good. The least bad one
-            #   is to set the strides of the transients here. The main downside is that we
-            #   slightly modify the SDFG in the GPU transformation after we have set the
-            #   strides.
-            if prefered_direction_kind is not None:
-                gtx_transformations.gt_change_strides(
-                    sdfg, prefered_direction_kind=prefered_direction_kind
-                )
+    # NOTE: We have to set the strides of transients before the non-standard Memlets
+    #   get expanded, i.e. turned into Maps because no matching `cudaMemcpy*()` call
+    #   exists, which requires that the final strides are there. Furthermore, Memlet
+    #   expansion has to happen before the GPU block size is set. There are several
+    #   possible solutions for that, of which none is really good. The least bad one
+    #   is to set the strides of the transients here. The main downside is that we
+    #   slightly modify the SDFG in the GPU transformation after we have set the
+    #   strides.
+    if prefered_direction_kind is not None:
+        gtx_transformations.gt_change_strides(sdfg, prefered_direction_kind=prefered_direction_kind)
 
     if gpu:
-        if prefered_direction_kind != gtx_common.DimensionKind.HORIZONTAL:
+        if unit_strides_kind != gtx_common.DimensionKind.HORIZONTAL:
             warnings.warn(
                 "The GT4Py DaCe GPU backend assumes that the leading dimension, i.e."
                 " where stride is 1, is of kind 'HORIZONTAL', however it was"
-                f" '{prefered_direction_kind}'. Furthermore, it should be the last dimension."
+                f" '{unit_strides_kind}'. Furthermore, it should be the last dimension."
                 " Other configurations might lead to suboptimal performance.",
                 stacklevel=2,
             )

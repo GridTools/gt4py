@@ -213,7 +213,7 @@ _DYN = "gridtools::nanobind::dynamic_size"
 
 
 @pytest.mark.parametrize(
-    "dims, unit_stride_dimension, expected_stride_spec",
+    "dims, unit_stride_kind, expected_stride_spec",
     [
         # unstructured: unit stride on the horizontal dimension only, not on the vertical one
         (
@@ -225,12 +225,6 @@ _DYN = "gridtools::nanobind::dynamic_size"
             [gtx.Dimension("Vertex"), gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)],
             None,
             f"{_DYN}, {_DYN}",
-        ),
-        # cartesian: unit stride on the configured dimension only
-        (
-            [gtx.Dimension("I"), gtx.Dimension("J")],
-            gtx.Dimension("I"),
-            f"1, {_DYN}",
         ),
         (
             [gtx.Dimension("I"), gtx.Dimension("J")],
@@ -246,7 +240,7 @@ _DYN = "gridtools::nanobind::dynamic_size"
         ),
     ],
 )
-def test_bindings_static_strides(dims, unit_stride_dimension, expected_stride_spec):
+def test_bindings_static_strides(dims, unit_stride_kind, expected_stride_spec):
     program_source = artifacts.ProgramSource(
         entry_point=interface.Function(
             "stencil",
@@ -261,7 +255,7 @@ def test_bindings_static_strides(dims, unit_stride_dimension, expected_stride_sp
         library_deps=(),
         code_spec=artifacts.CPPCodeSpec(),
     )
-    bindings = gtfn.make_gtfn_bindings(gtfn.GTFNConfig(unit_stride_dimension=unit_stride_dimension))
+    bindings = gtfn.make_gtfn_bindings(gtfn.GTFNConfig(unit_stride_kind=unit_stride_kind))
 
     extension = bindings(program_source)
 

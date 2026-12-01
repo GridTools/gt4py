@@ -42,17 +42,18 @@ def test_different_buffer_sizes():
     assert np.allclose(inp[:out_nx, :out_ny].asnumpy(), out.asnumpy())
 
 
-def test_unit_stride_dimension_cartesian():
+def test_unit_stride_kind_cartesian():
     """
-    A cartesian program can assume unit stride on a single horizontal dimension.
+    On a cartesian grid, unit stride is assumed on the first horizontal dimension only.
 
-    The unit-stride dimension must match the memory layout of the arguments,
+    The assumption must match the memory layout of the arguments,
     which the nanobind adapter checks at runtime.
     """
     nx = 6
     ny = 7
     backend = gtfn.make_gtfn_toolchain(
-        gtfn.GTFNConfig(unit_stride_dimension=IDim), name_postfix="_unit_stride_idim"
+        gtfn.GTFNConfig(unit_stride_kind=common.DimensionKind.HORIZONTAL),
+        name_postfix="_unit_stride_horizontal",
     )
 
     # column-major buffers have unit stride on the first dimension
@@ -74,12 +75,13 @@ def test_unit_stride_dimension_cartesian():
     assert np.array_equal(inp.ndarray, out.ndarray)
 
 
-def test_unit_stride_dimension_cartesian_mismatch():
+def test_unit_stride_kind_cartesian_mismatch():
     """The nanobind adapter rejects arguments whose layout does not match the assumption."""
     nx = 6
     ny = 7
     backend = gtfn.make_gtfn_toolchain(
-        gtfn.GTFNConfig(unit_stride_dimension=IDim), name_postfix="_unit_stride_idim_mismatch"
+        gtfn.GTFNConfig(unit_stride_kind=common.DimensionKind.HORIZONTAL),
+        name_postfix="_unit_stride_horizontal_mismatch",
     )
 
     # row-major buffers have unit stride on the last dimension
