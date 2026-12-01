@@ -132,6 +132,69 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
     assert constant_symbols == expected
 
 
+@pytest.mark.parametrize("has_unit_stride", [False, True])
+@pytest.mark.parametrize("disable_field_origin", [False, True])
+def test_find_constant_symbols_tuple_args(has_unit_stride, disable_field_origin):
+    """Fields nested in tuple arguments, both inputs and targets, are also considered."""
+    domain = im.get_field_domain(
+        gtx_common.GridType.UNSTRUCTURED, im.tuple_get(0, "y"), VFTYPE.dims
+    )
+    ir = itir.Program(
+        id="find_constant_symbols_tuple_args_sdfg",
+        function_definitions=[],
+        params=[
+            # the scalar element has no field symbols
+            itir.Sym(id="x", type=ts.TupleType(types=[VFTYPE, FLOAT_TYPE])),
+            itir.Sym(
+                id="y", type=ts.TupleType(types=[VFTYPE, ts.TupleType(types=[VFTYPE, VFTYPE])])
+            ),
+        ],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.make_tuple(
+                    im.op_as_fieldop("plus")(im.tuple_get(0, "x"), im.tuple_get(1, "x")),
+                    im.make_tuple(im.tuple_get(0, "x"), im.tuple_get(0, "x")),
+                ),
+                # the domain has the same tuple structure as the target
+                domain=im.make_tuple(domain, im.make_tuple(domain, domain)),
+                target=itir.SymRef(id="y"),
+            )
+        ],
+    )
+
+    sdfg = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=False,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        unstructured_horizontal_has_unit_stride=has_unit_stride,
+        use_metrics=False,
+        disable_field_origin_on_program_arguments=disable_field_origin,
+    ).generate_sdfg(ir, offset_provider={}, column_axis=None)
+
+    constant_symbols = dace_wf_translation.find_constant_symbols(
+        ir=ir,
+        sdfg=sdfg,
+        offset_provider_type={},
+        disable_field_origin_on_program_arguments=disable_field_origin,
+        unstructured_horizontal_has_unit_stride=has_unit_stride,
+    )
+
+    field_names = ["x_0", "y_0", "y_1_0", "y_1_1"]
+    expected = {}
+    if has_unit_stride:
+        expected |= {f"__{name}_Vertex_stride": 1 for name in field_names}
+    if disable_field_origin:
+        expected |= {f"__{name}_Vertex_range_0": 0 for name in field_names}
+    assert constant_symbols == expected
+
+    # check that the symbols have been replaced in the translated SDFG
+    for name in field_names:
+        expected_stride = "1" if has_unit_stride else f"__{name}_Vertex_stride"
+        assert [str(stride) for stride in sdfg.arrays[name].strides] == [expected_stride]
+
+
 def _are_streams_set_to_default_stream(sdfg: dace.SDFG) -> bool:
     if "cuda" not in sdfg.init_code:  # Here 'cuda' equals 'GPU backend'.
         return False
