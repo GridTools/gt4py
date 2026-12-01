@@ -40,6 +40,8 @@ def _ops_of(*values: Any) -> array_ops.ArrayOps:
     for v in values:
         if isinstance(v, NdArrayField):
             return array_ops.of(v._ndarray)
+    if nested := [el for v in values if isinstance(v, tuple) for el in v]:
+        return _ops_of(*nested)
     raise AssertionError("No 'NdArrayField' found in the arguments.")
 
 
@@ -800,22 +802,24 @@ def _inverse_image_box(
 _builtin_implementations: dict[fbuiltins.BuiltInFunction, Callable[..., Any]] = {}
 
 
-def _register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., Any]) -> None:
+def register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., Any]) -> None:
     """Register `impl` for `builtin`, unless the `ArrayOps` of the first field argument replaces it."""
 
     def dispatch(*args: Any, **kwargs: Any) -> Any:
-        return _ops_of(*args).builtin_overrides.get(builtin, impl)(*args, **kwargs)
+        return _ops_of(*args, *kwargs.values()).builtin_overrides.get(builtin, impl)(
+            *args, **kwargs
+        )
 
     dispatch.__name__ = getattr(impl, "__name__", builtin.name)
     assert builtin not in _builtin_implementations
     _builtin_implementations[builtin] = dispatch
 
 
-_register_builtin(
+register_builtin(
     fbuiltins.abs,
     NdArrayField.__abs__,
 )
-_register_builtin(
+register_builtin(
     fbuiltins.power,
     NdArrayField.__pow__,
 )
@@ -827,21 +831,21 @@ for name in (
 ):
     if name in ["abs", "power"]:
         continue
-    _register_builtin(getattr(fbuiltins, name), _make_builtin(name, name))
+    register_builtin(getattr(fbuiltins, name), _make_builtin(name, name))
 
-_register_builtin(
+register_builtin(
     fbuiltins.minimum,
     _make_builtin("minimum", "minimum"),
 )
-_register_builtin(
+register_builtin(
     fbuiltins.maximum,
     _make_builtin("maximum", "maximum"),
 )
-_register_builtin(
+register_builtin(
     fbuiltins.fmod,
     _make_builtin("fmod", "fmod"),
 )
-_register_builtin(fbuiltins.where, _make_builtin("where", "where"))
+register_builtin(fbuiltins.where, _make_builtin("where", "where"))
 
 
 def _to_field(value: common.Field | core_defs.Scalar, like: NdArrayField) -> common.Field:
@@ -984,7 +988,7 @@ def _concat_where(
     return _concat(*f_slices, *t_slices, dim=domain_dim)
 
 
-_register_builtin(experimental.concat_where, _concat_where)
+register_builtin(experimental.concat_where, _concat_where)
 
 
 def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> common.Connectivity:
@@ -1008,7 +1012,7 @@ def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> com
     )
 
 
-_register_builtin(experimental.as_offset, _as_offset)
+register_builtin(experimental.as_offset, _as_offset)
 
 
 def _make_reduction(
@@ -1086,7 +1090,7 @@ def _make_reduction(
     return _builtin_op
 
 
-_register_builtin(
+register_builtin(
     fbuiltins.neighbor_sum,
     _make_reduction(
         "neighbor_sum",
@@ -1095,7 +1099,7 @@ _register_builtin(
         lambda x: x.dtype.scalar_type(0),
     ),
 )
-_register_builtin(
+register_builtin(
     fbuiltins.max_over,
     _make_reduction(
         "max_over",
@@ -1103,7 +1107,7 @@ _register_builtin(
         lambda x: array_ops.of(x._ndarray).xp.min(x._ndarray),
     ),
 )
-_register_builtin(
+register_builtin(
     fbuiltins.min_over,
     _make_reduction(
         "min_over",
@@ -1170,7 +1174,7 @@ def _builtins_broadcast(
     raise AssertionError("Scalar case not reachable from 'fbuiltins.broadcast'.")
 
 
-_register_builtin(fbuiltins.broadcast, _builtins_broadcast)
+register_builtin(fbuiltins.broadcast, _builtins_broadcast)
 
 
 def _astype(field: common.Field | core_defs.ScalarT | tuple, type_: type) -> NdArrayField:
@@ -1182,7 +1186,7 @@ def _astype(field: common.Field | core_defs.ScalarT | tuple, type_: type) -> NdA
     raise AssertionError("This is the NdArrayField implementation of 'fbuiltins.astype'.")
 
 
-_register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # because fbuiltins.astype is overloaded
+register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # because fbuiltins.astype is overloaded
 
 
 def _get_slices_from_domain_slice(

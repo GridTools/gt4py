@@ -432,6 +432,27 @@ def test_scan_call_backward_inferred_axis(cartesian_case):
 
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
+@pytest.mark.uses_tuple_args
+def test_scan_call_tuple_arg(cartesian_case):
+    @gtx.field_operator
+    def add_pair(carry: float, pair: tuple[float, float]) -> float:
+        return carry + pair[0] * pair[1]
+
+    @gtx.field_operator
+    def testee(a: cases.IKFloatField, b: cases.IKFloatField) -> cases.IKFloatField:
+        return scan(add_pair, axis=KDim)((a, b))
+
+    a = cases.allocate(cartesian_case, testee, "a")()
+    b = cases.allocate(cartesian_case, testee, "b")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+
+    cases.verify(
+        cartesian_case, testee, a, b, out=out, ref=np.cumsum(a.asnumpy() * b.asnumpy(), axis=1)
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
 @pytest.mark.uses_tuple_returns
 def test_scan_call_tuple_carry(cartesian_case):
     @gtx.field_operator
