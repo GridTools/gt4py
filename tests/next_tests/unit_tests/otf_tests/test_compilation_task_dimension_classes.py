@@ -12,7 +12,7 @@ Which user dimension classes does a shipped compilation task still reference?
 The `ProcessRunner` compiles in a spawn worker, which cannot import classes declared in an
 interactive `__main__` (a notebook). Below the frontend, dimensions are `DimensionRef` values,
 so the compile task should not need the classes at all. These tests pickle exactly what
-`ProcessRunner.submit` ships -- `(task.executor, task.construct_compilable(True))` -- and record
+`ProcessRunner.submit` ships -- `(task.executor, task.compilable)` -- and record
 every dimension class referenced from an interactive-like `__main__`.
 """
 
@@ -105,7 +105,7 @@ def _shipped(program, *args, offset_provider):
         program.definition_stage,
         arguments.CompileTimeArgs.from_concrete(*args, offset_provider=offset_provider),
     )
-    return task.executor, task.construct_compilable(True)
+    return task.executor, task.compilable
 
 
 def test_cartesian_task_references_no_dimension_class(interactive_main):
