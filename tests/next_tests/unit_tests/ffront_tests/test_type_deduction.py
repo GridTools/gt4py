@@ -29,6 +29,7 @@ from gt4py.next import (
     field_operator,
     neighbor_sum,
     scan,
+    scan_operator,
     where,
 )
 from gt4py.next.ffront.experimental import concat_where
@@ -812,13 +813,21 @@ def _scan_pass(carry: float, inp: float) -> float:
 
 def test_scan_call():
     def scan_call(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, init=0.0)(a)
+        return scan(_scan_pass, axis=KDim, init=0.0)(a)
 
     parsed = FieldOperatorParser.apply_to_function(scan_call)
 
     assert parsed.type.returns == ts.FieldType(
         dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
     )
+
+
+def test_scan_operator_field_param():
+    with pytest.raises(errors.DSLError, match=r"must take and return scalars"):
+
+        @scan_operator(axis=KDim, forward=True, init=0.0)
+        def field_param(carry: float, inp: Field[[TDim, KDim], float64]) -> float:
+            return carry
 
 
 def test_scan_call_not_called():
@@ -832,12 +841,12 @@ def test_scan_call_not_called():
         _ = FieldOperatorParser.apply_to_function(scan_not_called)
 
 
-def test_scan_call_axis_not_inferable():
-    def no_vertical_dim(a: Field[[TDim], float64]) -> Field[[TDim, KDim], float64]:
+def test_scan_call_missing_axis():
+    def missing_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass)(a)
 
-    with pytest.raises(errors.DSLError, match=r"Cannot infer the 'axis' of 'scan'"):
-        _ = FieldOperatorParser.apply_to_function(no_vertical_dim)
+    with pytest.raises(errors.DSLError, match=r"Missing argument 'axis' to 'scan'"):
+        _ = FieldOperatorParser.apply_to_function(missing_axis)
 
 
 def test_scan_call_non_vertical_axis():

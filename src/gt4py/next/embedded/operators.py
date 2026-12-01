@@ -219,15 +219,16 @@ def _tuple_at(
 
 def _scan(
     scan_pass: Callable,
-    axis: Optional[common.Dimension],
+    axis: common.Dimension,
     forward: bool,
     init: core_defs.Scalar | tuple,
     /,
     *args: Any,
     **kwargs: Any,
 ) -> common.Field | tuple:
-    scan_axis = axis if axis is not None else embedded_context.get_closure_column_range().dim
-    return ScanOperator(scan_pass, forward, init, scan_axis)(*args, **kwargs)
+    return ScanOperator(scan_pass, forward, init, axis)(*args, **kwargs)
 
 
+# Registered here, not in `nd_array_field` like the other builtins: `nd_array_field` cannot
+# import this module, which depends on it through `field_utils`.
 nd_array_field.register_builtin(fbuiltins.scan, _scan)

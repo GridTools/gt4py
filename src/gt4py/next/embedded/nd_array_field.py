@@ -37,11 +37,9 @@ from gt4py.next.ffront import experimental, fbuiltins
 def _ops_of(*values: Any) -> array_ops.ArrayOps:
     # TODO(havogt): the first field's array library decides, so mixing libraries depends on the
     #   order of the operands; reject mixed libraries or define a priority instead.
-    for v in values:
+    for v in utils.flatten_nested_tuple(values):
         if isinstance(v, NdArrayField):
             return array_ops.of(v._ndarray)
-    if nested := [el for v in values if isinstance(v, tuple) for el in v]:
-        return _ops_of(*nested)
     raise AssertionError("No 'NdArrayField' found in the arguments.")
 
 

@@ -65,6 +65,21 @@ def promote_to_list(node_type: ts.TypeSpec) -> Callable[[itir.Expr], itir.Expr]:
     return lambda x: x
 
 
+def _lower_scan(
+    scan_pass: itir.Expr,
+    param_names: list[str],
+    forward: itir.Expr,
+    init: itir.Expr,
+    args: list[itir.Expr],
+) -> itir.Expr:
+    """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
+    carry, *arg_params = param_names
+    definition = im.lambda_(carry, *arg_params)(
+        im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
+    )
+    return im.as_fieldop(im.scan(definition, forward, init))(*args)
+
+
 @dataclasses.dataclass
 class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     """
@@ -136,7 +151,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         func_definition: itir.FunctionDefinition = self.visit(node.definition, **kwargs)
         assert not node.type.definition.pos_only_args and not node.type.definition.kw_only_args
         params = func_definition.params
-        body = self._lower_scan(
+        body = _lower_scan(
             itir.Lambda(params=params, expr=func_definition.expr),
             [param.id for param in params],
             forward,
@@ -348,11 +363,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         return current_expr
 
     def visit_Call(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
-        if isinstance(node.func, foast.Call) and isinstance(
-            node.func.type, ts_ffront.ScanOperatorType
-        ):
-            return self._visit_scan_call(node, **kwargs)
-        elif type_info.type_class(node.func.type) is ts.FieldType:
+        if type_info.type_class(node.func.type) is ts.FieldType:
             return self._visit_shift(node, **kwargs)
         elif isinstance(node.func, foast.Name) and node.func.id in fbuiltins.MATH_BUILTIN_NAMES:
             return self._visit_math_built_in(node, **kwargs)
@@ -394,45 +405,26 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             f"Call to object of type '{type(node.func.type).__name__}' not understood."
         )
 
-    def _visit_scan_call(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
-        # `scan(scan_pass, forward=..., init=...)(*args)`
-        scan_call = node.func
-        assert isinstance(scan_call, foast.Call)
-        assert isinstance(scan_call.type, ts_ffront.ScanOperatorType)
-        scan_kwargs = {
-            name: (
-                self.visit(scan_call.kwargs[name], **kwargs)
-                if name in scan_call.kwargs
-                else im.literal_from_value(fbuiltins.SCAN_DEFAULTS[name])
-            )
+    def _visit_scan(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
+        # `scan(scan_pass, axis=..., forward=..., init=...)`, lowered to a function of the
+        # scan pass's arguments
+        assert isinstance(node.type, ts_ffront.ScanOperatorType)
+        forward, init = (
+            self.visit(node.kwargs[name], **kwargs)
+            if name in node.kwargs
+            else im.literal_from_value(fbuiltins.SCAN_DEFAULTS[name])
             for name in ("forward", "init")
-        }
-
-        lowered_args, lowered_kwargs = type_info.canonicalize_arguments(
-            scan_call.type, self.visit(node.args, **kwargs), self.visit(node.kwargs, **kwargs)
         )
-        return self._lower_scan(
-            self.visit(scan_call.args[0], **kwargs),
-            list(scan_call.type.definition.pos_or_kw_args),
-            scan_kwargs["forward"],
-            scan_kwargs["init"],
-            [*lowered_args, *lowered_kwargs.values()],
+        param_names = list(node.type.definition.pos_or_kw_args)
+        return im.lambda_(*param_names[1:])(
+            _lower_scan(
+                self.visit(node.args[0], **kwargs),
+                param_names,
+                forward,
+                init,
+                [im.ref(param) for param in param_names[1:]],
+            )
         )
-
-    @staticmethod
-    def _lower_scan(
-        scan_pass: itir.Expr,
-        param_names: list[str],
-        forward: itir.Expr,
-        init: itir.Expr,
-        args: list[itir.Expr],
-    ) -> itir.Expr:
-        """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
-        carry, *arg_params = param_names
-        definition = im.lambda_(carry, *arg_params)(
-            im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
-        )
-        return im.as_fieldop(im.scan(definition, forward, init))(*args)
 
     def _visit_astype(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
         # Note: the type to convert to is uniquely identified by its GT4Py type (`ConstructorType`),

@@ -413,14 +413,14 @@ def test_scan_call(cartesian_case):
 
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
-def test_scan_call_backward_inferred_axis(cartesian_case):
+def test_scan_call_backward(cartesian_case):
     @gtx.field_operator
     def add(carry: float, inp: float, scalar: float) -> float:
         return carry + inp * scalar
 
     @gtx.field_operator
     def testee(inp: cases.IKFloatField, scalar: float) -> cases.IKFloatField:
-        return scan(add, forward=False, init=-1.0)(inp, scalar) + inp
+        return scan(add, axis=KDim, forward=False, init=-1.0)(inp, scalar) + inp
 
     inp = cases.allocate(cartesian_case, testee, "inp")()
     out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()

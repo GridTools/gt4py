@@ -324,7 +324,7 @@ def scan(
     scan_pass: Callable,
     /,
     *,
-    axis: common.Dimension | None = None,
+    axis: common.Dimension,
     forward: bool = True,
     init: core_defs.Scalar | Tuple = 0.0,
 ) -> Callable[..., common.Field | Tuple]:
@@ -333,8 +333,7 @@ def scan(
 
     Args:
         scan_pass: Field operator `(carry, *args) -> carry` on scalars (or tuples thereof).
-        axis: Vertical dimension to scan along. If omitted, it is the unique vertical
-            dimension of the arguments the scan operator is called with.
+        axis: Vertical dimension to scan along.
         forward: Scan direction.
         init: Initial value of the carry, a compile-time constant.
 
