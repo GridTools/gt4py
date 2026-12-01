@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import warnings
 from typing import Optional, TypeAlias
 
 import dace
@@ -34,7 +35,9 @@ inside the NestedSDFG.
 
 def gt_change_strides(
     sdfg: dace.SDFG,
-    prefered_direction_kind: gtx_common.DimensionKind,
+    prefered_direction_kind: Optional[gtx_common.DimensionKind] = None,
+    *,
+    unit_strides_dim: Optional[gtx_common.Dimension] = None,
 ) -> dace.SDFG:
     """Modifies the strides of transients.
 
@@ -47,12 +50,17 @@ def gt_change_strides(
     Args:
         sdfg: The SDFG to process.
         prefered_direction_kind: `DimensionKind` of the dimension with stride 1.
+        unit_strides_dim: The GT4Py `Dimension` with stride 1. The strides of the
+            transients are set such that this dimension is the fastest varying one,
+            determined from the access pattern of each transient, see
+            `_gt_set_strides_from_unit_strides_dim()`. Mutually exclusive with
+            `prefered_direction_kind`.
 
     Note:
         - This function should be run after `gt_set_iteration_order()` has been run.
         - Currently the function will not scan the access pattern. Instead it relies
             on the default behaviour of the lowering and how the GT4Py allocator works.
-        - The current implementation assumes that there is only one dimension of the
+        - The kind-based variant assumes that there is only one dimension of the
             given kind.
     """
     # TODO(phimeull): Implement this function correctly, such that it decides the
@@ -72,6 +80,16 @@ def gt_change_strides(
     #   `_gt_change_strides_non_recursive_impl()` does. This is very brittle but at
     #   this point the best thing we can do.
 
+    if (prefered_direction_kind is None) == (unit_strides_dim is None):
+        raise ValueError(
+            "Specify either 'prefered_direction_kind' or 'unit_strides_dim', not both."
+        )
+
+    if unit_strides_dim is not None:
+        for nsdfg in sdfg.all_sdfgs_recursive():
+            _gt_change_strides_dims_impl(nsdfg, unit_strides_dim)
+        return sdfg
+
     match prefered_direction_kind:
         case gtx_common.DimensionKind.VERTICAL:
             return  # Nothing to do in that case. Maybe run Memlet propagation here?
@@ -84,6 +102,136 @@ def gt_change_strides(
             raise ValueError(
                 f"Encountered unknown `DimensionKind` value: {prefered_direction_kind}"
             )
+
+
+def _gt_find_axis_of_map_variable(
+    sdfg: dace.SDFG,
+    data_name: str,
+    ndim: int,
+    map_variable: str,
+) -> Optional[int]:
+    """Find the array axis of `data_name` that is indexed by `map_variable`.
+
+    The function scans all memlets that access `data_name` inside Maps and
+    determines, for every array axis, the Map parameter that indexes it: either
+    because the Memlet subset range refers to the parameter, or, if the range is
+    a constant expression, because the parameter is at the same positional order
+    (the lowering creates Maps and array axes in the same canonical order).
+
+    Args:
+        sdfg: The SDFG to scan.
+        data_name: Name of the data container whose axes should be resolved.
+        ndim: Number of dimensions of `data_name`.
+        map_variable: The Map parameter to look for, e.g. `get_map_variable(dim)`.
+
+    Returns:
+        The axis indexed by `map_variable`, or `None` if no Memlet refers to it.
+        If different accesses associate `map_variable` with different axes, also
+        `None` is returned and a warning is emitted.
+    """
+    votes: dict[int, int] = {}
+    for state in sdfg.states():
+        scope_dict = state.scope_dict()
+        for edge in state.edges():
+            src_scope = scope_dict.get(edge.src)
+            if src_scope is None or not isinstance(src_scope, dace_nodes.MapEntry):
+                continue
+            if edge.data is None or edge.data.data != data_name:
+                continue
+            subset = edge.data.subset
+            if subset is None or len(subset.ranges) != ndim:
+                # squeezed or expanded access, does not provide axis information
+                continue
+            map_params: list[str] = src_scope.map.params
+            for axis, axis_range in enumerate(subset.ranges):
+                referenced_params = {
+                    str(sym)
+                    for bound in (axis_range[0], axis_range[1])
+                    if dace.symbolic.issymbolic(bound)
+                    for sym in bound.free_symbols
+                }
+                if map_variable in referenced_params:
+                    votes[axis] = votes.get(axis, 0) + 1
+                elif (
+                    not referenced_params
+                    and axis < len(map_params)
+                    and map_params[axis] == map_variable
+                ):
+                    # the range does not refer to a Map parameter, e.g. the full
+                    # extent of the array axis; fall back to the positional order
+                    votes[axis] = votes.get(axis, 0) + 1
+
+    if not votes:
+        return None
+    if len(votes) > 1:
+        warnings.warn(
+            f"Found inconsistent accesses of '{data_name}' for map variable '{map_variable}'"
+            f" (axes {sorted(votes)}), keeping the current strides.",
+            stacklevel=2,
+        )
+        return None
+    return next(iter(votes))
+
+
+def _gt_change_strides_dims_impl(
+    sdfg: dace.SDFG,
+    unit_strides_dim: gtx_common.Dimension,
+) -> None:
+    """Set the strides of the transients such that `unit_strides_dim` is the fastest varying.
+
+    For every top level transient array the function determines the array axis that
+    corresponds to `unit_strides_dim` from the access pattern, see
+    `_gt_find_axis_of_map_variable()`, and reorders the strides such that this axis
+    becomes the fastest varying one, preserving the relative order of the other axes.
+
+    Transients that are not accessed along `unit_strides_dim` are left unchanged;
+    if the accesses do not allow to determine the axis, the function falls back to
+    the kind-based heuristic of `_gt_change_strides_non_recursive_impl()` if the
+    dimension is horizontal.
+    """
+    map_variable = gtx_dace_lowering.get_map_variable(unit_strides_dim)
+    top_level_transients_and_their_accesses = _gt_find_toplevel_data_accesses(
+        sdfg=sdfg,
+        only_transients=True,
+        only_arrays=True,
+    )
+    for top_level_transient, accesses in top_level_transients_and_their_accesses.items():
+        desc: dace_data.Array = sdfg.arrays[top_level_transient]
+        ndim = len(desc.shape)
+        if ndim <= 1:
+            continue
+
+        stride_order: Optional[list[int]] = None
+        axis = _gt_find_axis_of_map_variable(
+            sdfg=sdfg,
+            data_name=top_level_transient,
+            ndim=ndim,
+            map_variable=map_variable,
+        )
+        if axis is not None:
+            # layout value 0 means stride 1 (fastest varying); the other axes keep
+            # their relative order
+            stride_order = [0] * ndim
+            for position, other_axis in enumerate((a for a in range(ndim) if a != axis), start=1):
+                stride_order[other_axis] = position
+        elif unit_strides_dim.kind == gtx_common.DimensionKind.HORIZONTAL:
+            # fall back to the kind-based heuristic: reversing to Fortran order
+            # puts the first horizontal dimension at stride 1
+            stride_order = list(range(ndim))
+
+        if stride_order is not None:
+            desc.set_strides_from_layout(*stride_order)
+
+        processed_nsdfgs: set[dace_nodes.NestedSDFG] = set()
+        for state, access_node in accesses:
+            gt_propagate_strides_from_access_node(
+                sdfg=sdfg,
+                state=state,
+                outer_node=access_node,
+                processed_nsdfgs=processed_nsdfgs,
+            )
+
+    _gt_modify_strides_of_views_non_recursive(sdfg)
 
 
 def _gt_change_strides_non_recursive_impl(

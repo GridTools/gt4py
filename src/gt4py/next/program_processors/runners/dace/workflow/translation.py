@@ -54,18 +54,12 @@ def find_constant_symbols(
     if unit_stride_dimension is not None:
         # Search the stride symbols of the dimensions with unit stride
         for name, field_type in field_params:
-            unit_stride_dims = [
-                dim for dim in field_type.dims if common.has_unit_stride(dim, unit_stride_dimension)
-            ]
-            if len(unit_stride_dims) > 1:
-                raise ValueError(
-                    f"Invalid unit-stride assumption: field '{p.id}' with dimensions "
-                    f"'{field_type.dims}' has more than one dimension with unit stride "
-                    f"('{unit_stride_dimension}'). Configure a single dimension instead "
-                    "of a dimension kind."
+            if (
+                unit_stride_dim := common.resolve_unit_stride_dimension(
+                    field_type.dims, unit_stride_dimension
                 )
-            for dim in unit_stride_dims:
-                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, dim)
+            ) is not None:
+                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, unit_stride_dim)
                 constant_symbols[sdfg_stride_symbol.name] = 1
         # Same for connectivity tables, for which the first dimension is always horizontal
         for offset, conn_type in offset_provider_type.items():
@@ -75,7 +69,12 @@ def find_constant_symbols(
             ):
                 assert not sdfg.arrays[conn_id].transient
                 assert conn_type.source_dim.kind == common.DimensionKind.HORIZONTAL
-                if common.has_unit_stride(conn_type.source_dim, unit_stride_dimension):
+                if (
+                    common.resolve_unit_stride_dimension(
+                        (conn_type.source_dim,), unit_stride_dimension
+                    )
+                    is not None
+                ):
                     sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
                         conn_id, conn_type.source_dim, offset_provider_type
                     )
@@ -339,7 +338,7 @@ def make_sdfg_call_sync(sdfg: dace.SDFG, gpu: bool) -> None:
 #: The parameters of `gt_auto_optimize()` that the translation step derives from
 #: its own configuration, and which therefore cannot be customized.
 _DERIVED_OPTIMIZATION_ARGS: Final[frozenset[str]] = frozenset(
-    {"gpu", "constant_symbols", "unit_strides_kind"}
+    {"gpu", "constant_symbols", "unit_strides_kind", "unit_strides_dimension"}
 )
 
 #: The accepted values of the `scan_fusion_scope` option in `auto_optimize_args`.
@@ -469,24 +468,22 @@ class DaCeTranslator(
             self.unit_stride_dimension,
         )
 
-        # `gt_auto_optimize()` reasons in terms of dimension kinds, not dimensions:
-        # it can exploit the unit-stride assumption only if the assumed dimension,
-        # or the kind covering it, is horizontal.
+        # `gt_auto_optimize()` distinguishes between dimension kinds and concrete
+        # dimensions: forward the configured unit-stride assumption in the form
+        # it expects.
+        unit_strides_kwargs: dict[str, Any] = {}
         match self.unit_stride_dimension:
-            case (
-                common.DimensionKind.HORIZONTAL
-                | common.Dimension(kind=common.DimensionKind.HORIZONTAL)
-            ):
-                unit_strides_kind: common.DimensionKind | None = common.DimensionKind.HORIZONTAL
-            case _:
-                unit_strides_kind = None
+            case common.Dimension():
+                unit_strides_kwargs["unit_strides_dimension"] = self.unit_stride_dimension
+            case common.DimensionKind() | None as kind:
+                unit_strides_kwargs["unit_strides_kind"] = kind
 
         if self.auto_optimize:
             gtx_transformations.gt_auto_optimize(
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols=constant_symbols,
-                unit_strides_kind=unit_strides_kind,
+                **unit_strides_kwargs,
                 **auto_optimize_args,
             )
         elif on_gpu:

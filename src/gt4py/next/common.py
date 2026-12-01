@@ -136,25 +136,34 @@ class Dimension:
 UnitStrideDimension: TypeAlias = Dimension | DimensionKind | None
 
 
-def has_unit_stride(dim: Dimension, unit_stride_dimension: UnitStrideDimension, /) -> bool:
+def resolve_unit_stride_dimension(
+    dims: Iterable[Dimension], unit_stride_dimension: UnitStrideDimension, /
+) -> Optional[Dimension]:
     """
-    Check if a dimension is covered by a unit-stride assumption.
+    Resolve the dimension of a field that is assumed to have unit stride.
+
+    A `Dimension` argument selects exactly this dimension, while a
+    `DimensionKind` argument selects the first dimension of that kind in
+    `dims`: in a field with several dimensions of the same kind, e.g. a
+    cartesian ``IJ`` field, only the leading one can have unit stride. This
+    is also the memory layout the standard GT4Py allocators produce. `None`
+    disables the assumption.
 
     Args:
-        dim: The dimension to check.
-        unit_stride_dimension: A `Dimension` matched by value and kind, or a
-            `DimensionKind` matched against the kind of `dim`, or `None`.
+        dims: The dimensions of a field, in the order given by its type.
+        unit_stride_dimension: The configured unit-stride assumption.
 
     Returns:
-        Whether `dim` is assumed to have unit stride.
+        The dimension assumed to have unit stride, or `None` if the
+        assumption does not apply to `dims`.
     """
     match unit_stride_dimension:
         case DimensionKind() as kind:
-            return dim.kind == kind
+            return next((dim for dim in dims if dim.kind == kind), None)
         case Dimension():
-            return dim == unit_stride_dimension
+            return unit_stride_dimension if unit_stride_dimension in dims else None
         case None:
-            return False
+            return None
 
 
 if TYPE_CHECKING:

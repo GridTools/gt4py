@@ -173,6 +173,9 @@ def _make_cartesian_program(program_id: str) -> itir.Program:
         # cartesian: unit stride on the configured dimension only
         (gtx_common.GridType.CARTESIAN, IDim, True),
         (gtx_common.GridType.CARTESIAN, None, False),
+        # cartesian with several horizontal dimensions: a dimension kind applies
+        # to the leading dimension of that kind, as the standard allocator lays out
+        (gtx_common.GridType.CARTESIAN, gtx_common.DimensionKind.HORIZONTAL, True),
     ],
 )
 def test_translation_unit_strides(
@@ -238,10 +241,10 @@ def test_translation_unit_strides(
     assert strides == expected_strides
 
 
-def test_translation_unit_strides_invalid_assumption():
-    """A cartesian program with two horizontal dimensions per field cannot assume
-    unit stride for all horizontal dimensions."""
-    ir = _make_cartesian_program("translation_unit_strides_invalid")
+def test_translation_unit_strides_auto_optimize():
+    """With auto-optimization, the Maps are ordered such that the unit-stride
+    dimension is associated to the innermost loop."""
+    ir = _make_cartesian_program("translation_unit_strides_auto_optimize")
     offset_provider = {}
 
     compilable_program = otf_workflow.ConcreteArtifact(
@@ -256,15 +259,27 @@ def test_translation_unit_strides_invalid_assumption():
     )
     translator = dace_wf_translation.DaCeTranslator(
         device_type=core_defs.DeviceType.CPU,
-        auto_optimize=False,
+        auto_optimize=True,
         auto_optimize_args=None,
         async_sdfg_call=False,
-        unit_stride_dimension=gtx_common.DimensionKind.HORIZONTAL,
+        unit_stride_dimension=IDim,
         use_metrics=False,
     )
 
-    with pytest.raises(ValueError, match="more than one dimension with unit stride"):
-        translator(compilable_program)
+    program_source = translator(compilable_program)
+
+    sdfg = dace.SDFG.from_json(program_source.source_code)
+    idim_map_variable = gtx_dace_lowering.get_map_variable(IDim)
+    map_params = [
+        map_entry.map.params
+        for state in sdfg.states()
+        for map_entry in state.nodes()
+        if isinstance(map_entry, dace_nodes.MapEntry)
+    ]
+    assert map_params, "expected at least one Map"
+    for params in map_params:
+        if idim_map_variable in params:
+            assert params[-1] == idim_map_variable
 
 
 @pytest.mark.parametrize(

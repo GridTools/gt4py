@@ -136,8 +136,8 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
             mock_auto_optimize.assert_called_once_with(
                 sdfg,
                 gpu=on_gpu,
-                # `testee` is a cartesian program, but its fields have a single
-                #  horizontal dimension, so the unit-stride assumption applies.
+                # `testee` is a cartesian program; the unit-stride assumption
+                #  applies to the leading horizontal dimension of its fields.
                 constant_symbols={
                     "__a_IDim_stride": 1,
                     "__b_IDim_stride": 1,

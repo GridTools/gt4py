@@ -237,6 +237,13 @@ _DYN = "gridtools::nanobind::dynamic_size"
             None,
             f"{_DYN}, {_DYN}",
         ),
+        # cartesian with several horizontal dimensions: a dimension kind applies
+        # to the leading dimension of that kind, as the standard allocator lays out
+        (
+            [gtx.Dimension("I"), gtx.Dimension("J")],
+            gtx.DimensionKind.HORIZONTAL,
+            f"1, {_DYN}",
+        ),
     ],
 )
 def test_bindings_static_strides(dims, unit_stride_dimension, expected_stride_spec):
@@ -263,28 +270,3 @@ def test_bindings_static_strides(dims, unit_stride_dimension, expected_stride_sp
         f"gridtools::nanobind::stride_spec<{expected_stride_spec}>{{}}"
         in extension.binding_source.source_code
     )
-
-
-def test_bindings_static_strides_invalid_assumption():
-    """A field cannot have more than one dimension with unit stride."""
-    dims = [gtx.Dimension("I"), gtx.Dimension("J")]
-    program_source = artifacts.ProgramSource(
-        entry_point=interface.Function(
-            "stencil",
-            parameters=(
-                interface.Parameter(
-                    name="buf",
-                    type_=ts.FieldType(dims=dims, dtype=ts.ScalarType(ts.ScalarKind.FLOAT64)),
-                ),
-            ),
-        ),
-        source_code="",
-        library_deps=(),
-        code_spec=artifacts.CPPCodeSpec(),
-    )
-    bindings = gtfn.make_gtfn_bindings(
-        gtfn.GTFNConfig(unit_stride_dimension=gtx.DimensionKind.HORIZONTAL)
-    )
-
-    with pytest.raises(ValueError, match="more than one dimension with unit stride"):
-        bindings(program_source)

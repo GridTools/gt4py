@@ -146,7 +146,7 @@ CMAKE_BUILD_TYPE: CMakeBuildType = CMakeBuildType[
 
 #: Dimension or dimension kind that compiled toolchains may assume to have
 #: unit stride in the memory layout of the field arguments, see
-#: `common.has_unit_stride()`. `None` disables the assumption.
+#: `common.resolve_unit_stride_dimension()`. `None` disables the assumption.
 UNIT_STRIDE_DIMENSION: common.UnitStrideDimension = None
 
 

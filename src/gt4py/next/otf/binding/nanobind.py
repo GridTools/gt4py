@@ -207,22 +207,13 @@ def make_argument(
     name: str, type_: ts.TypeSpec, unit_stride_dimension: common.UnitStrideDimension
 ) -> str | BufferSID | Tuple:
     if isinstance(type_, ts.FieldType):
-        unit_stride_dims = [
-            dim for dim in type_.dims if common.has_unit_stride(dim, unit_stride_dimension)
-        ]
-        if len(unit_stride_dims) > 1:
-            raise ValueError(
-                f"Invalid unit-stride assumption: field '{name}' with dimensions "
-                f"'{type_.dims}' has more than one dimension with unit stride "
-                f"('{unit_stride_dimension}'). Configure a single dimension instead of a "
-                "dimension kind."
-            )
+        unit_stride_dim = common.resolve_unit_stride_dimension(type_.dims, unit_stride_dimension)
         return BufferSID(
             source_buffer=name,
             dimensions=[
                 DimensionSpec(
                     name=dim.value,
-                    static_stride=1 if dim in unit_stride_dims else None,
+                    static_stride=1 if dim == unit_stride_dim else None,
                 )
                 for dim in type_.dims
             ],
@@ -253,7 +244,8 @@ def create_bindings(
         The program source for which the bindings are created
     unit_stride_dimension
         Dimension or dimension kind that is assumed to have unit stride in the
-        memory layout of the field arguments, see `common.has_unit_stride()`.
+        memory layout of the field arguments, see
+        `common.resolve_unit_stride_dimension()`.
     """
     if not isinstance(program_source.code_spec, artifacts.CPPLikeCodeSpec):
         raise ValueError(
