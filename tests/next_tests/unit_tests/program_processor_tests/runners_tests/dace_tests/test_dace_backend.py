@@ -21,6 +21,7 @@ import pytest
 from gt4py import next as gtx
 from gt4py._core import definitions as core_defs
 from gt4py.next import config
+from gt4py.next.embedded import nd_array_field
 from gt4py.next.otf import runners, stages
 from gt4py.next.otf import workflow as gtx_workflow
 from gt4py.next.program_processors.runners.dace import transformations as gtx_transformations
@@ -36,7 +37,7 @@ from gt4py.next.program_processors.runners.dace.workflow import (
 )
 
 from next_tests.integration_tests import cases, cases_utils
-from next_tests.integration_tests.cases_utils import KDim
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
 
 
 @pytest.fixture(
@@ -609,3 +610,70 @@ def test_transient_memory_mode(device_type, transient_memory_mode, monkeypatch):
                 assert any(marker in generated_code for marker in ("delete ", "free"))
 
     assert np.allclose(out.asnumpy(), a.asnumpy() + b.asnumpy() + 1)
+
+
+def _make_unit_stride_copy(auto_optimize: bool):
+    backend = dace_wf_backend.make_dace_toolchain(
+        dace_wf_factory.DaCeConfig(
+            auto_optimize=auto_optimize,
+            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
+        ),
+        name_postfix=f"_unit_stride_horizontal_{auto_optimize}",
+    )
+
+    @gtx.field_operator(backend=backend)
+    def copy(inp: cases.IJField) -> cases.IJField:
+        return inp
+
+    return copy
+
+
+def _make_unit_stride_copy_args(order: str) -> tuple[gtx.Field, gtx.Field]:
+    """Input and output fields with unit stride on 'IDim' ('F') or 'JDim' ('C')."""
+    shape = (6, 7)
+    domain = gtx.common.domain({IDim: shape[0], JDim: shape[1]})
+    # `from_array()` wraps the array, while `gtx.as_field()` would change the layout
+    inp, out = (
+        nd_array_field.NdArrayField.from_array(np.array(array, order=order), domain=domain)
+        for array in (
+            np.arange(np.prod(shape), dtype=np.int32).reshape(shape),
+            np.zeros(shape, dtype=np.int32),
+        )
+    )
+    return inp, out
+
+
+@pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
+def test_unit_stride_kind_cartesian(auto_optimize):
+    """On a cartesian grid, unit stride is assumed on the first horizontal dimension only."""
+    copy = _make_unit_stride_copy(auto_optimize)
+
+    for _ in range(2):  # the second call is a fast call
+        inp, out = _make_unit_stride_copy_args("F")
+        copy(inp, out=out, offset_provider={})
+        assert np.array_equal(inp.ndarray, out.ndarray)
+
+
+@pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
+def test_unit_stride_kind_cartesian_mismatch_first_call(auto_optimize):
+    """The first call rejects arguments whose layout does not match the assumption."""
+    copy = _make_unit_stride_copy(auto_optimize)
+
+    inp, out = _make_unit_stride_copy_args("C")
+    with pytest.raises(RuntimeError, match="Array stride mismatch: expected 1, got 7."):
+        copy(inp, out=out, offset_provider={})
+
+
+@pytest.mark.skipif(not __debug__, reason="The fast call checks the strides with 'assert'.")
+@pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
+def test_unit_stride_kind_cartesian_mismatch_fast_call(auto_optimize):
+    """The calls after the first one reject arguments whose layout does not match, too."""
+    copy = _make_unit_stride_copy(auto_optimize)
+
+    inp, out = _make_unit_stride_copy_args("F")
+    copy(inp, out=out, offset_provider={})
+
+    inp, out = _make_unit_stride_copy_args("C")
+    with pytest.raises(AssertionError):
+        copy(inp, out=out, offset_provider={})
+    assert np.all(out.ndarray == 0)  # the program did not run
