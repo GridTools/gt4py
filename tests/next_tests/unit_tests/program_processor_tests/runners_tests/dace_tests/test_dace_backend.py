@@ -36,7 +36,7 @@ from gt4py.next.program_processors.runners.dace.workflow import (
 )
 
 from next_tests.integration_tests import cases, cases_utils
-from next_tests.integration_tests.cases_utils import KDim
+from next_tests.integration_tests.cases_utils import JDim, KDim
 
 
 @pytest.fixture(
@@ -55,11 +55,11 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
     on_gpu = device_type == core_defs.CUPY_DEVICE_TYPE
 
     @gtx.field_operator
-    def testee_op(a: cases.IField, b: cases.IField) -> cases.IField:
+    def testee_op(a: cases.IJField, b: cases.IJField) -> cases.IJField:
         return a + b
 
     @gtx.program
-    def testee(a: cases.IField, b: cases.IField, out: cases.IField):
+    def testee(a: cases.IJField, b: cases.IJField, out: cases.IJField):
         testee_op(a, b, out=out)
 
     mock_top_level_dataflow_hook1 = mock.create_autospec(gtx_transformations.GT4PyAutoOptHookStage)
@@ -105,11 +105,12 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
     monkeypatch.setattr(gtx_transformations, "gt_auto_optimize", mocked_auto_optimize)
     monkeypatch.setattr(gtx_transformations, "gt_gpu_transformation", mocked_gpu_transformation)
 
+    # the unit-stride is configured with the concrete dimension
     custom_backend = dace_wf_backend.make_dace_toolchain(
         dace_wf_factory.DaCeConfig(
             gpu=on_gpu,
             auto_optimize=auto_optimize,
-            unit_stride_dimension=(gtx.common.DimensionKind.HORIZONTAL if on_gpu else None),
+            unit_stride_dimension=JDim,
         ),
         translation=functools.partial(
             dace_wf_factory.make_dace_translator,
@@ -131,23 +132,23 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
         mock_gpu_transformation.assert_not_called()
 
     # check call to `gt_auto_optimize()`
+    # the configured unit-stride dimension is forwarded to `gt_auto_optimize()`
     if auto_optimize:
         if on_gpu:
             mock_auto_optimize.assert_called_once_with(
                 sdfg,
                 gpu=on_gpu,
-                # `testee` is a cartesian program; the unit-stride assumption
-                #  applies to the leading horizontal dimension of its fields.
                 constant_symbols={
-                    "__a_IDim_stride": 1,
-                    "__b_IDim_stride": 1,
-                    "__out_IDim_stride": 1,
+                    "__a_JDim_stride": 1,
+                    "__b_JDim_stride": 1,
+                    "__out_JDim_stride": 1,
                 },
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 gpu_block_size=optimization_args["gpu_block_size"],
                 gpu_block_size_2d=optimization_args["gpu_block_size_2d"],
                 optimization_hooks=optimization_args["optimization_hooks"],
-                unit_strides_kind=gtx.common.DimensionKind.HORIZONTAL,
+                unit_strides_kind=None,
+                unit_strides_dimension=JDim,
             )
             mock_top_level_dataflow_hook1.assert_called_once_with(sdfg)
             mock_top_level_dataflow_hook2.assert_not_called()
@@ -155,12 +156,17 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
             mock_auto_optimize.assert_called_once_with(
                 sdfg,
                 gpu=on_gpu,
-                constant_symbols={},
+                constant_symbols={
+                    "__a_JDim_stride": 1,
+                    "__b_JDim_stride": 1,
+                    "__out_JDim_stride": 1,
+                },
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 blocking_dim=optimization_args["blocking_dim"],
                 blocking_size=optimization_args["blocking_size"],
                 optimization_hooks=optimization_args["optimization_hooks"],
                 unit_strides_kind=None,
+                unit_strides_dimension=JDim,
             )
             mock_top_level_dataflow_hook1.assert_not_called()
             mock_top_level_dataflow_hook2.assert_called_once_with(sdfg)

@@ -470,8 +470,11 @@ class DaCeTranslator(
 
         # `gt_auto_optimize()` distinguishes between dimension kinds and concrete
         # dimensions: forward the configured unit-stride assumption in the form
-        # it expects.
-        unit_strides_kwargs: dict[str, Any] = {}
+        # it expects, and explicitly disable the other one.
+        unit_strides_kwargs: dict[str, Any] = {
+            "unit_strides_kind": None,
+            "unit_strides_dimension": None,
+        }
         match self.unit_stride_dimension:
             case common.Dimension():
                 unit_strides_kwargs["unit_strides_dimension"] = self.unit_stride_dimension
