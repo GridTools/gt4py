@@ -17,7 +17,6 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.instrumentation import metrics
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
-from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import scan_fusion as gtx_scan_fusion
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import interface
@@ -35,7 +34,7 @@ def find_constant_symbols(
     sdfg: dace.SDFG,
     offset_provider_type: common.OffsetProviderType,
     disable_field_origin_on_program_arguments: bool,
-    unstructured_horizontal_has_unit_stride: bool,
+    unit_stride_dimension: common.UnitStrideDimension,
 ) -> dict[str, int]:
     """Helper function to find symbols to replace with constant values."""
     constant_symbols: dict[str, int] = {}
@@ -52,21 +51,22 @@ def find_constant_symbols(
             (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
         )
 
-    grid_type = ir_misc.grid_type_from_program(ir)
-    if (grid_type == common.GridType.UNSTRUCTURED) and unstructured_horizontal_has_unit_stride:
-        # Search the stride symbols corresponding to the horizontal dimension
+    if unit_stride_dimension is not None:
+        # Search the stride symbols of the dimensions with unit stride
         for name, field_type in field_params:
-            h_dims = [dim for dim in field_type.dims if dim.kind == common.DimensionKind.HORIZONTAL]
-            if len(h_dims) == 0:
-                continue
-            elif len(h_dims) == 1:
-                dim = h_dims[0]
-            else:
-                raise NotImplementedError(
-                    f"Unsupported field with multiple horizontal dimensions '{name}'."
+            unit_stride_dims = [
+                dim for dim in field_type.dims if common.has_unit_stride(dim, unit_stride_dimension)
+            ]
+            if len(unit_stride_dims) > 1:
+                raise ValueError(
+                    f"Invalid unit-stride assumption: field '{p.id}' with dimensions "
+                    f"'{field_type.dims}' has more than one dimension with unit stride "
+                    f"('{unit_stride_dimension}'). Configure a single dimension instead "
+                    "of a dimension kind."
                 )
-            sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, dim)
-            constant_symbols[sdfg_stride_symbol.name] = 1
+            for dim in unit_stride_dims:
+                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, dim)
+                constant_symbols[sdfg_stride_symbol.name] = 1
         # Same for connectivity tables, for which the first dimension is always horizontal
         for offset, conn_type in offset_provider_type.items():
             if (
@@ -75,10 +75,11 @@ def find_constant_symbols(
             ):
                 assert not sdfg.arrays[conn_id].transient
                 assert conn_type.source_dim.kind == common.DimensionKind.HORIZONTAL
-                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
-                    conn_id, conn_type.source_dim, offset_provider_type
-                )
-                constant_symbols[sdfg_stride_symbol.name] = 1
+                if common.has_unit_stride(conn_type.source_dim, unit_stride_dimension):
+                    sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
+                        conn_id, conn_type.source_dim, offset_provider_type
+                    )
+                    constant_symbols[sdfg_stride_symbol.name] = 1
 
     if disable_field_origin_on_program_arguments:
         # set all range start symbols of the program arguments to constant value 0
@@ -403,7 +404,7 @@ class DaCeTranslator(
     auto_optimize: bool
     auto_optimize_args: dict[str, Any] | None
     async_sdfg_call: bool
-    unstructured_horizontal_has_unit_stride: bool
+    unit_stride_dimension: common.UnitStrideDimension
     use_metrics: bool
 
     disable_field_origin_on_program_arguments: bool = False
@@ -465,19 +466,27 @@ class DaCeTranslator(
             sdfg,
             offset_provider_type,
             self.disable_field_origin_on_program_arguments,
-            self.unstructured_horizontal_has_unit_stride,
+            self.unit_stride_dimension,
         )
+
+        # `gt_auto_optimize()` reasons in terms of dimension kinds, not dimensions:
+        # it can exploit the unit-stride assumption only if the assumed dimension,
+        # or the kind covering it, is horizontal.
+        match self.unit_stride_dimension:
+            case (
+                common.DimensionKind.HORIZONTAL
+                | common.Dimension(kind=common.DimensionKind.HORIZONTAL)
+            ):
+                unit_strides_kind: common.DimensionKind | None = common.DimensionKind.HORIZONTAL
+            case _:
+                unit_strides_kind = None
 
         if self.auto_optimize:
             gtx_transformations.gt_auto_optimize(
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols=constant_symbols,
-                unit_strides_kind=(
-                    common.DimensionKind.HORIZONTAL
-                    if self.unstructured_horizontal_has_unit_stride
-                    else None
-                ),
+                unit_strides_kind=unit_strides_kind,
                 **auto_optimize_args,
             )
         elif on_gpu:

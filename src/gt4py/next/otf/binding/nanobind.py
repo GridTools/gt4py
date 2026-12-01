@@ -204,20 +204,25 @@ def _tuple_get(index: int, var: str) -> str:
 
 
 def make_argument(
-    name: str, type_: ts.TypeSpec, unstructured_horizontal_has_unit_stride: bool
+    name: str, type_: ts.TypeSpec, unit_stride_dimension: common.UnitStrideDimension
 ) -> str | BufferSID | Tuple:
     if isinstance(type_, ts.FieldType):
+        unit_stride_dims = [
+            dim for dim in type_.dims if common.has_unit_stride(dim, unit_stride_dimension)
+        ]
+        if len(unit_stride_dims) > 1:
+            raise ValueError(
+                f"Invalid unit-stride assumption: field '{name}' with dimensions "
+                f"'{type_.dims}' has more than one dimension with unit stride "
+                f"('{unit_stride_dimension}'). Configure a single dimension instead of a "
+                "dimension kind."
+            )
         return BufferSID(
             source_buffer=name,
             dimensions=[
                 DimensionSpec(
                     name=dim.value,
-                    static_stride=1
-                    if (
-                        unstructured_horizontal_has_unit_stride
-                        and dim.kind == common.DimensionKind.HORIZONTAL
-                    )
-                    else None,
+                    static_stride=1 if dim in unit_stride_dims else None,
                 )
                 for dim in type_.dims
             ],
@@ -225,7 +230,7 @@ def make_argument(
         )
     elif isinstance(type_, ts.TupleType):
         elements = [
-            make_argument(_tuple_get(i, name), t, unstructured_horizontal_has_unit_stride)
+            make_argument(_tuple_get(i, name), t, unit_stride_dimension)
             for i, t in enumerate(type_.types)
         ]
         return Tuple(elems=elements)
@@ -237,7 +242,7 @@ def make_argument(
 
 def create_bindings(
     program_source: artifacts.ProgramSource[CodeSpecT],
-    unstructured_horizontal_has_unit_stride: bool,
+    unit_stride_dimension: common.UnitStrideDimension,
 ) -> artifacts.BindingSource[CodeSpecT, artifacts.PythonCodeSpec]:
     """
     Generate Python bindings through which a C++ function can be called.
@@ -246,6 +251,9 @@ def create_bindings(
     ----------
     program_source
         The program source for which the bindings are created
+    unit_stride_dimension
+        Dimension or dimension kind that is assumed to have unit stride in the
+        memory layout of the field arguments, see `common.has_unit_stride()`.
     """
     if not isinstance(program_source.code_spec, artifacts.CPPLikeCodeSpec):
         raise ValueError(
@@ -283,9 +291,7 @@ def create_bindings(
                 expr=FunctionCall(
                     target=program_source.entry_point,
                     args=[
-                        make_argument(
-                            param.name, param.type_, unstructured_horizontal_has_unit_stride
-                        )
+                        make_argument(param.name, param.type_, unit_stride_dimension)
                         for param in program_source.entry_point.parameters
                     ],
                 )
@@ -321,14 +327,14 @@ class ExtensionGenerator:
     Generate a Python extension module that contains the bindings for a C++ function.
     """
 
-    unstructured_horizontal_has_unit_stride: bool = config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE
+    unit_stride_dimension: common.UnitStrideDimension = dataclasses.field(
+        default_factory=lambda: config.UNIT_STRIDE_DIMENSION
+    )
 
     def __call__(
         self, program_source: artifacts.ProgramSource[CodeSpecT]
     ) -> artifacts.ExtensionSource[CodeSpecT, artifacts.PythonCodeSpec]:
-        binding_source = create_bindings(
-            program_source, self.unstructured_horizontal_has_unit_stride
-        )
+        binding_source = create_bindings(program_source, self.unit_stride_dimension)
         return artifacts.ExtensionSource(
             program_source=program_source, binding_source=binding_source
         )

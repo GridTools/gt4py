@@ -130,6 +130,33 @@ class Dimension:
         return NotImplemented
 
 
+#: A dimension or a dimension kind that a toolchain may assume to have unit
+#: stride in the memory layout of the field arguments, or `None` for no
+#: assumption.
+UnitStrideDimension: TypeAlias = Dimension | DimensionKind | None
+
+
+def has_unit_stride(dim: Dimension, unit_stride_dimension: UnitStrideDimension, /) -> bool:
+    """
+    Check if a dimension is covered by a unit-stride assumption.
+
+    Args:
+        dim: The dimension to check.
+        unit_stride_dimension: A `Dimension` matched by value and kind, or a
+            `DimensionKind` matched against the kind of `dim`, or `None`.
+
+    Returns:
+        Whether `dim` is assumed to have unit stride.
+    """
+    match unit_stride_dimension:
+        case DimensionKind() as kind:
+            return dim.kind == kind
+        case Dimension():
+            return dim == unit_stride_dimension
+        case None:
+            return False
+
+
 if TYPE_CHECKING:
     # These exist as on-the fly replacements for Dimension instances
     # (which are not types) during typechecking (with mypy). We can

@@ -109,7 +109,7 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
         dace_wf_factory.DaCeConfig(
             gpu=on_gpu,
             auto_optimize=auto_optimize,
-            unstructured_horizontal_has_unit_stride=on_gpu,
+            unit_stride_dimension=(gtx.common.DimensionKind.HORIZONTAL if on_gpu else None),
         ),
         translation=functools.partial(
             dace_wf_factory.make_dace_translator,
@@ -136,9 +136,13 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
             mock_auto_optimize.assert_called_once_with(
                 sdfg,
                 gpu=on_gpu,
-                # `testee` is a cartesian program: the horizontal strides are not set
-                #  to 1, although `unstructured_horizontal_has_unit_stride` is enabled.
-                constant_symbols={},
+                # `testee` is a cartesian program, but its fields have a single
+                #  horizontal dimension, so the unit-stride assumption applies.
+                constant_symbols={
+                    "__a_IDim_stride": 1,
+                    "__b_IDim_stride": 1,
+                    "__out_IDim_stride": 1,
+                },
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 gpu_block_size=optimization_args["gpu_block_size"],
                 gpu_block_size_2d=optimization_args["gpu_block_size_2d"],
@@ -318,14 +322,15 @@ def test_make_dace_backend_is_deprecated():
             async_sdfg_call=False,
             optimization_args={"blocking_size": 10},
             external_workspace=workspace,
-            unstructured_horizontal_has_unit_stride=True,
+            unit_stride_dimension=gtx.common.DimensionKind.HORIZONTAL,
             use_metrics=False,
             use_zero_origin=True,
             use_max_domain_range_on_unstructured_shift=True,
         )
     toolchain = dace_wf_backend.make_dace_toolchain(
         dace_wf_factory.DaCeConfig(
-            external_workspace=workspace, unstructured_horizontal_has_unit_stride=True
+            external_workspace=workspace,
+            unit_stride_dimension=gtx.common.DimensionKind.HORIZONTAL,
         ),
         translation=functools.partial(
             dace_wf_factory.make_dace_translator,
@@ -356,7 +361,7 @@ def test_translator_rejects_derived_optimization_args_on_every_route():
             auto_optimize=False,
             auto_optimize_args={"gpu": True},
             async_sdfg_call=False,
-            unstructured_horizontal_has_unit_stride=False,
+            unit_stride_dimension=None,
             use_metrics=False,
         )
     translator = dace_wf_backend.run_dace_cpu.executor.translation.step

@@ -14,7 +14,11 @@ import os
 import pathlib
 import sys
 import warnings
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from gt4py.next import common
 
 
 # Module-level UPPERCASE values are snapshotted and shipped verbatim to
@@ -140,10 +144,10 @@ CMAKE_BUILD_TYPE: CMakeBuildType = CMakeBuildType[
 ]
 
 
-#: Experimental, use at your own risk: assume horizontal dimension has stride 1
-UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE: bool = env_flag_to_bool(
-    "GT4PY_UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE", default=False
-)
+#: Dimension or dimension kind that compiled toolchains may assume to have
+#: unit stride in the memory layout of the field arguments, see
+#: `common.has_unit_stride()`. `None` disables the assumption.
+UNIT_STRIDE_DIMENSION: common.UnitStrideDimension = None
 
 
 #: Add GPU trace markers (NVTX, ROC-TX) to the generated code, at compile time.

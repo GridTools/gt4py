@@ -13,7 +13,7 @@ import functools
 import warnings
 from typing import Any
 
-from gt4py.next import backend, config
+from gt4py.next import backend, common, config
 from gt4py.next.otf import artifacts
 from gt4py.next.program_processors.runners.dace.workflow import (
     common as gtx_wfdcommon,
@@ -80,7 +80,7 @@ def make_dace_backend(
     async_sdfg_call: bool = True,
     optimization_args: dict[str, Any] | None = None,
     external_workspace: gtx_wfdcommon.ExternalWorkspace | None = None,
-    unstructured_horizontal_has_unit_stride: bool = config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE,
+    unit_stride_dimension: common.UnitStrideDimension = config.UNIT_STRIDE_DIMENSION,
     use_metrics: bool = True,
     use_zero_origin: bool = False,
     use_max_domain_range_on_unstructured_shift: bool | None = None,
@@ -102,8 +102,9 @@ def make_dace_backend(
             accepts the scan-fusion options `fuse_scan_inputs` and `scan_fusion_scope`.
         external_workspace: Workspace memory externally allocated, which is used
             for SDFG's transient arrays when `transient_memory_mode` is `EXTERNAL`.
-        unstructured_horizontal_has_unit_stride: When the memory layout has unit stride
-            in the horizontal dimension, replace the field stride symbol with '1'.
+        unit_stride_dimension: Dimension or dimension kind that is assumed to have
+            unit stride in the memory layout of the field arguments; its stride
+            symbols are replaced by '1'.
         use_metrics: Add SDFG instrumentation to collect the metric for stencil
             compute time.
         use_zero_origin: Can be set to `True` when all fields passed as program
@@ -133,7 +134,7 @@ def make_dace_backend(
             gpu=gpu,
             auto_optimize=auto_optimize,
             external_workspace=external_workspace,
-            unstructured_horizontal_has_unit_stride=unstructured_horizontal_has_unit_stride,
+            unit_stride_dimension=unit_stride_dimension,
         ),
         translation=functools.partial(
             gtx_wfdfactory.make_dace_translator,

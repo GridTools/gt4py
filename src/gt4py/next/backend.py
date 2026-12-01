@@ -30,6 +30,7 @@ from gt4py.next.otf import arguments, artifacts, stages, toolchain, workflow
 
 
 if TYPE_CHECKING:
+    from gt4py.next import common
     from gt4py.next.ffront import decorator as ffront_decorator
 
 
@@ -255,9 +256,12 @@ class ToolchainConfig:
     cache_lifetime: config.BuildCacheLifetime = dataclasses.field(
         default_factory=lambda: config.BUILD_CACHE_LIFETIME
     )
-    #: Assume unit stride in the horizontal dimension of unstructured fields.
-    unstructured_horizontal_has_unit_stride: bool = dataclasses.field(
-        default_factory=lambda: config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE
+    #: Dimension or dimension kind that is assumed to have unit stride in the
+    #: memory layout of the field arguments, see `common.has_unit_stride()`.
+    #: E.g. `DimensionKind.HORIZONTAL` for an unstructured mesh, or a single
+    #: dimension like `IDim` on a cartesian grid; `None` disables the assumption.
+    unit_stride_dimension: common.UnitStrideDimension = dataclasses.field(
+        default_factory=lambda: config.UNIT_STRIDE_DIMENSION
     )
 
     @property
