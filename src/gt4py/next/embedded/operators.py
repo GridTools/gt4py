@@ -7,7 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import dataclasses
-from typing import Any, Callable, Generic, Optional, ParamSpec, Sequence, TypeVar
+from typing import Any, Callable, Generic, Optional, ParamSpec, Sequence, TypeVar, cast
 
 from typing_extensions import TypeIs
 
@@ -23,7 +23,7 @@ from gt4py.next.embedded import (
 )
 from gt4py.next.ffront import fbuiltins
 from gt4py.next.otf import arguments
-from gt4py.next.type_system import type_specifications as ts, type_translation
+from gt4py.next.type_system import type_info, type_specifications as ts, type_translation
 
 
 _P = ParamSpec("_P")
@@ -41,7 +41,7 @@ class EmbeddedOperator(Generic[_R, _P]):
 @dataclasses.dataclass(frozen=True)
 class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT], _P]):
     forward: bool
-    init: xtyping.MaybeNestedInTuple[core_defs.ScalarT]
+    init: xtyping.MaybeNestedInTuple[core_defs.ScalarT | common.Field]
     axis: common.Dimension
 
     def __call__(  # type: ignore[override]
@@ -56,7 +56,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         assert self.axis == scan_range.dim
         scan_axis = scan_range.dim
         all_args = [*args, *kwargs.values()]
-        domain_intersection = _intersect_scan_args(*all_args)
+        domain_intersection = _intersect_scan_args(*all_args, self.init)
         non_scan_domain = common.Domain(*[nr for nr in domain_intersection if nr.dim != scan_axis])
 
         out_domain = common.Domain(
@@ -66,16 +66,20 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
             # even if the scan dimension is not in the input, we can scan over it
             out_domain = common.Domain(*out_domain, (scan_range))
 
-        init_type = type_translation.from_value(self.init)
+        init_type = type_info.tree_map_type(
+            lambda t: t.dtype if isinstance(t, ts.FieldType) else t
+        )(type_translation.from_value(self.init))
         assert isinstance(init_type, ts.TupleType | ts.ScalarType | ts.NamedCollectionType)
         res = field_utils.field_from_typespec(
             init_type,
             out_domain,
-            like=field_utils.first_buffer(*(arguments.extract(arg) for arg in all_args)),
+            like=field_utils.first_buffer(
+                *(arguments.extract(arg) for arg in (*all_args, self.init))
+            ),
         )
 
         def scan_loop(hpos: Sequence[common.NamedIndex]) -> None:
-            acc: xtyping.MaybeNestedInTuple[core_defs.ScalarT] = self.init
+            acc = cast(xtyping.MaybeNestedInTuple[core_defs.ScalarT], _tuple_at(hpos, self.init))
             for k in scan_range.unit_range if self.forward else reversed(scan_range.unit_range):
                 pos = (*hpos, common.NamedIndex(scan_axis, k))
                 new_args = [_tuple_at(pos, arg) for arg in args]
@@ -210,7 +214,11 @@ def _tuple_at(
 ) -> array_ops.NDValue | tuple[array_ops.NDValue | tuple, ...]:
     @named_collections.tree_map_named_collection
     def impl(field: common.Field | array_ops.NDValue) -> array_ops.NDValue:
-        res = field[pos].as_scalar() if isinstance(field, common.Field) else field
+        res = (
+            field[tuple(p for p in pos if p.dim in field.domain.dims)].as_scalar()
+            if isinstance(field, common.Field)
+            else field
+        )
         assert array_ops.is_scalar_like(res)
         return res
 
