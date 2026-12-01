@@ -58,7 +58,6 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
         ...     args=tuple(param.type for param in copy_program.past_stage.past_node.params),
         ...     kwargs={},
         ...     offset_provider={},
-        ...     column_axis=None,
         ...     argument_descriptor_contexts={},
         ... )
 
@@ -137,9 +136,7 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     kwargs: dict[str, ts.TypeSpec] = {
         k: ffront_ti.named_collections_to_tuple_types(v) for k, v in inp.args.kwargs.items()
     }
-    compile_time_args = dataclasses.replace(
-        inp.args, args=args, kwargs=kwargs, column_axis=_column_axis(all_closure_vars)
-    )
+    compile_time_args = dataclasses.replace(inp.args, args=args, kwargs=kwargs)
 
     if config.DEBUG or inp.data.debug:
         devtools.debug(itir_program)
@@ -156,33 +153,6 @@ def past_to_gtir_factory(
             wf, input_fingerprinter=ffront_stages.semantic_fingerprinter
         )
     return wf
-
-
-def _column_axis(all_closure_vars: dict[str, Any]) -> Optional[common.Dimension]:
-    # construct mapping from column axis to scan operators defined on
-    #  that dimension. only one column axis is allowed, but we can use
-    #  this mapping to provide good error messages.
-    scanops_per_axis: dict[common.Dimension, list[str]] = {}
-    for name, gt_callable in transform_utils._filter_closure_vars_by_type(
-        all_closure_vars, gtcallable.GTCallable
-    ).items():
-        if isinstance((type_ := gt_callable.__gt_type__()), ts_ffront.ScanOperatorType):
-            scanops_per_axis.setdefault(type_.axis, []).append(name)
-
-    if len(scanops_per_axis.values()) == 0:
-        return None
-
-    if len(scanops_per_axis.values()) != 1:
-        scanops_per_axis_str = "\n".join(
-            f"- {dim.value}: {', '.join(scanops)}" for dim, scanops in scanops_per_axis.items()
-        )
-
-        raise TypeError(
-            "Only 'ScanOperator's defined on the same axis "
-            f"can be used in a 'Program', found:\n{scanops_per_axis_str}\n"
-        )
-
-    return iter(scanops_per_axis.keys()).__next__()
 
 
 def _compute_field_slice(node: past.Subscript) -> list[past.Slice]:

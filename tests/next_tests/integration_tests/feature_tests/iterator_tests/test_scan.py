@@ -22,6 +22,8 @@ from next_tests.unit_tests.conftest import program_processor, run_processor
 def test_scan_in_stencil(program_processor):
     # FIXME[#1582](tehrengruber): Remove test after scan is reworked.
     program_processor, validate = program_processor
+    if program_processor is None:
+        pytest.xfail("Embedded execution only runs a 'scan' that is the stencil of a closure.")
 
     isize = 1
     ksize = 3
@@ -43,7 +45,7 @@ def test_scan_in_stencil(program_processor):
 
     @fundef
     def wrapped(inp):
-        return scan(sum, True, 0.0)(inp, shift(Koff, 1)(inp))
+        return scan(sum, True, 0.0, KDim)(inp, shift(Koff, 1)(inp))
 
     run_processor(
         wrapped[cartesian_domain(named_range(IDim, 0, isize), named_range(KDim, 0, ksize - 1))],
@@ -51,7 +53,6 @@ def test_scan_in_stencil(program_processor):
         inp,
         out=out,
         offset_provider={},
-        column_axis=KDim,
     )
 
     if validate:

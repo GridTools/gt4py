@@ -628,9 +628,13 @@ def get_domain_range(field: ts.FieldType, dim: ts.DimensionType) -> ts.TupleType
 
 @_register_builtin_type_synthesizer
 def scan(
-    scan_pass: TypeSynthesizer, direction: ts.ScalarType, init: ts.ScalarType
+    scan_pass: TypeSynthesizer,
+    direction: ts.ScalarType,
+    init: ts.ScalarType,
+    axis: ts.DimensionType,
 ) -> TypeSynthesizer:
     assert isinstance(direction, ts.ScalarType) and direction.kind == ts.ScalarKind.BOOL
+    assert isinstance(axis, ts.DimensionType)
 
     @type_synthesizer
     def apply_scan(

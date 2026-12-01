@@ -29,9 +29,9 @@ def test_funcall_to_op():
         op="+", lhs=gtfn_ir.SymRef(id="foo"), rhs=gtfn_ir.SymRef(id="bar")
     )
 
-    actual = it2gtfn.GTFN_lowering(
-        grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}, column_axis=None
-    ).visit(testee)
+    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}).visit(
+        testee
+    )
 
     assert expected == actual
 
@@ -40,9 +40,9 @@ def test_unapplied_funcall_to_function_object():
     testee = itir.SymRef(id="plus")
     expected = gtfn_ir.SymRef(id="plus")
 
-    actual = it2gtfn.GTFN_lowering(
-        grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}, column_axis=None
-    ).visit(testee)
+    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}).visit(
+        testee
+    )
 
     assert expected == actual
 
@@ -71,6 +71,6 @@ def test_unstructured_param_dimension_tag(dim, alias):
             )
         ],
     )
-    result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={}, column_axis=None)
+    result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={})
     aliases = {str(tag.name.id): tag.alias for tag in result.offset_definitions}
     assert aliases[dim.value] == alias

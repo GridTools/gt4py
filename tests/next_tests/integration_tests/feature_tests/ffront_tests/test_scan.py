@@ -19,6 +19,7 @@ from next_tests.integration_tests.cases import (
     IDim,
     JDim,
     KDim,
+    KHalfDim,
     cartesian_case,
 )
 from next_tests.integration_tests.cases_utils import (
@@ -120,6 +121,39 @@ def test_scan_unused_parameter(cartesian_case):
         unused,
         out=out,
         ref=np.cumsum(inp.asnumpy(), axis=0),
+    )
+
+
+@pytest.mark.uses_scan
+def test_scans_on_different_axes_in_program(cartesian_case):
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    def scan_k(state: float, inp: float) -> float:
+        return state + inp
+
+    @gtx.scan_operator(axis=KHalfDim, forward=False, init=0.0)
+    def scan_khalf(state: float, inp: float) -> float:
+        return state + inp
+
+    @gtx.program
+    def testee(
+        a: gtx.Field[[IDim, KDim], float],
+        b: gtx.Field[[IDim, KHalfDim], float],
+        out_a: gtx.Field[[IDim, KDim], float],
+        out_b: gtx.Field[[IDim, KHalfDim], float],
+    ):
+        scan_k(a, out=out_a)
+        scan_khalf(b, out=out_b)
+
+    a = cases.allocate(cartesian_case, testee, "a")()
+    b = cases.allocate(cartesian_case, testee, "b")()
+    out_a = cases.allocate(cartesian_case, testee, "out_a").zeros()()
+    out_b = cases.allocate(cartesian_case, testee, "out_b").zeros()()
+
+    cases.run(cartesian_case, testee, a, b, out_a, out_b)
+
+    np.testing.assert_allclose(out_a.asnumpy(), np.cumsum(a.asnumpy(), axis=1))
+    np.testing.assert_allclose(
+        out_b.asnumpy(), np.flip(np.cumsum(np.flip(b.asnumpy(), axis=1), axis=1), axis=1)
     )
 
 

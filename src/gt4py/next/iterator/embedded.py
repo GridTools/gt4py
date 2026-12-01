@@ -263,7 +263,7 @@ def _numpy_structured_value_to_tuples(value: Any) -> Any:
 
 
 class Column(np.lib.mixins.NDArrayOperatorsMixin):
-    """Represents a column when executed in column mode (`column_axis != None`).
+    """Represents a column when executed in column mode, i.e. within a scan.
 
     Implements `__array_ufunc__` and `__array_function__` to isolate
     and simplify dispatching in iterator ir builtins.
@@ -1627,23 +1627,28 @@ def _elem_dtype(elem: Any) -> np.dtype:
     return np.dtype(type(elem))
 
 
-@builtins.scan.register(EMBEDDED)
-def scan(scan_pass, is_forward: bool, init):
-    def impl(*iters: ItIterator):
-        column_range = embedded_context.get_closure_column_range().unit_range
-        if column_range is None:
-            raise RuntimeError("Column range is not defined, cannot scan.")
+@dataclasses.dataclass(frozen=True)
+class _Scan:
+    scan_pass: Callable
+    is_forward: bool
+    init: Any
+    axis: common.Dimension
 
-        sorted_column_range = column_range if is_forward else reversed(column_range)
-        state = init
-        col = Column(column_range.start, np.zeros(len(column_range), dtype=_elem_dtype(init)))
+    def __call__(self, *iters: ItIterator) -> Column:
+        column_range = embedded_context.get_closure_column_range().unit_range
+        sorted_column_range = column_range if self.is_forward else reversed(column_range)
+        state = self.init
+        col = Column(column_range.start, np.zeros(len(column_range), dtype=_elem_dtype(self.init)))
         for i in sorted_column_range:
-            state = scan_pass(state, *map(shifted_scan_arg(i), iters))
+            state = self.scan_pass(state, *map(shifted_scan_arg(i), iters))
             col[i] = state
 
         return col
 
-    return impl
+
+@builtins.scan.register(EMBEDDED)
+def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.Dimension) -> _Scan:
+    return _Scan(scan_pass, is_forward, init, axis)
 
 
 def _dimension_to_tag(
@@ -1720,17 +1725,14 @@ def _compute_at_position(
     return sten(*ins_iters)
 
 
-def _extract_column_range(domain) -> common.NamedRange | eve.NothingType:
-    if (col_range_placeholder := embedded_context.get_closure_column_range(None)) is not None:
-        assert (
-            col_range_placeholder.unit_range.is_empty()
-        )  # check it's just the placeholder with empty range
-        column_axis = col_range_placeholder.dim
-        if column_axis is not None and column_axis.value in domain:
-            return common.NamedRange(
-                column_axis,
-                common.UnitRange(domain[column_axis.value].start, domain[column_axis.value].stop),
-            )
+def _extract_column_range(
+    domain: dict[Tag, range], sten: Callable
+) -> common.NamedRange | eve.NothingType:
+    if isinstance(sten, _Scan) and (column_axis := sten.axis).value in domain:
+        return common.NamedRange(
+            column_axis,
+            common.UnitRange(domain[column_axis.value].start, domain[column_axis.value].stop),
+        )
     return eve.NOTHING
 
 
@@ -1740,7 +1742,7 @@ def _get_output_type(
     args: tuple[Any, ...],
 ) -> ts.TypeSpec:
     domain = _dimension_to_tag(domain_)
-    col_range = _extract_column_range(domain)
+    col_range = _extract_column_range(domain, fun)
 
     col_dim: Optional[common.Dimension] = None
     if isinstance(col_range, common.NamedRange):
@@ -1818,7 +1820,7 @@ def closure(
     if not (isinstance(out, common.Field) or is_tuple_of_field(out)):
         raise TypeError("'Out' needs to be a located field.")
 
-    column_range: common.NamedRange | eve.NothingType = _extract_column_range(domain)
+    column_range: common.NamedRange | eve.NothingType = _extract_column_range(domain, sten)
 
     column_dim = None
     if isinstance(column_range, common.NamedRange):
@@ -1848,14 +1850,7 @@ def fendef_embedded(fun: Callable[..., None], *args: Any, **kwargs: Any):
     if "offset_provider" not in kwargs:
         raise RuntimeError("'offset_provider' not provided.")
 
-    context_vars = {"offset_provider": kwargs["offset_provider"]}
-    if "column_axis" in kwargs:
-        context_vars["closure_column_range"] = common.NamedRange(
-            kwargs["column_axis"],
-            common.UnitRange(0, 0),  # empty: indicates column operation, will update later
-        )
-
-    with embedded_context.update(**context_vars):
+    with embedded_context.update(offset_provider=kwargs["offset_provider"]):
         fun(*args)
 
 
