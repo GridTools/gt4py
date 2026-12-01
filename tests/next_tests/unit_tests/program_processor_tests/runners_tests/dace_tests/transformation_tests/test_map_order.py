@@ -154,6 +154,30 @@ def test_map_order_unit_strides_kind_2():
     assert original_map_order == new_map_order
 
 
+@pytest.mark.parametrize(
+    "dim", [IDim, KDim, gtx_common.Dimension("X_Y"), gtx_common.Dimension("i_")]
+)
+def test_get_dimension_from_map_variable(dim):
+    map_variable = gtx_dace_lowering.get_map_variable(dim)
+    assert gtx_dace_lowering.get_dimension_from_map_variable(map_variable, dim.kind) == dim
+
+
+def test_map_order_unit_strides_kind_blocked_dimension():
+    """The prefix added by `LoopBlocking` does not change the order."""
+    sdfg = _make_test_sdfg(
+        ["__gtx_coarse_" + gtx_dace_lowering.get_map_variable(IDim)]
+        + [gtx_dace_lowering.get_map_variable(dim) for dim in (JDim, KDim)]
+    )
+    map_entry: dace.nodes.MapEntry = util.count_nodes(sdfg, dace.nodes.MapEntry, True)[0]
+    i_param, j_param, k_param = map_entry.map.params
+
+    gtx_transformations.gt_set_iteration_order(
+        sdfg=sdfg, unit_strides_kind=gtx_common.DimensionKind.HORIZONTAL
+    )
+
+    assert map_entry.map.params == [k_param, j_param, i_param]
+
+
 def test_map_order_unit_strides_dim_1():
     sdfg = _make_test_sdfg(["EDim", "KDim", "VDim"])
     _perform_reorder_test(sdfg, ["EDim", "VDim"], ["KDim", "VDim", "EDim"])
