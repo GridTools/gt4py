@@ -449,15 +449,10 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         param_names = list(node.type.definition.pos_or_kw_args)
         args: list[itir.Expr] = [im.ref(param) for param in param_names[1:]]
 
-        init = node.kwargs.get("init")
-        if init is None or foast_utils.is_literal(init):
-            lowered_init = (
-                self.visit(init, **kwargs)
-                if init is not None
-                else im.literal_from_value(fbuiltins.SCAN_DEFAULTS["init"])
-            )
+        init = node.kwargs["init"]
+        if foast_utils.is_literal(init):
             return im.lambda_(*param_names[1:])(
-                _lower_scan(scan_pass, param_names, forward, lowered_init, args)
+                _lower_scan(scan_pass, param_names, forward, self.visit(init, **kwargs), args)
             )
 
         init_sym = next(self.uid_generator["__scan_init"])

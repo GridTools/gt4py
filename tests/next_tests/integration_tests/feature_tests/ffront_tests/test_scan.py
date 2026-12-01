@@ -440,7 +440,7 @@ def test_scan_call_tuple_arg(cartesian_case):
 
     @gtx.field_operator
     def testee(a: cases.IKFloatField, b: cases.IKFloatField) -> cases.IKFloatField:
-        return scan(add_pair, axis=KDim)((a, b))
+        return scan(add_pair, axis=KDim, init=0.0)((a, b))
 
     a = cases.allocate(cartesian_case, testee, "a")()
     b = cases.allocate(cartesian_case, testee, "b")()

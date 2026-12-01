@@ -832,7 +832,7 @@ def test_scan_operator_field_param():
 
 def test_scan_call_not_called():
     def scan_not_called(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        op = scan(_scan_pass, axis=KDim)
+        op = scan(_scan_pass, axis=KDim, init=0.0)
         return a
 
     with pytest.raises(
@@ -843,15 +843,23 @@ def test_scan_call_not_called():
 
 def test_scan_call_missing_axis():
     def missing_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass)(a)
+        return scan(_scan_pass, init=0.0)(a)
 
-    with pytest.raises(errors.DSLError, match=r"Missing argument 'axis' to 'scan'"):
+    with pytest.raises(errors.DSLError, match=r"Missing argument\(s\) 'axis' to 'scan'"):
         _ = FieldOperatorParser.apply_to_function(missing_axis)
+
+
+def test_scan_call_missing_init():
+    def missing_init(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim)(a)
+
+    with pytest.raises(errors.DSLError, match=r"Missing argument\(s\) 'init' to 'scan'"):
+        _ = FieldOperatorParser.apply_to_function(missing_init)
 
 
 def test_scan_call_non_vertical_axis():
     def non_vertical_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=TDim)(a)
+        return scan(_scan_pass, axis=TDim, init=0.0)(a)
 
     with pytest.raises(
         errors.DSLError, match=r"'axis' to scan operator '_scan_pass' must be a vertical dimension"
@@ -863,7 +871,7 @@ def test_scan_call_non_constant_forward():
     def non_constant_forward(
         a: Field[[TDim, KDim], float64], forward: bool
     ) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, forward=forward)(a)
+        return scan(_scan_pass, axis=KDim, init=0.0, forward=forward)(a)
 
     with pytest.raises(
         errors.DSLError,
@@ -917,7 +925,7 @@ def test_scan_call_wrong_init_type():
 
 def test_scan_call_pass_not_a_field_operator():
     def pass_is_builtin(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(where, axis=KDim)(a)
+        return scan(where, axis=KDim, init=0.0)(a)
 
     with pytest.raises(errors.DSLError, match=r"The scan pass must be a field operator"):
         _ = FieldOperatorParser.apply_to_function(pass_is_builtin)

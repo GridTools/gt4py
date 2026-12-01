@@ -174,9 +174,9 @@ def _check_scan_args(
     *,
     axis: foast.Expr,
     forward: Optional[foast.Expr],
-    init: Optional[foast.Expr],
+    init: foast.Expr,
 ) -> Dimension:
-    """Check the arguments of a scan operator and return its axis. An absent `forward` or `init` is checked by its default."""
+    """Check the arguments of a scan operator and return its axis. An absent `forward` is checked by its default."""
     if not isinstance(axis.type, ts.DimensionType):
         raise errors.DSLError(
             axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
@@ -198,8 +198,6 @@ def _check_scan_args(
     )
     init_type = type_info.tree_map_type(lambda t: t.dtype if isinstance(t, ts.FieldType) else t)(
         init.type
-        if init is not None
-        else type_translation.from_value(fbuiltins.SCAN_DEFAULTS["init"])
     )
     if not (isinstance(forward_type, ts.ScalarType) and forward_type.kind == ts.ScalarKind.BOOL):
         raise errors.DSLError(
@@ -386,8 +384,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 node.location,
                 f"Unexpected keyword argument(s) {', '.join(sorted(unexpected))} to 'scan'.",
             )
-        if "axis" not in node.kwargs:
-            raise errors.DSLError(node.location, "Missing argument 'axis' to 'scan'.")
+        if missing := [name for name in ("axis", "init") if name not in node.kwargs]:
+            raise errors.DSLError(
+                node.location,
+                f"Missing argument(s) {', '.join(repr(name) for name in missing)} to 'scan'.",
+            )
         new_pass = self.visit(node.args[0], **kwargs)
         if not isinstance(new_pass.type, ts_ffront.FieldOperatorType):
             raise errors.DSLError(
@@ -403,10 +404,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             pass_type,
             axis=new_kwargs["axis"],
             forward=new_kwargs.get("forward"),
-            init=new_kwargs.get("init"),
+            init=new_kwargs["init"],
         )
-        if "init" in new_kwargs:
-            _check_scan_column_init(new_kwargs["init"], axis, scan_arg_types)
+        _check_scan_column_init(new_kwargs["init"], axis, scan_arg_types)
 
         return foast.Call(
             func=new_func,

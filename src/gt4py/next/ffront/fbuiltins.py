@@ -326,7 +326,7 @@ def scan(
     *,
     axis: common.Dimension,
     forward: bool = True,
-    init: core_defs.Scalar | common.Field | Tuple = 0.0,
+    init: core_defs.Scalar | common.Field | Tuple,
 ) -> Callable[..., common.Field | Tuple]:
     """
     Create a scan operator from a scan pass, to be called inside a field operator.
