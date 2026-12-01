@@ -31,7 +31,11 @@ from gt4py.next import (
     errors,
     utils,
 )
-from gt4py.next.embedded import context as embedded_context, operators as embedded_operators
+from gt4py.next.embedded import (
+    array_ops,
+    context as embedded_context,
+    operators as embedded_operators,
+)
 from gt4py.next.ffront import (
     fbuiltins,
     field_operator_ast as foast,
@@ -656,10 +660,16 @@ class FieldOperator(_CompilableGTEntryPointMixin[ffront_stages.DSLFieldOperatorD
 
     def __call__(self, *args: Any, enable_jit: bool | None = None, **kwargs: Any) -> Any:
         if __debug__ and not embedded_context.within_valid_context() and self.definition_stage:
-            # called as a program: the Python edge, see `_check_dimension_identity`
+            # called as a program: the Python edge, see `_check_dimension_identity`. A 0-d array
+            # is a scalar to embedded execution (e.g. traced by `jax.jit`), has no type spec of
+            # its own and no dimension, so it is skipped.
             *_, captured = self._capture_argument_dimensions(
-                args,
-                {k: v for k, v in kwargs.items() if k not in ("offset_provider", "domain")},
+                [arg for arg in args if not array_ops.is_0d_array(arg)],
+                {
+                    k: v
+                    for k, v in kwargs.items()
+                    if k not in ("offset_provider", "domain") and not array_ops.is_0d_array(v)
+                },
                 kwargs.get("offset_provider"),
             )
             self._check_dimension_identity(self.definition_stage.definition.__name__, captured)

@@ -192,3 +192,20 @@ def test_current_classes_are_accepted_embedded():
     assert np.allclose(out.asnumpy(), 2.0)
     sum_pair.with_backend(None)(Pair(a, a), out=out, offset_provider={})
     assert np.allclose(out.asnumpy(), 2.0)
+
+
+@gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+def scaled_cumsum(state: float, x: float, a: float) -> float:
+    return state + a * x
+
+
+def test_zero_dimensional_array_scalar_is_skipped_embedded():
+    # a 0-d array is a scalar to embedded execution (e.g. traced by `jax.jit`) and has no
+    # type spec, so the check skips it, while the field argument is still checked
+    out = gtx.as_field([KDim], np.zeros(4))
+    scaled_cumsum.with_backend(None)(
+        gtx.as_field([KDim], np.arange(1.0, 5.0)), np.asarray(2.0), out=out, offset_provider={}
+    )
+    assert np.allclose(out.asnumpy(), [2.0, 6.0, 12.0, 20.0])
+    with pytest.raises(errors.DSLError, match=_DIFFERENT):
+        scaled_cumsum.with_backend(None)(old_k, np.asarray(2.0), out=out, offset_provider={})
