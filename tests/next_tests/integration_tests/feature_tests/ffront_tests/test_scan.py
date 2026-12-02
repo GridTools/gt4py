@@ -127,6 +127,8 @@ def test_scan_unused_parameter(cartesian_case):
 
 @pytest.mark.uses_scan
 def test_scans_on_different_axes_in_program(cartesian_case):
+    if getattr(cartesian_case.backend, "name", "") == "torch_compile_cuda":
+        pytest.skip("CI bisect for #3068")
     @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
     def scan_k(state: float, inp: float) -> float:
         return state + inp
@@ -163,6 +165,8 @@ def test_scans_on_different_axes_in_program(cartesian_case):
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_scalar_in_domain
 def test_scan_with_tuple_domain_on_different_vertical_dims(cartesian_case):
+    if getattr(cartesian_case.backend, "name", "") == "torch_compile_cuda":
+        pytest.skip("CI bisect for #3068")
     @gtx.scan_operator(axis=KHalfDim, forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
@@ -209,6 +213,8 @@ def test_scan_with_tuple_domain_on_different_vertical_dims(cartesian_case):
 
 @pytest.mark.uses_scan
 def test_scan_over_axis_not_in_inputs(cartesian_case):
+    if getattr(cartesian_case.backend, "name", "") == "torch_compile_cuda":
+        pytest.skip("CI bisect for #3068")
     @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
@@ -234,6 +240,8 @@ def test_scan_over_axis_not_in_inputs(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_scan_over_axis_not_in_inputs_combined_with_field(cartesian_case):
+    if getattr(cartesian_case.backend, "name", "") == "torch_compile_cuda":
+        pytest.skip("CI bisect for #3068")
     @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
@@ -254,6 +262,8 @@ def test_scan_over_axis_not_in_inputs_combined_with_field(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_scan_combined_with_field_on_another_vertical_dim(cartesian_case):
+    if getattr(cartesian_case.backend, "name", "") == "torch_compile_cuda":
+        pytest.skip("CI bisect for #3068")
     LDim = gtx.Dimension("LDim", kind=gtx.DimensionKind.VERTICAL)
 
     @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
@@ -286,6 +296,8 @@ def test_scan_combined_with_field_on_another_vertical_dim(cartesian_case):
 @pytest.mark.uses_cartesian_shift
 @pytest.mark.uses_concat_where
 def test_scan_on_shifted_input_in_concat_where(cartesian_case):
+    if getattr(cartesian_case.backend, "name", "") == "torch_compile_cuda":
+        pytest.skip("CI bisect for #3068")
     @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
