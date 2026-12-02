@@ -69,8 +69,7 @@ classes, is also a valid IR spelling.
 The alternative — `(name, kind)` value equality plus an interning registry, so
 that independently declared same-named dimensions stay interchangeable — was
 considered and rejected. It decouples the Python type's identity from the IR's,
-and needs a registry, a `copyreg` hook and a custom fingerprint deconstructor to
-paper over that gap. It also cannot give a dimension nested inside another
+and needs a name-keyed registry and a blanket `copyreg` hook to paper over that gap. It also cannot give a dimension nested inside another
 declaration a unique name without further convention, which the connectivity
 work requires.
 
@@ -141,7 +140,8 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
    re-imported by spawn workers as `__mp_main__`. A dimension created there takes
    `__main__` as its module, so its tag and fingerprint are the parent's and scripts keep
    parallel compilation, provided they have the `if __name__ == "__main__":` guard the
-   worker pool already requires. `(tag, kind)` value identity with a registry
+   worker pool already requires: while a worker imports the script, its dimensions can be
+   neither pickled nor resolved. `(tag, kind)` value identity with a registry
    avoided this by pickling dimensions by value; that is the one case where it
    was strictly more convenient.
 
@@ -151,7 +151,7 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
    qualified name (a ref, by its fields), so moving a declaration between modules
-   invalidates compiled artifacts. Its `kind` is fingerprinted too: it decides a field's
+   invalidates compiled artifacts. Its `kind` is fingerprinted too (by a small dimension-specific deconstructor): it decides a field's
    layout order and the scan axis, so a dimension redefined under the same name with
    another `kind` (a re-run notebook cell) does not reuse artifacts. A staggered
    dimension is fingerprinted through its base, and its base is fixed by interning. This
@@ -198,14 +198,14 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
 
 ### Cartesian axes are a level of the hierarchy
 
-A **Cartesian axis** is an oriented integer line: a 0-cell at each integer and a 1-cell
-between neighbours. Integer translation (`D + n`) has two orbits, its *cell classes*: a
-`CartesianAxisIndex` names either one, `Staggered[...]` the other. A half-integer shift
-moves between them, and `flip_staggered` is the involution that swaps them. A `Domain`
-selects finite ranges of the unbounded line, so a bounded grid is a path graph; cycles
-(periodic grids) are not modelled. "Cartesian" means a factor of a Cartesian product
-(`I × J`, `Cell × K`), not a metric. Mesh locations have no such translation: their
-neighbours come from connectivity tables. Two levels below the root encode this:
+A **Cartesian axis** is an oriented integer line, i.e. a two-way infinite path graph: a
+0-cell at each integer and a 1-cell between consecutive ones. Integer shifts (`D + n`)
+preserve these two *cell classes* and half-integer shifts swap them (ADR 0026); a
+`CartesianAxisIndex` names one class and `Staggered[...]` the other. A `Domain` selects a
+range of it; periodic grids are not modelled. "Cartesian" refers to the product structure
+(an axis is a line factor of `I × J` or `Cell × K`), not to a metric. Mesh locations have
+no such translation: their neighbours come from connectivity tables. Loosely, a declared
+dimension is itself called "a Cartesian axis". Two levels below the root encode this:
 
 ```
 DimensionIndex                            # the root; every `type[DimensionIndex]` keeps its meaning
@@ -230,7 +230,8 @@ The last row needs `DimensionMeta.__add__` / `__sub__` declared with the self-ty
 site and both reject it at the definition site, with different diagnostics (mypy
 `[misc]`, pyright `reportGeneralTypeIssues`), so it costs two separately spelled
 suppressions. The runtime check covers unannotated code, but not hand-written iterator
-IR or a directly built `CartesianConnectivity`. Comparisons are deliberately *not*
+IR, a directly built `CartesianConnectivity` or a `CartesianAxisIndex` declared with
+`kind=LOCAL`. Comparisons are deliberately *not*
 restricted: `D == n` and `D < n` build a `Domain` on every dimension, as `concat_where`
 over a mesh location requires.
 
@@ -293,8 +294,9 @@ between same-named dimensions from different modules so the order stays total.
 uses, but it does not compare dimensions: for a dimension operand it returns
 `NotImplemented`, the reflected call does the same, and Python falls back to identity.
 So `I == J` is always a `bool`, and it is `True` only for the same class — "equality is
-`is`" holds for every dimension operand. The one non-`bool` result is `dim == <integer>`, which builds a (truthy) `Domain`; `dim != <integer>` raises. A dict lookup
-reaches that path only if an integer key and a dimension-class key in one dict have the
+`is`" holds for every dimension operand. The one non-`bool` result is
+`dim == <integer>`, which builds a (truthy) `Domain`; `dim != <integer>` raises. A dict
+lookup reaches that path only if an integer key and a dimension-class key in one dict have the
 same hash, and then silently matches the wrong entry; class-keyed mappings in the tree
 (domains, offset providers) mix classes with strings at most, and `str` against a class
 compares `False`. That residual hazard is accepted.
@@ -323,10 +325,10 @@ dimension class is unhashable and `ts.DimensionType` fails at *import*.
   form, so messages change only where the class name differs from the old name string,
   as for staggered dimensions (`Staggered[K][vertical]`). A ref's `str()` is the same
   display form; its `repr()` is distinct (`DimensionRef(pkg:I, horizontal, cartesian_axis)`).
-- Configuration keyed by dimension name (`symbolic_domain_sizes`, offset-provider
-  entries for a local dimension) takes the dimension class or its tag, and no longer a
-  bare name. A class key in an offset provider stands for the tag, so it only matches a
-  `FieldOffset` named by that tag (`FieldOffset(V2EDim.tag, ...)`).
+- `symbolic_domain_sizes` takes the dimension class or its tag, no longer a bare name. An
+  offset provider is still keyed by offset name; a class key stands for the local
+  dimension's tag, so it matches only a `FieldOffset` named by that tag
+  (`FieldOffset(V2EDim.tag, ...)`), which is also the name reductions look up.
 - Known limitation: a compile task ships a compile-time view of the offset provider, and
   so the classes of its connectivities; see *Interactive `__main__`* above.
 
