@@ -55,16 +55,13 @@ def find_constant_symbols(
         # Search the stride symbols corresponding to the horizontal dimension
         for name, field_type in field_params:
             h_dims = [dim for dim in field_type.dims if dim.kind == common.DimensionKind.HORIZONTAL]
-            if len(h_dims) == 0:
-                continue
-            elif len(h_dims) == 1:
-                dim = h_dims[0]
-            else:
+            if len(h_dims) == 1:
+                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, h_dims[0])
+                constant_symbols[sdfg_stride_symbol.name] = 1
+            elif len(h_dims) > 1:
                 raise NotImplementedError(
                     f"Unsupported field with multiple horizontal dimensions '{name}'."
                 )
-            sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, dim)
-            constant_symbols[sdfg_stride_symbol.name] = 1
         # Same for connectivity tables, for which the first dimension is always horizontal
         for offset, conn_type in offset_provider_type.items():
             if (
