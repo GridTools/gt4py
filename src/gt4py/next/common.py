@@ -82,7 +82,7 @@ _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, Dimensio
 @enum.unique
 class DimensionCategory(StrEnum):
     """
-    What a dimension is, beyond its `kind`: a property of each declaration (ADR 0029).
+    What a dimension is, beyond its `kind`: a property of each declaration (ADR 0030).
 
     `IDim` and `Cell` are both `HORIZONTAL`, and only the first is a Cartesian axis, so this
     cannot be derived from `kind`. Below the frontend it replaces `issubclass` checks against
@@ -549,7 +549,7 @@ class DimensionMeta(type):
     ) -> bool | Domain:
         # NOTE: dimension-vs-dimension comparison is deliberately *not* handled here. A
         # dimension's identity is its type, so `type.__eq__` (identity) is the correct
-        # answer; overriding it with `(tag, kind)` equality is what ADR 0029 rejects.
+        # answer; overriding it with `(tag, kind)` equality is what ADR 0030 rejects.
         if isinstance(value, DimensionMeta):
             return NotImplemented  # both sides decline, so Python falls back to identity
         if isinstance(value, core_defs.INTEGRAL_TYPES):
@@ -640,7 +640,7 @@ class DimensionIndex(metaclass=DimensionMeta):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, DimensionIndex):
-            # NOTE: `is`, not `==`: a dimension's identity is its type (ADR 0029).
+            # NOTE: `is`, not `==`: a dimension's identity is its type (ADR 0030).
             return type(self) is type(other) and self.value == other.value
         return NotImplemented
 
@@ -674,7 +674,7 @@ class AnyCartesianAxisIndex(DimensionIndex):
     Either cell class of a Cartesian axis: a declared `CartesianAxisIndex` or its `Staggered[...]`.
 
     One axis of a Cartesian grid has exactly two cell classes, and a declared axis and its
-    staggered partner name them (ADR 0029). Only Cartesian shifts need this level -- `D + n`,
+    staggered partner name them (ADR 0030). Only Cartesian shifts need this level -- `D + n`,
     `D - n` and `as_offset` -- while comparisons (`D == n`, `D < n`, which build a `Domain`) stay
     available on every dimension, mesh locations included.
 
@@ -1393,7 +1393,7 @@ class GTFieldInterface(core_defs.GTDimsInterface, core_defs.GTOriginInterface, P
     def __gt_dims__(self) -> tuple[str, ...]:
         # NOTE: the unqualified name, not the `tag`. This is the interop protocol with
         # `gt4py.cartesian`, which identifies axes by their bare names (`"I"`, `"J"`, `"K"`); a
-        # qualified tag would not match and the axes would be transposed wrongly (ADR 0029).
+        # qualified tag would not match and the axes would be transposed wrongly (ADR 0030).
         return tuple(d.__qualname__ for d in self.__gt_domain__.dims)
 
 
@@ -2048,7 +2048,7 @@ def _promote_dims(dims_list: tuple[tuple[_AnyDimT, ...], ...]) -> tuple[_AnyDimT
 _DEFAULT_SKIP_VALUE: Final[int] = -1
 #: Interned staggered dimensions, keyed by their *base dimension class*.
 #:
-#: NOTE: this is not the name-keyed dimension registry ADR 0029 rejects. It is memoization of
+#: NOTE: this is not the name-keyed dimension registry ADR 0030 rejects. It is memoization of
 #: a type constructor -- keyed by identity, populated only by `StaggeredMeta.__getitem__`, and
 #: never consulted to turn a user-authored name into a class. `typing`'s own subscription cache
 #: plays the same role for generic aliases.
@@ -2061,7 +2061,7 @@ class StaggeredMeta(DimensionMeta):
 
     A PEP 695 generic cannot be used here: `Staggered[K]` would be a `typing._GenericAlias`,
     not a class, so it would fail `issubclass` and eve's `type[DimensionIndex]` validation,
-    and its `tag` could not name the base dimension. See ADR 0029.
+    and its `tag` could not name the base dimension. See ADR 0030.
     """
 
     #: Set by `__getitem__` on each parametrization. Its presence is what distinguishes a

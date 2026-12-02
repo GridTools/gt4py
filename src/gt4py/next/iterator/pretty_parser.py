@@ -45,7 +45,7 @@ GRAMMAR = r"""
     TYPE_LITERAL: CNAME
     INT_LITERAL: SIGNED_INT
     FLOAT_LITERAL: SIGNED_FLOAT
-    // A dimension tag is `module:qualname` (ADR 0029), and -- for a parametrized dimension
+    // A dimension tag is `module:qualname` (ADR 0030), and -- for a parametrized dimension
     // such as `Staggered[pkg:K]` -- with one bracketed tag. A short dimension name (declared
     // in the header) and an offset tag are the same without the module part.
     // Its parts are Python identifiers, Unicode included (`[^\W\d]\w*`: a letter or `_`, then

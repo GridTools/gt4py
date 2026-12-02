@@ -225,7 +225,7 @@ _COMMON_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
     # A parametrized dimension such as `Staggered[K]` has no importable qualified name (its
     # `__qualname__` contains brackets), so the by-reference `type` deconstruction rejects it.
     # It is fully determined by its base dimension, which *is* importable -- the same reduction
-    # its `copyreg` registration uses. The bare `Staggered` base is an ordinary class. See ADR 0029.
+    # its `copyreg` registration uses. The bare `Staggered` base is an ordinary class. See ADR 0030.
     common.StaggeredMeta: lambda obj: (
         Deconstruction.from_pieces(obj.base, state=b"staggered_dimension")
         if "base" in obj.__dict__
@@ -339,7 +339,7 @@ def _dimension_deconstruction(obj: common.DimensionMeta, *, strict: bool = True)
     # NOTE: by reference, like any class, plus the declaration-time `kind`. It decides a field's
     # layout order (`order_dimensions`) and the scan axis, so a dimension redefined under the same
     # name with another `kind` (a re-run notebook cell) must not reuse compiled artifacts. A
-    # staggered dimension goes through its base (see above), so it inherits this. See ADR 0029.
+    # staggered dimension goes through its base (see above), so it inherits this. See ADR 0030.
     reference = Deconstruction.from_reference(obj, strict=strict).state
     return Deconstruction.from_pieces(obj.kind, state=b"dimension\0" + reference)
 

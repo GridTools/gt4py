@@ -9,7 +9,7 @@
 """
 Dimension tags: their spelling in generated code and their resolution back to classes.
 
-A dimension's tag is its qualified Python name, `module:qualname` (see ADR 0029). This module
+A dimension's tag is its qualified Python name, `module:qualname` (see ADR 0030). This module
 holds the two translations of a tag that live outside the dimension model itself:
 
 - `codegen_name` / `from_codegen_name`: the injective mapping between a tag (or an offset
