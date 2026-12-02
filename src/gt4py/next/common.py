@@ -689,7 +689,6 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
     """
     A declared dimension on a Cartesian axis: integer index arithmetic and one staggered partner.
 
-    "Cartesian" refers to the product structure (`I` by `J`, `Cell` by `K`), not to a metric.
     Mesh locations (vertices, edges, cells) and index spaces without geometry subclass
     `DimensionIndex` directly. Only a `CartesianAxisIndex` can be staggered, so
     `Staggered[Staggered[K]]`, `Staggered[C]` for a mesh location `C` and staggering a local
