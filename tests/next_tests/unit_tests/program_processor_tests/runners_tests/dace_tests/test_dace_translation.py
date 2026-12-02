@@ -74,7 +74,7 @@ def _translate_gtir_to_sdfg(
             async_sdfg_call=async_sdfg_call,
             unstructured_horizontal_has_unit_stride=False,
             use_metrics=use_metrics,
-        ).generate_sdfg(ir, offset_provider=offset_provider, column_axis=None)
+        ).generate_sdfg(ir, offset_provider=offset_provider)
 
 
 @pytest.mark.parametrize("has_unit_stride", [False, True])
@@ -449,7 +449,6 @@ def _make_simple_field_operator_compilable_program() -> otf_workflow.ConcreteArt
             args=tuple(param.type for param in ir.params),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )

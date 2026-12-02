@@ -171,15 +171,11 @@ def _filter_domain_dimensions(
     return domain_utils.SymbolicDomain(grid_type=domain.grid_type, ranges=retained)
 
 
-def _extract_vertical_dims(
-    domain: domain_utils.SymbolicDomain,
+def _extract_scan_axis(
+    domain: domain_utils.SymbolicDomain, axis: common.Dimension
 ) -> dict[common.Dimension, domain_utils.SymbolicRange]:
     assert isinstance(domain, domain_utils.SymbolicDomain)
-    return {
-        dim: range_
-        for dim, range_ in domain.ranges.items()
-        if dim.kind == common.DimensionKind.VERTICAL
-    }
+    return {axis: domain.ranges[axis]} if axis in domain.ranges else {}
 
 
 def _infer_as_fieldop(
@@ -499,10 +495,13 @@ def infer_expr(
         bidirectional=False if not isinstance(expr.type, ts.DeferredType) else True,
     )
 
-    if cpm.is_applied_scan(expr):
+    if cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan"):
+        axis_literal = expr.fun.args[0].args[3]
+        assert isinstance(axis_literal, itir.AxisLiteral)
+        axis = ir_misc.dim_from_axis_literal(axis_literal)
         additional_dims = gtx_utils.tree_map(
             lambda d: (
-                _extract_vertical_dims(d) if isinstance(d, domain_utils.SymbolicDomain) else {}
+                _extract_scan_axis(d, axis) if isinstance(d, domain_utils.SymbolicDomain) else {}
             )
         )(domain)
     else:
@@ -527,7 +526,7 @@ def infer_expr(
         and len(expr.fun.args) == 2
         and cpm.is_call_to(expr.fun.args[1], ("cartesian_domain", "unstructured_domain"))
     ):
-        scan_range = _extract_vertical_dims(SymbolicDomain.from_expr(expr.fun.args[1]))
+        scan_range = _extract_scan_axis(SymbolicDomain.from_expr(expr.fun.args[1]), axis)
         domain = gtx_utils.tree_map(
             lambda d: (
                 SymbolicDomain(d.grid_type, {**d.ranges, **scan_range})

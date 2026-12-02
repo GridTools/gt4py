@@ -70,6 +70,7 @@ def _lower_scan(
     param_names: list[str],
     forward: itir.Expr,
     init: itir.Expr,
+    axis: common.Dimension,
     args: list[itir.Expr],
     domain: Optional[itir.Expr] = None,
 ) -> itir.Expr:
@@ -78,7 +79,7 @@ def _lower_scan(
     definition = im.lambda_(carry, *arg_params)(
         im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
     )
-    return im.as_fieldop(im.scan(definition, forward, init), domain)(*args)
+    return im.as_fieldop(im.scan(definition, forward, init, axis), domain)(*args)
 
 
 def _lower_scan_with_runtime_init(
@@ -86,6 +87,7 @@ def _lower_scan_with_runtime_init(
     param_names: list[str],
     forward: itir.Expr,
     init: itir.Expr,
+    axis: common.Dimension,
     args: list[itir.Expr],
     carry_type: ts.TypeSpec,
     uids: utils.IDGeneratorPool,
@@ -110,7 +112,9 @@ def _lower_scan_with_runtime_init(
         result_collection_constructor=lambda _, elems: im.make_tuple(*elems),
     )(carry_type)
     seed = im.make_tuple(im.literal_from_value(False), placeholder)
-    return im.tuple_get(1, im.as_fieldop(im.scan(definition, forward, seed), domain)(*args, init))
+    return im.tuple_get(
+        1, im.as_fieldop(im.scan(definition, forward, seed, axis), domain)(*args, init)
+    )
 
 
 @dataclasses.dataclass
@@ -170,8 +174,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     def visit_ScanOperator(
         self, node: foast.ScanOperator, **kwargs: Any
     ) -> itir.FunctionDefinition:
-        # note: we don't need the axis here as this is handled by the program
-        #  decorator
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
 
         # We are lowering node.forward and node.init to iterators, but here we expect values -> `deref`.
@@ -189,6 +191,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             [param.id for param in params],
             forward,
             init,
+            node.type.axis,
             [im.ref(param.id) for param in params[1:]],
         )
 
@@ -485,7 +488,13 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         init = node.kwargs["init"]
         if foast_utils.is_literal(init):
             body = _lower_scan(
-                scan_pass, param_names, forward, self.visit(init, **kwargs), args, domain
+                scan_pass,
+                param_names,
+                forward,
+                self.visit(init, **kwargs),
+                node.type.axis,
+                args,
+                domain,
             )
         else:
             init_sym = next(self.uid_generator["__scan_init"])
@@ -495,6 +504,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 param_names,
                 forward,
                 im.ref(init_sym),
+                node.type.axis,
                 args,
                 node.type.definition.returns,
                 self.uid_generator,

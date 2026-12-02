@@ -121,12 +121,6 @@ def test_hash_and_diskcache(program_example, tmp_path):
         compilable_program
     ) != fingerprinting.strict_fingerprinter(altered_program_offset_provider)
 
-    altered_program_column_axis = copy.deepcopy(compilable_program)
-    object.__setattr__(altered_program_column_axis.args, "column_axis", KDim)
-    assert fingerprinting.strict_fingerprinter(
-        compilable_program
-    ) != fingerprinting.strict_fingerprinter(altered_program_column_axis)
-
 
 def test_gtfn_file_cache(program_example):
     fencil, parameters = program_example
