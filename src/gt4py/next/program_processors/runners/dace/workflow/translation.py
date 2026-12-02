@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import collections
 import dataclasses
 from typing import Any, Final, Literal, Optional
 
@@ -29,6 +30,21 @@ from gt4py.next.program_processors.runners.dace.workflow import common as gtx_wf
 from gt4py.next.type_system import type_specifications as ts
 
 
+def _field_params(ir: itir.Program) -> list[tuple[str, ts.FieldType]]:
+    """Collect all fields in the program arguments, including the elements of tuples."""
+    field_params: list[tuple[str, ts.FieldType]] = []
+    for p in ir.params:
+        psymbols = (
+            gtx_dace_lowering.flatten_tuple_fields(p.id, p.type)
+            if isinstance(p.type, ts.TupleType)
+            else [p]
+        )
+        field_params.extend(
+            (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
+        )
+    return field_params
+
+
 def find_constant_symbols(
     ir: itir.Program,
     sdfg: dace.SDFG,
@@ -44,18 +60,7 @@ def find_constant_symbols(
     their innermost dimension is set to 1.
     """
     constant_symbols: dict[str, int] = {}
-
-    # Collect all fields in the program arguments, including the elements of tuples
-    field_params: list[tuple[str, ts.FieldType]] = []
-    for p in ir.params:
-        psymbols = (
-            gtx_dace_lowering.flatten_tuple_fields(p.id, p.type)
-            if isinstance(p.type, ts.TupleType)
-            else [p]
-        )
-        field_params.extend(
-            (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
-        )
+    field_params = _field_params(ir)
 
     if layout_mapper is not None:
         # Search the stride symbols of the dimensions with unit stride
@@ -94,10 +99,11 @@ def find_constant_symbols(
 
 
 def unit_stride_kind(
+    ir: itir.Program,
     layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> common.DimensionKind | None:
     """
-    Find the dimension kind that is innermost in the memory layout given by `layout_mapper`.
+    Find the dimension kind with unit stride in the fields passed to the program.
 
     The DaCe optimizer orders the maps and sets the strides of the transients by
     dimension kind, see `gt_auto_optimize()`, because at that stage the map
@@ -105,13 +111,26 @@ def unit_stride_kind(
     assumes that the first dimension is innermost, as in the layout of
     `custom_layout_allocators.horizontal_first_layout_mapper()`.
 
+    The kind is derived from the unit-stride dimension of each field argument,
+    the same one `find_constant_symbols()` sets a constant stride for, so it
+    does not depend on how `layout_mapper` orders the dimensions. If the fields
+    disagree, the most common kind is chosen.
+
     Returns:
-        The kind of the innermost dimension in a field with one dimension of each
-        kind, or `None` if the layout is unknown.
+        The most common kind of the unit-stride dimension of the field arguments,
+        or `None` if the layout is unknown or the program has no field arguments.
     """
-    probe_dims = [common.Dimension(f"_{kind}", kind) for kind in common.DimensionKind]
-    unit_stride_dim = next_allocators.unit_stride_dimension(layout_mapper, probe_dims)
-    return None if unit_stride_dim is None else unit_stride_dim.kind
+    if layout_mapper is None:
+        return None
+    kinds = collections.Counter(
+        unit_stride_dim.kind
+        for _, field_type in _field_params(ir)
+        if (
+            unit_stride_dim := next_allocators.unit_stride_dimension(layout_mapper, field_type.dims)
+        )
+        is not None
+    )
+    return kinds.most_common(1)[0][0] if kinds else None
 
 
 def make_sdfg_call_async(sdfg: dace.SDFG, gpu: bool) -> None:
@@ -361,9 +380,11 @@ def make_sdfg_call_sync(sdfg: dace.SDFG, gpu: bool) -> None:
 
 #: The parameters of `gt_auto_optimize()` that the translation step derives from
 #: its own configuration, and which therefore cannot be customized.
-_DERIVED_OPTIMIZATION_ARGS: Final[frozenset[str]] = frozenset(
-    {"gpu", "constant_symbols", "unit_strides_kind"}
-)
+_DERIVED_OPTIMIZATION_ARGS: Final[frozenset[str]] = frozenset({"gpu", "constant_symbols"})
+
+#: The parameters of `gt_auto_optimize()` that the translation step derives from
+#: its configuration only when it assumes a memory layout (`layout_mapper` is set).
+_LAYOUT_DERIVED_OPTIMIZATION_ARGS: Final[frozenset[str]] = frozenset({"unit_strides_kind"})
 
 #: The accepted values of the `scan_fusion_scope` option in `auto_optimize_args`.
 _SCAN_FUSION_SCOPES: Final[frozenset[str]] = frozenset({"immediate", "field_operator"})
@@ -443,6 +464,15 @@ class DaCeTranslator(
             )
         if (
             self.auto_optimize_args
+            and self.layout_mapper is not None
+            and (derived_args := self.auto_optimize_args.keys() & _LAYOUT_DERIVED_OPTIMIZATION_ARGS)
+        ):
+            raise ValueError(
+                f"The following optimization arguments cannot be overridden when the"
+                f" backend allocator layout is assumed: {derived_args}."
+            )
+        if (
+            self.auto_optimize_args
             and (scope := self.auto_optimize_args.get("scan_fusion_scope", "immediate"))
             not in _SCAN_FUSION_SCOPES
         ):
@@ -494,11 +524,12 @@ class DaCeTranslator(
         )
 
         if self.auto_optimize:
+            if self.layout_mapper is not None:
+                auto_optimize_args["unit_strides_kind"] = unit_stride_kind(ir, self.layout_mapper)
             gtx_transformations.gt_auto_optimize(
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols=constant_symbols,
-                unit_strides_kind=unit_stride_kind(self.layout_mapper),
                 **auto_optimize_args,
             )
         elif on_gpu:

@@ -239,11 +239,21 @@ def unit_stride_dimension(
     Returns:
         The innermost dimension of the layout of `dims`, or `None` if `dims` is
         empty or the layout is unknown.
+
+    Raises:
+        ValueError: If `layout_mapper` does not return a valid layout map for `dims`.
     """
     if layout_mapper is None or not dims:
         return None
+    layout_map = layout_mapper(dims)
+    if len(layout_map) != len(dims) or not core_allocators.is_valid_layout_map(layout_map):
+        raise ValueError(
+            f"Layout mapper '{layout_mapper}' returned an invalid layout map {tuple(layout_map)}"
+            f" for dimensions {list(dims)}: expected a permutation of 0..{len(dims) - 1}."
+        )
     innermost = len(dims) - 1
-    return next(dim for dim, pos in zip(dims, layout_mapper(dims)) if pos == innermost)
+    # The layout map is a valid permutation, so exactly one dimension is innermost.
+    return next(dim for dim, pos in zip(dims, layout_map) if pos == innermost)
 
 
 #: Registry of default allocators for each device type.

@@ -239,15 +239,18 @@ def create_bindings(
     """
     Generate Python bindings through which a C++ function can be called.
 
-    Parameters
-    ----------
-    program_source
-        The program source for which the bindings are created
-    layout_mapper
-        Memory layout assumed for the field and connectivity arguments: the
-        innermost dimension gets a static unit stride, see
-        `custom_layout_allocators.unit_stride_dimension()`. `None` makes no
-        assumption.
+    Args:
+        program_source: The program source for which the bindings are created.
+        layout_mapper: Memory layout assumed for the field and connectivity
+            arguments: the innermost dimension gets a static unit stride, see
+            `custom_layout_allocators.unit_stride_dimension()`. `None` makes no
+            assumption.
+
+    Returns:
+        The binding source wrapping the program source.
+
+    Raises:
+        ValueError: If `program_source` is not a C++-like program source.
     """
     if not isinstance(program_source.code_spec, artifacts.CPPLikeCodeSpec):
         raise ValueError(
