@@ -20,8 +20,8 @@ semantics deliberately follow PEP 810, so call sites can be migrated to the
   side effects and errors are those of a regular import statement.
 - If the import fails, nothing is cached and the next use retries it.
 
-Differences with PEP 810 that call sites must take into account (the first
-two go away after migrating):
+Differences with PEP 810 that call sites must take into account (all but the
+last one go away after migrating):
 
 - The proxy object is not replaced by the real module after the first use
   (PEP 810 rebinds the name), so identity-based checks (`is`, `==`, `in`,
@@ -81,20 +81,25 @@ _LAZY_MODULE_LOCAL_ATTRS: Final = frozenset(
     {"__name__", "__class__", _LAZY_MODULE_SLOT, _LAZY_MODULE_REBIND_SLOT}
 )
 
-# Dunder attributes which `inspect`, `abc`, `typing` and similar tools probe on arbitrary
-# objects (e.g. when scanning the globals of a module holding a proxy) and which modules
-# do not define: probing them on a proxy does not import the module.
+# Dunder attributes which `inspect`, `abc`, `typing`, `pytest` and similar tools probe on
+# arbitrary objects (e.g. when scanning the globals of a module holding a proxy, as the
+# `pytest` collection does): probing them on a proxy does not import the module. Modules
+# do not define them, except for `__test__` (extra `doctest` tests), which is only
+# meaningful to tools working on the real module.
 _INTROSPECTION_PROBES: Final = frozenset(
     {
         "__args__",
+        "__bases__",
         "__code__",
         "__func__",
         "__isabstractmethod__",
+        "__mro__",
         "__objclass__",
         "__origin__",
         "__parameters__",
         "__self__",
         "__signature__",
+        "__test__",
         "__text_signature__",
         "__wrapped__",
     }
@@ -342,7 +347,8 @@ def lazy_import_module(
             does), so later uses of those names have no overhead and identity
             checks on them work. Until then, and for copies of the proxy
             stored anywhere else (e.g. names imported from the module calling
-            this function), the caveats above still apply.
+            this function), the caveats above still apply. It has to be a
+            live namespace (e.g. not `locals()` inside a function).
 
     Returns:
         The real module if it is already imported (possibly by this call, if

@@ -449,6 +449,32 @@ class TestLazyImportModule:
         assert self.trace() == ["lzpkg"]
         assert proxy.__wrapped__ == 1  # forwarded once imported
 
+    def test_pytest_collection_does_not_import(self, make_modules, tmp_path):
+        make_modules(
+            {
+                "lzpkg/__init__.py": "raise ImportError('must not be imported')\n",
+                "lzcollect/test_toy.py": """
+                import sys
+                from gt4py import eve
+
+                lzpkg = test_lzpkg = eve.utils.lazy_import_module("lzpkg")
+
+                def test_not_imported():
+                    assert "lzpkg" not in sys.modules
+                    assert eve.utils.is_lazy_module(lzpkg)
+                """,
+            }
+        )
+        result = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test_toy.py"],
+            cwd=tmp_path / "lzcollect",
+            env={**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), *sys.path])},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "1 passed" in result.stdout
+
     def test_rebind_in(self, make_modules):
         make_modules({"lzpkg/__init__.py": "X = 1\n", "lzother.py": "X = 2\n"})
         other = eve.utils.lazy_import_module("lzother")
