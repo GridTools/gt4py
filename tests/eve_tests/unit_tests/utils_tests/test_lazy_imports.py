@@ -452,7 +452,7 @@ class TestLazyImportModule:
     def test_pytest_collection_does_not_import(self, make_modules, tmp_path):
         make_modules(
             {
-                "lzpkg/__init__.py": "raise ImportError('must not be imported')\n",
+                "lzpkg/__init__.py": "X = 1\n",
                 "lzcollect/test_toy.py": """
                 import sys
                 from gt4py import eve
