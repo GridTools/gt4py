@@ -17,6 +17,7 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.instrumentation import metrics
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
+from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import scan_fusion as gtx_scan_fusion
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import interface
@@ -51,7 +52,10 @@ def find_constant_symbols(
             (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
         )
 
-    if unstructured_horizontal_has_unit_stride:
+    if (
+        unstructured_horizontal_has_unit_stride
+        and ir_misc.grid_type_from_program(ir) == common.GridType.UNSTRUCTURED
+    ):
         # Search the stride symbols corresponding to the horizontal dimension
         for name, field_type in field_params:
             h_dims = [dim for dim in field_type.dims if dim.kind == common.DimensionKind.HORIZONTAL]
