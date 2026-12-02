@@ -10,52 +10,30 @@
 
 This module is a temporary stand-in for the explicit lazy imports of
 Python 3.15 (PEP 810, e.g. `lazy import cupyx.profiler as profiler`), which
-are not available in the Python versions supported by GT4Py (3.12-3.14). Its
+are not available in all the Python versions supported by GT4Py. Its
 semantics deliberately follow PEP 810, so call sites can be migrated to the
 `lazy` keyword once Python 3.15 is the minimum supported version:
 
-- The module is not executed, nor added to `sys.modules`, until its first
-  use (unless finding it requires importing its parent packages, see below).
-  It is then imported with `importlib.import_module()`, so import order,
-  side effects and errors are those of a regular import statement.
-- If the import fails, nothing is cached and the next use retries it.
+- The module is imported on first use with `importlib.import_module()`, as
+  a regular import statement would do. Until then it is not in `sys.modules`.
+- A failed import is not cached: the next use retries it.
 
-Differences with PEP 810 that call sites must take into account (all but the
-last one go away after migrating):
+Differences with PEP 810:
 
-- The proxy object is not replaced by the real module after the first use
-  (PEP 810 rebinds the name), so identity-based checks (`is`, `==`, `in`,
-  dict keys, or utilities checking that an object is importable under its
-  qualified name) need `resolve_lazy_module()`.
-- Every attribute access goes through the proxy, also after the first use.
-  Both differences can be reduced by passing the namespace holding the proxy
-  (`rebind_in=globals()`): its names bound to the proxy are then rebound to
-  the real module on first use, as PEP 810 does. Copies of the proxy stored
-  anywhere else are not replaced.
-- A few dunder attributes which introspection tools probe on arbitrary
-  objects (e.g. `__wrapped__`) do not trigger the import of a module which
-  is not imported yet: they are reported as missing instead.
-- Availability is checked eagerly: missing modules can be turned into `None`
-  (`on_missing="none"`). PEP 810 forbids lazy imports inside `try` blocks, so
-  optional dependencies will still need an explicit availability check before
-  a `lazy import`. Note that `importlib.util.find_spec()` imports the parent
-  packages of dotted names, while the check implemented here only does it
-  when the module cannot be found statically (e.g. it is only reachable
-  through the runtime `__path__` of a parent, or registered by its parent in
-  `sys.modules`); in that case the parents run at call time, not at first use.
+- The proxy is not replaced by the real module on first use, unless
+  `rebind_in` is used: identity checks (`is`, `==`, dict keys) need
+  `resolve_lazy_module()`, and every attribute access goes through the proxy.
+- Some dunder attributes probed by introspection tools (e.g. `__wrapped__`)
+  are reported as missing instead of triggering the import.
+- Availability is checked when the proxy is created (`on_missing`), which
+  imports the parent packages if the module is not found statically.
+  PEP 810 forbids lazy imports in `try` blocks, so optional dependencies
+  will still need an explicit check after migrating.
 
-The PEP 810 `__lazy_modules__` module global (a collection of module names
-whose imports become lazy on Python 3.15+, ignored by older versions) can be
-used as an intermediate migration step for modules which are always
-installed.
-
-Design notes: unlike `lazy_loader.load()` (scientific-python `lazy-loader`)
-or `importlib.util.LazyLoader`, the proxy is never registered in
-`sys.modules`. A lazy module object in `sys.modules` is loaded by any scan of
-it (e.g. `inspect.getmodule()`, which GT4Py itself triggers at import time),
-makes an installed-but-broken library raise its `ImportError` inside
-unrelated code probing `sys.modules`, and, for subpackages, can run a child
-module before its parent package.
+Unlike `lazy_loader.load()` or `importlib.util.LazyLoader`, the proxy is
+never registered in `sys.modules`, where any scan (e.g. `inspect.getmodule()`)
+would load it, a broken library would raise its `ImportError` in unrelated
+code, and a subpackage could run before its parent package.
 """
 
 from __future__ import annotations
@@ -69,23 +47,19 @@ from collections.abc import MutableMapping, Sequence
 from typing import Any, Final, Literal, Optional, overload
 
 
-# Sentinel for `sys.modules` lookups (single lookups, since other threads can modify it)
+# Sentinel for single `sys.modules` lookups (other threads can modify it)
 _NOT_FOUND: Final = object()
 
-# Name of the proxy attribute caching the resolved module. It is always answered by
-# the proxy itself, so it shadows an attribute with the same name in the real module.
+# Private proxy attributes: resolved module and namespace to rebind on first use.
+# They shadow attributes with the same name in the real module.
 _LAZY_MODULE_SLOT: Final = "_lazy_module_resolved_"
-# Name of the proxy attribute holding the namespace to rebind on first use (if any).
 _LAZY_MODULE_REBIND_SLOT: Final = "_lazy_module_rebind_in_"
 _LAZY_MODULE_LOCAL_ATTRS: Final = frozenset(
     {"__name__", "__class__", _LAZY_MODULE_SLOT, _LAZY_MODULE_REBIND_SLOT}
 )
 
-# Dunder attributes which `inspect`, `abc`, `typing`, `pytest` and similar tools probe on
-# arbitrary objects (e.g. when scanning the globals of a module holding a proxy, as the
-# `pytest` collection does): probing them on a proxy does not import the module. Modules
-# do not define them, except for `__test__` (extra `doctest` tests), which is only
-# meaningful to tools working on the real module.
+# Dunder attributes probed on arbitrary objects by `inspect`, `abc`, `typing` or the
+# `pytest` collection: they do not trigger the import of a proxy.
 _INTROSPECTION_PROBES: Final = frozenset(
     {
         "__args__",
@@ -109,17 +83,10 @@ _INTROSPECTION_PROBES: Final = frozenset(
 class _LazyModuleProxy(types.ModuleType):
     """Module stand-in importing the real module on first attribute access.
 
-    The proxy is never registered in `sys.modules`. Resolution is a plain
-    `importlib.import_module()` call, so import order, locking, side effects
-    and failure rollback follow the standard import semantics. Only `__name__`
-    and `__class__` (and the private attributes of the proxy) are answered
-    without importing, and a few names probed by introspection tools are
-    reported as missing until the module is imported; any other attribute
-    access (including `__dict__`, `dir()`, attribute assignment and deletion)
-    is forwarded to the real module.
-
-    If a namespace is passed in `rebind_in`, its names bound to the proxy are
-    rebound to the real module once it is imported.
+    Only `__name__`, `__class__` and the private proxy attributes are answered
+    without importing. Any other access (including `__dict__`, `dir()`,
+    assignment and deletion) is forwarded to the real module, except for the
+    introspection probes, which are missing until the module is imported.
     """
 
     def __init__(self, fullname: str, rebind_in: Optional[MutableMapping[str, Any]] = None) -> None:
@@ -133,9 +100,8 @@ class _LazyModuleProxy(types.ModuleType):
         if module is None:
             name = namespace["__name__"]
             module = importlib.import_module(name)
-            # Do not cache a module which is still being initialized (e.g. when the proxy
-            # is touched from the module's own import): if that import fails, plain
-            # import semantics require a retry on the next access.
+            # Do not cache a module still being initialized (proxy used during its own
+            # import): if that import fails, the next access has to retry it.
             # (`ModuleSpec._initializing` is an undocumented CPython attribute.)
             if sys.modules.get(name) is module and not getattr(
                 getattr(module, "__spec__", None), "_initializing", False
@@ -159,10 +125,8 @@ class _LazyModuleProxy(types.ModuleType):
         try:
             module = _LazyModuleProxy._resolve(self)
         except ImportError as error:
-            # Turn `ImportError`s into `AttributeError`s for dunder probes (e.g.
-            # `hasattr(obj, "__wrapped__")` in `inspect`), so introspecting a
-            # namespace holding a proxy to a library which fails to import does not
-            # crash. Other exceptions are propagated unchanged, to avoid masking bugs.
+            # Dunder probes (e.g. `hasattr(obj, "__file__")`) on a library failing to
+            # import must not crash: report the attribute as missing.
             if len(name) > 4 and name.startswith("__") and name.endswith("__"):
                 raise AttributeError(name) from error
             raise
@@ -194,10 +158,8 @@ def _find_child_module_spec(
         try:
             spec = find_spec(name, search_path)
         except (ImportError, KeyError):
-            # Some finders need the parent package to be imported, e.g. `PathFinder`
-            # for a namespace package portion below a parent missing in `sys.modules`
-            # (`KeyError` up to Python 3.14, `ModuleNotFoundError` afterwards): report
-            # it as not found so the caller falls back to importing the parent.
+            # Some finders need the parent in `sys.modules` (e.g. `PathFinder` for
+            # namespace package portions): the caller falls back to importing it.
             return None
         if spec is not None:
             return spec
@@ -205,12 +167,10 @@ def _find_child_module_spec(
 
 
 def _import_parent_and_check(parent_name: str, fullname: str) -> bool:
-    """Import the parent of `fullname` for real and check if `fullname` is importable.
+    """Import the parent of `fullname` and check if `fullname` is importable.
 
-    The runtime `__path__` of the parent, or `sys.modules` entries it creates
-    (e.g. aliases, also below non-package modules), can differ from what is
-    statically visible. Note that `importlib.util.find_spec(fullname)` also
-    imports any intermediate packages between the parent and `fullname`.
+    The runtime `__path__` of the parent and the `sys.modules` entries it
+    creates (e.g. aliases) can differ from what is statically visible.
     """
     try:
         importlib.import_module(parent_name)
@@ -229,18 +189,14 @@ def _import_parent_and_check(parent_name: str, fullname: str) -> bool:
 def _is_module_available(fullname: str) -> bool:
     """Check if `fullname` is importable, executing module code only if needed.
 
-    Parent packages already imported are inspected through their runtime
-    `__path__`; the others through the search locations of their specs, which
-    does not execute any module code. Only if the module cannot be found this
-    way below a parent which is not imported yet (or the parent is not a
-    package), the parent is imported for real and the lookup is retried, since
-    its runtime `__path__` or the `sys.modules` entries it creates can differ
-    from the static view (see `_import_parent_and_check()`).
+    Imported parents are searched through their runtime `__path__`, the others
+    through the search locations of their specs. Only if the module is not
+    found below a parent which is not imported (or not a package), that parent
+    is imported and the lookup retried.
 
     Raises:
-        ImportError: if importing a parent package in the fallback path fails
-            for any reason other than the module (or one of its parents) not
-            being installed.
+        ImportError: if importing a parent in the fallback fails for a reason
+            other than the module not being installed.
     """
     parts = fullname.split(".")
     search_path: Sequence[str] | None = None
@@ -301,67 +257,39 @@ def lazy_import_module(
     on_missing: str = "raise",
     rebind_in: Optional[MutableMapping[str, Any]] = None,
 ) -> Optional[types.ModuleType]:
-    """Return a proxy of a module which is only imported on first attribute access.
+    """Return a proxy of a module which is imported on first attribute access.
 
-    Temporary equivalent of `lazy import <fullname>` (PEP 810, Python 3.15+):
-    see the module docstring for the differences and the migration path. It
-    also works for subpackages (e.g. `"cupyx.profiler"`): checking if the
-    module is installed does not execute any module code when the module can
-    be found through the search locations of its parent packages' specs (the
-    usual case), and the actual import happens on first attribute access,
-    through a plain `importlib.import_module(fullname)` call. Otherwise (e.g.
-    for modules only reachable through a parent's runtime `__path__`, or
-    registered by a parent in `sys.modules`), the parent packages are
-    imported by this call to find out.
+    Temporary equivalent of `lazy import <fullname>` (PEP 810, Python 3.15+),
+    see the module docstring. Subpackages (e.g. `"cupyx.profiler"`) need
+    their own call, as with regular imports.
 
-    The returned proxy is not registered in `sys.modules` and it is not the
-    real module object, so identity checks (`is`, `==`, dict keys) against
-    the real module fail: use `resolve_lazy_module()` to get the real module
-    in those cases. Other caveats:
-
-    - Each subpackage needs its own call: `lazy_import_module("a")` only makes
-      `a.b` reachable if `a` imports `a.b` itself (as with `import a`).
-    - Only `__name__` and `__class__` are answered without importing, and a
-      few dunder attributes probed by introspection tools on arbitrary
-      objects (e.g. `hasattr(proxy, "__wrapped__")`) are reported as missing
-      until the module is imported. Accessing any other dunder attribute
-      (e.g. `__version__` or `__file__`) imports the module, and an
-      `ImportError` raised by that import is turned into an `AttributeError`
-      (so `vars()` on a proxy of a broken library raises `TypeError`).
-    - `importlib.reload()` does not accept proxies: use
-      `importlib.reload(resolve_lazy_module(proxy))`.
-    - Each attribute access goes through the proxy: pass `rebind_in`, or in
-      hot loops bind the needed attributes or the result of
-      `resolve_lazy_module()` to a local.
+    The proxy is not the real module: identity checks (`is`, `==`, dict keys)
+    and `importlib.reload()` need `resolve_lazy_module()`. Any attribute
+    access imports the module, except `__name__`, `__class__` and a few dunder
+    attributes probed by introspection tools (e.g. `__wrapped__`), which are
+    reported as missing until then. For other dunder attributes, an
+    `ImportError` raised by the import is turned into an `AttributeError`.
 
     Args:
         fullname: Absolute name of the module, e.g. `"cupy"` or `"jax.numpy"`.
-        on_missing: What to do if the module, or one of its parent packages,
-            is not installed: `"raise"` raises `ModuleNotFoundError`, `"none"`
-            returns `None`. This only covers modules which are not installed:
-            errors raised while importing an installed module (e.g. a GPU
-            library without a working driver) are raised on first access.
-        rebind_in: Namespace where the result is going to be stored, usually
-            `globals()`. When the module is imported on first use, every name
-            in it bound to the proxy is rebound to the real module (as PEP 810
-            does), so later uses of those names have no overhead and identity
-            checks on them work. Until then, and for copies of the proxy
-            stored anywhere else (e.g. names imported from the module calling
-            this function), the caveats above still apply. It has to be a
-            live namespace (e.g. not `locals()` inside a function).
+        on_missing: What to do if the module is not installed: `"raise"` raises
+            `ModuleNotFoundError`, `"none"` returns `None`. Errors importing an
+            installed module are raised on first access.
+        rebind_in: Namespace where the proxy is stored, usually `globals()`. On
+            first use, its names bound to the proxy are rebound to the real
+            module (as PEP 810 does). Copies of the proxy stored elsewhere are
+            not replaced.
 
     Returns:
-        The real module if it is already imported (possibly by this call, if
-        finding it required importing its parent packages), otherwise a proxy
-        module, or `None` if the module is not installed and `on_missing` is
-        `"none"`.
+        A proxy module, the real module if it is already imported, or `None`
+        if it is not installed and `on_missing` is `"none"`.
 
     Raises:
         ModuleNotFoundError: if the module is not installed and `on_missing`
             is `"raise"`.
         ImportError: if a parent package has to be imported to find the module
-            (because it is not found statically) and that import fails.
-        ValueError: if `fullname` is not a valid absolute module name or
+            and that import fails.
+        ValueError: if `fullname` is not an absolute module name or
             `on_missing` is not a valid option.
 
     Examples:
@@ -371,7 +299,7 @@ def lazy_import_module(
         >>> lazy_import_module("not_installed_library", on_missing="none") is None
         True
 
-        Rebinding the module global on first use:
+        Rebinding the name on first use:
 
         >>> namespace = {}  # usually `globals()`
         >>> namespace["fractions"] = lazy_import_module("fractions", rebind_in=namespace)
@@ -380,9 +308,8 @@ def lazy_import_module(
         >>> is_lazy_module(namespace["fractions"])
         False
 
-        For type checkers, put the call in the `else` branch of an
-        `if TYPE_CHECKING:` block containing a regular `import` of the module
-        (type checkers then do not see that the result can be `None`).
+        For type checkers, call it in the `else` branch of an
+        `if TYPE_CHECKING:` block containing the regular `import`.
     """
     if "" in fullname.split("."):  # empty, relative or with empty components
         raise ValueError(f"Invalid module name: expected an absolute name, got '{fullname}'.")
@@ -409,11 +336,9 @@ def is_lazy_module(obj: Any) -> bool:
 def resolve_lazy_module(module: types.ModuleType) -> types.ModuleType:
     """Return the real module of a lazy module proxy, importing it if needed.
 
-    Regular modules are returned unchanged. Use it wherever module identity
-    matters (`is`, `==`, `in`, dict keys, or checks that an object is
-    importable under its qualified name), since proxies only compare equal to
-    themselves. When replacing an eager import by `lazy_import_module()`,
-    check every such use of the imported name.
+    Regular modules are returned unchanged. Needed wherever module identity
+    matters (`is`, `==`, `in`, dict keys), since proxies only compare equal to
+    themselves.
     """
     if type(module) is _LazyModuleProxy:
         return _LazyModuleProxy._resolve(module)
