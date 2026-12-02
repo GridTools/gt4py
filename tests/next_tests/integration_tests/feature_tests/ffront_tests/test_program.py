@@ -325,3 +325,30 @@ def test_in_field_arg_with_non_zero_domain_start(cartesian_case, copy_program_de
     ref[1:9] = inp.asnumpy()
 
     cases.verify(cartesian_case, copy_program, inp, out=out, ref=ref)
+
+
+@pytest.mark.uses_scalar_in_domain
+def test_parameters_named_like_binding_identifiers(cartesian_case):
+    @gtx.field_operator
+    def add(a: cases.IField, b: gtx.int32) -> cases.IField:
+        return a + b
+
+    @gtx.program
+    def testee(
+        inp: cases.IField,
+        out: cases.IField,
+        start: gtx.int32,
+        stop: gtx.int32,
+        exec_info: gtx.int32,
+        _gt4py_start: gtx.int32,
+        _gt4py_return: gtx.int32,
+    ):
+        add(inp, exec_info + _gt4py_start + _gt4py_return, out=out, domain={IDim: (start, stop)})
+
+    start, stop = 1, cartesian_case.default_sizes[IDim] - 1
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    out = cases.allocate(cartesian_case, testee, "out")()
+    ref = out.asnumpy().copy()
+    ref[start:stop] = inp.asnumpy()[start:stop] + 6
+
+    cases.verify(cartesian_case, testee, inp, out, start, stop, 1, 2, 3, inout=out, ref=ref)
