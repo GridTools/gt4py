@@ -175,6 +175,9 @@ class GTFNBindings:
     Unit stride on the horizontal dimensions is assumed only for unstructured
     programs: on a cartesian grid, a field can have more than one horizontal
     dimension.
+
+    TODO(edopao): This class should be removed once the unit-stride dimensions
+    are derived from the backend allocator layout, which is the long-term solution.
     """
 
     unstructured_horizontal_has_unit_stride: bool

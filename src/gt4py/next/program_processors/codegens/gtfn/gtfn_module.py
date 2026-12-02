@@ -41,6 +41,9 @@ class GTFNProgramSource(artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpe
     It extends the generic `ProgramSource` with properties of the translated program
     that only the GTFN toolchain needs, e.g. the grid type, which the GTFN bindings
     step uses to decide whether the horizontal dimensions have unit stride.
+
+    TODO(edopao): This subclass should be removed once the unit-stride dimensions
+    are derived from the backend allocator layout, which is the long-term solution.
     """
 
     grid_type: common.GridType
