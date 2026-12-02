@@ -102,6 +102,34 @@ no_backend = NoBackend(
             next_tests.definitions.EmbeddedIds.JAX_NUMPY_EXECUTION,
             marks=pytest.mark.requires_jax,
         ),
+        next_tests.definitions.EmbeddedIds.ARRAY_API_STRICT_EXECUTION,
+        pytest.param(
+            next_tests.definitions.EmbeddedIds.TORCH_EXECUTION, marks=pytest.mark.requires_torch
+        ),
+        pytest.param(
+            next_tests.definitions.EmbeddedIds.TORCH_CUDA_EXECUTION,
+            marks=(
+                pytest.mark.requires_torch,
+                pytest.mark.requires_torch_cuda,
+                pytest.mark.requires_gpu,
+            ),
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.JAX_JIT,
+            marks=pytest.mark.requires_jax,
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.TORCH_COMPILE,
+            marks=pytest.mark.requires_torch,
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.TORCH_COMPILE_CUDA,
+            marks=(
+                pytest.mark.requires_torch,
+                pytest.mark.requires_torch_cuda,
+                pytest.mark.requires_gpu,
+            ),
+        ),
         pytest.param(
             next_tests.definitions.OptionalProgramBackendId.DACE_CPU,
             marks=pytest.mark.uses_dace,
@@ -143,10 +171,10 @@ def debug_itir(tree):
     """Compare tree snippets while debugging."""
     from devtools import debug
 
-    from gt4py.eve.codegen import format_python_source
+    from gt4py.eve import formatting
     from gt4py.next.program_processors import EmbeddedDSL
 
-    debug(format_python_source(EmbeddedDSL.apply(tree)))
+    debug(formatting.format_python_source(EmbeddedDSL.apply(tree)))
 
 
 DimsType = TypeVar("DimsType")
