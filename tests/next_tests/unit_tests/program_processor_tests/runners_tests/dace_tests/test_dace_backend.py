@@ -301,13 +301,30 @@ def test_translator_keeps_explicit_transient_memory_mode(gpu, transient_memory_m
 
 
 def test_make_toolchain_rejects_derived_optimization_args():
+    """`unit_strides_kind` is derived from the layout when the allocator layout is assumed."""
     with pytest.raises(ValueError, match="cannot be overridden"):
         dace_wf_backend.make_dace_toolchain(
+            dace_wf_factory.DaCeConfig(use_backend_allocator_layout=True),
             translation=functools.partial(
                 dace_wf_factory.make_dace_translator,
                 auto_optimize_args={"unit_strides_kind": None},
-            )
+            ),
         )
+
+
+def test_make_toolchain_accepts_unit_strides_kind_without_layout_assumption():
+    toolchain = dace_wf_backend.make_dace_toolchain(
+        dace_wf_factory.DaCeConfig(use_backend_allocator_layout=False),
+        translation=functools.partial(
+            dace_wf_factory.make_dace_translator,
+            auto_optimize_args={"unit_strides_kind": gtx.common.DimensionKind.HORIZONTAL},
+        ),
+    )
+
+    assert (
+        toolchain.executor.translation.step.auto_optimize_args["unit_strides_kind"]
+        is gtx.common.DimensionKind.HORIZONTAL
+    )
 
 
 def test_make_toolchain_uncached_translation():

@@ -395,9 +395,22 @@ def test_find_constant_symbols_without_horizontal_dim():
     ) == {"__x_KDim_stride": 1}
 
 
+def _make_program_with_params(*param_types: ts.TypeSpec) -> itir.Program:
+    return itir.Program(
+        id="unit_stride_kind",
+        function_definitions=[],
+        params=[itir.Sym(id=f"x{i}", type=t) for i, t in enumerate(param_types)],
+        declarations=[],
+        body=[],
+    )
+
+
 def test_unit_stride_kind():
-    assert dace_wf_translation.unit_stride_kind(None) is None
-    assert dace_wf_translation.unit_stride_kind(HORIZONTAL_FIRST) is (
+    ikftype = ts.FieldType(dims=[IDim, KDim], dtype=FLOAT_TYPE)
+    ir = _make_program_with_params(ikftype, ts.TupleType(types=[ikftype, FLOAT_TYPE]))
+
+    assert dace_wf_translation.unit_stride_kind(ir, None) is None
+    assert dace_wf_translation.unit_stride_kind(ir, HORIZONTAL_FIRST) is (
         gtx_common.DimensionKind.HORIZONTAL
     )
 
@@ -411,8 +424,39 @@ def test_unit_stride_kind():
             layout_map[i] = pos
         return tuple(layout_map)
 
-    assert dace_wf_translation.unit_stride_kind(vertical_innermost_layout_mapper) is (
+    assert dace_wf_translation.unit_stride_kind(ir, vertical_innermost_layout_mapper) is (
         gtx_common.DimensionKind.VERTICAL
+    )
+
+    # without field arguments there is no unit-stride dimension
+    assert (
+        dace_wf_translation.unit_stride_kind(
+            _make_program_with_params(FLOAT_TYPE), HORIZONTAL_FIRST
+        )
+        is None
+    )
+
+
+def test_unit_stride_kind_position_based_layout():
+    """The kind follows the unit-stride dimension of the fields, also for a layout
+    mapper that does not order the dimensions by kind."""
+
+    def c_order_layout_mapper(dims):
+        return tuple(range(len(dims)))
+
+    kftype = ts.FieldType(dims=[KDim], dtype=FLOAT_TYPE)
+    ikftype = ts.FieldType(dims=[IDim, KDim], dtype=FLOAT_TYPE)
+    ir = _make_program_with_params(ikftype, ikftype, IFTYPE)
+
+    # the last dimension is innermost: `KDim` in two fields, `IDim` in one
+    assert dace_wf_translation.unit_stride_kind(ir, c_order_layout_mapper) is (
+        gtx_common.DimensionKind.VERTICAL
+    )
+    assert (
+        dace_wf_translation.unit_stride_kind(
+            _make_program_with_params(kftype), c_order_layout_mapper
+        )
+        is gtx_common.DimensionKind.VERTICAL
     )
 
 
