@@ -14,7 +14,7 @@ from typing import Any, Final, Literal, Optional
 import dace
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common
+from gt4py.next import common, custom_layout_allocators as next_allocators
 from gt4py.next.instrumentation import metrics
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
 from gt4py.next.iterator.transforms import scan_fusion as gtx_scan_fusion
@@ -34,9 +34,15 @@ def find_constant_symbols(
     sdfg: dace.SDFG,
     offset_provider_type: common.OffsetProviderType,
     disable_field_origin_on_program_arguments: bool,
-    unit_stride_kind: common.DimensionKind | None,
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> dict[str, int]:
-    """Helper function to find symbols to replace with constant values."""
+    """
+    Helper function to find symbols to replace with constant values.
+
+    If `layout_mapper` is given, the fields and connectivity tables passed as
+    program arguments are assumed to have that memory layout: the stride of
+    their innermost dimension is set to 1.
+    """
     constant_symbols: dict[str, int] = {}
 
     # Collect all fields in the program arguments, including the elements of tuples
@@ -51,27 +57,31 @@ def find_constant_symbols(
             (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
         )
 
-    if unit_stride_kind is not None:
+    if layout_mapper is not None:
         # Search the stride symbols of the dimensions with unit stride
         for name, field_type in field_params:
             if (
-                unit_stride_dim := common.unit_stride_dimension(field_type.dims, unit_stride_kind)
+                unit_stride_dim := next_allocators.unit_stride_dimension(
+                    layout_mapper, field_type.dims
+                )
             ) is not None:
                 sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, unit_stride_dim)
                 constant_symbols[sdfg_stride_symbol.name] = 1
-        # Same for connectivity tables, for which the first dimension is always horizontal
+        # Same for connectivity tables, whose dimensions are `(source_dim, neighbor_dim)`
         for offset, conn_type in offset_provider_type.items():
             if (
                 isinstance(conn_type, common.NeighborConnectivityType)
                 and (conn_id := gtx_dace_args.connectivity_identifier(offset)) in sdfg.arrays
             ):
                 assert not sdfg.arrays[conn_id].transient
-                assert conn_type.source_dim.kind == common.DimensionKind.HORIZONTAL
-                if conn_type.source_dim.kind == unit_stride_kind:
-                    sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
-                        conn_id, conn_type.source_dim, offset_provider_type
-                    )
-                    constant_symbols[sdfg_stride_symbol.name] = 1
+                unit_stride_dim = next_allocators.unit_stride_dimension(
+                    layout_mapper, conn_type.domain
+                )
+                assert unit_stride_dim is not None
+                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
+                    conn_id, unit_stride_dim, offset_provider_type
+                )
+                constant_symbols[sdfg_stride_symbol.name] = 1
 
     if disable_field_origin_on_program_arguments:
         # set all range start symbols of the program arguments to constant value 0
@@ -401,6 +411,8 @@ class DaCeTranslator(
 
     disable_field_origin_on_program_arguments: bool = False
     use_max_domain_range_on_unstructured_shift: bool | None = None
+    #: Memory layout assumed for the program arguments, see `find_constant_symbols()`.
+    layout_mapper: next_allocators.FieldLayoutMapper | None = None
 
     def __post_init__(self) -> None:
         if self.auto_optimize_args and (
@@ -458,7 +470,7 @@ class DaCeTranslator(
             sdfg,
             offset_provider_type,
             self.disable_field_origin_on_program_arguments,
-            self.unit_stride_kind,
+            self.layout_mapper,
         )
 
         if self.auto_optimize:
