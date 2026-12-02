@@ -618,7 +618,14 @@ class TestLazyImportModule:
         assert self.trace() == []
 
     def test_introspection_probes_during_import_in_another_thread(self, make_modules):
-        make_modules({"lzslow.py": "import time\ntime.sleep(0.3)\nX = 1\n"})
+        make_modules(
+            {
+                "lzgate.py": "import threading\nEVENT = threading.Event()\n",
+                "lzslow.py": "import lzgate\nlzgate.EVENT.wait(30)\nX = 1\n",
+            }
+        )
+        import lzgate
+
         proxy = eve.utils.lazy_import_module("lzslow")
         thread = threading.Thread(target=importlib.import_module, args=("lzslow",))
         thread.start()
@@ -627,7 +634,9 @@ class TestLazyImportModule:
 
         assert not hasattr(proxy, "__wrapped__")  # does not wait for the import
         assert thread.is_alive()
+        lzgate.EVENT.set()
         thread.join()
+        assert proxy.X == 1
 
     def test_rebind_in_after_failure(self, make_modules, tmp_path):
         flag = tmp_path / "fail_import"
