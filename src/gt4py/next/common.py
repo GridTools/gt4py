@@ -622,6 +622,11 @@ class DimensionIndex(metaclass=DimensionMeta):
                 f"'{cls.__qualname__}' must be declared at module level: a dimension is"
                 " referenced from the IR by its qualified name, which has to be importable."
             )
+        if cls.__module__ == "__mp_main__":
+            # A `multiprocessing` spawn worker re-imports a script's `__main__` under this name and
+            # makes `__main__` an alias of it. The dimension must have the same tag and fingerprint
+            # there as in the parent process.
+            cls.__module__ = "__main__"
         if kind is not None:
             cls.kind = kind
 
