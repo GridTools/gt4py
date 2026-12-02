@@ -326,7 +326,7 @@ class TestLazyImportModule:
         make_modules({"lzslow.py": "import time\ntime.sleep(0.3)\nX = 1\n"})
         thread = threading.Thread(target=importlib.import_module, args=("lzslow",))
         thread.start()
-        while "lzslow" not in sys.modules:
+        while "lzslow" not in sys.modules and thread.is_alive():
             time.sleep(0.001)
 
         module = eve.utils.lazy_import_module("lzslow")  # import in progress
@@ -588,6 +588,46 @@ class TestLazyImportModule:
         assert namespace["other"] is other and namespace["unrelated"] == 42
         assert proxy.X == 1  # copies of the proxy keep working
         assert eve.utils.resolve_lazy_module(proxy) is real
+
+    def test_rebind_in_before_publishing_module(self, make_modules):
+        # Other threads must not find the proxy in a name after using it successfully.
+        make_modules({"lzpkg/__init__.py": "X = 1\n"})
+        resolved_at_rebind = []
+
+        class Namespace(dict):
+            def __setitem__(self, key, value):
+                if not eve.utils.is_lazy_module(value):
+                    proxy_vars = types.ModuleType.__getattribute__(proxy, "__dict__")
+                    resolved_at_rebind.append(proxy_vars[lazy_imports._LAZY_MODULE_SLOT])
+                super().__setitem__(key, value)
+
+        namespace = Namespace()
+        namespace["lzpkg"] = proxy = eve.utils.lazy_import_module("lzpkg", rebind_in=namespace)
+
+        assert proxy.X == 1
+        assert resolved_at_rebind == [None]
+
+    def test_lazy_loader_module_not_loaded(self, make_modules):
+        make_modules({"lzpkg/__init__.py": self.TRACE})
+        spec = importlib.util.find_spec("lzpkg")
+        spec.loader = importlib.util.LazyLoader(spec.loader)
+        sys.modules["lzpkg"] = module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        assert eve.utils.lazy_import_module("lzpkg") is module
+        assert self.trace() == []
+
+    def test_introspection_probes_during_import_in_another_thread(self, make_modules):
+        make_modules({"lzslow.py": "import time\ntime.sleep(0.3)\nX = 1\n"})
+        proxy = eve.utils.lazy_import_module("lzslow")
+        thread = threading.Thread(target=importlib.import_module, args=("lzslow",))
+        thread.start()
+        while "lzslow" not in sys.modules and thread.is_alive():
+            time.sleep(0.001)
+
+        assert not hasattr(proxy, "__wrapped__")  # does not wait for the import
+        assert thread.is_alive()
+        thread.join()
 
     def test_rebind_in_after_failure(self, make_modules, tmp_path):
         flag = tmp_path / "fail_import"

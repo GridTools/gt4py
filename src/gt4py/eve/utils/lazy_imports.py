@@ -20,10 +20,10 @@ semantics deliberately follow PEP 810, so call sites can be migrated to the
 
 Differences with PEP 810:
 
-- The proxy is not replaced by the real module on first use, unless
-  `rebind_in` is used: identity checks (`is`, `==`, dict keys) need
-  `resolve_lazy_module()`, and every attribute access goes through the proxy.
-- Some dunder attributes probed by introspection tools (e.g. `__wrapped__`)
+- The proxy is not replaced by the real module on first use (unless
+  `rebind_in` is used), so identity checks (`is`, `==`, dict keys) need
+  `resolve_lazy_module()` and every attribute access goes through the proxy.
+- Some attributes probed by introspection tools (e.g. `__wrapped__`)
   are reported as missing instead of triggering the import.
 - Availability is checked when the proxy is created (`on_missing`), which
   imports the parent packages if the module is not found statically.
@@ -73,8 +73,13 @@ _INTROSPECTION_PROBES: Final = frozenset(
 
 def _is_initializing(module: Any) -> bool:
     """Check if `module` is still being imported (maybe by another thread)."""
+    try:
+        # Skip the attribute hooks of the module (e.g. `importlib.util.LazyLoader` modules)
+        spec = object.__getattribute__(module, "__spec__")
+    except AttributeError:
+        return False
     # `ModuleSpec._initializing` is an undocumented CPython attribute
-    return bool(getattr(getattr(module, "__spec__", None), "_initializing", False))
+    return bool(getattr(spec, "_initializing", False))
 
 
 class _LazyModuleProxy(types.ModuleType):
@@ -117,7 +122,10 @@ class _LazyModuleProxy(types.ModuleType):
         if (
             name in _INTROSPECTION_PROBES
             and namespace[_LAZY_MODULE_SLOT] is None
-            and namespace["__name__"] not in sys.modules
+            and (
+                (imported := sys.modules.get(namespace["__name__"])) is None
+                or _is_initializing(imported)
+            )
         ):
             raise AttributeError(name)
         try:
@@ -195,8 +203,8 @@ def _is_module_available(fullname: str) -> bool:
 
     Imported parents are searched through their runtime `__path__`, the others
     through the search locations of their specs. Only if the module is not
-    found below a parent which is not imported (or not a package), that parent
-    is imported and the lookup retried.
+    found below a parent which is not imported (or not a package), the direct
+    parent of the module is imported and the lookup retried.
 
     Raises:
         ImportError: if importing a parent in the fallback fails for a reason
