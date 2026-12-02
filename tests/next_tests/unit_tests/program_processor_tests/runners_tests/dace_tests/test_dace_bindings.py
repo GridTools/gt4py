@@ -294,12 +294,14 @@ def test_cartesian_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     ):
         testee_op(a, b, out=out, domain={IDim: (1, M - 1), JDim: (2, N - 2), KDim: (3, K - 3)})
 
+    # the expected bindings have symbolic strides, independent of the environment
     backend = dace_runner.make_dace_toolchain(
+        dace_runner.DaCeConfig(use_backend_allocator_layout=False),
         translation=functools.partial(
             dace_runner.make_dace_translator,
             use_metrics=use_metrics,
             disable_field_origin_on_program_arguments=use_zero_origin,
-        )
+        ),
     )
     monkeypatch.setattr(
         dace_workflow.compilation.DaCeCompiler,
@@ -350,12 +352,14 @@ def test_unstructured_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     def testee(a: cases.VField, b: cases.VField):
         testee_op(a, out=b)
 
+    # the expected bindings have symbolic strides, independent of the environment
     backend = dace_runner.make_dace_toolchain(
+        dace_runner.DaCeConfig(use_backend_allocator_layout=False),
         translation=functools.partial(
             dace_runner.make_dace_translator,
             use_metrics=use_metrics,
             disable_field_origin_on_program_arguments=use_zero_origin,
-        )
+        ),
     )
     monkeypatch.setattr(
         dace_workflow.compilation.DaCeCompiler,

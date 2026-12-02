@@ -17,7 +17,6 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.ffront import fbuiltins
 from gt4py.next.iterator import ir as itir
-from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import pass_manager
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import cpp_interface, interface
@@ -31,22 +30,6 @@ GENERATED_CONNECTIVITY_PARAM_PREFIX = "gt_conn_"
 
 def get_param_description(name: str, type_: Any) -> interface.Parameter:
     return interface.Parameter(name, type_)
-
-
-@dataclasses.dataclass(frozen=True)
-class GTFNProgramSource(artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec]):
-    """
-    Program source emitted by the GTFN translation step.
-
-    It extends the generic `ProgramSource` with properties of the translated program
-    that only the GTFN toolchain needs, e.g. the grid type, which the GTFN bindings
-    step uses to decide whether the horizontal dimensions have unit stride.
-
-    TODO(edopao): This subclass should be removed once the unit-stride dimensions
-    are derived from the backend allocator layout, which is the long-term solution.
-    """
-
-    grid_type: common.GridType
 
 
 @dataclasses.dataclass(frozen=True)
@@ -190,7 +173,9 @@ class GTFNTranslationStep(
 
         return GTFNCodegen.apply(gtfn_ir)
 
-    def __call__(self, inp: stages.CompilableProgramDef) -> GTFNProgramSource:
+    def __call__(
+        self, inp: stages.CompilableProgramDef
+    ) -> artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec]:
         """Generate GTFN C++ code from the ITIR definition."""
         program: itir.Program = inp.data
 
@@ -232,13 +217,15 @@ class GTFNTranslationStep(
             ]
         )
 
-        return GTFNProgramSource(
-            entry_point=function,
-            library_deps=(interface.LibraryDependency(self._library_name(), "master"),),
-            source_code=source_code,
-            code_spec=self._code_spec(),
-            grid_type=ir_misc.grid_type_from_program(program),
+        module: artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec] = (
+            artifacts.ProgramSource(
+                entry_point=function,
+                library_deps=(interface.LibraryDependency(self._library_name(), "master"),),
+                source_code=source_code,
+                code_spec=self._code_spec(),
+            )
         )
+        return module
 
     def _backend_header(self) -> str:
         match self.device_type:

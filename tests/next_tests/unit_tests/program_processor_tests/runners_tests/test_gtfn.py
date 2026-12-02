@@ -27,7 +27,7 @@ import pytest
 
 import gt4py._core.definitions as core_defs
 import gt4py.next as gtx
-from gt4py.next import common, config, custom_layout_allocators
+from gt4py.next import config, custom_layout_allocators
 from gt4py.next.otf import artifacts, workflow
 from gt4py.next.otf.binding import interface
 from gt4py.next.otf.compilation import build_data, cache, compiler, importer
@@ -86,6 +86,24 @@ def test_make_gtfn_toolchain_build_type_config(monkeypatch):
         min_size_version.executor.compilation.builder_factory.cmake_build_type
         is config.CMakeBuildType.MIN_SIZE_REL
     )
+
+
+def test_use_backend_allocator_layout_config(monkeypatch):
+    monkeypatch.setattr(config, "USE_BACKEND_ALLOCATOR_LAYOUT", True)
+    assert gtfn.GTFNConfig().use_backend_allocator_layout is True
+    monkeypatch.setattr(config, "USE_BACKEND_ALLOCATOR_LAYOUT", False)
+    assert gtfn.GTFNConfig().use_backend_allocator_layout is False
+
+
+def test_layout_mapper():
+    cfg_off = gtfn.GTFNConfig(use_backend_allocator_layout=False)
+    cfg_on = gtfn.GTFNConfig(use_backend_allocator_layout=True)
+
+    assert cfg_off.layout_mapper is None
+    assert cfg_on.layout_mapper is custom_layout_allocators.get_layout_mapper(
+        cfg_on.make_allocator()
+    )
+    assert cfg_on.layout_mapper is custom_layout_allocators.horizontal_first_layout_mapper
 
 
 def test_cmake_build_type_changes_build_folder(monkeypatch, tmp_path):
@@ -212,33 +230,38 @@ def test_compile_workflow_without_config_caches_translation():
 _DYN = "gridtools::nanobind::dynamic_size"
 
 
+def test_bindings_with_backend_allocator_layout_are_picklable():
+    # Required to compile in a process pool, see `config.BUILD_JOBS_MODE`.
+    import pickle
+
+    bindings = gtfn.make_gtfn_bindings(gtfn.GTFNConfig(use_backend_allocator_layout=True))
+
+    assert pickle.loads(pickle.dumps(bindings)) == bindings
+
+
+_Vertex = gtx.Dimension("Vertex")
+_K = gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)
+_V2E = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
+
+
 @pytest.mark.parametrize(
-    "grid_type, dims, has_unit_stride, expected_stride_spec",
+    "dims, use_backend_allocator_layout, expected_stride_spec",
     [
-        # unstructured: unit stride on the horizontal dimension only, not on the vertical one
-        (
-            common.GridType.UNSTRUCTURED,
-            [gtx.Dimension("Vertex"), gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)],
-            True,
-            f"1, {_DYN}",
-        ),
-        (
-            common.GridType.UNSTRUCTURED,
-            [gtx.Dimension("Vertex"), gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)],
-            False,
-            f"{_DYN}, {_DYN}",
-        ),
-        # cartesian: never unit stride, although both dimensions are horizontal
-        (
-            common.GridType.CARTESIAN,
-            [gtx.Dimension("I"), gtx.Dimension("J")],
-            True,
-            f"{_DYN}, {_DYN}",
-        ),
+        # no assumption: all strides are dynamic
+        ([_Vertex, _K], False, f"{_DYN}, {_DYN}"),
+        ([gtx.Dimension("I"), gtx.Dimension("J")], False, f"{_DYN}, {_DYN}"),
+        # the CPU allocator lays out horizontal dimensions innermost
+        ([_Vertex, _K], True, f"1, {_DYN}"),
+        # cartesian with several horizontal dimensions: the first one is innermost
+        ([gtx.Dimension("I"), gtx.Dimension("J")], True, f"1, {_DYN}"),
+        # fields without horizontal dimension have unit stride too
+        ([_K], True, "1"),
+        # connectivity tables are passed as fields with a local dimension
+        ([_Vertex, _V2E], True, f"1, {_DYN}"),
     ],
 )
-def test_bindings_static_strides(grid_type, dims, has_unit_stride, expected_stride_spec):
-    program_source = gtfn_module.GTFNProgramSource(
+def test_bindings_static_strides(dims, use_backend_allocator_layout, expected_stride_spec):
+    program_source = artifacts.ProgramSource(
         entry_point=interface.Function(
             "stencil",
             parameters=(
@@ -251,10 +274,9 @@ def test_bindings_static_strides(grid_type, dims, has_unit_stride, expected_stri
         source_code="",
         library_deps=(),
         code_spec=artifacts.CPPCodeSpec(),
-        grid_type=grid_type,
     )
     bindings = gtfn.make_gtfn_bindings(
-        gtfn.GTFNConfig(unstructured_horizontal_has_unit_stride=has_unit_stride)
+        gtfn.GTFNConfig(use_backend_allocator_layout=use_backend_allocator_layout)
     )
 
     extension = bindings(program_source)

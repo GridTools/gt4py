@@ -140,9 +140,12 @@ CMAKE_BUILD_TYPE: CMakeBuildType = CMakeBuildType[
 ]
 
 
-#: Experimental, use at your own risk: assume horizontal dimension has stride 1
-UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE: bool = env_flag_to_bool(
-    "GT4PY_UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE", default=False
+#: Compiled toolchains assume that all field and connectivity arguments have the
+#: memory layout of the backend's allocator, and specialize the generated code
+#: for it (e.g. static unit strides). Arguments with a different layout are
+#: rejected at call time.
+USE_BACKEND_ALLOCATOR_LAYOUT: bool = env_flag_to_bool(
+    "GT4PY_USE_BACKEND_ALLOCATOR_LAYOUT", default=False
 )
 
 

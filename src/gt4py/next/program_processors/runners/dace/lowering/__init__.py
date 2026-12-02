@@ -10,6 +10,7 @@
 from gt4py.next.program_processors.runners.dace.lowering.gtir_to_sdfg import lower_program_to_sdfg
 from gt4py.next.program_processors.runners.dace.lowering.gtir_to_sdfg_utils import (
     flatten_tuple_fields,
+    get_dimension_from_map_variable,
     get_map_variable,
     safe_replace_symbolic,
 )
@@ -17,6 +18,7 @@ from gt4py.next.program_processors.runners.dace.lowering.gtir_to_sdfg_utils impo
 
 __all__ = [
     "flatten_tuple_fields",
+    "get_dimension_from_map_variable",
     "get_map_variable",
     "lower_program_to_sdfg",
     "safe_replace_symbolic",

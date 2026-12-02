@@ -135,10 +135,10 @@ def make_dace_translator(
         auto_optimize=cfg.auto_optimize,
         auto_optimize_args=optimization_args,
         async_sdfg_call=async_sdfg_call and cfg.gpu,
-        unstructured_horizontal_has_unit_stride=cfg.unstructured_horizontal_has_unit_stride,
         use_metrics=use_metrics,
         disable_field_origin_on_program_arguments=disable_field_origin_on_program_arguments,
         use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
+        layout_mapper=cfg.layout_mapper,
     )
 
 

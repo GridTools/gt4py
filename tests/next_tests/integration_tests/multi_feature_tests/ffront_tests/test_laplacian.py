@@ -69,9 +69,12 @@ def laplap_program(
     laplap(in_field, out=out_field[2:-2, 2:-2])
 
 
-def square(inp):
+def square(case, inp):
     """Compute the square of the field entries"""
-    return inp[:, :] * inp[:, :]
+    result = inp[:, :] * inp[:, :]
+    # The memory layout of the result of an embedded operation is chosen by the array library,
+    # so use the allocator to obtain the layout that the backend might rely on.
+    return case.as_field(result.domain, result.ndarray)
 
 
 def lap_ref(inp):
@@ -87,7 +90,7 @@ def skewedlap_ref(inp):
 @pytest.mark.uses_program_with_sliced_out_arguments
 def test_ffront_lap(cartesian_case):
     in_field = cases.allocate(cartesian_case, lap_program, "in_field")()
-    in_field = square(in_field)
+    in_field = square(cartesian_case, in_field)
     out_field = cases.allocate(cartesian_case, lap_program, "out_field")()
 
     cases.verify(
@@ -103,7 +106,7 @@ def test_ffront_lap(cartesian_case):
 @pytest.mark.uses_program_with_sliced_out_arguments
 def test_ffront_skewedlap(cartesian_case):
     in_field = cases.allocate(cartesian_case, skewedlap_program, "in_field")()
-    in_field = square(in_field)
+    in_field = square(cartesian_case, in_field)
     out_field = cases.allocate(cartesian_case, skewedlap_program, "out_field")()
 
     cases.verify(
@@ -119,7 +122,7 @@ def test_ffront_skewedlap(cartesian_case):
 @pytest.mark.uses_program_with_sliced_out_arguments
 def test_ffront_laplap(cartesian_case):
     in_field = cases.allocate(cartesian_case, laplap_program, "in_field")()
-    in_field = square(in_field)
+    in_field = square(cartesian_case, in_field)
     out_field = cases.allocate(cartesian_case, laplap_program, "out_field")()
 
     cases.verify(
