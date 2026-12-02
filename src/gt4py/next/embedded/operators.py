@@ -14,7 +14,13 @@ from typing_extensions import TypeIs
 from gt4py._core import definitions as core_defs
 from gt4py.eve import xtyping
 from gt4py.next import common, errors, field_utils, named_collections, utils
-from gt4py.next.embedded import array_ops, common as embedded_common, context as embedded_context
+from gt4py.next.embedded import (
+    array_ops,
+    common as embedded_common,
+    context as embedded_context,
+    nd_array_field,
+)
+from gt4py.next.ffront import fbuiltins
 from gt4py.next.otf import arguments
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
@@ -219,3 +225,20 @@ def _tuple_at(
         return res
 
     return impl(field)  # type: ignore[return-value]
+
+
+def _scan(
+    scan_pass: Callable,
+    axis: common.Dimension,
+    forward: bool,
+    init: core_defs.Scalar | tuple,
+    /,
+    *args: Any,
+    **kwargs: Any,
+) -> common.Field | tuple:
+    return ScanOperator(scan_pass, forward, init, axis)(*args, **kwargs)
+
+
+# Registered here, not in `nd_array_field` like the other builtins: `nd_array_field` cannot
+# import this module, which depends on it through `field_utils`.
+nd_array_field.register_builtin(fbuiltins.scan, _scan)

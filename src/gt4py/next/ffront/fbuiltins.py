@@ -29,7 +29,7 @@ from typing import (
 from numpy import float32, float64, int8, int16, int32, int64, uint8, uint16, uint32, uint64
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common, named_collections
+from gt4py.next import common, named_collections, utils
 from gt4py.next.common import Dimension, Field  # noqa: F401 [unused-import] for TYPE_BUILTINS
 from gt4py.next.embedded import array_ops, context as embedded_context
 from gt4py.next.iterator import runtime
@@ -58,6 +58,7 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all] # type: ignore[attr-defined]
     "where",
     "broadcast",
     "astype",
+    "scan",
     "abs",
     "neg",
     "sin",
@@ -290,6 +291,65 @@ def broadcast(
     return field  # type: ignore[return-value] # see comment above
 
 
+class ScanBuiltinFunction(BuiltInFunction[_R, _P]):
+    def __gt_type__(self) -> ts.FunctionType:
+        return ts.FunctionType(
+            pos_only_args=[ts.DeferredType(constraint=None)],
+            pos_or_kw_args={},
+            kw_only_args={
+                "axis": ts.DeferredType(constraint=ts.DimensionType),
+                "forward": ts.DeferredType(constraint=ts.ScalarType),
+                "init": ts.DeferredType(constraint=(ts.ScalarType, ts.TupleType)),
+            },
+            returns=ts.DeferredType(constraint=None),
+        )
+
+    def __call__(  # type: ignore[override] # the implementation is dispatched on the arguments of the scan operator
+        self, scan_pass: Callable, /, **scan_kwargs: Any
+    ) -> Callable[..., common.Field | Tuple]:
+        bound = inspect.signature(self.function).bind(scan_pass, **scan_kwargs)
+        bound.apply_defaults()
+
+        def scan_operator(*args: Any, **kwargs: Any) -> common.Field | Tuple:
+            impl = self.dispatch(*utils.flatten_nested_tuple((*args, *kwargs.values())))
+            if impl is self.function:
+                raise NotImplementedError(f"No implementation of 'scan' for arguments {args}.")
+            return cast(common.Field | Tuple, impl(*bound.arguments.values(), *args, **kwargs))
+
+        return scan_operator
+
+
+@ScanBuiltinFunction
+def scan(
+    scan_pass: Callable,
+    /,
+    *,
+    axis: common.Dimension,
+    forward: bool = True,
+    init: core_defs.Scalar | Tuple = 0.0,
+) -> Callable[..., common.Field | Tuple]:
+    """
+    Create a scan operator from a scan pass, to be called inside a field operator.
+
+    Args:
+        scan_pass: Field operator `(carry, *args) -> carry` on scalars (or tuples thereof).
+        axis: Vertical dimension to scan along.
+        forward: Scan direction.
+        init: Initial value of the carry, a compile-time constant.
+
+    Examples:
+        >>> scan(my_pass, axis=KDim, forward=True, init=0.0)(a)  # doctest: +SKIP
+    """
+    raise NotImplementedError()
+
+
+SCAN_DEFAULTS: Final[dict[str, Any]] = {
+    name: param.default
+    for name, param in inspect.signature(scan.function).parameters.items()
+    if param.default is not inspect.Parameter.empty
+}
+
+
 @WhereBuiltinFunction
 def where(
     mask: common.Field,
@@ -430,6 +490,7 @@ FUN_BUILTIN_NAMES = [
     "broadcast",
     "where",
     "astype",
+    "scan",
     *MATH_BUILTIN_NAMES,
 ]
 

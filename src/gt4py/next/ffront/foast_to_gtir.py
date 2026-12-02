@@ -65,6 +65,22 @@ def promote_to_list(node_type: ts.TypeSpec) -> Callable[[itir.Expr], itir.Expr]:
     return lambda x: x
 
 
+def _lower_scan(
+    scan_pass: itir.Expr,
+    param_names: list[str],
+    forward: itir.Expr,
+    init: itir.Expr,
+    axis: common.Dimension,
+    args: list[itir.Expr],
+) -> itir.Expr:
+    """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
+    carry, *arg_params = param_names
+    definition = im.lambda_(carry, *arg_params)(
+        im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
+    )
+    return im.as_fieldop(im.scan(definition, forward, init, axis))(*args)
+
+
 @dataclasses.dataclass
 class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     """
@@ -132,19 +148,18 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
 
         # lower definition function
         func_definition: itir.FunctionDefinition = self.visit(node.definition, **kwargs)
-        new_body = func_definition.expr
-
-        stencil_args: list[itir.Expr] = []
         assert not node.type.definition.pos_only_args and not node.type.definition.kw_only_args
-        for param in func_definition.params[1:]:
-            new_body = im.let(param.id, im.deref(param.id))(new_body)
-            stencil_args.append(im.ref(param.id))
+        params = func_definition.params
+        body = _lower_scan(
+            itir.Lambda(params=params, expr=func_definition.expr),
+            [param.id for param in params],
+            forward,
+            init,
+            node.type.axis,
+            [im.ref(param.id) for param in params[1:]],
+        )
 
-        definition = itir.Lambda(params=func_definition.params, expr=new_body)
-
-        body = im.as_fieldop(im.scan(definition, forward, init, node.type.axis))(*stencil_args)
-
-        return itir.FunctionDefinition(id=node.id, params=definition.params[1:], expr=body)
+        return itir.FunctionDefinition(id=node.id, params=params[1:], expr=body)
 
     def visit_Stmt(self, node: foast.Stmt, **kwargs: Any) -> Never:
         raise AssertionError("Statements must always be visited in the context of a function.")
@@ -388,6 +403,28 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
 
         raise AssertionError(
             f"Call to object of type '{type(node.func.type).__name__}' not understood."
+        )
+
+    def _visit_scan(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
+        # `scan(scan_pass, axis=..., forward=..., init=...)`, lowered to a function of the
+        # scan pass's arguments
+        assert isinstance(node.type, ts_ffront.ScanOperatorType)
+        forward, init = (
+            self.visit(node.kwargs[name], **kwargs)
+            if name in node.kwargs
+            else im.literal_from_value(fbuiltins.SCAN_DEFAULTS[name])
+            for name in ("forward", "init")
+        )
+        param_names = list(node.type.definition.pos_or_kw_args)
+        return im.lambda_(*param_names[1:])(
+            _lower_scan(
+                self.visit(node.args[0], **kwargs),
+                param_names,
+                forward,
+                init,
+                node.type.axis,
+                [im.ref(param) for param in param_names[1:]],
+            )
         )
 
     def _visit_astype(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
