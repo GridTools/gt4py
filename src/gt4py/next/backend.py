@@ -262,6 +262,25 @@ class ToolchainConfig:
     unit_stride_kind: common.DimensionKind | None = dataclasses.field(
         default_factory=lambda: config.UNIT_STRIDE_KIND
     )
+    #: Assume that all field and connectivity arguments have the memory layout
+    #: of the toolchain's allocator, see `layout_mapper`.
+    use_backend_allocator_layout: bool = dataclasses.field(
+        default_factory=lambda: config.USE_BACKEND_ALLOCATOR_LAYOUT
+    )
+
+    @property
+    def layout_mapper(self) -> next_allocators.FieldLayoutMapper | None:
+        """
+        Memory layout the compiled code can assume for its arguments.
+
+        This is the layout mapper of the allocator returned by `make_allocator()`
+        if `use_backend_allocator_layout` is set, otherwise `None` (no assumption).
+        It is a plain function, so the toolchain steps can store it and stay
+        picklable and hashable.
+        """
+        if not self.use_backend_allocator_layout:
+            return None
+        return next_allocators.get_layout_mapper(self.make_allocator())
 
     @property
     def device_type(self) -> core_defs.DeviceType:
