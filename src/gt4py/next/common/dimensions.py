@@ -29,14 +29,20 @@ from typing import (
 )
 
 from gt4py._core import definitions as core_defs
+from gt4py.eve import utils
 from gt4py.eve.type_definitions import StrEnum
 from gt4py.next.common import ranges
 
 
 if TYPE_CHECKING:
-    # Upward references used in annotations only.
-    from gt4py.next.common.connectivities import Connectivity
-    from gt4py.next.common.domains import Domain
+    from gt4py.next.common import connectivities, domains
+else:
+    # Higher layers needed by the operator syntax of `Dimension`, only used
+    # when an operator is called. Note that `tach` does not see these imports.
+    connectivities = utils.lazy_import_module(
+        "gt4py.next.common.connectivities", rebind_in=globals()
+    )
+    domains = utils.lazy_import_module("gt4py.next.common.domains", rebind_in=globals())
 
 
 DimT = TypeVar("DimT", bound="Dimension")  # , covariant=True)
@@ -80,51 +86,41 @@ class Dimension:
     def __call__(self, val: int) -> NamedIndex:
         return NamedIndex(self, val)
 
-    def __add__(self, offset: int | float) -> Connectivity:
-        # tach-ignore(deferred import: `connectivities` is a higher layer than `dimensions`.)
-        from gt4py.next.common.connectivities import connectivity_for_cartesian_shift
+    def __add__(self, offset: int | float) -> connectivities.Connectivity:
+        return connectivities.connectivity_for_cartesian_shift(self, offset)
 
-        return connectivity_for_cartesian_shift(self, offset)
-
-    def __sub__(self, offset: int | float) -> Connectivity:
+    def __sub__(self, offset: int | float) -> connectivities.Connectivity:
         return self + (-offset)
 
-    def __gt__(self, value: core_defs.IntegralScalar) -> Domain:
-        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
-        from gt4py.next.common.domains import Domain
+    def __gt__(self, value: core_defs.IntegralScalar) -> domains.Domain:
+        return domains.Domain(
+            dims=(self,), ranges=(ranges.UnitRange(value + 1, ranges.Infinity.POSITIVE),)
+        )
 
-        return Domain(dims=(self,), ranges=(ranges.UnitRange(value + 1, ranges.Infinity.POSITIVE),))
+    def __ge__(self, value: core_defs.IntegralScalar) -> domains.Domain:
+        return domains.Domain(
+            dims=(self,), ranges=(ranges.UnitRange(value, ranges.Infinity.POSITIVE),)
+        )
 
-    def __ge__(self, value: core_defs.IntegralScalar) -> Domain:
-        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
-        from gt4py.next.common.domains import Domain
+    def __lt__(self, value: core_defs.IntegralScalar) -> domains.Domain:
+        return domains.Domain(
+            dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value),)
+        )
 
-        return Domain(dims=(self,), ranges=(ranges.UnitRange(value, ranges.Infinity.POSITIVE),))
-
-    def __lt__(self, value: core_defs.IntegralScalar) -> Domain:
-        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
-        from gt4py.next.common.domains import Domain
-
-        return Domain(dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value),))
-
-    def __le__(self, value: core_defs.IntegralScalar) -> Domain:
-        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
-        from gt4py.next.common.domains import Domain
-
-        return Domain(dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value + 1),))
+    def __le__(self, value: core_defs.IntegralScalar) -> domains.Domain:
+        return domains.Domain(
+            dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value + 1),)
+        )
 
     @overload  # type: ignore[override]  # incompatible with supertype `object.__eq__` which returns `bool`.
     def __eq__(self, value: Dimension) -> bool: ...
     @overload
-    def __eq__(self, value: core_defs.IntegralScalar) -> Domain: ...
-    def __eq__(self, value: Dimension | core_defs.IntegralScalar) -> bool | Domain:
+    def __eq__(self, value: core_defs.IntegralScalar) -> domains.Domain: ...
+    def __eq__(self, value: Dimension | core_defs.IntegralScalar) -> bool | domains.Domain:
         if isinstance(value, Dimension):
             return self.value == value.value and self.kind == value.kind
         if isinstance(value, core_defs.INTEGRAL_TYPES):
-            # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
-            from gt4py.next.common.domains import Domain
-
-            return Domain(dims=(self,), ranges=(ranges.UnitRange(value, value + 1),))
+            return domains.Domain(dims=(self,), ranges=(ranges.UnitRange(value, value + 1),))
         # This will fallback to default identity comparison if reflection also returns `NotImplemented`,
         # which does identity comparison, see https://docs.python.org/3/reference/datamodel.html#object.__eq__.
         return NotImplemented
@@ -132,8 +128,8 @@ class Dimension:
     @overload  # type: ignore[override]  # incompatible with supertype `object.__ne__` which returns `bool`.
     def __ne__(self, value: Dimension) -> bool: ...
     @overload
-    def __ne__(self, value: core_defs.IntegralScalar) -> Domain: ...
-    def __ne__(self, value: Dimension | core_defs.IntegralScalar) -> bool | Domain:
+    def __ne__(self, value: core_defs.IntegralScalar) -> domains.Domain: ...
+    def __ne__(self, value: Dimension | core_defs.IntegralScalar) -> bool | domains.Domain:
         if isinstance(value, Dimension):
             return self.value != value.value or self.kind != value.kind
         if isinstance(value, core_defs.INTEGRAL_TYPES):
