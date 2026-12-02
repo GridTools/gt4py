@@ -207,6 +207,50 @@ def test_scan_with_tuple_domain_on_different_vertical_dims(cartesian_case):
 
 
 @pytest.mark.uses_scan
+def test_scan_over_axis_not_in_inputs(cartesian_case):
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    def cumsum(state: float, inp: float) -> float:
+        return state + inp
+
+    @gtx.program
+    def testee(a: cases.IFloatField, out: cases.IKFloatField):
+        cumsum(a, out=out)
+
+    a = cases.allocate(cartesian_case, testee, "a")()
+    out = cases.allocate(cartesian_case, testee, "out").zeros()()
+    ksize = cartesian_case.default_sizes[KDim]
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        a,
+        out,
+        inout=out,
+        ref=a.asnumpy()[:, np.newaxis] * np.arange(1, ksize + 1),
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_over_axis_not_in_inputs_combined_with_field(cartesian_case):
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    def cumsum(state: float, inp: float) -> float:
+        return state + inp
+
+    @gtx.field_operator
+    def testee(a: cases.IFloatField, b: cases.IKFloatField) -> cases.IKFloatField:
+        return cumsum(a) + b
+
+    ksize = cartesian_case.default_sizes[KDim]
+
+    cases.verify_with_default_data(
+        cartesian_case,
+        testee,
+        ref=lambda a, b: a[:, np.newaxis] * np.arange(1, ksize + 1) + b,
+    )
+
+
+@pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_scan_combined_with_field_on_another_vertical_dim(cartesian_case):
     LDim = gtx.Dimension("LDim", kind=gtx.DimensionKind.VERTICAL)

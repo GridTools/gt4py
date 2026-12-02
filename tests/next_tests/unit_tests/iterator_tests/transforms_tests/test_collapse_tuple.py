@@ -448,7 +448,7 @@ def test_flatten_as_fieldop_args_nested(uids: utils.IDGeneratorPool):
 
 def test_flatten_as_fieldop_args_scan(uids: utils.IDGeneratorPool):
     it_type = it_ts.IteratorType(
-        position_dims=[],
+        position_dims=[KDim],
         defined_dims=[],
         element_type=ts.TupleType(types=[int_type, int_type]),
     )

@@ -566,6 +566,7 @@ def as_fieldop(
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
         shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral, ...]]] | None,
+        scan_axis: common.Dimension | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(
             isinstance(el, ts.DeferredType)
@@ -596,6 +597,11 @@ def as_fieldop(
 
                         assert all(isinstance(dim, common.Dimension) for dim in output_dims)
                         deduced_domain = ts.DomainType(dims=output_dims)
+
+            if deduced_domain and scan_axis is not None:
+                deduced_domain = ts.DomainType(
+                    dims=common.promote_dims(deduced_domain.dims, [scan_axis])
+                )
 
             if deduced_domain:
                 domain = deduced_domain
