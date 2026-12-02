@@ -161,6 +161,7 @@ def test_scans_on_different_axes_in_program(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 @pytest.mark.uses_tuple_returns
+@pytest.mark.uses_scalar_in_domain
 def test_scan_with_tuple_domain_on_different_vertical_dims(cartesian_case):
     @gtx.scan_operator(axis=KHalfDim, forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
