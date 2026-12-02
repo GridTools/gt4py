@@ -16,7 +16,7 @@ from typing import Any, Optional, Sequence, TypeVar, Union
 
 import gt4py.eve as eve
 from gt4py.eve.codegen import JinjaTemplate as as_jinja, TemplatedGenerator
-from gt4py.next import common, config
+from gt4py.next import custom_layout_allocators as next_allocators
 from gt4py.next.otf import artifacts, cpp_utils
 from gt4py.next.otf.binding import cpp_interface, interface
 from gt4py.next.type_system import type_specifications as ts
@@ -204,10 +204,12 @@ def _tuple_get(index: int, var: str) -> str:
 
 
 def make_argument(
-    name: str, type_: ts.TypeSpec, unit_stride_kind: common.DimensionKind | None
+    name: str,
+    type_: ts.TypeSpec,
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> str | BufferSID | Tuple:
     if isinstance(type_, ts.FieldType):
-        unit_stride_dim = common.unit_stride_dimension(type_.dims, unit_stride_kind)
+        unit_stride_dim = next_allocators.unit_stride_dimension(layout_mapper, type_.dims)
         return BufferSID(
             source_buffer=name,
             dimensions=[
@@ -221,8 +223,7 @@ def make_argument(
         )
     elif isinstance(type_, ts.TupleType):
         elements = [
-            make_argument(_tuple_get(i, name), t, unit_stride_kind)
-            for i, t in enumerate(type_.types)
+            make_argument(_tuple_get(i, name), t, layout_mapper) for i, t in enumerate(type_.types)
         ]
         return Tuple(elems=elements)
     elif isinstance(type_, ts.ScalarType):
@@ -233,7 +234,7 @@ def make_argument(
 
 def create_bindings(
     program_source: artifacts.ProgramSource[CodeSpecT],
-    unit_stride_kind: common.DimensionKind | None,
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> artifacts.BindingSource[CodeSpecT, artifacts.PythonCodeSpec]:
     """
     Generate Python bindings through which a C++ function can be called.
@@ -242,10 +243,11 @@ def create_bindings(
     ----------
     program_source
         The program source for which the bindings are created
-    unit_stride_kind
-        Dimension kind for which the first dimension is assumed to have unit
-        stride in the memory layout of the field arguments, see
-        `common.unit_stride_dimension()`.
+    layout_mapper
+        Memory layout assumed for the field and connectivity arguments: the
+        innermost dimension gets a static unit stride, see
+        `custom_layout_allocators.unit_stride_dimension()`. `None` makes no
+        assumption.
     """
     if not isinstance(program_source.code_spec, artifacts.CPPLikeCodeSpec):
         raise ValueError(
@@ -283,7 +285,7 @@ def create_bindings(
                 expr=FunctionCall(
                     target=program_source.entry_point,
                     args=[
-                        make_argument(param.name, param.type_, unit_stride_kind)
+                        make_argument(param.name, param.type_, layout_mapper)
                         for param in program_source.entry_point.parameters
                     ],
                 )
@@ -319,14 +321,13 @@ class ExtensionGenerator:
     Generate a Python extension module that contains the bindings for a C++ function.
     """
 
-    unit_stride_kind: common.DimensionKind | None = dataclasses.field(
-        default_factory=lambda: config.UNIT_STRIDE_KIND
-    )
+    #: Memory layout assumed for the arguments, see `create_bindings()`.
+    layout_mapper: next_allocators.FieldLayoutMapper | None = None
 
     def __call__(
         self, program_source: artifacts.ProgramSource[CodeSpecT]
     ) -> artifacts.ExtensionSource[CodeSpecT, artifacts.PythonCodeSpec]:
-        binding_source = create_bindings(program_source, self.unit_stride_kind)
+        binding_source = create_bindings(program_source, self.layout_mapper)
         return artifacts.ExtensionSource(
             program_source=program_source, binding_source=binding_source
         )

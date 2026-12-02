@@ -230,35 +230,38 @@ def test_compile_workflow_without_config_caches_translation():
 _DYN = "gridtools::nanobind::dynamic_size"
 
 
+def test_bindings_with_backend_allocator_layout_are_picklable():
+    # Required to compile in a process pool, see `config.BUILD_JOBS_MODE`.
+    import pickle
+
+    bindings = gtfn.make_gtfn_bindings(gtfn.GTFNConfig(use_backend_allocator_layout=True))
+
+    assert pickle.loads(pickle.dumps(bindings)) == bindings
+
+
+_Vertex = gtx.Dimension("Vertex")
+_K = gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)
+_V2E = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
+
+
 @pytest.mark.parametrize(
-    "dims, unit_stride_kind, expected_stride_spec",
+    "dims, use_backend_allocator_layout, expected_stride_spec",
     [
-        # unstructured: unit stride on the horizontal dimension only, not on the vertical one
-        (
-            [gtx.Dimension("Vertex"), gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)],
-            gtx.DimensionKind.HORIZONTAL,
-            f"1, {_DYN}",
-        ),
-        (
-            [gtx.Dimension("Vertex"), gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)],
-            None,
-            f"{_DYN}, {_DYN}",
-        ),
-        (
-            [gtx.Dimension("I"), gtx.Dimension("J")],
-            None,
-            f"{_DYN}, {_DYN}",
-        ),
-        # cartesian with several horizontal dimensions: a dimension kind applies
-        # to the leading dimension of that kind, as the standard allocator lays out
-        (
-            [gtx.Dimension("I"), gtx.Dimension("J")],
-            gtx.DimensionKind.HORIZONTAL,
-            f"1, {_DYN}",
-        ),
+        # no assumption: all strides are dynamic
+        ([_Vertex, _K], False, f"{_DYN}, {_DYN}"),
+        ([gtx.Dimension("I"), gtx.Dimension("J")], False, f"{_DYN}, {_DYN}"),
+        # the CPU allocator lays out horizontal dimensions innermost
+        ([_Vertex, _K], True, f"1, {_DYN}"),
+        ([_K, _Vertex], True, f"{_DYN}, 1"),
+        # cartesian with several horizontal dimensions: the first one is innermost
+        ([gtx.Dimension("I"), gtx.Dimension("J")], True, f"1, {_DYN}"),
+        # fields without horizontal dimension have unit stride too
+        ([_K], True, "1"),
+        # connectivity tables are passed as fields with a local dimension
+        ([_Vertex, _V2E], True, f"1, {_DYN}"),
     ],
 )
-def test_bindings_static_strides(dims, unit_stride_kind, expected_stride_spec):
+def test_bindings_static_strides(dims, use_backend_allocator_layout, expected_stride_spec):
     program_source = artifacts.ProgramSource(
         entry_point=interface.Function(
             "stencil",
@@ -273,7 +276,9 @@ def test_bindings_static_strides(dims, unit_stride_kind, expected_stride_spec):
         library_deps=(),
         code_spec=artifacts.CPPCodeSpec(),
     )
-    bindings = gtfn.make_gtfn_bindings(gtfn.GTFNConfig(unit_stride_kind=unit_stride_kind))
+    bindings = gtfn.make_gtfn_bindings(
+        gtfn.GTFNConfig(use_backend_allocator_layout=use_backend_allocator_layout)
+    )
 
     extension = bindings(program_source)
 
