@@ -675,8 +675,8 @@ class AnyCartesianAxisIndex(DimensionIndex):
 
     An axis is an oriented integer line with two cell classes, its 0-cells and its 1-cells; a
     declared dimension names one and its staggered partner the other (ADR 0030). Only Cartesian
-    shifts need this level -- `D + n`, `D - n` and `as_offset` -- while comparisons (`D == n`, `D < n`, which build a `Domain`) stay
-    available on every dimension, mesh locations included.
+    shifts need this level -- `D + n`, `D - n` and `as_offset` -- while comparisons (`D == n`,
+    `D < n`, which build a `Domain`) stay available on every dimension, mesh locations included.
 
     Annotate with this level where any cell class of an axis is accepted; declare axes with
     `CartesianAxisIndex`.

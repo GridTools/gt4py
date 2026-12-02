@@ -73,17 +73,17 @@ and now read the class's `base`. Only a declared
 `CartesianAxisIndex` can be staggered, which makes a doubly staggered dimension
 and a staggered mesh location type errors.
 
-The rationale of the superseded encoding: dimensions were identified by their
-**name** and appeared throughout the toolchain in more than one form: as a
-`common.Dimension` instance, but also as an `itir.AxisLiteral` (and as plain
-strings in generated backend code). Adding a "staggered" flag to `Dimension` would
-have required threading it through every one of these representations and every place that constructs, compares, or lowers a
-dimension — a large, invasive change touching the frontend, the IR, and all
-backends. Carrying the marker in the name instead meant the frontend and IR passed
-it through unchanged, without any of those formats having to learn about
-staggering. The leading underscore marked the prefix as internal — user code went
-through the `is_staggered` / `flip_staggered` / `as_non_staggered` helpers
-(exported from `gt4py.next`) rather than manipulating the name directly.
+The rationale of the superseded encoding: dimensions were identified by their **name**
+and appeared throughout the toolchain in more than one form: as a `common.Dimension`
+instance, but also as an `itir.AxisLiteral` (and as plain strings in generated backend
+code). Adding a "staggered" flag to `Dimension` would have required threading it through
+every one of these representations and every place that constructs, compares, or lowers
+a dimension — a large, invasive change touching the frontend, the IR, and all backends.
+Carrying the marker in the name instead meant the frontend and IR passed it through
+unchanged, without any of those formats having to learn about staggering. The leading
+underscore marked the prefix as internal — user code went through the `is_staggered` /
+`flip_staggered` / `as_non_staggered` helpers (exported from `gt4py.next`) rather than
+manipulating the name directly.
 
 ## Dimension Constraints
 

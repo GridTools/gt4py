@@ -151,12 +151,13 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
    qualified name (a ref, by its fields), so moving a declaration between modules
-   invalidates compiled artifacts. Its `kind` is fingerprinted too: it decides a field's layout order and
-   the scan axis, so a dimension redefined under the same name with another `kind`
-   (a re-run notebook cell) does not reuse artifacts. A staggered dimension is
-   fingerprinted through its base, and its base is fixed by interning. This is a consequence for the build cache of ADR 0023, not a
-   reversal of it. The strict variant rejects only a declared class that is not
-   importable; the lenient one accepts it by name.
+   invalidates compiled artifacts. Its `kind` is fingerprinted too: it decides a field's
+   layout order and the scan axis, so a dimension redefined under the same name with
+   another `kind` (a re-run notebook cell) does not reuse artifacts. A staggered
+   dimension is fingerprinted through its base, and its base is fixed by interning. This
+   is a consequence for the build cache of ADR 0023, not a reversal of it. The strict
+   variant rejects only a declared class that is not importable; the lenient one accepts
+   it by name.
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
    DaCe or `eve` identifier, so all backends share one reversible escape
@@ -245,10 +246,11 @@ entity level (e.g. a `LocationIndex`) and is left to a later ADR.
 
 ### `Dimension` is annotation-only
 
-`common.Dimension` becomes a PEP 695 alias for `type[DimensionIndex]`, so the
-removed `gtx.Dimension("I")` spelling raises rather than misbehaving: a plain
-`TypeAlias` for `type[X]` is a `types.GenericAlias`, and calling one forwards the call
-to `type(...)`, so `Dimension("I")` would evaluate to `str` with no error. A `TypeAliasType` is simply not callable.
+`common.Dimension` becomes a PEP 695 alias for `type[DimensionIndex]`, so the removed
+`gtx.Dimension("I")` spelling raises rather than misbehaving: a plain `TypeAlias` for
+`type[X]` is a `types.GenericAlias`, and calling one forwards the call to `type(...)`,
+so `Dimension("I")` would evaluate to `str` with no error. A `TypeAliasType` is simply
+not callable.
 
 Its cost is that `get_origin()` of such an alias is `None`, so a site dispatching
 on an annotation's shape must resolve it first (`xtyping.resolve_annotation`,
@@ -287,16 +289,15 @@ between same-named dimensions from different modules so the order stays total.
 
 ### Equality between dimensions is identity
 
-`DimensionMeta.__eq__` stays, for the `I == 5` → `Domain` overload that
-`concat_where` uses, but it does not compare dimensions: for a dimension operand it
-returns `NotImplemented`, the reflected call does the same, and Python falls back to
-identity. So `I == J` is always a `bool`, and it is `True` only for the same class —
-"equality is `is`" holds for every dimension operand. The one non-`bool` result is
-`dim == <integer>`, which builds a (truthy) `Domain`; `dim != <integer>` raises. A dict
-lookup reaches that path only if an integer key and a dimension-class key in one dict
-have the same hash, and then silently matches the wrong entry; class-keyed mappings in the tree (domains, offset
-providers) mix classes with strings at most, and `str` against a class compares
-`False`. That residual hazard is accepted.
+`DimensionMeta.__eq__` stays, for the `I == 5` → `Domain` overload that `concat_where`
+uses, but it does not compare dimensions: for a dimension operand it returns
+`NotImplemented`, the reflected call does the same, and Python falls back to identity.
+So `I == J` is always a `bool`, and it is `True` only for the same class — "equality is
+`is`" holds for every dimension operand. The one non-`bool` result is `dim == <integer>`, which builds a (truthy) `Domain`; `dim != <integer>` raises. A dict lookup
+reaches that path only if an integer key and a dimension-class key in one dict have the
+same hash, and then silently matches the wrong entry; class-keyed mappings in the tree
+(domains, offset providers) mix classes with strings at most, and `str` against a class
+compares `False`. That residual hazard is accepted.
 
 `DimensionMeta` must declare `__hash__ = type.__hash__` explicitly: Python sets
 `__hash__ = None` on any class body defining `__eq__` without it. Without it every
@@ -318,10 +319,10 @@ dimension class is unhashable and `ts.DimensionType` fails at *import*.
   module level. Where two same-named function-local dimensions were silently the
   same dimension, they are now distinct — each resulting failure is a real
   finding.
-- `repr()` of a dimension is `pkg:I[horizontal]`; `str()` keeps the
-  `I[horizontal]` form, so messages change only where the class name differs from the old
-  name string, as for staggered dimensions (`Staggered[K][vertical]`). A ref's `str()` is the same display form; its
-  `repr()` is distinct (`DimensionRef(pkg:I, horizontal, cartesian_axis)`).
+- `repr()` of a dimension is `pkg:I[horizontal]`; `str()` keeps the `I[horizontal]`
+  form, so messages change only where the class name differs from the old name string,
+  as for staggered dimensions (`Staggered[K][vertical]`). A ref's `str()` is the same
+  display form; its `repr()` is distinct (`DimensionRef(pkg:I, horizontal, cartesian_axis)`).
 - Configuration keyed by dimension name (`symbolic_domain_sizes`, offset-provider
   entries for a local dimension) takes the dimension class or its tag, and no longer a
   bare name. A class key in an offset provider stands for the tag, so it only matches a

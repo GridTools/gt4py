@@ -94,11 +94,11 @@ otherwise raised when the affected program variant is first called.
 
 ### Graceful degradation
 
-Backends that customize `Backend.compile` (which cannot be decomposed) or
-whose executor is not picklable are compiled in the calling thread, with a
-warning stating the reason. So is a task that references a class declared in an
-interactive `__main__` ([ADR 0030](0030-Dimensions_As_Nominal_Types.md)). A non-conforming backend keeps working — it just
-does not offload.
+Backends that customize `Backend.compile` (which cannot be decomposed) or whose executor
+is not picklable are compiled in the calling thread, with a warning stating the reason.
+So is a task that references a class declared in an interactive `__main__` ([ADR
+0030](0030-Dimensions_As_Nominal_Types.md)). A non-conforming backend keeps working — it
+just does not offload.
 
 ## Alternatives considered
 
