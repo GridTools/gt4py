@@ -70,6 +70,7 @@ def _lower_scan(
     param_names: list[str],
     forward: itir.Expr,
     init: itir.Expr,
+    axis: common.Dimension,
     args: list[itir.Expr],
 ) -> itir.Expr:
     """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
@@ -77,7 +78,7 @@ def _lower_scan(
     definition = im.lambda_(carry, *arg_params)(
         im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
     )
-    return im.as_fieldop(im.scan(definition, forward, init))(*args)
+    return im.as_fieldop(im.scan(definition, forward, init, axis))(*args)
 
 
 @dataclasses.dataclass
@@ -137,8 +138,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     def visit_ScanOperator(
         self, node: foast.ScanOperator, **kwargs: Any
     ) -> itir.FunctionDefinition:
-        # note: we don't need the axis here as this is handled by the program
-        #  decorator
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
 
         # We are lowering node.forward and node.init to iterators, but here we expect values -> `deref`.
@@ -156,6 +155,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             [param.id for param in params],
             forward,
             init,
+            node.type.axis,
             [im.ref(param.id) for param in params[1:]],
         )
 
@@ -422,6 +422,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 param_names,
                 forward,
                 init,
+                node.type.axis,
                 [im.ref(param) for param in param_names[1:]],
             )
         )

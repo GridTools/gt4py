@@ -36,10 +36,6 @@ class ItirShim:
     definition: ConcreteFOASTOperatorDef
     foast_to_itir: workflow.Workflow[ConcreteFOASTOperatorDef, itir.FunctionDefinition]
 
-    @property
-    def foast_stage(self) -> ffront_stages.FOASTOperatorDef:
-        return self.definition.data
-
     def __gt_closure_vars__(self) -> Optional[dict[str, Any]]:
         return self.definition.data.closure_vars
 
@@ -82,7 +78,6 @@ class OperatorToProgram(workflow.Workflow[ConcreteFOASTOperatorDef, ConcretePAST
         ...     ),
         ...     kwargs={},
         ...     offset_provider={},
-        ...     column_axis=None,
         ...     argument_descriptor_contexts={},
         ... )
 

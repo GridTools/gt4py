@@ -122,7 +122,7 @@ def test_torch_scan_result_on_device_of_inputs(device):
     )
 
     with embedded_context.update(
-        closure_column_range=NamedRange(K, UnitRange(0, 4)), offset_provider={}
+        column_ranges=common.Domain(NamedRange(K, UnitRange(0, 4))), offset_provider={}
     ):
         result = scan(x)
 
