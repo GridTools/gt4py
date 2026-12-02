@@ -11,13 +11,15 @@ import collections
 import dataclasses
 import enum
 import functools
+import itertools
+import math
 import operator
 from collections.abc import Callable
 from typing import Optional
 
 from gt4py import eve
 from gt4py.next import common, utils
-from gt4py.next.iterator import ir as itir
+from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     domain_utils,
@@ -199,8 +201,43 @@ def fuse_as_fieldop(
     return new_node
 
 
+#: Upper bound on the arithmetic operations per output point that inlining an applied
+#: `as_fieldop` may add, i.e. its operation count times the number of additional positions it is
+#: evaluated at. Above it the argument is materialised as a temporary instead.
+MAX_RECOMPUTED_OPS = 50
+
+
+def _num_evaluations(
+    shifts: set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]],
+    offset_provider_type: common.OffsetProviderType,
+) -> float:
+    total = 0.0
+    for access in shifts:
+        count = 1.0
+        for prev, offset in itertools.pairwise(access):
+            if offset == trace_shifts.Sentinel.ALL_NEIGHBORS:
+                assert isinstance(prev, itir.OffsetLiteral) and isinstance(prev.value, str)
+                connectivity = common.get_offset_type(offset_provider_type, prev.value)
+                assert isinstance(connectivity, common.NeighborConnectivityType)
+                count *= connectivity.max_neighbors
+            elif offset == trace_shifts.Sentinel.VALUE:
+                return math.inf
+        total += count
+    return total
+
+
+def _op_count(stencil: itir.Expr) -> int:
+    return sum(
+        1
+        for call in stencil.walk_values().if_isinstance(itir.FunCall)
+        if cpm.is_call_to(call, builtins.ARITHMETIC_BUILTINS)
+    )
+
+
 def _arg_inline_predicate(
-    node: itir.Expr, shifts: set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]]
+    node: itir.Expr,
+    shifts: set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]],
+    offset_provider_type: common.OffsetProviderType,
 ) -> bool:
     if _is_tuple_expr_of_literals(node):
         return True
@@ -209,30 +246,27 @@ def _arg_inline_predicate(
         is_applied_fieldop := cpm.is_applied_as_fieldop(node)
         and not cpm.is_call_to(node.fun.args[0], "scan")
     ) or cpm.is_call_to(node, "if_"):
-        # always inline arg if it is an applied fieldop with only a single arg
-        if is_applied_fieldop and len(node.args) == 1:
-            # ... and not too much overcompute
-            # TODO(havogt): tune this value or improve heuristic
-            if len(shifts) < 6:
-                return True
         # argument is never used, will be removed when inlined
         if len(shifts) == 0:
             return True
+        # only accessed at the center location
+        if shifts in [set(), {()}]:
+            return True
+        # inlining saves writing and reading back a temporary, but recomputes the argument at
+        # every additional position it is accessed at
+        if is_applied_fieldop:
+            assert isinstance(node.fun, itir.FunCall)
+            recomputed_ops = (_num_evaluations(shifts, offset_provider_type) - 1) * _op_count(
+                node.fun.args[0]
+            )
+            if recomputed_ops <= MAX_RECOMPUTED_OPS:
+                return True
         # applied fieldop with list return type must always be inlined as no backend supports this
         type_inference.reinfer(node)
         assert isinstance(node.type, ts.TypeSpec)
         dtype = type_info.tree_map_type(type_info.extract_dtype)(node.type)
         if isinstance(dtype, ts.ListType):
             return True
-        # only accessed at the center location
-        if shifts in [set(), {()}]:
-            return True
-        # TODO(tehrengruber): Disabled as the InlineCenterDerefLiftVars does not support this yet
-        #  and it would increase the size of the tree otherwise.
-        # if len(shifts) == 1 and not any(
-        #     trace_shifts.Sentinel.ALL_NEIGHBORS in access for access in shifts
-        # ):
-        #     return True  # noqa: ERA001 [commented-out-code]
 
     return False
 
@@ -427,7 +461,7 @@ class FuseAsFieldOp(
         shifts = trace_shifts.trace_stencil(stencil, num_args=len(node.args))
         eligible = [
             (arg_predicate is None or arg_predicate(arg, accesses))
-            and _arg_inline_predicate(arg, accesses)
+            and _arg_inline_predicate(arg, accesses, offset_provider_type)
             for arg, accesses in zip(node.args, shifts, strict=True)
         ]
         if not any(eligible):

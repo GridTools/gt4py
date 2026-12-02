@@ -20,6 +20,7 @@ from gt4py.next.iterator.type_system import inference
 from gt4py.next.iterator.transforms import (
     fuse_as_fieldop,
     collapse_tuple as ct,
+    trace_shifts,
 )
 from gt4py.next.type_system import type_specifications as ts
 
@@ -128,7 +129,8 @@ def test_symref_used_twice(uids: utils.IDGeneratorPool):
     assert actual == expected
 
 
-def test_no_inline(uids: utils.IDGeneratorPool):
+def test_no_inline(uids: utils.IDGeneratorPool, monkeypatch):
+    monkeypatch.setattr(fuse_as_fieldop, "MAX_RECOMPUTED_OPS", 0)
     d1 = im.domain("cartesian_domain", {IDim: (1, 2)})
     d2 = im.domain("cartesian_domain", {IDim: (0, 3)})
     testee = im.as_fieldop(
@@ -294,7 +296,8 @@ def test_make_tuple_fusion_different_domains(uids: utils.IDGeneratorPool):
     assert actual == expected
 
 
-def test_partial_inline(uids: utils.IDGeneratorPool):
+def test_partial_inline(uids: utils.IDGeneratorPool, monkeypatch):
+    monkeypatch.setattr(fuse_as_fieldop, "MAX_RECOMPUTED_OPS", 0)
     d1 = im.domain("cartesian_domain", {IDim: (1, 2)})
     d2 = im.domain("cartesian_domain", {IDim: (0, 3)})
     testee = im.as_fieldop(
@@ -445,7 +448,8 @@ def test_single_step_does_not_absorb_newly_exposed_producer(uids):
 
 
 @pytest.mark.parametrize("allowed", [False, True])
-def test_single_step_predicate_cannot_override_eligibility(uids, allowed):
+def test_single_step_predicate_cannot_override_eligibility(uids, allowed, monkeypatch):
+    monkeypatch.setattr(fuse_as_fieldop, "MAX_RECOMPUTED_OPS", 0)
     inner_domain = im.domain("cartesian_domain", {IDim: (0, 3)})
     outer_domain = im.domain("cartesian_domain", {IDim: (1, 2)})
     node = inference.infer(
@@ -488,12 +492,15 @@ def test_single_step_predicate_selects_only_requested_input(uids):
     assert inputs[1] in fused.args
 
 
-def test_shifted_args_with_common_subexpression(uids: utils.IDGeneratorPool):
+def test_shifted_args_with_common_subexpression(uids: utils.IDGeneratorPool, monkeypatch):
     # Regression test: fusing `inner` triggers a CSE that extracts the `if_` into a let var
     # `_cs_0`. Inlining the `tmp` let afterwards re-visits the body, where the
     # type of the `as_fieldop(...)(_cs_0)` arg is re-inferred on its own (`type_inference.reinfer`),
     # i.e. without the let binding `_cs_0` in scope. This used to fail since the CSE did not add
     # the type to the extracted symbol, which was hence inferred as `DeferredType`.
+    # A negative budget keeps the shifted `shifted_fieldop` materialised although it is free to
+    # recompute.
+    monkeypatch.setattr(fuse_as_fieldop, "MAX_RECOMPUTED_OPS", -1)
     d = im.domain("cartesian_domain", {IDim: (0, 1)})
     bool_type = ts.ScalarType(kind=ts.ScalarKind.BOOL)
     common_expr = im.if_(
@@ -536,3 +543,54 @@ def test_shifted_args_with_common_subexpression(uids: utils.IDGeneratorPool):
         testee, offset_provider_type={}, allow_undeclared_symbols=True, uids=uids
     )
     assert actual == expected
+
+
+def _shifted_sum_of(producer: itir.Expr, d: itir.Expr) -> itir.Expr:
+    return im.as_fieldop(
+        im.lambda_("a")(
+            im.plus(im.deref(im.shift(IOff, 1)("a")), im.deref(im.shift(IOff, -1)("a")))
+        ),
+        d,
+    )(producer)
+
+
+def test_inline_cheap_shifted_multi_arg(uids: utils.IDGeneratorPool):
+    d1 = im.domain("cartesian_domain", {IDim: (1, 2)})
+    d2 = im.domain("cartesian_domain", {IDim: (0, 3)})
+    testee = _shifted_sum_of(
+        im.op_as_fieldop("plus", d2)(im.ref("inp1", field_type), im.ref("inp2", field_type)), d1
+    )
+    actual = fuse_as_fieldop.FuseAsFieldOp.apply(
+        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+    )
+    assert actual.args == [im.ref("inp1"), im.ref("inp2")]
+
+
+def test_no_inline_expensive_shifted_single_arg(uids: utils.IDGeneratorPool):
+    d1 = im.domain("cartesian_domain", {IDim: (1, 2)})
+    d2 = im.domain("cartesian_domain", {IDim: (0, 3)})
+    expensive = im.deref("x")
+    for _ in range(fuse_as_fieldop.MAX_RECOMPUTED_OPS + 1):
+        expensive = im.multiplies_(expensive, im.deref("x"))
+    testee = _shifted_sum_of(
+        im.as_fieldop(im.lambda_("x")(expensive), d2)(im.ref("inp", field_type)), d1
+    )
+    actual = fuse_as_fieldop.FuseAsFieldOp.apply(
+        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+    )
+    assert actual == testee
+
+
+def test_num_evaluations_counts_neighbors():
+    c2e = common.NeighborConnectivityType(
+        domain=[common.Dimension("Cell"), common.Dimension("C2EDim", common.DimensionKind.LOCAL)],
+        codomain=common.Dimension("Edge"),
+        skip_value=None,
+        dtype=None,
+        max_neighbors=3,
+    )
+    shifts = {
+        (im.ensure_offset("C2E"), trace_shifts.Sentinel.ALL_NEIGHBORS),
+        (im.ensure_offset("C2E"), im.ensure_offset(0)),
+    }
+    assert fuse_as_fieldop._num_evaluations(shifts, {"C2E": c2e}) == 4
