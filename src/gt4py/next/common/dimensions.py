@@ -1,0 +1,342 @@
+# GT4Py - GridTools Framework
+#
+# Copyright (c) 2014-2024, ETH Zurich
+# All rights reserved.
+#
+# Please, refer to the LICENSE file in the root directory.
+# SPDX-License-Identifier: BSD-3-Clause
+
+
+from __future__ import annotations
+
+import dataclasses
+import enum
+import functools
+import types
+from collections.abc import Iterable, Sequence
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Generic,
+    NamedTuple,
+    TypeAlias,
+    TypeGuard,
+    TypeVar,
+    TypeVarTuple,
+    Unpack,
+    cast,
+    overload,
+)
+
+from gt4py._core import definitions as core_defs
+from gt4py.eve.type_definitions import StrEnum
+from gt4py.next.common import ranges
+
+
+if TYPE_CHECKING:
+    # Upward references used in annotations only.
+    from gt4py.next.common.connectivities import Connectivity
+    from gt4py.next.common.domains import Domain
+
+
+DimT = TypeVar("DimT", bound="Dimension")  # , covariant=True)
+DimT_co = TypeVar("DimT_co", bound="Dimension", covariant=True)
+ShapeTs = TypeVarTuple("ShapeTs")
+
+
+class Dims(tuple[Unpack[ShapeTs]]): ...
+
+
+DimsT = TypeVar("DimsT", bound=Dims, covariant=True)
+
+
+DomainDimT = TypeVar("DomainDimT", bound="Dimension")
+
+
+Tag: TypeAlias = str
+
+
+@enum.unique
+class DimensionKind(StrEnum):
+    HORIZONTAL = "horizontal"
+    VERTICAL = "vertical"
+    LOCAL = "local"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+_DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
+
+
+@dataclasses.dataclass(frozen=True)
+class Dimension:
+    value: str
+    kind: DimensionKind = dataclasses.field(default=DimensionKind.HORIZONTAL)
+
+    def __str__(self) -> str:
+        return f"{self.value}[{self.kind}]"
+
+    def __call__(self, val: int) -> NamedIndex:
+        return NamedIndex(self, val)
+
+    def __add__(self, offset: int | float) -> Connectivity:
+        # Deferred import: `connectivities` is a higher layer than `dimensions`.
+        from gt4py.next.common.connectivities import connectivity_for_cartesian_shift
+
+        return connectivity_for_cartesian_shift(self, offset)
+
+    def __sub__(self, offset: int | float) -> Connectivity:
+        return self + (-offset)
+
+    def __gt__(self, value: core_defs.IntegralScalar) -> Domain:
+        # Deferred import: `domains` is a higher layer than `dimensions`.
+        from gt4py.next.common.domains import Domain
+
+        return Domain(dims=(self,), ranges=(ranges.UnitRange(value + 1, ranges.Infinity.POSITIVE),))
+
+    def __ge__(self, value: core_defs.IntegralScalar) -> Domain:
+        # Deferred import: `domains` is a higher layer than `dimensions`.
+        from gt4py.next.common.domains import Domain
+
+        return Domain(dims=(self,), ranges=(ranges.UnitRange(value, ranges.Infinity.POSITIVE),))
+
+    def __lt__(self, value: core_defs.IntegralScalar) -> Domain:
+        # Deferred import: `domains` is a higher layer than `dimensions`.
+        from gt4py.next.common.domains import Domain
+
+        return Domain(dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value),))
+
+    def __le__(self, value: core_defs.IntegralScalar) -> Domain:
+        # Deferred import: `domains` is a higher layer than `dimensions`.
+        from gt4py.next.common.domains import Domain
+
+        return Domain(dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value + 1),))
+
+    @overload  # type: ignore[override]  # incompatible with supertype `object.__eq__` which returns `bool`.
+    def __eq__(self, value: Dimension) -> bool: ...
+    @overload
+    def __eq__(self, value: core_defs.IntegralScalar) -> Domain: ...
+    def __eq__(self, value: Dimension | core_defs.IntegralScalar) -> bool | Domain:
+        if isinstance(value, Dimension):
+            return self.value == value.value and self.kind == value.kind
+        if isinstance(value, core_defs.INTEGRAL_TYPES):
+            # Deferred import: `domains` is a higher layer than `dimensions`.
+            from gt4py.next.common.domains import Domain
+
+            return Domain(dims=(self,), ranges=(ranges.UnitRange(value, value + 1),))
+        # This will fallback to default identity comparison if reflection also returns `NotImplemented`,
+        # which does identity comparison, see https://docs.python.org/3/reference/datamodel.html#object.__eq__.
+        return NotImplemented
+
+    @overload  # type: ignore[override]  # incompatible with supertype `object.__ne__` which returns `bool`.
+    def __ne__(self, value: Dimension) -> bool: ...
+    @overload
+    def __ne__(self, value: core_defs.IntegralScalar) -> Domain: ...
+    def __ne__(self, value: Dimension | core_defs.IntegralScalar) -> bool | Domain:
+        if isinstance(value, Dimension):
+            return self.value != value.value or self.kind != value.kind
+        if isinstance(value, core_defs.INTEGRAL_TYPES):
+            raise NotImplementedError(
+                "'Dimension.__ne__' with an integer value produces two disjoint domains, "
+                "which is not supported. Use 'concat_where(dim < value, ...) "
+                "concat_where(dim > value, ...)' to express the condition, see ADR 22."
+            )
+        return NotImplemented
+
+
+if TYPE_CHECKING:
+    # These exist as on-the fly replacements for Dimension instances
+    # (which are not types) during typechecking (with mypy). We can
+    # track up to four distinct dimensions at a time, everything beyond
+    # becomes AnyDim
+
+    @dataclasses.dataclass(frozen=True)
+    class _DimA(Dimension): ...
+
+    @dataclasses.dataclass(frozen=True)
+    class _DimB(Dimension): ...
+
+    @dataclasses.dataclass(frozen=True)
+    class _DimC(Dimension): ...
+
+    @dataclasses.dataclass(frozen=True)
+    class _DimD(Dimension): ...
+
+    @dataclasses.dataclass(frozen=True)
+    class _AnyDim(Dimension): ...
+
+
+_STAGGERED_PREFIX = "_Staggered"
+
+
+def is_staggered(dim: Dimension) -> bool:
+    """Return whether `dim` is a staggered dimension."""
+    return dim.value.startswith(_STAGGERED_PREFIX)
+
+
+def flip_staggered(dim: Dimension) -> Dimension:
+    """Return the staggered counterpart of `dim`."""
+    if is_staggered(dim):
+        return Dimension(dim.value[len(_STAGGERED_PREFIX) :], dim.kind)
+    else:
+        return Dimension(f"{_STAGGERED_PREFIX}{dim.value}", dim.kind)
+
+
+def as_non_staggered(dim: Dimension) -> Dimension:
+    """Return the non-staggered base dimension of `dim` (`dim` itself if already non-staggered)."""
+    if is_staggered(dim):
+        return flip_staggered(dim)
+    return dim
+
+
+def order_dimensions(dims: Iterable[Dimension]) -> list[Dimension]:
+    """Find the canonical ordering of the dimensions in `dims`."""
+    if sum(1 for dim in dims if dim.kind == DimensionKind.LOCAL) > 1:
+        raise ValueError("There are more than one dimension with DimensionKind 'LOCAL'.")
+    return sorted(
+        dims,
+        key=lambda dim: (
+            _DIM_KIND_ORDER[dim.kind],
+            as_non_staggered(dim).value,
+        ),
+    )
+
+
+def check_dims(dims: Sequence[Dimension]) -> None:
+    _check_dims(tuple(dims))
+
+
+@functools.cache
+def _check_dims(dims: tuple[Dimension, ...]) -> None:
+    # A dimension and its staggered counterpart (i.e. sharing the same non-staggered base dimension)
+    # denote different grid locations and must not appear together in the same field/domain: mixing
+    # them is ambiguous (it makes `order_dimensions` non-total and produces duplicate backend tags).
+    seen: dict[Dimension, Dimension] = {}
+    for dim in dims:
+        base = as_non_staggered(dim)
+        if base in seen:
+            raise ValueError(
+                f"Dimensions '{seen[base]}' and '{dim}' cannot be combined: a dimension and its "
+                f"staggered counterpart must not appear together in the same field or domain."
+            )
+        seen[base] = dim
+    if list(dims) != order_dimensions(dims):
+        raise ValueError(
+            f"Dimensions '{', '.join(map(str, dims))}' are not ordered correctly, expected '{', '.join(map(str, order_dimensions(dims)))}'."
+        )
+
+
+def promote_dims(*dims_list: Sequence[Dimension]) -> list[Dimension]:
+    """
+    Find an ordering of multiple lists of dimensions.
+
+    The resulting list contains all unique dimensions from the input lists,
+    sorted first by dims_kind_order, i.e., `Dimension.kind` (`HORIZONTAL` < `LOCAL` < `VERTICAL`) and then
+    lexicographically by `Dimension.value`.
+
+    Examples:
+        >>> from gt4py.next.common import Dimension
+        >>> I = Dimension("I", DimensionKind.HORIZONTAL)
+        >>> J = Dimension("J", DimensionKind.HORIZONTAL)
+        >>> K = Dimension("K", DimensionKind.VERTICAL)
+        >>> E2V = Dimension("E2V", kind=DimensionKind.LOCAL)
+        >>> E2C = Dimension("E2C", kind=DimensionKind.LOCAL)
+        >>> promote_dims([J, K], [I, K]) == [I, J, K]
+        True
+        >>> promote_dims([K, J], [I, K])
+        Traceback (most recent call last):
+        ...
+        ValueError: Dimensions 'K[vertical], J[horizontal]' are not ordered correctly, expected 'J[horizontal], K[vertical]'.
+        >>> promote_dims([I, K], [J, E2V]) == [I, J, E2V, K]
+        True
+        >>> promote_dims([I, E2C], [E2V, K])
+        Traceback (most recent call last):
+        ...
+        ValueError: There are more than one dimension with DimensionKind 'LOCAL'.
+    """
+    return list(_promote_dims(tuple(tuple(dims) for dims in dims_list)))
+
+
+@functools.cache
+def _promote_dims(dims_list: tuple[tuple[Dimension, ...], ...]) -> tuple[Dimension, ...]:
+    for dims in dims_list:
+        check_dims(dims)
+    unique_dims = {dim for dims in dims_list for dim in dims}
+
+    promoted_dims = order_dimensions(unique_dims)
+    check_dims(promoted_dims)
+    return tuple(promoted_dims)
+
+
+class NamedRange(NamedTuple, Generic[ranges._Rng]):
+    dim: Dimension
+    unit_range: ranges._Rng
+
+    def __str__(self) -> str:
+        return f"{self.dim}={self.unit_range}"
+
+
+IntIndex: TypeAlias = int | core_defs.IntegralScalar
+
+
+class NamedIndex(NamedTuple):
+    dim: Dimension
+    value: IntIndex
+
+    def __str__(self) -> str:
+        return f"{self.dim}={self.value}"
+
+
+FiniteNamedRange: TypeAlias = NamedRange[ranges.FiniteUnitRange]
+RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
+NamedSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex, NamedIndex, Literal[1]], see https://peps.python.org/pep-0696/
+AbsoluteIndexElement: TypeAlias = NamedIndex | NamedRange | NamedSlice
+AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
+AbsoluteIndexSequence: TypeAlias = Sequence[NamedRange | NamedIndex]
+RelativeIndexSequence: TypeAlias = tuple[
+    slice | IntIndex | types.EllipsisType, ...
+]  # is a tuple but called Sequence for symmetry
+AnyIndexSequence: TypeAlias = RelativeIndexSequence | AbsoluteIndexSequence
+AnyIndexSpec: TypeAlias = AnyIndexElement | AnyIndexSequence
+
+
+def is_int_index(p: Any) -> TypeGuard[IntIndex]:
+    # should be replaced by isinstance(p, IntIndex), but mypy complains with
+    # `Argument 2 to "isinstance" has incompatible type "<typing special form>"; expected "_ClassInfo"  [arg-type]`
+    return isinstance(p, (int, core_defs.INTEGRAL_TYPES))
+
+
+def is_finite_named_range(v: NamedRange) -> TypeGuard[FiniteNamedRange]:
+    return ranges.UnitRange.is_finite(v.unit_range)
+
+
+def is_named_slice(obj: AnyIndexSpec) -> TypeGuard[slice]:
+    return isinstance(obj, slice) and (
+        isinstance(obj.start, NamedIndex) and isinstance(obj.stop, NamedIndex)
+    )
+
+
+def is_any_index_element(v: AnyIndexSpec) -> TypeGuard[AnyIndexElement]:
+    return is_int_index(v) or isinstance(v, (NamedRange, NamedIndex, slice)) or v is Ellipsis
+
+
+def is_absolute_index_sequence(v: AnyIndexSequence) -> TypeGuard[AbsoluteIndexSequence]:
+    return isinstance(v, Sequence) and all(isinstance(e, (NamedRange, NamedIndex)) for e in v)
+
+
+def is_relative_index_sequence(v: AnyIndexSequence) -> TypeGuard[RelativeIndexSequence]:
+    return isinstance(v, tuple) and all(
+        isinstance(e, slice) or is_int_index(e) or e is Ellipsis for e in v
+    )
+
+
+def as_any_index_sequence(index: AnyIndexSpec) -> AnyIndexSequence:
+    # `cast` because mypy/typing doesn't special case 1-element tuples, i.e. `tuple[A|B] != tuple[A]|tuple[B]`
+    return cast(AnyIndexSequence, (index,) if is_any_index_element(index) else index)
+
+
+def named_range(v: tuple[Dimension, ranges.RangeLike]) -> NamedRange:
+    if isinstance(v, NamedRange):
+        return v
+    return NamedRange(v[0], ranges.unit_range(v[1]))
