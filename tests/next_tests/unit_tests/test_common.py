@@ -633,29 +633,6 @@ def test_dimension_promotion_repeated_calls():
             common.check_dims([K, I])
 
 
-@pytest.mark.parametrize(
-    "dims, unit_stride_kind, expected",
-    [
-        # a dimension kind applies to the leading dimension of that kind
-        ((Dimension("I"), Dimension("J")), DimensionKind.HORIZONTAL, Dimension("I")),
-        (
-            (Dimension("K", kind=DimensionKind.VERTICAL), Dimension("J")),
-            DimensionKind.HORIZONTAL,
-            Dimension("J"),
-        ),
-        ((Dimension("K", kind=DimensionKind.VERTICAL),), DimensionKind.HORIZONTAL, None),
-        # no assumption
-        ((Dimension("I"),), None, None),
-    ],
-)
-def test_unit_stride_dimension(
-    dims: tuple[Dimension, ...],
-    unit_stride_kind: Optional[DimensionKind],
-    expected: Optional[Dimension],
-):
-    assert common.unit_stride_dimension(dims, unit_stride_kind) == expected
-
-
 def _read_only(array):
     array = array.copy()
     array.flags.writeable = False

@@ -130,30 +130,6 @@ class Dimension:
         return NotImplemented
 
 
-def unit_stride_dimension(
-    dims: Iterable[Dimension], kind: Optional[DimensionKind], /
-) -> Optional[Dimension]:
-    """
-    Find the dimension of a field that is assumed to have unit stride.
-
-    This is the first dimension of the given kind, because within each kind the
-    dimensions appearing earlier in `dims` get smaller strides, see
-    `custom_layout_allocators.horizontal_first_layout_mapper()`.
-
-    Args:
-        dims: The dimensions of a field, in the order given by its type.
-        kind: The dimension kind assumed to have unit stride, or `None` for no
-            assumption.
-
-    Returns:
-        The dimension assumed to have unit stride, or `None` if the assumption
-        does not apply to `dims`.
-    """
-    if kind is None:
-        return None
-    return next((dim for dim in dims if dim.kind == kind), None)
-
-
 if TYPE_CHECKING:
     # These exist as on-the fly replacements for Dimension instances
     # (which are not types) during typechecking (with mypy). We can

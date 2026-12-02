@@ -30,7 +30,6 @@ from gt4py.next.otf import arguments, artifacts, stages, toolchain, workflow
 
 
 if TYPE_CHECKING:
-    from gt4py.next import common
     from gt4py.next.ffront import decorator as ffront_decorator
 
 
@@ -255,12 +254,6 @@ class ToolchainConfig:
     )
     cache_lifetime: config.BuildCacheLifetime = dataclasses.field(
         default_factory=lambda: config.BUILD_CACHE_LIFETIME
-    )
-    #: Assume unit stride in the first dimension of this kind in the memory
-    #: layout of the field arguments, see `common.unit_stride_dimension()`.
-    #: `None` disables the assumption.
-    unit_stride_kind: common.DimensionKind | None = dataclasses.field(
-        default_factory=lambda: config.UNIT_STRIDE_KIND
     )
     #: Assume that all field and connectivity arguments have the memory layout
     #: of the toolchain's allocator, see `layout_mapper`.

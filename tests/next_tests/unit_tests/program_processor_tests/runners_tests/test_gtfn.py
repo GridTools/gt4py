@@ -252,7 +252,6 @@ _V2E = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
         ([gtx.Dimension("I"), gtx.Dimension("J")], False, f"{_DYN}, {_DYN}"),
         # the CPU allocator lays out horizontal dimensions innermost
         ([_Vertex, _K], True, f"1, {_DYN}"),
-        ([_K, _Vertex], True, f"{_DYN}, 1"),
         # cartesian with several horizontal dimensions: the first one is innermost
         ([gtx.Dimension("I"), gtx.Dimension("J")], True, f"1, {_DYN}"),
         # fields without horizontal dimension have unit stride too

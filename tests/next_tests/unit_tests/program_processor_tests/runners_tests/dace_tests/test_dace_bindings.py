@@ -296,7 +296,7 @@ def test_cartesian_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
 
     # the expected bindings have symbolic strides, independent of the environment
     backend = dace_runner.make_dace_toolchain(
-        dace_runner.DaCeConfig(unit_stride_kind=None),
+        dace_runner.DaCeConfig(use_backend_allocator_layout=False),
         translation=functools.partial(
             dace_runner.make_dace_translator,
             use_metrics=use_metrics,
@@ -354,7 +354,7 @@ def test_unstructured_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
 
     # the expected bindings have symbolic strides, independent of the environment
     backend = dace_runner.make_dace_toolchain(
-        dace_runner.DaCeConfig(unit_stride_kind=None),
+        dace_runner.DaCeConfig(use_backend_allocator_layout=False),
         translation=functools.partial(
             dace_runner.make_dace_translator,
             use_metrics=use_metrics,

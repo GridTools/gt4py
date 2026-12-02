@@ -93,6 +93,27 @@ def find_constant_symbols(
     return constant_symbols
 
 
+def unit_stride_kind(
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
+) -> common.DimensionKind | None:
+    """
+    Find the dimension kind that is innermost in the memory layout given by `layout_mapper`.
+
+    The DaCe optimizer orders the maps and sets the strides of the transients by
+    dimension kind, see `gt_auto_optimize()`, because at that stage the map
+    parameters can only be associated with a dimension kind. Within a kind, it
+    assumes that the first dimension is innermost, as in the layout of
+    `custom_layout_allocators.horizontal_first_layout_mapper()`.
+
+    Returns:
+        The kind of the innermost dimension in a field with one dimension of each
+        kind, or `None` if the layout is unknown.
+    """
+    probe_dims = [common.Dimension(f"_{kind}", kind) for kind in common.DimensionKind]
+    unit_stride_dim = next_allocators.unit_stride_dimension(layout_mapper, probe_dims)
+    return None if unit_stride_dim is None else unit_stride_dim.kind
+
+
 def make_sdfg_call_async(sdfg: dace.SDFG, gpu: bool) -> None:
     """Configure an SDFG to immediately return once all work has been scheduled.
 
@@ -406,7 +427,6 @@ class DaCeTranslator(
     auto_optimize: bool
     auto_optimize_args: dict[str, Any] | None
     async_sdfg_call: bool
-    unit_stride_kind: common.DimensionKind | None
     use_metrics: bool
 
     disable_field_origin_on_program_arguments: bool = False
@@ -478,7 +498,7 @@ class DaCeTranslator(
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols=constant_symbols,
-                unit_strides_kind=self.unit_stride_kind,
+                unit_strides_kind=unit_stride_kind(self.layout_mapper),
                 **auto_optimize_args,
             )
         elif on_gpu:

@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from gt4py.next import common, config
+from gt4py.next import config
 
 
 @pytest.fixture
@@ -50,26 +50,25 @@ def test_env_flag_to_bool_unset(env_var):
     assert config.env_flag_to_bool(env_var, default=False) is False
 
 
-@pytest.mark.parametrize(
-    "value, expected",
-    [
-        (None, None),
-        ("none", None),
-        ("horizontal", common.DimensionKind.HORIZONTAL),
-        ("VERTICAL", common.DimensionKind.VERTICAL),
-    ],
-)
-def test_unit_stride_kind_from_env(monkeypatch, value, expected):
-    monkeypatch.delenv("GT4PY_UNIT_STRIDE_KIND", raising=False)
+@pytest.mark.parametrize("value, expected", [(None, "False"), ("1", "True"), ("0", "False")])
+def test_use_backend_allocator_layout_from_env(value, expected):
+    """The layout assumption is opt-in, until GTFN supports it on all cartesian programs."""
+    env = {k: v for k, v in os.environ.items() if k != "GT4PY_USE_BACKEND_ALLOCATOR_LAYOUT"}
     if value is not None:
-        monkeypatch.setenv("GT4PY_UNIT_STRIDE_KIND", value)
-    assert config._unit_stride_kind_from_env() == expected
+        env["GT4PY_USE_BACKEND_ALLOCATOR_LAYOUT"] = value
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from gt4py.next import config; print(config.USE_BACKEND_ALLOCATOR_LAYOUT)",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
 
-
-def test_unit_stride_kind_from_env_invalid(monkeypatch):
-    monkeypatch.setenv("GT4PY_UNIT_STRIDE_KIND", "IDim")
-    with pytest.raises(ValueError, match="GT4PY_UNIT_STRIDE_KIND"):
-        config._unit_stride_kind_from_env()
+    assert result.stdout.strip() == expected
 
 
 def test_python_debug_mode_warning_is_off_by_default():

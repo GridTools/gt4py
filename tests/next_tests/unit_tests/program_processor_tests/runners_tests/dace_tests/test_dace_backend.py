@@ -106,12 +106,12 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
     monkeypatch.setattr(gtx_transformations, "gt_auto_optimize", mocked_auto_optimize)
     monkeypatch.setattr(gtx_transformations, "gt_gpu_transformation", mocked_gpu_transformation)
 
-    # unit stride applies to the first horizontal dimension, i.e. `IDim`
+    # the backend allocator gives unit stride to the first horizontal dimension, i.e. `IDim`
     custom_backend = dace_wf_backend.make_dace_toolchain(
         dace_wf_factory.DaCeConfig(
             gpu=on_gpu,
             auto_optimize=auto_optimize,
-            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
+            use_backend_allocator_layout=True,
         ),
         translation=functools.partial(
             dace_wf_factory.make_dace_translator,
@@ -326,16 +326,12 @@ def test_make_dace_backend_is_deprecated():
             async_sdfg_call=False,
             optimization_args={"blocking_size": 10},
             external_workspace=workspace,
-            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
             use_metrics=False,
             use_zero_origin=True,
             use_max_domain_range_on_unstructured_shift=True,
         )
     toolchain = dace_wf_backend.make_dace_toolchain(
-        dace_wf_factory.DaCeConfig(
-            external_workspace=workspace,
-            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
-        ),
+        dace_wf_factory.DaCeConfig(external_workspace=workspace),
         translation=functools.partial(
             dace_wf_factory.make_dace_translator,
             auto_optimize_args={"blocking_size": 10},
@@ -365,7 +361,6 @@ def test_translator_rejects_derived_optimization_args_on_every_route():
             auto_optimize=False,
             auto_optimize_args={"gpu": True},
             async_sdfg_call=False,
-            unit_stride_kind=None,
             use_metrics=False,
         )
     translator = dace_wf_backend.run_dace_cpu.executor.translation.step
@@ -616,9 +611,9 @@ def _make_unit_stride_copy(auto_optimize: bool):
     backend = dace_wf_backend.make_dace_toolchain(
         dace_wf_factory.DaCeConfig(
             auto_optimize=auto_optimize,
-            unit_stride_kind=gtx.common.DimensionKind.HORIZONTAL,
+            use_backend_allocator_layout=True,
         ),
-        name_postfix=f"_unit_stride_horizontal_{auto_optimize}",
+        name_postfix=f"_backend_allocator_layout_{auto_optimize}",
     )
 
     @gtx.field_operator(backend=backend)
@@ -644,8 +639,9 @@ def _make_unit_stride_copy_args(order: str) -> tuple[gtx.Field, gtx.Field]:
 
 
 @pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
-def test_unit_stride_kind_cartesian(auto_optimize):
-    """On a cartesian grid, unit stride is assumed on the first horizontal dimension only."""
+def test_backend_allocator_layout_cartesian(auto_optimize):
+    """On a cartesian grid, the backend allocator gives unit stride to the first
+    horizontal dimension only."""
     copy = _make_unit_stride_copy(auto_optimize)
 
     for _ in range(2):  # the second call is a fast call
@@ -655,7 +651,7 @@ def test_unit_stride_kind_cartesian(auto_optimize):
 
 
 @pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
-def test_unit_stride_kind_cartesian_mismatch_first_call(auto_optimize):
+def test_backend_allocator_layout_cartesian_mismatch_first_call(auto_optimize):
     """The first call rejects arguments whose layout does not match the assumption."""
     copy = _make_unit_stride_copy(auto_optimize)
 
@@ -666,7 +662,7 @@ def test_unit_stride_kind_cartesian_mismatch_first_call(auto_optimize):
 
 @pytest.mark.skipif(not __debug__, reason="The fast call checks the strides with 'assert'.")
 @pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
-def test_unit_stride_kind_cartesian_mismatch_fast_call(auto_optimize):
+def test_backend_allocator_layout_cartesian_mismatch_fast_call(auto_optimize):
     """The calls after the first one reject arguments whose layout does not match, too."""
     copy = _make_unit_stride_copy(auto_optimize)
 
