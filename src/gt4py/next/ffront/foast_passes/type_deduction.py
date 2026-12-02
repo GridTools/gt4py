@@ -174,9 +174,9 @@ def _check_scan_args(
     *,
     axis: foast.Expr,
     forward: Optional[foast.Expr],
-    init: Optional[foast.Expr],
+    init: foast.Expr,
 ) -> Dimension:
-    """Check the arguments of a scan operator and return its axis. An absent `forward` or `init` is checked by its default."""
+    """Check the arguments of a scan operator and return its axis. An absent `forward` is checked by its default."""
     if not isinstance(axis.type, ts.DimensionType):
         raise errors.DSLError(
             axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
@@ -186,21 +186,18 @@ def _check_scan_args(
             axis.location,
             f"Argument 'axis' to scan operator '{name}' must be a vertical dimension.",
         )
-    for arg_name, arg in (("forward", forward), ("init", init)):
-        if arg is not None and not foast_utils.is_literal(arg):
-            raise errors.DSLError(
-                arg.location,
-                f"Argument '{arg_name}' to scan operator '{name}' must be a compile-time constant.",
-            )
+    if forward is not None and not foast_utils.is_literal(forward):
+        raise errors.DSLError(
+            forward.location,
+            f"Argument 'forward' to scan operator '{name}' must be a compile-time constant.",
+        )
     forward_type = (
         forward.type
         if forward is not None
         else type_translation.from_value(fbuiltins.SCAN_DEFAULTS["forward"])
     )
-    init_type = (
+    init_type = type_info.tree_map_type(lambda t: t.dtype if isinstance(t, ts.FieldType) else t)(
         init.type
-        if init is not None
-        else type_translation.from_value(fbuiltins.SCAN_DEFAULTS["init"])
     )
     if not (isinstance(forward_type, ts.ScalarType) and forward_type.kind == ts.ScalarKind.BOOL):
         raise errors.DSLError(
@@ -243,6 +240,33 @@ def _check_scan_args(
             location, f"Scan operator '{name}' must take and return scalars or tuples of scalars."
         )
     return axis.type.dim
+
+
+def _check_scan_column_init(
+    init: foast.Expr, axis: Dimension, scan_arg_types: list[ts.TypeSpec]
+) -> None:
+    output_dims = promote_dims(
+        *(
+            type_info.extract_dims(el)
+            for arg_type in scan_arg_types
+            for el in type_info.primitive_constituents(arg_type)
+        ),
+        [axis],
+    )
+    for init_leaf_type in type_info.primitive_constituents(init.type):
+        if not isinstance(init_leaf_type, ts.FieldType):
+            continue
+        if axis in init_leaf_type.dims:
+            raise errors.DSLError(
+                init.location,
+                f"Argument 'init' to 'scan' must not be a field over the scan dimension '{axis.value}'.",
+            )
+        if not set(init_leaf_type.dims) <= set(output_dims):
+            raise errors.DSLError(
+                init.location,
+                f"Dimensions of argument 'init' to 'scan' ({', '.join(d.value for d in init_leaf_type.dims)}) "
+                f"must be a subset of the dimensions of the result ({', '.join(d.value for d in output_dims)}).",
+            )
 
 
 class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
@@ -345,7 +369,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             location=node.location,
         )
 
-    def _visit_scan_call(self, node: foast.Call, **kwargs: Any) -> foast.Call:
+    def _visit_scan_call(
+        self, node: foast.Call, scan_arg_types: list[ts.TypeSpec], **kwargs: Any
+    ) -> foast.Call:
         """Type `scan(pass, axis=..., forward=..., init=...)`, the callee of a call-site scan."""
         new_func = self.visit(node.func, **kwargs)
         if len(node.args) != 1:
@@ -358,8 +384,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 node.location,
                 f"Unexpected keyword argument(s) {', '.join(sorted(unexpected))} to 'scan'.",
             )
-        if "axis" not in node.kwargs:
-            raise errors.DSLError(node.location, "Missing argument 'axis' to 'scan'.")
+        if missing := [name for name in ("axis", "init") if name not in node.kwargs]:
+            raise errors.DSLError(
+                node.location,
+                f"Missing argument(s) {', '.join(repr(name) for name in missing)} to 'scan'.",
+            )
         new_pass = self.visit(node.args[0], **kwargs)
         if not isinstance(new_pass.type, ts_ffront.FieldOperatorType):
             raise errors.DSLError(
@@ -375,8 +404,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             pass_type,
             axis=new_kwargs["axis"],
             forward=new_kwargs.get("forward"),
-            init=new_kwargs.get("init"),
+            init=new_kwargs["init"],
         )
+        _check_scan_column_init(new_kwargs["init"], axis, scan_arg_types)
 
         return foast.Call(
             func=new_func,
@@ -855,7 +885,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_args = self.visit(node.args, **kwargs)
         new_kwargs = self.visit(node.kwargs, **kwargs)
         if isinstance(node.func, foast.Call) and _is_scan_builtin(node.func.func):
-            new_func = self._visit_scan_call(node.func, **kwargs)
+            new_func = self._visit_scan_call(
+                node.func,
+                scan_arg_types=[arg.type for arg in [*new_args, *new_kwargs.values()]],
+                **kwargs,
+            )
         else:
             new_func = self.visit(node.func, **kwargs)
 
