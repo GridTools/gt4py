@@ -512,6 +512,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 isinstance(execution, ScanExecution)
                 and isinstance(res[-1], ScanExecution)
                 and execution.backend == res[-1].backend
+                and execution.axis == res[-1].axis
             ):
                 res[-1] = merge(res[-1], execution)
             else:

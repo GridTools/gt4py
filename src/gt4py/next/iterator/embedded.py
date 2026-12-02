@@ -262,29 +262,21 @@ def _numpy_structured_value_to_tuples(value: Any) -> Any:
     return value
 
 
-class Column(np.lib.mixins.NDArrayOperatorsMixin):
-    """Represents a column when executed in column mode, i.e. within a scan.
+class Column:
+    """A column of values along the scan axis, starting at index `kstart`."""
 
-    Implements `__array_ufunc__` and `__array_function__` to isolate
-    and simplify dispatching in iterator ir builtins.
-    """
-
-    def __init__(self, kstart: int, data: np.ndarray | Scalar) -> None:
+    def __init__(self, kstart: int, data: np.ndarray) -> None:
+        assert isinstance(data, np.ndarray)
         self.kstart = kstart
-        assert isinstance(data, (np.ndarray, Scalar))
-        column_range: common.NamedRange = embedded_context.get_closure_column_range()
-        self.data = (
-            data if isinstance(data, np.ndarray) else np.full(len(column_range.unit_range), data)
-        )
+        self.data = data
 
     @property
     def dtype(self) -> np.dtype:
         # not directly dtype of `self.data` as that might be a structured type containing `None`
-        return _elem_dtype(self.data[self.kstart])
+        return _elem_dtype(self.data[0])
 
     def __gt_type__(self) -> ts.TypeSpec:
-        elem = self.data[self.kstart]
-        return type_translation.from_value(_numpy_structured_value_to_tuples(elem))
+        return type_translation.from_value(_numpy_structured_value_to_tuples(self.data[0]))
 
     def __getitem__(self, i: int) -> Any:
         result = self.data[i - self.kstart]
@@ -293,44 +285,11 @@ class Column(np.lib.mixins.NDArrayOperatorsMixin):
             return tuple(result)
         return result
 
-    def tuple_get(self, i: int) -> Column:
-        if self.data.dtype.names:
-            return Column(self.kstart, self.data[self.data.dtype.names[i]])
-        else:
-            return Column(self.kstart, self.data[i, ...])
-
     def __setitem__(self, i: int, v: Any) -> None:
         self.data[i - self.kstart] = v
 
     def __array__(self, dtype: Optional[npt.DTypeLike] = None) -> np.ndarray:
         return self.data.astype(dtype, copy=False)
-
-    def _validate_kstart(self, args):
-        if wrong_kstarts := (  # noqa: F841 [unused-variable]
-            set(arg.kstart for arg in args if isinstance(arg, Column)) - {self.kstart}
-        ):
-            raise ValueError(
-                "Incompatible 'Column.kstart': it should be '{self.kstart}' but found other values: {wrong_kstarts}."
-            )
-
-    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs) -> Column:
-        # note:
-        # - we allow scalars to silently pass through and be handled correctly by numpy
-        # - we let numpy do the checking of compatible shapes
-        assert method == "__call__"
-        self._validate_kstart(inputs)
-        return self.__class__(
-            self.kstart,
-            ufunc(*(inp.data if isinstance(inp, Column) else inp for inp in inputs), **kwargs),
-        )
-
-    def __array_function__(self, func, types, args, kwargs) -> Column:
-        # see note in `__array_ufunc__`
-        self._validate_kstart(args)
-        return self.__class__(
-            self.kstart,
-            func(*(arg.data if isinstance(arg, Column) else arg for arg in args), **kwargs),
-        )
 
 
 @builtins.deref.register(EMBEDDED)
@@ -347,37 +306,27 @@ def can_deref(it):
 def if_(cond, t, f):
     # ensure someone doesn't accidentally pass an iterator
     assert not hasattr(cond, "shift")
-    if any(isinstance(arg, Column) for arg in (cond, t, f)):
-        return np.where(cond, t, f)
     return t if cond else f
 
 
 @builtins.cast_.register(EMBEDDED)
 def cast_(obj, new_dtype):
-    if isinstance(obj, Column):
-        return obj.data.astype(new_dtype.__name__)
     return new_dtype(obj)
 
 
 @builtins.not_.register(EMBEDDED)
 def not_(a):
-    if isinstance(a, Column):
-        return np.logical_not(a)
     return not a
 
 
 @builtins.neg.register(EMBEDDED)
 def neg(a):
-    if isinstance(a, Column):
-        return np.negative(a)
     return np.negative(a)
 
 
 @builtins.gamma.register(EMBEDDED)
 def gamma(a):
     gamma_ = np.vectorize(math.gamma)
-    if isinstance(a, Column):
-        return Column(kstart=a.kstart, data=gamma_(a.data))
     res = gamma_(a)
     assert res.ndim == 0
     return res.item()
@@ -385,8 +334,6 @@ def gamma(a):
 
 @builtins.tuple_get.register(EMBEDDED)
 def tuple_get(i, tup):
-    if isinstance(tup, Column):
-        return tup.tuple_get(i)
     return tup[i]
 
 

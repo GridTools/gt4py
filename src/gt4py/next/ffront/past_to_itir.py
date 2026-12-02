@@ -33,8 +33,6 @@ from gt4py.next.otf import arguments, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
 
 
-# FIXME[#1582](tehrengruber): This should only depend on the program not the arguments. Remove
-#  dependency as soon as column axis can be deduced from ITIR in consumers of the CompilableProgram.
 def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     """
     Lower a PAST program definition to Iterator IR.
