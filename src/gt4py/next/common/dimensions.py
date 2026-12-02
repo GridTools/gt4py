@@ -81,7 +81,7 @@ class Dimension:
         return NamedIndex(self, val)
 
     def __add__(self, offset: int | float) -> Connectivity:
-        # Deferred import: `connectivities` is a higher layer than `dimensions`.
+        # tach-ignore(deferred import: `connectivities` is a higher layer than `dimensions`.)
         from gt4py.next.common.connectivities import connectivity_for_cartesian_shift
 
         return connectivity_for_cartesian_shift(self, offset)
@@ -90,25 +90,25 @@ class Dimension:
         return self + (-offset)
 
     def __gt__(self, value: core_defs.IntegralScalar) -> Domain:
-        # Deferred import: `domains` is a higher layer than `dimensions`.
+        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
         from gt4py.next.common.domains import Domain
 
         return Domain(dims=(self,), ranges=(ranges.UnitRange(value + 1, ranges.Infinity.POSITIVE),))
 
     def __ge__(self, value: core_defs.IntegralScalar) -> Domain:
-        # Deferred import: `domains` is a higher layer than `dimensions`.
+        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
         from gt4py.next.common.domains import Domain
 
         return Domain(dims=(self,), ranges=(ranges.UnitRange(value, ranges.Infinity.POSITIVE),))
 
     def __lt__(self, value: core_defs.IntegralScalar) -> Domain:
-        # Deferred import: `domains` is a higher layer than `dimensions`.
+        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
         from gt4py.next.common.domains import Domain
 
         return Domain(dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value),))
 
     def __le__(self, value: core_defs.IntegralScalar) -> Domain:
-        # Deferred import: `domains` is a higher layer than `dimensions`.
+        # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
         from gt4py.next.common.domains import Domain
 
         return Domain(dims=(self,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value + 1),))
@@ -121,7 +121,7 @@ class Dimension:
         if isinstance(value, Dimension):
             return self.value == value.value and self.kind == value.kind
         if isinstance(value, core_defs.INTEGRAL_TYPES):
-            # Deferred import: `domains` is a higher layer than `dimensions`.
+            # tach-ignore(deferred import: `domains` is a higher layer than `dimensions`.)
             from gt4py.next.common.domains import Domain
 
             return Domain(dims=(self,), ranges=(ranges.UnitRange(value, value + 1),))

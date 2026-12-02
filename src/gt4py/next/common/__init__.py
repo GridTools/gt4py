@@ -8,12 +8,13 @@
 
 
 """
-The core data model of `gt4py.next`, organized in layers.
+The foundational concepts of `gt4py.next`, organized in layers.
 
 The package is split in submodules, listed here from the lowest to the highest
 layer. Each submodule only imports from the layers below it (apart from
 annotation-only imports under `TYPE_CHECKING` and the deferred imports needed
-by the operator syntax of `Dimension`, see `dimensions`).
+by the operator syntax of `Dimension`, see `dimensions`). `tach.toml`
+enforces this rule.
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
 2. `dimensions`: `Dimension` and its kinds, ordering and promotion of dimensions,
