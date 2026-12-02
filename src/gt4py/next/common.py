@@ -384,11 +384,12 @@ def check_consistent_dimension_refs(refs: Iterable[DimensionRef]) -> None:
     Reject two different refs spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
-    offset-provider keys). Arises from a notebook cell re-run with a different `kind`, mixed with
-    fields or operators of the previous definition.
+    offset-provider keys). The base of a staggered dimension counts as well: gtfn aliases the
+    staggered tag type to the base's. Arises from a notebook cell re-run with a different `kind`,
+    mixed with fields or operators of the previous definition.
     """
     seen: dict[Tag, DimensionRef] = {}
-    for ref in refs:
+    for ref in (r for top in refs for r in (top, top.base) if r is not None):
         if (other := seen.setdefault(ref.tag, ref)) != ref:
             raise ValueError(
                 f"Two different dimensions share the tag '{ref.tag}': {other!r} and {ref!r}."

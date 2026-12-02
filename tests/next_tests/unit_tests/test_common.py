@@ -1286,6 +1286,9 @@ class TestDimensionRef:
         common.check_consistent_dimension_refs([ref, ref, common.dimension_ref(JDim)])
         with pytest.raises(ValueError, match="share the tag"):
             common.check_consistent_dimension_refs([ref, redefined])
+        # a staggered dimension refers to its base, also where the base itself is absent
+        with pytest.raises(ValueError, match=f"share the tag '{ref.tag}'"):
+            common.check_consistent_dimension_refs([common.flip_staggered(ref), redefined])
 
     def test_resolve_after_redefinition(self, monkeypatch):
         module = types.ModuleType("nbmod_spike")
@@ -1377,9 +1380,10 @@ class TestCartesianAxisIndex:
         assert (ECDim == 3) == Domain(dims=(ECDim,), ranges=(UnitRange(3, 4),))
 
 
-def test_a_dimension_fingerprint_includes_its_kind():
-    # `kind` sets the layout order, so a dimension redefined under the same name with another kind
-    # (a re-run notebook cell) must not reuse artifacts; a staggered dimension follows its base.
+def test_a_dimension_fingerprint_includes_its_kind_and_category():
+    # `kind` sets the layout order and the category allows index arithmetic, so a dimension
+    # redefined under the same name with another one (a re-run notebook cell) must not reuse
+    # cached stages or artifacts; a staggered dimension follows its base.
     from gt4py.next import fingerprinting
 
     def declare(source: str) -> type:
@@ -1393,5 +1397,11 @@ def test_a_dimension_fingerprint_includes_its_kind():
     )
     fingerprint = fingerprinting.lenient_fingerprinter
     assert fingerprint(horizontal) != fingerprint(vertical)
+    assert fingerprint(horizontal) != fingerprint(
+        declare("class Redefined(common.DimensionIndex): ...")
+    )
+    assert fingerprint(horizontal) == fingerprint(
+        declare("class Redefined(common.CartesianAxisIndex): ...")
+    )
     assert fingerprint(common.Staggered[horizontal]) != fingerprint(common.Staggered[vertical])
     assert fingerprinting.strict_fingerprinter(KDim) == fingerprinting.strict_fingerprinter(KDim)

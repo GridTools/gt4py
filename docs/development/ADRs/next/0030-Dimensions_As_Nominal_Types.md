@@ -151,9 +151,10 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
    qualified name (a ref, by its fields), so moving a declaration between modules
-   invalidates compiled artifacts. Its `kind` is fingerprinted too (by a small dimension-specific deconstructor): it decides a field's
-   layout order and the scan axis, so a dimension redefined under the same name with
-   another `kind` (a re-run notebook cell) does not reuse artifacts. A staggered
+   invalidates compiled artifacts. Its `kind` and category are fingerprinted too (by a
+   small dimension-specific deconstructor): they decide a field's layout order, the scan
+   axis and whether there is index arithmetic, so a dimension redefined under the same
+   name with another one (a re-run notebook cell) does not reuse artifacts. A staggered
    dimension is fingerprinted through its base, and its base is fixed by interning. This
    is a consequence for the build cache of ADR 0023, not a reversal of it. The strict
    variant rejects only a declared class that is not importable; the lenient one accepts

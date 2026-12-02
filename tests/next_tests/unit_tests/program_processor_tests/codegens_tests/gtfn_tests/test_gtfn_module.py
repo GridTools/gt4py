@@ -8,14 +8,14 @@
 
 import copy
 
-from gt4py._core import filecache
+from gt4py._core import definitions as gtx_definitions, filecache
 import numpy as np
 import pytest
 
 import gt4py.next as gtx
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next import fingerprinting
+from gt4py.next import common, fingerprinting
 from gt4py.next.otf import arguments, artifacts, stages
 from gt4py.next.program_processors.codegens.gtfn import gtfn_module
 from gt4py.next.program_processors.runners import gtfn
@@ -159,3 +159,23 @@ def test_gtfn_file_cache(program_example):
         bare_gtfn_translation_step(compilable_program)
         == cached_gtfn_translation_step.cache[cache_key]
     )
+
+
+def test_connectivity_parameters_differing_in_case_are_distinct():
+    vertex = common.DimensionRef("mesh", "Vertex", "horizontal", "other")
+    edge = common.DimensionRef("mesh", "Edge", "horizontal", "other")
+    offset_provider_type = {
+        f"{module}:V2EDim": common.NeighborConnectivityType(
+            domain=(vertex, common.DimensionRef(module, "V2EDim", "local", "local")),
+            codomain=edge,
+            skip_value=None,
+            dtype=gtx_definitions.dtype(np.int32),
+            max_neighbors=2,
+        )
+        for module in ("meshA", "mesha")
+    }
+
+    translation = gtfn_module.GTFNTranslationStep(device_type=gtx_definitions.DeviceType.CPU)
+    parameters, _ = translation._process_connectivity_args(offset_provider_type)
+
+    assert len({parameter.name for parameter in parameters}) == 2

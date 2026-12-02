@@ -123,7 +123,7 @@ class GTFNTranslationStep(
                 # derived from it is mangled -- and identically, since the parameter name is
                 # referenced below and the `generated::<name>_t` tag type is declared elsewhere.
                 cname = dimension_tags.codegen_name(name)
-                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + cname.lower()
+                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + cname
 
                 # parameter
                 parameters.append(

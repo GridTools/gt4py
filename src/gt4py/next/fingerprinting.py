@@ -49,7 +49,7 @@ import struct
 import sys
 import types
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import Any, Final, Optional, TypeAlias, TypeVar
+from typing import Any, Final, Optional, TypeAlias, TypeVar, cast
 from unittest import mock
 
 import xxhash
@@ -336,12 +336,15 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
 
 
 def _dimension_deconstruction(obj: common.DimensionMeta, *, strict: bool = True) -> Deconstruction:
-    # NOTE: by reference, like any class, plus the declaration-time `kind`. It decides a field's
-    # layout order (`order_dimensions`) and the scan axis, so a dimension redefined under the same
-    # name with another `kind` (a re-run notebook cell) must not reuse compiled artifacts. A
-    # staggered dimension goes through its base (see above), so it inherits this. See ADR 0030.
+    # NOTE: by reference, like any class, plus its ref, which has the declared `kind` and category.
+    # They decide a field's layout order (`order_dimensions`), the scan axis and whether there is
+    # index arithmetic, so a dimension redefined under the same name with another one (a re-run
+    # notebook cell) must not reuse cached stages or artifacts. A staggered dimension goes through
+    # its base (see above), so it inherits this. See ADR 0030.
     reference = Deconstruction.from_reference(obj, strict=strict).state
-    return Deconstruction.from_pieces(obj.kind, state=b"dimension\0" + reference)
+    return Deconstruction.from_pieces(
+        common.dimension_ref(cast(common.Dimension, obj)), state=b"dimension\0" + reference
+    )
 
 
 #: Strict deconstructors map used by `strict_fingerprinter`
