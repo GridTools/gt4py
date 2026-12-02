@@ -22,6 +22,7 @@ module in question is a submodule, defines `__all__` and exports many public API
 from .._core.definitions import CUPY_DEVICE_TYPE, Device, DeviceType, is_scalar_type
 from . import common, ffront, iterator, program_processors, typing
 from .common import (
+    CartesianConnectivity,
     Connectivity,
     Dimension,
     DimensionKind,
@@ -30,13 +31,17 @@ from .common import (
     Field,
     GridType,
     UnitRange,
+    as_non_staggered,
     domain,
+    flip_staggered,
+    is_staggered,
     unit_range,
 )
 from .constructors import FieldConstructor, as_connectivity, as_field, empty, full, ones, zeros
-from .embedded import (  # Just for registering field implementations
-    nd_array_field as _nd_array_field,
-)
+
+# for their side effects: the field implementation, and the `ArrayOps` and pytrees of the
+# installed array libraries
+from .embedded import array_libraries as _array_libraries, nd_array_field as _nd_array_field
 from .ffront import fbuiltins
 from .ffront.decorator import field_operator, program, scan_operator
 from .ffront.fbuiltins import (
@@ -93,10 +98,8 @@ from .ffront.fbuiltins import (
     where,
 )
 from .otf.compiled_program import wait_for_compilation
-from .program_processors.runners.gtfn import (
-    run_gtfn_cached as gtfn_cpu,
-    run_gtfn_gpu_cached as gtfn_gpu,
-)
+from .program_processors.runners.dace import run_dace_cpu as dace_cpu, run_dace_gpu as dace_gpu
+from .program_processors.runners.gtfn import run_gtfn as gtfn_cpu, run_gtfn_gpu as gtfn_gpu
 from .program_processors.runners.roundtrip import default as itir_python
 
 
@@ -117,12 +120,16 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all]
     "DimensionKind",
     "Dims",
     "Field",
+    "CartesianConnectivity",
     "Connectivity",
     "GridType",
     "domain",
     "Domain",
     "unit_range",
     "UnitRange",
+    "is_staggered",
+    "flip_staggered",
+    "as_non_staggered",
     # from constructors
     "FieldConstructor",
     "empty",
@@ -141,9 +148,10 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all]
     # from program_processor
     "gtfn_cpu",
     "gtfn_gpu",
+    "dace_cpu",
+    "dace_gpu",
     "itir_python",
     # from fbuiltins
-    "FieldOffset",
     "IndexType",
     "abs",
     "arccos",

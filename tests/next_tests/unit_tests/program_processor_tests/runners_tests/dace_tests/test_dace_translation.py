@@ -8,27 +8,31 @@
 
 """Test the translation stage of the dace backend workflow."""
 
+import dace
 import pytest
 
 import re
+import uuid
 from typing import Callable
-
-dace = pytest.importorskip("dace")
+from unittest import mock
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common as gtx_common
+from gt4py.next import common as gtx_common, fingerprinting
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
+from gt4py.next.otf import arguments as otf_arguments, workflow as otf_workflow
+from gt4py.next.program_processors.runners.dace import lowering as gtx_dace_lowering
 from gt4py.next.program_processors.runners.dace.workflow import (
     translation as dace_wf_translation,
     common as dace_wf_common,
 )
 from gt4py.next.type_system import type_specifications as ts
 
-from next_tests.integration_tests.feature_tests.ffront_tests.ffront_test_utils import (
+from next_tests.integration_tests.cases_utils import (
     V2E,
     Edge,
     IDim,
+    JDim,
     Vertex,
     skip_value_mesh,
 )
@@ -38,6 +42,7 @@ from dace import nodes as dace_nodes
 
 FLOAT_TYPE = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
 IFTYPE = ts.FieldType(dims=[IDim], dtype=FLOAT_TYPE)
+IJFTYPE = ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)
 EFTYPE = ts.FieldType(dims=[Edge], dtype=FLOAT_TYPE)
 VFTYPE = ts.FieldType(dims=[Vertex], dtype=FLOAT_TYPE)
 
@@ -47,7 +52,8 @@ VFTYPE = ts.FieldType(dims=[Vertex], dtype=FLOAT_TYPE)
         pytest.param(core_defs.DeviceType.CPU),
         pytest.param(core_defs.DeviceType.CUDA, marks=[pytest.mark.requires_gpu]),
         pytest.param(core_defs.DeviceType.ROCM, marks=[pytest.mark.requires_gpu]),
-    ]
+    ],
+    ids=["CPU", "CUDA", "ROCM"],
 )
 def device_type(request) -> str:
     return request.param
@@ -128,6 +134,113 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
     assert constant_symbols == expected
 
 
+@pytest.mark.parametrize("has_unit_stride", [False, True])
+@pytest.mark.parametrize("disable_field_origin", [False, True])
+def test_find_constant_symbols_tuple_args(has_unit_stride, disable_field_origin):
+    """Fields nested in tuple arguments, both inputs and targets, are also considered."""
+    domain = im.get_field_domain(
+        gtx_common.GridType.UNSTRUCTURED, im.tuple_get(0, "y"), VFTYPE.dims
+    )
+    ir = itir.Program(
+        id="find_constant_symbols_tuple_args_sdfg",
+        function_definitions=[],
+        params=[
+            # the scalar element has no field symbols
+            itir.Sym(id="x", type=ts.TupleType(types=[VFTYPE, FLOAT_TYPE])),
+            itir.Sym(
+                id="y", type=ts.TupleType(types=[VFTYPE, ts.TupleType(types=[VFTYPE, VFTYPE])])
+            ),
+        ],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.make_tuple(
+                    im.op_as_fieldop("plus")(im.tuple_get(0, "x"), im.tuple_get(1, "x")),
+                    im.make_tuple(im.tuple_get(0, "x"), im.tuple_get(0, "x")),
+                ),
+                # the domain has the same tuple structure as the target
+                domain=im.make_tuple(domain, im.make_tuple(domain, domain)),
+                target=itir.SymRef(id="y"),
+            )
+        ],
+    )
+
+    sdfg = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=False,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        unstructured_horizontal_has_unit_stride=has_unit_stride,
+        use_metrics=False,
+        disable_field_origin_on_program_arguments=disable_field_origin,
+    ).generate_sdfg(ir, offset_provider={}, column_axis=None)
+
+    constant_symbols = dace_wf_translation.find_constant_symbols(
+        ir=ir,
+        sdfg=sdfg,
+        offset_provider_type={},
+        disable_field_origin_on_program_arguments=disable_field_origin,
+        unstructured_horizontal_has_unit_stride=has_unit_stride,
+    )
+
+    field_names = ["x_0", "y_0", "y_1_0", "y_1_1"]
+    expected = {}
+    if has_unit_stride:
+        expected |= {f"__{name}_Vertex_stride": 1 for name in field_names}
+    if disable_field_origin:
+        expected |= {f"__{name}_Vertex_range_0": 0 for name in field_names}
+    assert constant_symbols == expected
+
+    # check that the symbols have been replaced in the translated SDFG
+    for name in field_names:
+        expected_stride = "1" if has_unit_stride else f"__{name}_Vertex_stride"
+        assert [str(stride) for stride in sdfg.arrays[name].strides] == [expected_stride]
+
+
+@pytest.mark.parametrize(
+    "param_type, field_name",
+    [
+        pytest.param(IJFTYPE, "x", id="field"),
+        pytest.param(ts.TupleType(types=[IFTYPE, IJFTYPE]), "x_1", id="tuple"),
+        pytest.param(
+            ts.TupleType(types=[IFTYPE, ts.TupleType(types=[IFTYPE, IJFTYPE])]),
+            "x_1_1",
+            id="nested_tuple",
+        ),
+    ],
+)
+def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_name):
+    """Unit stride is ambiguous on a field with multiple horizontal dimensions."""
+    ir = itir.Program(
+        id="find_constant_symbols_multiple_horizontal_dims",
+        function_definitions=[],
+        params=[itir.Sym(id="x", type=param_type)],
+        declarations=[],
+        body=[],
+    )
+    kwargs = {
+        "ir": ir,
+        "sdfg": dace.SDFG("find_constant_symbols_multiple_horizontal_dims"),
+        "offset_provider_type": {},
+        "disable_field_origin_on_program_arguments": False,
+    }
+
+    with pytest.raises(
+        NotImplementedError, match=rf"multiple horizontal dimensions '{field_name}'"
+    ):
+        dace_wf_translation.find_constant_symbols(
+            **kwargs, unstructured_horizontal_has_unit_stride=True
+        )
+
+    # the same field is supported when the unit-stride option is disabled
+    assert (
+        dace_wf_translation.find_constant_symbols(
+            **kwargs, unstructured_horizontal_has_unit_stride=False
+        )
+        == {}
+    )
+
+
 def _are_streams_set_to_default_stream(sdfg: dace.SDFG) -> bool:
     if "cuda" not in sdfg.init_code:  # Here 'cuda' equals 'GPU backend'.
         return False
@@ -170,7 +283,7 @@ def _check_sdfg_with_async_call(sdfg: dace.SDFG) -> None:
 
 
 def _check_sdfg_without_async_call(sdfg: dace.SDFG) -> None:
-    states = sdfg.states()
+    states = list(sdfg.states())
     sink_states = sdfg.sink_nodes()
 
     # Test if the distinctive sink node is present.
@@ -419,3 +532,104 @@ def test_generate_sdfg_async_call_multi_state(
     else:
         # There is no dependency between the states, so no sync.
         assert not _are_streams_synchronized(sdfg)
+
+
+def _make_simple_field_operator_compilable_program() -> otf_workflow.ConcreteArtifact:
+    """Return a compilable program wrapping a minimal GTIR field operator."""
+    ir = itir.Program(
+        id="simple_field_operator",
+        declarations=[],
+        function_definitions=[],
+        params=[
+            itir.Sym(id="x", type=IFTYPE),
+            itir.Sym(id="y", type=IFTYPE),
+        ],
+        body=[
+            itir.SetAt(
+                expr=im.op_as_fieldop("plus")("x", 1.0),
+                domain=im.get_field_domain(gtx_common.GridType.CARTESIAN, "y", IFTYPE.dims),
+                target=itir.SymRef(id="y"),
+            ),
+        ],
+    )
+    return otf_workflow.ConcreteArtifact(
+        data=ir,
+        args=otf_arguments.CompileTimeArgs(
+            args=tuple(param.type for param in ir.params),
+            kwargs={},
+            offset_provider={},
+            column_axis=None,
+            argument_descriptor_contexts={},
+        ),
+    )
+
+
+def _increment_sdfg_guids(sdfg: dace.SDFG) -> None:
+    """Increment the `guid` value of every SDFG element by one."""
+    if hasattr(sdfg, "guid"):
+        guid = uuid.UUID(str(sdfg.guid))
+        sdfg.guid = str(uuid.UUID(int=guid.int + 1))
+    for state in sdfg.states():
+        if hasattr(state, "guid"):
+            guid = uuid.UUID(str(state.guid))
+            state.guid = str(uuid.UUID(int=guid.int + 1))
+        for node in state.nodes():
+            if hasattr(node, "guid"):
+                guid = uuid.UUID(str(node.guid))
+                node.guid = str(uuid.UUID(int=guid.int + 1))
+
+
+def test_translation_source_code_invariant_under_guid_change():
+    """SDFG `guid` changes must not alter the translation cache key.
+
+    `DaCeTranslator.__call__` serializes the SDFG via `serialize_sdfg_as_json`,
+    which drops `guid` values, before storing the SDFG JSON in
+    mocks `lower_program_to_sdfg` so that the second lowering returns the same
+    SDFG with all `guid` values incremented by one, and verifies that the
+    resulting `source_code` strings are identical.
+    """
+    compilable_program = _make_simple_field_operator_compilable_program()
+
+    translator = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=False,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        unstructured_horizontal_has_unit_stride=False,
+        use_metrics=False,
+    )
+
+    # Keep a reference to the real implementation so the mock can return the base
+    # SDFG from the real implementation on the first call, then a guid-shifted clone.
+    real_build_sdfg = dace_wf_translation.gtx_dace_lowering.lower_program_to_sdfg
+    base_sdfg: dace.SDFG | None = None
+    call_count = 0
+
+    def _lower_program_to_sdfg_with_guid_change(*args: object, **kwargs: object) -> dace.SDFG:
+        nonlocal base_sdfg, call_count
+        call_count += 1
+        if call_count == 1:
+            base_sdfg = real_build_sdfg(*args, **kwargs)
+            return base_sdfg
+        assert base_sdfg is not None
+        modified_sdfg = dace.SDFG.from_json(base_sdfg.to_json())
+        _increment_sdfg_guids(modified_sdfg)
+        assert modified_sdfg.to_json() != base_sdfg.to_json()
+        return modified_sdfg
+
+    with mock.patch.object(
+        dace_wf_translation.gtx_dace_lowering,
+        "lower_program_to_sdfg",
+        side_effect=_lower_program_to_sdfg_with_guid_change,
+    ):
+        first_source = translator(compilable_program)
+        second_source = translator(compilable_program)
+
+    # different object identities, same content
+    assert first_source.source_code is not second_source.source_code
+    assert first_source.source_code == second_source.source_code
+
+    assert first_source is not second_source
+    first_source_fingerprint = fingerprinting.strict_fingerprinter(first_source)
+    second_source_fingerprint = fingerprinting.strict_fingerprinter(second_source)
+    assert first_source_fingerprint == second_source_fingerprint

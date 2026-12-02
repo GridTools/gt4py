@@ -16,25 +16,15 @@ import dataclasses
 import itertools
 import math
 import operator
-
-import numpy as np
-import numpy.typing as npt
-
-from gt4py import eve
-from gt4py._core import definitions as core_defs, types as core_types
-from gt4py.eve import extended_typing as xtyping
-from gt4py.eve.extended_typing import (
+import typing
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import (
     Any,
-    Callable,
     Generic,
-    Iterable,
     Literal,
-    Mapping,
     NoReturn,
     Optional,
-    Protocol,
     Self,
-    Sequence,
     SupportsFloat,
     SupportsInt,
     TypeAlias,
@@ -43,8 +33,15 @@ from gt4py.eve.extended_typing import (
     Union,
     cast,
     overload,
-    runtime_checkable,
 )
+
+import numpy as np
+import numpy.typing as npt
+from typing_extensions import Protocol, runtime_checkable
+
+from gt4py import eve
+from gt4py._core import definitions as core_defs, types as core_types
+from gt4py.eve import xtyping
 from gt4py.next import common, field_utils, utils
 from gt4py.next.embedded import (
     context as embedded_context,
@@ -120,7 +117,7 @@ class StridedConnectivityField(common.Connectivity):
         object.__setattr__(self, "_max_neighbors", max_neighbors)
 
     @property
-    def __gt_origin__(self) -> xtyping.Never:
+    def __gt_origin__(self) -> typing.Never:
         raise NotImplementedError
 
     def __gt_type__(self) -> common.NeighborConnectivityType:
@@ -166,7 +163,7 @@ class StridedConnectivityField(common.Connectivity):
         index = item[0] * self._max_neighbors + item[1]  # type: ignore[operator]
         return ConstantField(index)
 
-    def as_scalar(self) -> xtyping.Never:
+    def as_scalar(self) -> typing.Never:
         raise NotImplementedError()
 
     def __call__(
@@ -178,9 +175,7 @@ class StridedConnectivityField(common.Connectivity):
 
     __getitem__ = restrict  # type: ignore[assignment]
 
-    def inverse_image(
-        self, image_range: common.UnitRange | common.NamedRange
-    ) -> Sequence[common.NamedRange]:
+    def _inverse_image(self, image_range: common.UnitRange) -> Sequence[common.NamedRange]:
         raise NotImplementedError
 
     @property
@@ -191,8 +186,11 @@ class StridedConnectivityField(common.Connectivity):
 
 
 # Offsets
-OffsetPart: TypeAlias = Tag | common.IntIndex
-CompleteOffset: TypeAlias = tuple[Tag, common.IntIndex]
+# A cartesian shift can be passed as a `common.CartesianConnectivity` tag (carrying its source
+# axis, codomain, and integer offset); named offsets use a string `Tag` resolved via the offset
+# provider.
+OffsetPart: TypeAlias = Tag | common.CartesianConnectivity | common.IntIndex
+CompleteOffset: TypeAlias = tuple[Tag | common.CartesianConnectivity, common.IntIndex]
 OffsetProviderElem: TypeAlias = common.OffsetProviderElem
 OffsetProvider: TypeAlias = common.OffsetProvider
 
@@ -404,7 +402,9 @@ def lift(stencil):
             def __init__(
                 self, stencil, args, *, offsets: Optional[list[OffsetPart]] = None, elem=None
             ) -> None:
-                assert not offsets or all(isinstance(o, (int, str)) for o in offsets)
+                assert not offsets or all(
+                    isinstance(o, (int, str, common.CartesianConnectivity)) for o in offsets
+                )
                 self.stencil = stencil
                 self.args = args
                 self.offsets = offsets or []
@@ -533,7 +533,7 @@ for math_builtin_name in builtins.ARITHMETIC_BUILTINS | builtins.TYPE_BUILTINS:
     globals()[math_builtin_name] = decorator(impl)
 
 
-def _named_range(axis: str, range_: Iterable[int]) -> Iterable[CompleteOffset]:
+def _named_range(axis: str, range_: Iterable[int]) -> Iterable[tuple[Tag, common.IntIndex]]:
     return ((axis, i) for i in range_)
 
 
@@ -545,7 +545,11 @@ def _domain_iterator(domain: dict[Tag, range]) -> Iterable[ConcretePosition]:
 
 
 def execute_shift(
-    pos: Position, tag: Tag, index: common.IntIndex, *, offset_provider: OffsetProvider
+    pos: Position,
+    tag: Tag | common.CartesianConnectivity,
+    index: common.IntIndex,
+    *,
+    offset_provider: OffsetProvider,
 ) -> MaybePosition:
     assert pos is not None
     if isinstance(tag, SparseTag):
@@ -578,15 +582,14 @@ def execute_shift(
         # the assertions above confirm pos is incomplete casting here to avoid duplicating work in a type guard
         return cast(IncompletePosition, pos) | {tag: new_entry}
 
-    offset_implementation = common.get_offset(offset_provider, tag)
-    if isinstance(offset_implementation, common.Dimension):
+    if isinstance(tag, common.CartesianConnectivity):
         new_pos = copy.copy(pos)
-        if common.is_int_index(value := new_pos[offset_implementation.value]):
-            new_pos[offset_implementation.value] = value + index
-        else:
-            raise AssertionError()
+        value = new_pos.pop(tag.domain_dim.value)
+        assert common.is_int_index(value)
+        new_pos[tag.codomain.value] = value + index + tag.offset
         return new_pos
-    elif common.is_neighbor_table(offset_implementation):
+    offset_implementation = common.get_offset(offset_provider, tag)
+    if common.is_neighbor_table(offset_implementation):
         source_dim = offset_implementation.__gt_type__().source_dim
         assert source_dim.value in pos
         new_pos = pos.copy()
@@ -612,7 +615,8 @@ def _is_list_of_complete_offsets(
     complete_offsets: list[tuple[Any, Any]],
 ) -> TypeGuard[list[CompleteOffset]]:
     return all(
-        isinstance(tag, Tag) and isinstance(offset, (int, np.integer))
+        isinstance(tag, (Tag, common.CartesianConnectivity))
+        and isinstance(offset, (int, np.integer))
         for tag, offset in complete_offsets
     )
 
@@ -1374,7 +1378,9 @@ def constant_field(value: Any, dtype_like: Optional[core_defs.DTypeLike] = None)
 
 
 @builtins.shift.register(EMBEDDED)
-def shift(*offsets: Union[runtime.Offset, int]) -> Callable[[ItIterator], ItIterator]:
+def shift(
+    *offsets: Union[runtime.Offset, OffsetPart],
+) -> Callable[[ItIterator], ItIterator]:
     def impl(it: ItIterator) -> ItIterator:
         return it.shift(*list(o.value if isinstance(o, runtime.Offset) else o for o in offsets))
 
@@ -1455,8 +1461,8 @@ def _get_offset(*lists: _List | _ConstList) -> Optional[runtime.Offset]:
     raise AssertionError("All lists must have the same offset.")
 
 
-@builtins.map_.register(EMBEDDED)
-def map_(op):
+@builtins.map_list.register(EMBEDDED)
+def map_list(op):
     def impl_(*lists):
         offset = _get_offset(*lists)
         if offset is None:
@@ -1693,7 +1699,7 @@ def if_stmt(cond: bool, true_branch: Callable[[], None], false_branch: Callable[
 def temporary(domain: runtime.CartesianDomain | runtime.UnstructuredDomain, dtype):
     type_ = runtime._dtypebuiltin_to_ts(dtype)
     new_domain = common.domain(domain)
-    tmp = field_utils.field_from_typespec(type_, new_domain, np)
+    tmp = field_utils.field_from_typespec(type_, new_domain)
     return tmp
 
 
@@ -1774,11 +1780,12 @@ def _fieldspec_list_to_value(
 @builtins.as_fieldop.register(EMBEDDED)
 def as_fieldop(fun: Callable, domain: runtime.CartesianDomain | runtime.UnstructuredDomain):
     def impl(*args):
-        xp = field_utils.get_array_ns(*args)
         type_ = _get_output_type(fun, domain, [promote_scalars(arg) for arg in args])
 
         new_domain, type_ = _fieldspec_list_to_value(common.domain(domain), type_)
-        out = field_utils.field_from_typespec(type_, new_domain, xp)
+        out = field_utils.field_from_typespec(
+            type_, new_domain, like=field_utils.first_buffer(*args)
+        )
 
         # TODO(havogt): after updating all tests to use the new program,
         # we should get rid of closure and move the implementation to this function

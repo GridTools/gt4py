@@ -9,6 +9,7 @@
 # TODO(tehrengruber): All field operators and programs should be executable
 #  as is at some point. Adopt tests to also run on the regular python objects.
 import re
+import warnings
 
 import numpy as np
 import pytest
@@ -19,7 +20,6 @@ from gt4py.next import errors, constructors, common
 from next_tests.integration_tests import cases
 from next_tests.integration_tests.cases import (
     IDim,
-    Ioff,
     JDim,
     cartesian_case,
     exec_alloc_descriptor,
@@ -57,7 +57,7 @@ def test_identity_fo_execution(cartesian_case, identity_def):
 def test_shift_by_one_execution(cartesian_case):
     @gtx.field_operator
     def shift_by_one(in_field: cases.IFloatField) -> cases.IFloatField:
-        return in_field(Ioff[1])
+        return in_field(IDim + 1)
 
     # direct call to field operator
     # TODO(tehrengruber): slicing located fields not supported currently
@@ -86,6 +86,30 @@ def test_copy_execution(cartesian_case, copy_program_def):
     copy_program = gtx.program(copy_program_def, backend=cartesian_case.backend)
 
     cases.verify_with_default_data(cartesian_case, copy_program, ref=lambda in_field: in_field)
+
+
+def test_embedded_program_call_is_silent():
+    """Embedded execution is the default (no backend): calling it must not warn."""
+    dim = gtx.Dimension("EmbeddedSilentDim")
+
+    @gtx.field_operator
+    def add_one(a: gtx.Field[gtx.Dims[dim], gtx.float64]) -> gtx.Field[gtx.Dims[dim], gtx.float64]:
+        return a + 1.0
+
+    @gtx.program
+    def prog(a: gtx.Field[gtx.Dims[dim], gtx.float64], out: gtx.Field[gtx.Dims[dim], gtx.float64]):
+        add_one(a, out=out)
+
+    assert prog.backend is None
+    a = gtx.as_field([dim], np.arange(3.0))
+    out = gtx.zeros({dim: 3})
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        prog(a, out, offset_provider={})
+
+    assert not [w for w in caught if "Using Python execution" in str(w.message)]
+    np.testing.assert_array_equal(out.asnumpy(), np.arange(3.0) + 1.0)
 
 
 def test_double_copy_execution(cartesian_case, double_copy_program_def):
@@ -130,6 +154,7 @@ def test_calling_fo_from_fo_execution(cartesian_case):
     )
 
 
+@pytest.mark.uses_tuple_returns
 def test_tuple_program_return_constructed_inside(cartesian_case):
     @gtx.field_operator
     def pack_tuple(
@@ -151,12 +176,11 @@ def test_tuple_program_return_constructed_inside(cartesian_case):
     out_a = cases.allocate(cartesian_case, prog, "out_a")()
     out_b = cases.allocate(cartesian_case, prog, "out_b")()
 
-    cases.run(cartesian_case, prog, a, b, out_a, out_b, offset_provider={})
-
-    assert np.allclose((a.asnumpy(), b.asnumpy()), (out_a.asnumpy(), out_b.asnumpy()))
+    cases.verify(cartesian_case, prog, a, b, out_a, out_b, inout=(out_a, out_b), ref=(a, b))
 
 
 @pytest.mark.uses_program_with_sliced_out_arguments
+@pytest.mark.uses_tuple_returns
 def test_tuple_program_return_constructed_inside_with_slicing(cartesian_case):
     @gtx.field_operator
     def pack_tuple(
@@ -186,6 +210,7 @@ def test_tuple_program_return_constructed_inside_with_slicing(cartesian_case):
     assert out_a[0].as_scalar() == 0 and out_b[0].as_scalar() == 0
 
 
+@pytest.mark.uses_tuple_returns
 def test_tuple_program_return_constructed_inside_nested(cartesian_case):
     @gtx.field_operator
     def pack_tuple(
@@ -211,10 +236,17 @@ def test_tuple_program_return_constructed_inside_nested(cartesian_case):
     out_b = cases.allocate(cartesian_case, prog, "out_b").strategy(cases.ConstInitializer(0))()
     out_c = cases.allocate(cartesian_case, prog, "out_c").strategy(cases.ConstInitializer(0))()
 
-    cases.run(cartesian_case, prog, a, b, c, out_a, out_b, out_c, offset_provider={})
-
-    assert np.allclose(
-        (a.asnumpy(), b.asnumpy(), c.asnumpy()), (out_a.asnumpy(), out_b.asnumpy(), out_c.asnumpy())
+    cases.verify(
+        cartesian_case,
+        prog,
+        a,
+        b,
+        c,
+        out_a,
+        out_b,
+        out_c,
+        inout=((out_a, out_b), out_c),
+        ref=((a, b), c),
     )
 
 
@@ -267,7 +299,7 @@ def test_out_field_arg_with_non_zero_domain_start(cartesian_case, copy_program_d
         common.domain({IDim: (1, size - 2)}),
         allocator=cartesian_case.allocator,
     )
-    ref = inp.ndarray[1:-2]
+    ref = inp.asnumpy()[1:-2]
 
     cases.verify(cartesian_case, copy_program, inp, out=out, ref=ref)
 
