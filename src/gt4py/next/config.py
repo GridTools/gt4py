@@ -144,9 +144,6 @@ CMAKE_BUILD_TYPE: CMakeBuildType = CMakeBuildType[
 #: and connectivity arguments have the memory layout of the backend's allocator,
 #: and specialize the generated code for it (e.g. static unit strides). Arguments
 #: with a different layout are rejected at call time.
-#: Known issue: the GTFN backend fails to compile Cartesian programs with a
-#: negative shift in the unit-stride dimension, because of a GridTools bug
-#: (unsigned static strides in `nanobind_adapter.hpp`).
 USE_BACKEND_ALLOCATOR_LAYOUT: bool = env_flag_to_bool(
     "GT4PY_USE_BACKEND_ALLOCATOR_LAYOUT", default=False
 )
