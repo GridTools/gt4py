@@ -42,6 +42,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
     forward: bool
     init: xtyping.MaybeNestedInTuple[core_defs.ScalarT | common.Field]
     axis: common.Dimension
+    range: Optional[common.UnitRange] = None
 
     def __call__(  # type: ignore[override]
         self,
@@ -54,16 +55,19 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         scan_axis = self.axis
         all_args = [*args, *kwargs.values()]
         domain_intersection = _intersect_scan_args(*all_args, self.init)
-        column_ranges = embedded_context.get_column_ranges()
-        if scan_axis not in column_ranges.dims:
-            raise errors.exceptions.EmbeddedExecutionError(
-                f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
-            )
-        scan_range = column_ranges[scan_axis]
-        if scan_axis in domain_intersection.dims:
-            scan_range = common.NamedRange(
-                scan_axis, scan_range.unit_range & domain_intersection[scan_axis].unit_range
-            )
+        if self.range is not None:
+            scan_range = common.NamedRange(scan_axis, self.range)
+        else:
+            column_ranges = embedded_context.get_column_ranges()
+            if scan_axis not in column_ranges.dims:
+                raise errors.exceptions.EmbeddedExecutionError(
+                    f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
+                )
+            scan_range = column_ranges[scan_axis]
+            if scan_axis in domain_intersection.dims:
+                scan_range = common.NamedRange(
+                    scan_axis, scan_range.unit_range & domain_intersection[scan_axis].unit_range
+                )
         non_scan_domain = common.Domain(*[nr for nr in domain_intersection if nr.dim != scan_axis])
 
         out_domain = common.Domain(
@@ -109,12 +113,6 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         return res
 
 
-def _get_out_domain(out: xtyping.MaybeNestedInTuple[common.MutableField]) -> common.Domain:
-    return embedded_common.domain_intersection(
-        *[f.domain for f in utils.flatten_nested_tuple((out,))]
-    )
-
-
 def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) -> Optional[_R]:
     if "out" in kwargs:
         # called from program or direct field_operator as program
@@ -145,7 +143,7 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
         out_domain = (
             utils.tree_map(common.domain)(domain)
             if domain is not None
-            else _get_out_domain(container_extracted_out)
+            else utils.tree_map(lambda f: f.domain)(container_extracted_out)
         )
 
         new_context_kwargs["column_ranges"] = _get_vertical_ranges(out_domain)
@@ -237,14 +235,17 @@ def _tuple_at(
 
 def _scan(
     scan_pass: Callable,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],  # noqa: A002 # shadowing a Python built-in
     forward: bool,
     init: core_defs.Scalar | tuple,
     /,
     *args: Any,
     **kwargs: Any,
 ) -> common.Field | tuple:
-    return ScanOperator(scan_pass, forward, init, axis)(*args, **kwargs)
+    axis, start, stop = range
+    return ScanOperator(scan_pass, forward, init, axis, common.UnitRange(start, stop))(
+        *args, **kwargs
+    )
 
 
 # Registered here, not in `nd_array_field` like the other builtins: `nd_array_field` cannot

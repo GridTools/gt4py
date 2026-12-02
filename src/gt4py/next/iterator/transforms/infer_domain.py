@@ -519,6 +519,22 @@ def infer_expr(
         )
     )(domain, el_types, additional_dims)
 
+    # A scan is computed on the vertical range of its domain argument, independent of the
+    # domain it is accessed on.
+    if (
+        cpm.is_applied_scan(expr)
+        and len(expr.fun.args) == 2
+        and cpm.is_call_to(expr.fun.args[1], ("cartesian_domain", "unstructured_domain"))
+    ):
+        scan_range = _extract_scan_axis(SymbolicDomain.from_expr(expr.fun.args[1]), axis)
+        domain = gtx_utils.tree_map(
+            lambda d: (
+                SymbolicDomain(d.grid_type, {**d.ranges, **scan_range})
+                if isinstance(d, SymbolicDomain)
+                else d
+            )
+        )(domain)
+
     inferred_expr, accessed_domains = _infer_expr(
         expr,
         domain,

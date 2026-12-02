@@ -270,6 +270,7 @@ markers = [
   'uses_scan: tests that uses scan',
   'uses_scan_in_field_operator: tests that require backend support for scan in field operator',
   'uses_scan_without_field_args: tests that require calls to scan that do not have any fields as arguments',
+  'uses_scan_with_unstructured_shift: tests that combine a scan with an unstructured shift',
   'uses_scan_nested: tests that use nested scans',
   'uses_sparse_fields: tests that require backend support for sparse fields',
   'uses_sparse_fields_as_output: tests that require backend support for writing sparse fields',

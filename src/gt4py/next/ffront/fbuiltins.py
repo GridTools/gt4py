@@ -297,7 +297,7 @@ class ScanBuiltinFunction(BuiltInFunction[_R, _P]):
             pos_only_args=[ts.DeferredType(constraint=None)],
             pos_or_kw_args={},
             kw_only_args={
-                "axis": ts.DeferredType(constraint=ts.DimensionType),
+                "range": ts.DeferredType(constraint=ts.TupleType),
                 "forward": ts.DeferredType(constraint=ts.ScalarType),
                 "init": ts.DeferredType(constraint=(ts.ScalarType, ts.TupleType)),
             },
@@ -324,7 +324,7 @@ def scan(
     scan_pass: Callable,
     /,
     *,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],  # noqa: A002 # shadowing a Python built-in
     forward: bool = True,
     init: core_defs.Scalar | common.Field | Tuple,
 ) -> Callable[..., common.Field | Tuple]:
@@ -333,14 +333,16 @@ def scan(
 
     Args:
         scan_pass: Field operator `(carry, *args) -> carry` on scalars (or tuples thereof).
-        axis: Vertical dimension to scan along.
+        range: `(dim, start, stop)`: the vertical dimension to scan along and the half-open
+            interval of it the scan covers. The carry starts from `init` at `start` (forward)
+            or `stop - 1` (backward); the result is only defined on this interval.
         forward: Scan direction.
         init: Initial value of the carry: a constant, a scalar, or a field without the scan
             dimension holding the initial value of each column. For tuple carries, each
             element may be any of these; fields are not supported in named collections.
 
     Examples:
-        >>> scan(my_pass, axis=KDim, forward=True, init=0.0)(a)  # doctest: +SKIP
+        >>> scan(my_pass, range=(KDim, 0, nlev), forward=True, init=0.0)(a)  # doctest: +SKIP
     """
     raise NotImplementedError()
 
