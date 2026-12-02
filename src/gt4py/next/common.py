@@ -673,9 +673,9 @@ class AnyCartesianAxisIndex(DimensionIndex):
     """
     Either cell class of a Cartesian axis: a declared `CartesianAxisIndex` or its `Staggered[...]`.
 
-    One axis of a Cartesian grid has exactly two cell classes, and a declared axis and its
-    staggered partner name them (ADR 0030). Only Cartesian shifts need this level -- `D + n`,
-    `D - n` and `as_offset` -- while comparisons (`D == n`, `D < n`, which build a `Domain`) stay
+    An axis is an oriented integer line with two cell classes, its 0-cells and its 1-cells; a
+    declared dimension names one and its staggered partner the other (ADR 0030). Only Cartesian
+    shifts need this level -- `D + n`, `D - n` and `as_offset` -- while comparisons (`D == n`, `D < n`, which build a `Domain`) stay
     available on every dimension, mesh locations included.
 
     Annotate with this level where any cell class of an axis is accepted; declare axes with
@@ -687,10 +687,11 @@ class AnyCartesianAxisIndex(DimensionIndex):
 
 class CartesianAxisIndex(AnyCartesianAxisIndex):
     """
-    A declared Cartesian axis: integer index arithmetic and exactly one staggered partner.
+    A declared dimension on a Cartesian axis: integer index arithmetic and one staggered partner.
 
-    Subclass it to declare an axis; mesh locations (vertices, edges, cells) and index spaces without
-    geometry subclass `DimensionIndex` directly. Only a declared axis can be staggered, so
+    "Cartesian" means a factor of a Cartesian product (`I` by `J`, `Cell` by `K`), not a
+    metric. Mesh locations (vertices, edges, cells) and index spaces without geometry subclass
+    `DimensionIndex` directly. Only a `CartesianAxisIndex` can be staggered, so
     `Staggered[Staggered[K]]`, `Staggered[C]` for a mesh location `C` and staggering a local
     dimension are errors for the type checkers and at runtime.
 

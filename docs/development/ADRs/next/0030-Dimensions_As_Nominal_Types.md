@@ -7,7 +7,7 @@ tags: []
 - **Status**: proposed
 - **Authors**: Enrique González Paredes (@egparedes)
 - **Created**: 2026-09-18
-- **Updated**: 2026-10-29
+- **Updated**: 2026-12-02
 
 A concrete dimension becomes a **class**, and an index along it an **instance** of
 that class — the shape `enum.Enum` uses, where the class is the collection and
@@ -32,10 +32,11 @@ no gt4py mypy plugin.
 
 A dimension's **identity is the Python type** at the Python edge, and its `tag` — the
 string that crosses into the IR and the generated code — is its **qualified Python
-name**, `f"{cls.__module__}:{cls.__qualname__}"`. Below the frontend a dimension is a
-`DimensionRef` value naming that class (see *Two levels* below). A Cartesian axis — a dimension with
-index arithmetic and a staggered partner — is a subclass of `CartesianAxisIndex`;
-mesh locations subclass `DimensionIndex` directly.
+name**, `f"{cls.__module__}:{cls.__qualname__}"` (a staggered dimension embeds its
+base's full tag). Below the frontend a dimension is a `DimensionRef` value naming that
+class (see *Two levels* below). Dimensions on a Cartesian axis, with index arithmetic
+and a staggered partner, subclass `CartesianAxisIndex`; mesh locations subclass
+`DimensionIndex` directly.
 
 ## Context
 
@@ -62,8 +63,8 @@ names into one declaration (a follow-up ADR covers the connectivity half).
 
 Two dimension classes are the same dimension if and only if they are the same
 class. The static view (checkers see nominal types) and the runtime view
-(equality is `is`) agree by construction, and the tag is a unique string that is
-also a valid IR spelling.
+(equality is `is`) agree by construction, and the tag, unique among importable
+classes, is also a valid IR spelling.
 
 The alternative — `(name, kind)` value equality plus an interning registry, so
 that independently declared same-named dimensions stay interchangeable — was
@@ -90,21 +91,22 @@ the toolchain (type translation of annotations and arguments, offset providers,
 the column axis).
 
 Below the frontend, two refs are equal if all their fields are: the same qualified
-name, `kind` and category is the same dimension. The IR is therefore
+name, `kind`, category and staggered base is the same dimension. The IR is therefore
 self-contained -- an `AxisLiteral` carries its ref, so kind, category and staggered
 base need no import -- and a compile task ships no user classes (except, for now,
-inside the runtime offset provider, see below). The pretty printer and the backends read
+inside the offset provider, see below). The pretty printer and the backends read
 kind, category and staggered base off the ref, so neither tag parsing nor an
-import-free lookup is needed. The printed IR names dimensions by short name and
-spells each one in full once, in a `dim` header the parser rebuilds the refs from.
+import-free lookup is needed. `pformat` names dimensions by short name and spells each
+one in full once, in a `dim` header the parser rebuilds the refs from; `str(node)`
+omits the header, so it does not parse back.
 
 Because a re-run notebook cell gives an *equal* ref for a *new* class, the Python
 edge still compares by class, in the same `__debug__`-only argument check as the type
 check: when a program, or a field operator called as one, receives a field,
 named-collection element or connectivity built on a different class of the same
 name as a dimension its annotations, scan axis or `FieldOffset`s declare, the call
-is rejected, embedded or compiled. Dimensions the definition does not declare are
-not compared.
+is rejected, embedded or compiled. Dimensions the definition does not declare and a
+field operator's `domain` argument are not compared, and `python -O` disables the check.
 
 A ref never compares equal to a class. Such a comparison is always a missed
 conversion; a debug flag (`config.STRICT_DIMENSION_REF_COMPARISON`, on in gt4py's
@@ -135,11 +137,11 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
    `__main__` and compiles it in the calling thread, with a warning -- the same
    fallback it already takes for an executor that cannot be pickled. With refs
    below the frontend this only triggers for programs whose offset provider holds
-   runtime objects carrying classes (connectivities, or a named Cartesian offset
-   such as `{"Ioff": IDim}`): the compile task still ships the offset provider. A *script's*
-   `__main__` is re-imported by spawn workers (as `__mp_main__`), so scripts keep
-   parallel compilation, provided they have the `if __name__ == "__main__":` guard
-   the worker pool already requires. `(tag, kind)` value identity with a registry
+   connectivities, which carry their dimension classes. A *script's* `__main__` is
+   re-imported by spawn workers as `__mp_main__`. A dimension created there takes
+   `__main__` as its module, so its tag and fingerprint are the parent's and scripts keep
+   parallel compilation, provided they have the `if __name__ == "__main__":` guard the
+   worker pool already requires. `(tag, kind)` value identity with a registry
    avoided this by pickling dimensions by value; that is the one case where it
    was strictly more convenient.
 
@@ -153,9 +155,8 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
    the scan axis, so a dimension redefined under the same name with another `kind`
    (a re-run notebook cell) does not reuse artifacts. A staggered dimension is
    fingerprinted through its base, and its base is fixed by interning. This is a consequence for the build cache of ADR 0023, not a
-   reversal of it. The generic `type` deconstructor is correct for the *lenient*
-   fingerprint variant; the STRICT variant rejects a parametrized dimension,
-   which is not importable under its qualified name.
+   reversal of it. The strict variant rejects only a declared class that is not
+   importable; the lenient one accepts it by name.
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
    DaCe or `eve` identifier, so all backends share one reversible escape
@@ -181,10 +182,11 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
      `as_non_staggered(dim)` is `dim.base` — structural, no string sniffing; on a
      ref, the same is its `base` field. `issubclass(dim, Staggered)` would be
      wrong, because it is also true of the bare base, which has no `base`.
-   - `resolve` gains a `<qualname>[<tag>]` grammar and evaluates
+   - `resolve` gains an `<owner tag>[<base tag>]` grammar and evaluates
      `Staggered[resolve(inner)]`, hitting the same intern table, so a staggered
-     dimension round-trips through the IR to the *same* class object. This is the
-     one place where "resolution is an import" is not literally true.
+     dimension round-trips through the IR to the *same* class object. Besides a
+     loading program's own classes (consequence 1), this is the only place where
+     "resolution is an import" is not literally true.
    - the intern table is keyed by a dimension *class*, not by a user-authored
      name. It is memoization of a type constructor, as `typing`'s own
      subscription cache is — not the name-keyed registry this ADR rejects.
@@ -195,18 +197,19 @@ own tests) makes it raise. Hash-based lookups cannot be guarded.
 
 ### Cartesian axes are a level of the hierarchy
 
-A **Cartesian axis** is an index space with integer index arithmetic and exactly one
-staggered partner — the dimensions `CartesianConnectivity` acts on. One axis of a
-Cartesian grid is a 1-dimensional cell complex with exactly two cell classes; a
-declared axis and its `Staggered[...]` name those two, and `Staggered` is the
-involution that swaps them. Mesh locations are not axes: an unstructured mesh does
-not factor into per-axis cell classes, so it has no half cells and no index
-arithmetic. Two levels below the root encode this:
+A **Cartesian axis** is an oriented integer line: a 0-cell at each integer and a 1-cell
+between neighbours. Integer translation (`D + n`) has two orbits, its *cell classes*: a
+`CartesianAxisIndex` names either one, `Staggered[...]` the other. A half-integer shift
+moves between them, and `flip_staggered` is the involution that swaps them. A `Domain`
+selects finite ranges of the unbounded line, so a bounded grid is a path graph; cycles
+(periodic grids) are not modelled. "Cartesian" means a factor of a Cartesian product
+(`I × J`, `Cell × K`), not a metric. Mesh locations have no such translation: their
+neighbours come from connectivity tables. Two levels below the root encode this:
 
 ```
 DimensionIndex                            # the root; every `type[DimensionIndex]` keeps its meaning
 ├── AnyCartesianAxisIndex                 # either cell class of a Cartesian axis
-│   ├── CartesianAxisIndex                # a declared axis: what users subclass
+│   ├── CartesianAxisIndex                # a declared cell class: what users subclass
 │   └── Staggered[D: CartesianAxisIndex]  # its derived partner
 └── (direct subclasses)                   # mesh locations, and index spaces without geometry
 ```
@@ -225,15 +228,13 @@ The last row needs `DimensionMeta.__add__` / `__sub__` declared with the self-ty
 `cls: type[AnyCartesianAxisIndex]`. Both checkers bind it correctly at every call
 site and both reject it at the definition site, with different diagnostics (mypy
 `[misc]`, pyright `reportGeneralTypeIssues`), so it costs two separately spelled
-suppressions. The runtime check covers unannotated code; hand-written iterator IR,
-which names dimensions by tag, is not checked. Comparisons are deliberately *not* restricted: `D == n`
-and `D < n` build a `Domain` on every dimension, as `concat_where` over a mesh
-location requires.
+suppressions. The runtime check covers unannotated code, but not hand-written iterator
+IR or a directly built `CartesianConnectivity`. Comparisons are deliberately *not*
+restricted: `D == n` and `D < n` build a `Domain` on every dimension, as `concat_where`
+over a mesh location requires.
 
-Whether a dimension is an axis or a mesh location is a decision per declaration —
-`IDim` and `Cell` are both `HORIZONTAL`, and only the first is an axis — so it cannot
-be derived from `kind`. `CartesianAxisIndex` and `AnyCartesianAxisIndex` are both
-exported as `gtx.*`.
+Being on an axis is a decision per declaration and cannot be derived from `kind`: `IDim`
+and `Cell` are both `HORIZONTAL`. Both levels are exported as `gtx.*`.
 
 **Open question (a follow-up, not decided here).** The hierarchy says what a dimension
 is, not how dimensions relate to each other: the Cartesian axes `I` and `J` are
@@ -246,9 +247,8 @@ entity level (e.g. a `LocationIndex`) and is left to a later ADR.
 
 `common.Dimension` becomes a PEP 695 alias for `type[DimensionIndex]`, so the
 removed `gtx.Dimension("I")` spelling raises rather than misbehaving: a plain
-`TypeAlias` for `type[X]` is a `types.GenericAlias`, and calling one forwards to
-`__origin__` while discarding the arguments — it would evaluate to `str` with no
-error. A `TypeAliasType` is simply not callable.
+`TypeAlias` for `type[X]` is a `types.GenericAlias`, and calling one forwards the call
+to `type(...)`, so `Dimension("I")` would evaluate to `str` with no error. A `TypeAliasType` is simply not callable.
 
 Its cost is that `get_origin()` of such an alias is `None`, so a site dispatching
 on an annotation's shape must resolve it first (`xtyping.resolve_annotation`,
@@ -271,19 +271,19 @@ pattern downstream code uses — so `__init_subclass__` raises on it.
 ### Display uses the unqualified name
 
 The `tag` is qualified, but it is *identity and IR spelling*, not a display name.
-User-facing diagnostics use `cls.__qualname__`, so `Field[[IDim], float64]` reads
+User-facing diagnostics use `cls.__qualname__` by default, so `Field[[IDim], float64]` reads
 the same as before instead of becoming `Field[[pkg.mod.IDim], float64]`. This is
 not a third name concept: `__qualname__` is a Python builtin attribute, and for a
 nested declaration it is already the readable form (`V2E.Local`). `repr()` shows
-the full tag and the kind, which disambiguates the rare case of two same-named
-dimensions from different modules appearing in one message.
+the full tag and the kind. Messages about two same-named dimensions (a redefined class,
+two refs sharing a tag) use the tag or the `repr()`.
 
 Ordering follows the same rule, and it matters more than it looks: `order_dimensions`
 determines a field's *canonical dimension order*. Keying it on `tag` would make
 that order depend on **which module each dimension is declared in**, so moving a
-declaration would silently reorder a field's dimensions. It is therefore keyed on
-the unqualified name, with `tag` only breaking ties between same-named dimensions
-from different modules so the order stays total.
+declaration would silently reorder a field's dimensions. It is therefore keyed on the
+kind and then the `__qualname__` of the non-staggered base, with `tag` only breaking ties
+between same-named dimensions from different modules so the order stays total.
 
 ### Equality between dimensions is identity
 
@@ -292,9 +292,9 @@ from different modules so the order stays total.
 returns `NotImplemented`, the reflected call does the same, and Python falls back to
 identity. So `I == J` is always a `bool`, and it is `True` only for the same class —
 "equality is `is`" holds for every dimension operand. The one non-`bool` result is
-`dim == <integer>`, which builds a `Domain`, and `Domain.__bool__` raises. A dict
-lookup reaches that path only if an integer key and a dimension-class key share a
-hash bucket in one dict; class-keyed mappings in the tree (domains, offset
+`dim == <integer>`, which builds a (truthy) `Domain`; `dim != <integer>` raises. A dict
+lookup reaches that path only if an integer key and a dimension-class key in one dict
+have the same hash, and then silently matches the wrong entry; class-keyed mappings in the tree (domains, offset
 providers) mix classes with strings at most, and `str` against a class compares
 `False`. That residual hazard is accepted.
 
@@ -318,13 +318,16 @@ dimension class is unhashable and `ts.DimensionType` fails at *import*.
   module level. Where two same-named function-local dimensions were silently the
   same dimension, they are now distinct — each resulting failure is a real
   finding.
-- `repr()` of a dimension is `pkg:I[horizontal]`; `str()` is unchanged, so error
-  messages are byte-identical. A ref's `str()` is the same display form; its
+- `repr()` of a dimension is `pkg:I[horizontal]`; `str()` keeps the
+  `I[horizontal]` form, so messages change only where the class name differs from the old
+  name string, as for staggered dimensions (`Staggered[K][vertical]`). A ref's `str()` is the same display form; its
   `repr()` is distinct (`DimensionRef(pkg:I, horizontal, cartesian_axis)`).
 - Configuration keyed by dimension name (`symbolic_domain_sizes`, offset-provider
-  entries for a local dimension) takes the dimension class or its tag.
-- Known limitation: a compile task still ships the runtime offset provider, and so
-  the classes of its connectivities (or named Cartesian offsets); see consequence 2.
+  entries for a local dimension) takes the dimension class or its tag, and no longer a
+  bare name. A class key in an offset provider stands for the tag, so it only matches a
+  `FieldOffset` named by that tag (`FieldOffset(V2EDim.tag, ...)`).
+- Known limitation: a compile task ships a compile-time view of the offset provider, and
+  so the classes of its connectivities; see *Interactive `__main__`* above.
 
 ## Alternatives considered
 
@@ -338,7 +341,8 @@ dimension class is unhashable and `ts.DimensionType` fails at *import*.
   depend on importing user modules, so compile workers must import them and
   interactive `__main__` cannot compile in parallel at all. Rejected for the two
   levels above. An `AxisLiteral` carrying the *class* was likewise rejected.
-- **`Staggered` as a PEP 695 generic.** Does not produce a class; see Decision 6.
+- **`Staggered` as a PEP 695 generic.** Does not produce a class; see consequence 6 of the
+  tag being a qualified name.
 - **A sibling root above `DimensionIndex`** for the staggered dimensions. Gives the
   same static ban on double staggering, but `Staggered[K]` stops being a
   `DimensionIndex`, so every annotation and `issubclass` guard that must accept a
@@ -359,7 +363,7 @@ dimension class is unhashable and `ts.DimensionType` fails at *import*.
 - Implements the `shared/dimensions-as-types` proposal (gt4py_knowledge#27,
   @havogt) and the `egparedes/connectivities-as-types` proposal
   (gt4py_knowledge#32).
-- Closes the static-typing gap reported in #2503.
+- Resolves, without a plugin, the static-typing gap reported in #2503 (closed).
 - Supersedes the `_Staggered` name-prefix mechanism of
   [ADR 0026](0026-Staggered_Dimensions.md); the indexing convention there is
   unchanged.
