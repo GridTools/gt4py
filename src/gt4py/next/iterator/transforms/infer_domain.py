@@ -498,7 +498,7 @@ def infer_expr(
     if cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan"):
         axis_literal = expr.fun.args[0].args[3]
         assert isinstance(axis_literal, itir.AxisLiteral)
-        axis = common.Dimension(value=axis_literal.value, kind=axis_literal.kind)
+        axis = ir_misc.dim_from_axis_literal(axis_literal)
         additional_dims = gtx_utils.tree_map(
             lambda d: (
                 _extract_scan_axis(d, axis) if isinstance(d, domain_utils.SymbolicDomain) else {}

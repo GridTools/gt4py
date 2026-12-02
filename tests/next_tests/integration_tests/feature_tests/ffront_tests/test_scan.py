@@ -208,6 +208,36 @@ def test_scan_with_tuple_domain_on_different_vertical_dims(cartesian_case):
 
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
+def test_scan_combined_with_field_on_another_vertical_dim(cartesian_case):
+    LDim = gtx.Dimension("LDim", kind=gtx.DimensionKind.VERTICAL)
+
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    def cumsum(state: float, inp: float) -> float:
+        return state + inp
+
+    @gtx.field_operator
+    def testee(
+        a: cases.IKFloatField, b: gtx.Field[[IDim, KDim, LDim], float]
+    ) -> gtx.Field[[IDim, KDim, LDim], float]:
+        return cumsum(a) + b
+
+    isize, ksize, lsize = cartesian_case.default_sizes[IDim], cartesian_case.default_sizes[KDim], 3
+    a = cartesian_case.as_field([IDim, KDim], np.random.rand(isize, ksize))
+    b = cartesian_case.as_field([IDim, KDim, LDim], np.random.rand(isize, ksize, lsize))
+    out = cartesian_case.as_field([IDim, KDim, LDim], np.zeros((isize, ksize, lsize)))
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        a,
+        b,
+        out=out,
+        ref=np.cumsum(a.asnumpy(), axis=1)[:, :, np.newaxis] + b.asnumpy(),
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
 @pytest.mark.uses_cartesian_shift
 @pytest.mark.uses_concat_where
 def test_scan_on_shifted_input_in_concat_where(cartesian_case):

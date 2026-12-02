@@ -6,9 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-import contextvars as cvars
-from typing import Any, Callable, Optional
-
 import numpy as np
 import pytest
 

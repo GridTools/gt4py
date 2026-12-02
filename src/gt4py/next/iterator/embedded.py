@@ -270,11 +270,6 @@ class Column:
         self.kstart = kstart
         self.data = data
 
-    @property
-    def dtype(self) -> np.dtype:
-        # not directly dtype of `self.data` as that might be a structured type containing `None`
-        return _elem_dtype(self.data[0])
-
     def __gt_type__(self) -> ts.TypeSpec:
         return type_translation.from_value(_numpy_structured_value_to_tuples(self.data[0]))
 
@@ -287,9 +282,6 @@ class Column:
 
     def __setitem__(self, i: int, v: Any) -> None:
         self.data[i - self.kstart] = v
-
-    def __array__(self, dtype: Optional[npt.DTypeLike] = None) -> np.ndarray:
-        return self.data.astype(dtype, copy=False)
 
 
 @builtins.deref.register(EMBEDDED)
