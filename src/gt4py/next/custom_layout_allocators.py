@@ -52,6 +52,39 @@ def is_field_allocator_for(
     return is_field_allocator(obj) and obj.__gt_device_type__ is device
 
 
+class LayoutAwareFieldBufferAllocatorProtocol(
+    FieldBufferAllocatorProtocol[core_defs.DeviceTypeT], Protocol[core_defs.DeviceTypeT]
+):
+    """Protocol for field buffer allocators that can report the memory layout they use.
+
+    Implementing this protocol is optional. Compiled toolchains can use the
+    reported layout to specialize the generated code for the strides of the
+    fields allocated by this allocator, see `unit_stride_dimension()`.
+
+    The layout is reported as a `FieldLayoutMapper` rather than through a method
+    of the allocator, because toolchains store it in their (picklable and hashable)
+    configuration, while allocators may hold unpicklable state (e.g. modules).
+    """
+
+    @property
+    @abc.abstractmethod
+    def __gt_layout_mapper__(self) -> FieldLayoutMapper: ...
+
+
+def is_layout_aware_field_allocator(obj: Any) -> TypeIs[LayoutAwareFieldBufferAllocatorProtocol]:
+    return is_field_allocator(obj) and hasattr(obj, "__gt_layout_mapper__")
+
+
+def get_layout_mapper(obj: Any) -> Optional[FieldLayoutMapper]:
+    """Return the layout mapper of an allocator or allocator factory (e.g. a backend).
+
+    Returns `None` if `obj` does not report its layout.
+    """
+    if is_field_allocator_factory(obj):
+        obj = obj.__gt_allocator__
+    return obj.__gt_layout_mapper__ if is_layout_aware_field_allocator(obj) else None
+
+
 class FieldBufferAllocatorFactoryProtocol(Protocol[core_defs.DeviceTypeT]):
     """Protocol for device-specific buffer allocator factories for fields."""
 
@@ -130,6 +163,10 @@ class BaseFieldBufferAllocator(FieldBufferAllocatorProtocol[core_defs.DeviceType
     def __gt_device_type__(self) -> core_defs.DeviceTypeT:
         return self.device_type
 
+    @property
+    def __gt_layout_mapper__(self) -> FieldLayoutMapper:
+        return self.layout_mapper
+
     def __gt_allocate__(
         self,
         domain: common.Domain,
@@ -151,6 +188,9 @@ class BaseFieldBufferAllocator(FieldBufferAllocatorProtocol[core_defs.DeviceType
 
 if TYPE_CHECKING:
     __TensorFieldAllocatorAsFieldAllocatorInterfaceT: type[FieldBufferAllocatorProtocol] = (
+        BaseFieldBufferAllocator
+    )
+    __TensorFieldAllocatorAsLayoutAwareInterfaceT: type[LayoutAwareFieldBufferAllocatorProtocol] = (
         BaseFieldBufferAllocator
     )
 
@@ -184,6 +224,26 @@ def horizontal_first_layout_mapper(
 
 if TYPE_CHECKING:
     __horizontal_first_layout_mapper: FieldLayoutMapper = horizontal_first_layout_mapper
+
+
+def unit_stride_dimension(
+    layout_mapper: Optional[FieldLayoutMapper], dims: Sequence[common.Dimension], /
+) -> Optional[common.Dimension]:
+    """Find the dimension with unit stride in the layout given by `layout_mapper`.
+
+    Args:
+        layout_mapper: The layout mapper of an allocator, see `get_layout_mapper()`,
+            or `None` if the layout is unknown.
+        dims: The dimensions of a field, in the order given by its type.
+
+    Returns:
+        The innermost dimension of the layout of `dims`, or `None` if `dims` is
+        empty or the layout is unknown.
+    """
+    if layout_mapper is None or not dims:
+        return None
+    innermost = len(dims) - 1
+    return next(dim for dim, pos in zip(dims, layout_mapper(dims)) if pos == innermost)
 
 
 #: Registry of default allocators for each device type.

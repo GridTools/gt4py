@@ -254,3 +254,77 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
                 core_defs.dtype(float),
                 aligned_index=[common.NamedIndex(Cell, 110)],
             )
+
+
+IDim = common.Dimension("IDim", common.DimensionKind.HORIZONTAL)
+JDim = common.Dimension("JDim", common.DimensionKind.HORIZONTAL)
+C2E = common.Dimension("C2E", common.DimensionKind.LOCAL)
+
+_UNIT_STRIDE_CASES = [
+    ((Cell, K), Cell),
+    ((K, Cell), Cell),
+    ((IDim, JDim, K), IDim),
+    ((JDim, IDim, K), JDim),
+    ((K,), K),
+    ((Cell, C2E), Cell),
+    ((K, C2E), K),
+]
+
+
+def test_is_layout_aware_field_allocator():
+    assert next_allocators.is_layout_aware_field_allocator(
+        next_allocators.StandardCPUFieldBufferAllocator()
+    )
+    assert not next_allocators.is_layout_aware_field_allocator(DummyAllocator())
+    assert not next_allocators.is_layout_aware_field_allocator("not an allocator")
+
+
+def test_get_layout_mapper():
+    allocator = next_allocators.StandardCPUFieldBufferAllocator()
+    expected = next_allocators.horizontal_first_layout_mapper
+    assert next_allocators.get_layout_mapper(allocator) is expected
+
+    class Factory:  # e.g. a backend
+        __gt_allocator__ = allocator
+
+    assert next_allocators.get_layout_mapper(Factory()) is expected
+
+
+@pytest.mark.parametrize(
+    "obj", [None, DummyAllocator(), DummyAllocatorFactory(), "not an allocator"]
+)
+def test_get_layout_mapper_unknown_layout(obj):
+    assert next_allocators.get_layout_mapper(obj) is None
+
+
+def test_layout_mapper_is_picklable():
+    # The layout mapper is stored in the toolchain configuration, which must be picklable.
+    import pickle
+
+    mapper = next_allocators.get_layout_mapper(next_allocators.StandardCPUFieldBufferAllocator())
+    assert pickle.loads(pickle.dumps(mapper)) is mapper
+
+
+@pytest.mark.parametrize("dims, expected", _UNIT_STRIDE_CASES)
+def test_unit_stride_dimension(dims, expected):
+    mapper = next_allocators.horizontal_first_layout_mapper
+    assert next_allocators.unit_stride_dimension(mapper, dims) == expected
+
+
+@pytest.mark.parametrize("dims, expected", _UNIT_STRIDE_CASES)
+def test_unit_stride_dimension_matches_allocated_strides(dims, expected):
+    allocator = next_allocators.StandardCPUFieldBufferAllocator()
+    domain = common.Domain(
+        dims=dims, ranges=tuple(common.UnitRange(0, 3 + i) for i in range(len(dims)))
+    )
+    buffer = allocator.__gt_allocate__(domain, core_defs.dtype(float))
+    unit_stride_dim = next_allocators.unit_stride_dimension(
+        next_allocators.get_layout_mapper(allocator), dims
+    )
+    assert buffer.strides[dims.index(unit_stride_dim)] == buffer.dtype.byte_size
+
+
+def test_unit_stride_dimension_unknown_layout_or_no_dims():
+    assert next_allocators.unit_stride_dimension(None, (Cell, K)) is None
+    mapper = next_allocators.horizontal_first_layout_mapper
+    assert next_allocators.unit_stride_dimension(mapper, ()) is None
