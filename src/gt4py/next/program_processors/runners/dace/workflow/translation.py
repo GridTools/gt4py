@@ -17,6 +17,7 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.instrumentation import metrics
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
+from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import scan_fusion as gtx_scan_fusion
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import interface
@@ -39,21 +40,32 @@ def find_constant_symbols(
     """Helper function to find symbols to replace with constant values."""
     constant_symbols: dict[str, int] = {}
 
-    if unstructured_horizontal_has_unit_stride:
+    # Collect all fields in the program arguments, including the elements of tuples
+    field_params: list[tuple[str, ts.FieldType]] = []
+    for p in ir.params:
+        psymbols = (
+            gtx_dace_lowering.flatten_tuple_fields(p.id, p.type)
+            if isinstance(p.type, ts.TupleType)
+            else [p]
+        )
+        field_params.extend(
+            (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
+        )
+
+    if (
+        unstructured_horizontal_has_unit_stride
+        and ir_misc.grid_type_from_program(ir) == common.GridType.UNSTRUCTURED
+    ):
         # Search the stride symbols corresponding to the horizontal dimension
-        for p in ir.params:
-            if isinstance(p.type, ts.FieldType):
-                h_dims = [dim for dim in p.type.dims if dim.kind == common.DimensionKind.HORIZONTAL]
-                if len(h_dims) == 0:
-                    continue
-                elif len(h_dims) == 1:
-                    dim = h_dims[0]
-                else:
-                    raise NotImplementedError(
-                        f"Unsupported field with multiple horizontal dimensions '{p}'."
-                    )
-                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(str(p.id), dim)
+        for name, field_type in field_params:
+            h_dims = [dim for dim in field_type.dims if dim.kind == common.DimensionKind.HORIZONTAL]
+            if len(h_dims) == 1:
+                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, h_dims[0])
                 constant_symbols[sdfg_stride_symbol.name] = 1
+            elif len(h_dims) > 1:
+                raise NotImplementedError(
+                    f"Unsupported field with multiple horizontal dimensions '{name}'."
+                )
         # Same for connectivity tables, for which the first dimension is always horizontal
         for offset, conn_type in offset_provider_type.items():
             if (
@@ -68,29 +80,11 @@ def find_constant_symbols(
                 constant_symbols[sdfg_stride_symbol.name] = 1
 
     if disable_field_origin_on_program_arguments:
-        # collect symbols used as range start for all program arguments
-        for p in ir.params:
-            if isinstance(p.type, ts.TupleType):
-                psymbols = [
-                    sym
-                    for sym in gtx_dace_lowering.flatten_tuple_fields(p.id, p.type)
-                    if isinstance(sym.type, ts.FieldType)
-                ]
-            elif isinstance(p.type, ts.FieldType):
-                psymbols = [p]
-            else:
-                psymbols = []
-            for psymbol in psymbols:
-                assert isinstance(psymbol.type, ts.FieldType)
-                if len(psymbol.type.dims) == 0:
-                    # zero-dimensional field
-                    continue
-                # set all range start symbols to constant value 0
-                sdfg_origin_symbols = [
-                    gtx_dace_args.range_start_symbol(str(psymbol.id), dim)
-                    for dim in psymbol.type.dims
-                ]
-                constant_symbols |= {sdfg_symbol.name: 0 for sdfg_symbol in sdfg_origin_symbols}
+        # set all range start symbols of the program arguments to constant value 0
+        for name, field_type in field_params:
+            constant_symbols |= {
+                gtx_dace_args.range_start_symbol(name, dim).name: 0 for dim in field_type.dims
+            }
 
     return constant_symbols
 

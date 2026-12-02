@@ -82,7 +82,7 @@ try:
 
         The actual types are defined in 'gt4py.next.common', if typing.TYPE_CHECKING is true.
         """
-        module_name = "gt4py.next.common"
+        module_name = "gt4py.next.common.dimensions"
         dims = iter_dim_names()
         args = []
         if ctx.type.args:
@@ -97,7 +97,7 @@ try:
         else:
             # do not accidentally replace 'Dims' -> 'Dims[Any]' (the former matches any number of dims, the latter only one)
             args = [types.UnpackType(typ=types.AnyType(types.TypeOfAny.explicit))]
-        result = ctx.api.analyze_type(ctx.api.named_type("gt4py.next.common.Dims", args))
+        result = ctx.api.analyze_type(ctx.api.named_type("gt4py.next.common.dimensions.Dims", args))
         return result
 
     def fixup_dims_from_typealiases(ctx: mplugin.AnalyzeTypeContext) -> types.Type:
@@ -118,7 +118,7 @@ try:
         try:
             if ctx.type.name not in DIM_MAP:
                 DIM_MAP[ctx.type.name] = ctx.api.analyze_type(
-                    ctx.api.named_type("gt4py.next.common._AnyDim", [])
+                    ctx.api.named_type("gt4py.next.common.dimensions._AnyDim", [])
                 )
             result = DIM_MAP[ctx.type.name]
         except AssertionError:  # this probably happens when a dim type is analyzed in a context from where _AnyDim is unreachable
@@ -144,10 +144,12 @@ try:
             If a callback is returned, it has to return a mypy-representation of a valid type.
             """
             # replace Dims args with actual types
-            if fullname == "gt4py.next.common.Dims":
+            if fullname == "gt4py.next.common.dimensions.Dims":
                 return fixup_dims_type
             # replace stray 'Dimension' instances
-            elif fullname.endswith("Dim") and not fullname == "gt4py.next.common._AnyDim":
+            elif (
+                fullname.endswith("Dim") and not fullname == "gt4py.next.common.dimensions._AnyDim"
+            ):
                 return fixup_dims_from_typealiases
             # treat all float precision types the same (GT4Py dsl will catch actual problems)
             elif fullname in FLOAT_TYPES:
