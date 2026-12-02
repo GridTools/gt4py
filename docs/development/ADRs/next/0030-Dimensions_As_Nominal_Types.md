@@ -4,7 +4,7 @@ tags: []
 
 # Dimensions as Nominal Types
 
-- **Status**: proposed
+- **Status**: accepted
 - **Authors**: Enrique González Paredes (@egparedes)
 - **Created**: 2026-09-18
 - **Updated**: 2026-12-02
@@ -202,10 +202,9 @@ A **Cartesian axis** is an oriented integer line, i.e. a two-way infinite path g
 0-cell at each integer and a 1-cell between consecutive ones. Integer shifts (`D + n`)
 preserve these two *cell classes* and half-integer shifts swap them (ADR 0026); a
 `CartesianAxisIndex` names one class and `Staggered[...]` the other. A `Domain` selects a
-range of it; periodic grids are not modelled. "Cartesian" refers to the product structure
-(an axis is a line factor of `I × J` or `Cell × K`), not to a metric. Mesh locations have
-no such translation: their neighbours come from connectivity tables. Loosely, a declared
-dimension is itself called "a Cartesian axis". Two levels below the root encode this:
+range of it; periodic grids are not modelled. Mesh locations have no such translation:
+their neighbours come from connectivity tables. Loosely, a declared dimension is itself
+called "a Cartesian axis". Two levels below the root encode this:
 
 ```
 DimensionIndex                            # the root; every `type[DimensionIndex]` keeps its meaning
