@@ -58,26 +58,23 @@ _LAZY_MODULE_LOCAL_ATTRS: Final = frozenset(
     {"__name__", "__class__", _LAZY_MODULE_SLOT, _LAZY_MODULE_REBIND_SLOT}
 )
 
-# Dunder attributes probed on arbitrary objects by `inspect`, `abc`, `typing` or the
-# `pytest` collection: they do not trigger the import of a proxy.
+# Attributes probed on arbitrary objects by introspection tools, which do not trigger the
+# import of a proxy: `inspect.unwrap()`, `abc` (class attributes) and `pytest` collection.
 _INTROSPECTION_PROBES: Final = frozenset(
     {
-        "__args__",
         "__bases__",
-        "__code__",
-        "__func__",
         "__isabstractmethod__",
-        "__mro__",
-        "__objclass__",
-        "__origin__",
-        "__parameters__",
-        "__self__",
-        "__signature__",
         "__test__",
-        "__text_signature__",
         "__wrapped__",
+        "_pytestfixturefunction",  # pytest < 8.4
     }
 )
+
+
+def _is_initializing(module: Any) -> bool:
+    """Check if `module` is still being imported (maybe by another thread)."""
+    # `ModuleSpec._initializing` is an undocumented CPython attribute
+    return bool(getattr(getattr(module, "__spec__", None), "_initializing", False))
 
 
 class _LazyModuleProxy(types.ModuleType):
@@ -102,33 +99,40 @@ class _LazyModuleProxy(types.ModuleType):
             module = importlib.import_module(name)
             # Do not cache a module still being initialized (proxy used during its own
             # import): if that import fails, the next access has to retry it.
-            # (`ModuleSpec._initializing` is an undocumented CPython attribute.)
-            if sys.modules.get(name) is module and not getattr(
-                getattr(module, "__spec__", None), "_initializing", False
-            ):
-                namespace[_LAZY_MODULE_SLOT] = module
+            if sys.modules.get(name) is module and not _is_initializing(module):
+                # Rebind before publishing the module, so other threads using a
+                # rebound name do not find the proxy in it afterwards.
                 if (rebind_in := namespace[_LAZY_MODULE_REBIND_SLOT]) is not None:
-                    namespace[_LAZY_MODULE_REBIND_SLOT] = None
                     for key, value in list(rebind_in.items()):
                         if value is self and rebind_in.get(key) is self:
                             rebind_in[key] = module
+                    namespace[_LAZY_MODULE_REBIND_SLOT] = None
+                namespace[_LAZY_MODULE_SLOT] = module
         return module
 
     def __getattribute__(self, name: str) -> Any:
         if name in _LAZY_MODULE_LOCAL_ATTRS:
             return types.ModuleType.__getattribute__(self, name)
+        namespace = types.ModuleType.__getattribute__(self, "__dict__")
         if (
             name in _INTROSPECTION_PROBES
-            and types.ModuleType.__getattribute__(self, "__dict__")[_LAZY_MODULE_SLOT] is None
+            and namespace[_LAZY_MODULE_SLOT] is None
+            and namespace["__name__"] not in sys.modules
         ):
             raise AttributeError(name)
         try:
             module = _LazyModuleProxy._resolve(self)
-        except ImportError as error:
+        except (ImportError, AttributeError) as error:
             # Dunder probes (e.g. `hasattr(obj, "__file__")`) on a library failing to
             # import must not crash: report the attribute as missing.
             if len(name) > 4 and name.startswith("__") and name.endswith("__"):
                 raise AttributeError(name) from error
+            if isinstance(error, AttributeError):
+                # `hasattr()` and `getattr()` with a default would hide the failed import
+                module_name = namespace["__name__"]
+                raise ImportError(
+                    f"Lazy import of '{module_name}' failed: {error!r}", name=module_name
+                ) from error
             raise
         return getattr(module, name)
 
@@ -207,8 +211,9 @@ def _is_module_available(fullname: str) -> bool:
             if module is None:  # import explicitly blocked
                 return False
             search_path = getattr(module, "__path__", None)
-            if search_path is None and not is_last:  # not a package
-                return False
+            if search_path is None and not is_last:
+                # Not a package, but submodules can still be registered in `sys.modules`
+                return _import_parent_and_check(fullname.rpartition(".")[0], fullname)
             continue
 
         if i == 1:
@@ -217,13 +222,13 @@ def _is_module_available(fullname: str) -> bool:
             assert search_path is not None
             spec = _find_child_module_spec(name, search_path)
             if spec is None:
-                return _import_parent_and_check(".".join(parts[: i - 1]), fullname)
+                return _import_parent_and_check(fullname.rpartition(".")[0], fullname)
         if spec is None:
             return False
         search_path = spec.submodule_search_locations
         if search_path is None and not is_last:
             # Not a package, but its code can still register submodules in `sys.modules`
-            return _import_parent_and_check(name, fullname)
+            return _import_parent_and_check(fullname.rpartition(".")[0], fullname)
     return True
 
 
@@ -259,7 +264,7 @@ def lazy_import_module(
 ) -> Optional[types.ModuleType]:
     """Return a proxy of a module which is imported on first attribute access.
 
-    Temporary equivalent of `lazy import <fullname>` (PEP 810, Python 3.15+),
+    Temporary equivalent of `lazy import <fullname> as <name>` (PEP 810),
     see the module docstring. Subpackages (e.g. `"cupyx.profiler"`) need
     their own call, as with regular imports.
 
@@ -268,17 +273,18 @@ def lazy_import_module(
     access imports the module, except `__name__`, `__class__` and a few dunder
     attributes probed by introspection tools (e.g. `__wrapped__`), which are
     reported as missing until then. For other dunder attributes, an
-    `ImportError` raised by the import is turned into an `AttributeError`.
+    `ImportError` raised by the import is turned into an `AttributeError`;
+    for the rest, an `AttributeError` is turned into an `ImportError`.
 
     Args:
         fullname: Absolute name of the module, e.g. `"cupy"` or `"jax.numpy"`.
         on_missing: What to do if the module is not installed: `"raise"` raises
             `ModuleNotFoundError`, `"none"` returns `None`. Errors importing an
             installed module are raised on first access.
-        rebind_in: Namespace where the proxy is stored, usually `globals()`. On
-            first use, its names bound to the proxy are rebound to the real
-            module (as PEP 810 does). Copies of the proxy stored elsewhere are
-            not replaced.
+        rebind_in: Namespace where the proxy is stored, usually `globals()`
+            (not `locals()` in a function). On first use, its names bound to
+            the proxy are rebound to the real module (similarly to PEP 810).
+            Copies of the proxy stored elsewhere are not replaced.
 
     Returns:
         A proxy module, the real module if it is already imported, or `None`
@@ -291,6 +297,7 @@ def lazy_import_module(
             and that import fails.
         ValueError: if `fullname` is not an absolute module name or
             `on_missing` is not a valid option.
+        TypeError: if `rebind_in` is not a mutable mapping.
 
     Examples:
         >>> np_linalg = lazy_import_module("numpy.linalg")
@@ -317,13 +324,19 @@ def lazy_import_module(
         raise ValueError(
             f"Invalid 'on_missing' value: expected 'raise' or 'none', got '{on_missing}'."
         )
-    if (module := sys.modules.get(fullname)) is not None:
+    if rebind_in is not None and not isinstance(rebind_in, MutableMapping):
+        raise TypeError(
+            f"Invalid 'rebind_in' value: expected a mutable mapping, got '{type(rebind_in)}'."
+        )
+    # A module still being imported is not returned: its proxy waits for the import
+    if (module := sys.modules.get(fullname)) is not None and not _is_initializing(module):
         return module
     if not _is_module_available(fullname):
         if on_missing == "none":
             return None
         raise ModuleNotFoundError(f"No module named '{fullname}'.", name=fullname)
-    if (module := sys.modules.get(fullname)) is not None:  # imported by the availability check
+    # Maybe imported by the availability check
+    if (module := sys.modules.get(fullname)) is not None and not _is_initializing(module):
         return module
     return _LazyModuleProxy(fullname, rebind_in)
 

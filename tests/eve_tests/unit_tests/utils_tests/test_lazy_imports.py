@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import abc
 import importlib
 import inspect
 import os
@@ -290,6 +291,89 @@ class TestLazyImportModule:
                 _ = proxy.GOOD
             assert lzholder.SEEN == "not yet"
 
+    def test_half_initialized_module_not_rebound(self, make_modules):
+        make_modules(
+            {
+                "lzholder.py": "PROXY = None\n",
+                "lzhalf/__init__.py": """
+                import lzholder
+                from gt4py import eve
+                lzholder.SEEN = getattr(lzholder.PROXY, "GOOD", "not yet")
+                lzholder.STILL_LAZY = eve.utils.is_lazy_module(lzholder.PROXY)
+                GOOD = 1
+                """,
+            }
+        )
+        import lzholder
+
+        lzholder.PROXY = eve.utils.lazy_import_module("lzhalf", rebind_in=vars(lzholder))
+
+        assert lzholder.PROXY.GOOD == 1
+        assert (lzholder.SEEN, lzholder.STILL_LAZY) == ("not yet", True)
+        assert lzholder.PROXY is sys.modules["lzhalf"]
+
+    def test_attribute_error_in_import_is_not_masked(self, make_modules):
+        make_modules({"lzbroken/__init__.py": "import math\nX = 1\nmath.missing_name\n"})
+        proxy = eve.utils.lazy_import_module("lzbroken")
+
+        with pytest.raises(ImportError, match="missing_name"):
+            hasattr(proxy, "X")
+        with pytest.raises(ImportError, match="missing_name"):
+            getattr(proxy, "X", None)
+        assert not hasattr(proxy, "__file__")
+
+    def test_module_being_imported_by_another_thread(self, make_modules):
+        make_modules({"lzslow.py": "import time\ntime.sleep(0.3)\nX = 1\n"})
+        thread = threading.Thread(target=importlib.import_module, args=("lzslow",))
+        thread.start()
+        while "lzslow" not in sys.modules:
+            time.sleep(0.001)
+
+        module = eve.utils.lazy_import_module("lzslow")  # import in progress
+
+        assert module.X == 1  # as a plain import, it waits for the other thread
+        thread.join()
+        assert eve.utils.lazy_import_module("lzslow") is sys.modules["lzslow"]
+
+    def test_invalid_rebind_in(self, make_modules):
+        make_modules({"lzpkg/__init__.py": "X = 1\n"})
+        with pytest.raises(TypeError, match="rebind_in"):
+            eve.utils.lazy_import_module("lzpkg", rebind_in=types.ModuleType("holder"))
+        with pytest.raises(TypeError, match="rebind_in"):
+            eve.utils.lazy_import_module("lzpkg", rebind_in=vars(int))
+
+    def test_package_below_non_package_parent(self, make_modules, tmp_path):
+        (tmp_path / "lzdir").mkdir()
+        make_modules(
+            {
+                "lzdir/leaf.py": "X = 1\n",
+                "lzmod.py": f"""
+                import sys, types
+                child = types.ModuleType(__name__ + ".child")
+                child.__path__ = [{str(tmp_path / "lzdir")!r}]
+                sys.modules[child.__name__] = child
+                """,
+            }
+        )
+        for _ in range(2):  # same answer before and after importing the parent
+            assert eve.utils.lazy_import_module("lzmod.child.leaf", on_missing="none") is not None
+            assert eve.utils.lazy_import_module("lzmod.child.nope", on_missing="none") is None
+        assert eve.utils.lazy_import_module("lzmod.child.leaf").X == 1
+
+    def test_alias_registered_by_intermediate_parent(self, make_modules):
+        make_modules(
+            {
+                "lzpkg/__init__.py": "",
+                "lzpkg/ns/mod/__init__.py": """
+                import sys, types
+                sys.modules[__name__ + ".alias"] = types.ModuleType("alias")
+                """,
+            }
+        )
+        for _ in range(2):
+            module = eve.utils.lazy_import_module("lzpkg.ns.mod.alias", on_missing="none")
+            assert module is sys.modules["lzpkg.ns.mod.alias"]
+
     @pytest.mark.parametrize("circular", [False, True])
     def test_threads(self, make_modules, circular):
         make_modules(
@@ -439,15 +523,28 @@ class TestLazyImportModule:
         make_modules({"lzpkg/__init__.py": self.TRACE + "__wrapped__ = 1\n"})
         proxy = eve.utils.lazy_import_module("lzpkg")
 
-        for name in lazy_imports._INTROSPECTION_PROBES:
+        for name in (
+            "__bases__",
+            "__isabstractmethod__",
+            "__test__",
+            "__wrapped__",
+            "_pytestfixturefunction",
+        ):
             assert not hasattr(proxy, name)
         assert inspect.unwrap(proxy) is proxy
-        assert not inspect.isfunction(proxy) and not inspect.isabstract(proxy)
+        assert not issubclass(type("Holder", (abc.ABC,), {"lib": proxy}), int)
         assert "lzpkg" not in sys.modules
 
         assert not hasattr(proxy, "__version__")  # any other dunder attribute imports
         assert self.trace() == ["lzpkg"]
         assert proxy.__wrapped__ == 1  # forwarded once imported
+
+    def test_introspection_probes_of_imported_module(self, make_modules):
+        make_modules({"lzpkg/__init__.py": "__wrapped__ = 1\n"})
+        proxy = eve.utils.lazy_import_module("lzpkg")
+        importlib.import_module("lzpkg")  # not through the proxy
+
+        assert proxy.__wrapped__ == 1
 
     def test_pytest_collection_does_not_import(self, make_modules, tmp_path):
         make_modules(
