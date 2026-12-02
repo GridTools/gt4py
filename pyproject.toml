@@ -445,6 +445,10 @@ url = 'https://gridtools.github.io/pypi/'
 # dace = {index = "gridtools"}
 [tool.uv.sources]
 atlas4py = { index = "test.pypi" }
+# TODO(edopao): switch back to PyPI once a gridtools-cpp release has signed static strides in the
+# nanobind adapter, see https://github.com/GridTools/gt4py/issues/3071.
+# Wheel built from https://github.com/edopao/gridtools/tree/fix/nanobind-signed-static-strides
+gridtools-cpp = { url = "https://github.com/edopao/gridtools/releases/download/gt4py-3071-signed-strides/gridtools_cpp-2.4.0-py3-none-any.whl" }
 
 # -- versioningit --
 [tool.versioningit]
