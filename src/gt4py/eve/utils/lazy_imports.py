@@ -28,6 +28,13 @@ two go away after migrating):
   dict keys, or utilities checking that an object is importable under its
   qualified name) need `resolve_lazy_module()`.
 - Every attribute access goes through the proxy, also after the first use.
+  Both differences can be reduced by passing the namespace holding the proxy
+  (`rebind_in=globals()`): its names bound to the proxy are then rebound to
+  the real module on first use, as PEP 810 does. Copies of the proxy stored
+  anywhere else are not replaced.
+- A few dunder attributes which introspection tools probe on arbitrary
+  objects (e.g. `__wrapped__`) do not trigger the import of a module which
+  is not imported yet: they are reported as missing instead.
 - Availability is checked eagerly: missing modules can be turned into `None`
   (`on_missing="none"`). PEP 810 forbids lazy imports inside `try` blocks, so
   optional dependencies will still need an explicit availability check before
@@ -58,7 +65,7 @@ import importlib.machinery
 import importlib.util
 import sys
 import types
-from collections.abc import Sequence
+from collections.abc import MutableMapping, Sequence
 from typing import Any, Final, Literal, Optional, overload
 
 
@@ -68,7 +75,30 @@ _NOT_FOUND: Final = object()
 # Name of the proxy attribute caching the resolved module. It is always answered by
 # the proxy itself, so it shadows an attribute with the same name in the real module.
 _LAZY_MODULE_SLOT: Final = "_lazy_module_resolved_"
-_LAZY_MODULE_LOCAL_ATTRS: Final = frozenset({"__name__", "__class__", _LAZY_MODULE_SLOT})
+# Name of the proxy attribute holding the namespace to rebind on first use (if any).
+_LAZY_MODULE_REBIND_SLOT: Final = "_lazy_module_rebind_in_"
+_LAZY_MODULE_LOCAL_ATTRS: Final = frozenset(
+    {"__name__", "__class__", _LAZY_MODULE_SLOT, _LAZY_MODULE_REBIND_SLOT}
+)
+
+# Dunder attributes which `inspect`, `abc`, `typing` and similar tools probe on arbitrary
+# objects (e.g. when scanning the globals of a module holding a proxy) and which modules
+# do not define: probing them on a proxy does not import the module.
+_INTROSPECTION_PROBES: Final = frozenset(
+    {
+        "__args__",
+        "__code__",
+        "__func__",
+        "__isabstractmethod__",
+        "__objclass__",
+        "__origin__",
+        "__parameters__",
+        "__self__",
+        "__signature__",
+        "__text_signature__",
+        "__wrapped__",
+    }
+)
 
 
 class _LazyModuleProxy(types.ModuleType):
@@ -77,15 +107,20 @@ class _LazyModuleProxy(types.ModuleType):
     The proxy is never registered in `sys.modules`. Resolution is a plain
     `importlib.import_module()` call, so import order, locking, side effects
     and failure rollback follow the standard import semantics. Only `__name__`
-    and `__class__` (and the private attribute caching the resolved module)
-    are answered without importing; any other attribute access
-    (including `__dict__`, `dir()`, attribute assignment and deletion) is
-    forwarded to the real module.
+    and `__class__` (and the private attributes of the proxy) are answered
+    without importing, and a few names probed by introspection tools are
+    reported as missing until the module is imported; any other attribute
+    access (including `__dict__`, `dir()`, attribute assignment and deletion)
+    is forwarded to the real module.
+
+    If a namespace is passed in `rebind_in`, its names bound to the proxy are
+    rebound to the real module once it is imported.
     """
 
-    def __init__(self, fullname: str) -> None:
+    def __init__(self, fullname: str, rebind_in: Optional[MutableMapping[str, Any]] = None) -> None:
         super().__init__(fullname)
         object.__setattr__(self, _LAZY_MODULE_SLOT, None)
+        object.__setattr__(self, _LAZY_MODULE_REBIND_SLOT, rebind_in)
 
     def _resolve(self) -> types.ModuleType:
         namespace = types.ModuleType.__getattribute__(self, "__dict__")
@@ -101,11 +136,21 @@ class _LazyModuleProxy(types.ModuleType):
                 getattr(module, "__spec__", None), "_initializing", False
             ):
                 namespace[_LAZY_MODULE_SLOT] = module
+                if (rebind_in := namespace[_LAZY_MODULE_REBIND_SLOT]) is not None:
+                    namespace[_LAZY_MODULE_REBIND_SLOT] = None
+                    for key, value in list(rebind_in.items()):
+                        if value is self and rebind_in.get(key) is self:
+                            rebind_in[key] = module
         return module
 
     def __getattribute__(self, name: str) -> Any:
         if name in _LAZY_MODULE_LOCAL_ATTRS:
             return types.ModuleType.__getattribute__(self, name)
+        if (
+            name in _INTROSPECTION_PROBES
+            and types.ModuleType.__getattribute__(self, "__dict__")[_LAZY_MODULE_SLOT] is None
+        ):
+            raise AttributeError(name)
         try:
             module = _LazyModuleProxy._resolve(self)
         except ImportError as error:
@@ -223,21 +268,34 @@ def _is_module_available(fullname: str) -> bool:
 
 @overload
 def lazy_import_module(
-    fullname: str, *, on_missing: Literal["raise"] = "raise"
+    fullname: str,
+    *,
+    on_missing: Literal["raise"] = "raise",
+    rebind_in: Optional[MutableMapping[str, Any]] = None,
 ) -> types.ModuleType: ...
 
 
 @overload
 def lazy_import_module(
-    fullname: str, *, on_missing: Literal["none"]
+    fullname: str,
+    *,
+    on_missing: Literal["none"],
+    rebind_in: Optional[MutableMapping[str, Any]] = None,
 ) -> Optional[types.ModuleType]: ...
 
 
 @overload
-def lazy_import_module(fullname: str, *, on_missing: str) -> Optional[types.ModuleType]: ...
+def lazy_import_module(
+    fullname: str, *, on_missing: str, rebind_in: Optional[MutableMapping[str, Any]] = None
+) -> Optional[types.ModuleType]: ...
 
 
-def lazy_import_module(fullname: str, *, on_missing: str = "raise") -> Optional[types.ModuleType]:
+def lazy_import_module(
+    fullname: str,
+    *,
+    on_missing: str = "raise",
+    rebind_in: Optional[MutableMapping[str, Any]] = None,
+) -> Optional[types.ModuleType]:
     """Return a proxy of a module which is only imported on first attribute access.
 
     Temporary equivalent of `lazy import <fullname>` (PEP 810, Python 3.15+):
@@ -258,15 +316,18 @@ def lazy_import_module(fullname: str, *, on_missing: str = "raise") -> Optional[
 
     - Each subpackage needs its own call: `lazy_import_module("a")` only makes
       `a.b` reachable if `a` imports `a.b` itself (as with `import a`).
-    - Only `__name__` and `__class__` are answered without importing. Probing
-      other dunder attributes (e.g. `hasattr(proxy, "__wrapped__")`) imports
-      the module, and an `ImportError` raised by that import is turned into
-      an `AttributeError` (so `vars()` on a proxy of a broken library raises
-      `TypeError`).
+    - Only `__name__` and `__class__` are answered without importing, and a
+      few dunder attributes probed by introspection tools on arbitrary
+      objects (e.g. `hasattr(proxy, "__wrapped__")`) are reported as missing
+      until the module is imported. Accessing any other dunder attribute
+      (e.g. `__version__` or `__file__`) imports the module, and an
+      `ImportError` raised by that import is turned into an `AttributeError`
+      (so `vars()` on a proxy of a broken library raises `TypeError`).
     - `importlib.reload()` does not accept proxies: use
       `importlib.reload(resolve_lazy_module(proxy))`.
-    - Each attribute access goes through the proxy: in hot loops, bind the
-      needed attributes or the result of `resolve_lazy_module()` to a local.
+    - Each attribute access goes through the proxy: pass `rebind_in`, or in
+      hot loops bind the needed attributes or the result of
+      `resolve_lazy_module()` to a local.
 
     Args:
         fullname: Absolute name of the module, e.g. `"cupy"` or `"jax.numpy"`.
@@ -275,6 +336,13 @@ def lazy_import_module(fullname: str, *, on_missing: str = "raise") -> Optional[
             returns `None`. This only covers modules which are not installed:
             errors raised while importing an installed module (e.g. a GPU
             library without a working driver) are raised on first access.
+        rebind_in: Namespace where the result is going to be stored, usually
+            `globals()`. When the module is imported on first use, every name
+            in it bound to the proxy is rebound to the real module (as PEP 810
+            does), so later uses of those names have no overhead and identity
+            checks on them work. Until then, and for copies of the proxy
+            stored anywhere else (e.g. names imported from the module calling
+            this function), the caveats above still apply.
 
     Returns:
         The real module if it is already imported (possibly by this call, if
@@ -297,6 +365,15 @@ def lazy_import_module(fullname: str, *, on_missing: str = "raise") -> Optional[
         >>> lazy_import_module("not_installed_library", on_missing="none") is None
         True
 
+        Rebinding the module global on first use:
+
+        >>> namespace = {}  # usually `globals()`
+        >>> namespace["fractions"] = lazy_import_module("fractions", rebind_in=namespace)
+        >>> str(namespace["fractions"].Fraction(1, 2))
+        '1/2'
+        >>> is_lazy_module(namespace["fractions"])
+        False
+
         For type checkers, put the call in the `else` branch of an
         `if TYPE_CHECKING:` block containing a regular `import` of the module
         (type checkers then do not see that the result can be `None`).
@@ -315,7 +392,7 @@ def lazy_import_module(fullname: str, *, on_missing: str = "raise") -> Optional[
         raise ModuleNotFoundError(f"No module named '{fullname}'.", name=fullname)
     if (module := sys.modules.get(fullname)) is not None:  # imported by the availability check
         return module
-    return _LazyModuleProxy(fullname)
+    return _LazyModuleProxy(fullname, rebind_in)
 
 
 def is_lazy_module(obj: Any) -> bool:

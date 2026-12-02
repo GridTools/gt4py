@@ -262,7 +262,7 @@ class TestLazyImportModule:
                 _ = proxy.A
             assert "lzbroken" not in sys.modules
 
-        assert not hasattr(proxy, "__wrapped__")
+        assert not hasattr(proxy, "__file__")
         with pytest.raises(TypeError):
             vars(proxy)
         inspect.stack()
@@ -409,7 +409,7 @@ class TestLazyImportModule:
         with pytest.raises(RuntimeError, match="no device"):
             _ = proxy.X
         with pytest.raises(RuntimeError, match="no device"):  # not turned into `AttributeError`
-            hasattr(proxy, "__wrapped__")
+            hasattr(proxy, "__file__")
         assert "lzbroken" not in sys.modules
 
     def test_success_after_failure(self, make_modules, tmp_path):
@@ -434,6 +434,70 @@ class TestLazyImportModule:
 
         assert proxy.X == 1
         assert eve.utils.resolve_lazy_module(proxy) is sys.modules["lzflaky"]
+
+    def test_introspection_probes(self, make_modules):
+        make_modules({"lzpkg/__init__.py": self.TRACE + "__wrapped__ = 1\n"})
+        proxy = eve.utils.lazy_import_module("lzpkg")
+
+        for name in lazy_imports._INTROSPECTION_PROBES:
+            assert not hasattr(proxy, name)
+        assert inspect.unwrap(proxy) is proxy
+        assert not inspect.isfunction(proxy) and not inspect.isabstract(proxy)
+        assert "lzpkg" not in sys.modules
+
+        assert not hasattr(proxy, "__version__")  # any other dunder attribute imports
+        assert self.trace() == ["lzpkg"]
+        assert proxy.__wrapped__ == 1  # forwarded once imported
+
+    def test_rebind_in(self, make_modules):
+        make_modules({"lzpkg/__init__.py": "X = 1\n", "lzother.py": "X = 2\n"})
+        other = eve.utils.lazy_import_module("lzother")
+        namespace: dict = {"other": other, "unrelated": 42}
+        proxy = eve.utils.lazy_import_module("lzpkg", rebind_in=namespace)
+        namespace["lzpkg"] = namespace["alias"] = proxy
+
+        assert namespace["lzpkg"].__name__ == "lzpkg"  # no import, no rebinding
+        assert namespace["lzpkg"] is proxy
+        assert namespace["lzpkg"].X == 1
+
+        real = sys.modules["lzpkg"]
+        assert namespace["lzpkg"] is real and namespace["alias"] is real
+        assert namespace["other"] is other and namespace["unrelated"] == 42
+        assert proxy.X == 1  # copies of the proxy keep working
+        assert eve.utils.resolve_lazy_module(proxy) is real
+
+    def test_rebind_in_after_failure(self, make_modules, tmp_path):
+        flag = tmp_path / "fail_import"
+        flag.touch()
+        make_modules(
+            {
+                "lzflaky/__init__.py": f"""
+                import pathlib
+                if pathlib.Path({str(flag)!r}).exists():
+                    raise ImportError("transient failure")
+                X = 1
+                """
+            }
+        )
+        namespace: dict = {}
+        namespace["lzflaky"] = proxy = eve.utils.lazy_import_module("lzflaky", rebind_in=namespace)
+        with pytest.raises(ImportError, match="transient failure"):
+            _ = proxy.X
+        assert namespace["lzflaky"] is proxy
+
+        flag.unlink()
+
+        assert proxy.X == 1
+        assert namespace["lzflaky"] is sys.modules["lzflaky"]
+
+    def test_rebind_in_name_rebound_by_user(self, make_modules):
+        make_modules({"lzpkg/__init__.py": "X = 1\n"})
+        namespace: dict = {}
+        proxy = eve.utils.lazy_import_module("lzpkg", rebind_in=namespace)
+        namespace["lzpkg"] = "something else"
+
+        assert proxy.X == 1
+        assert namespace == {"lzpkg": "something else"}
 
     def test_reload(self, make_modules):
         make_modules({"lzpkg/__init__.py": "X = 1\n"})
