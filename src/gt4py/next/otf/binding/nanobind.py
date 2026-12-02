@@ -252,6 +252,8 @@ def create_bindings(
             f"Can only create bindings for C++ program sources, received '{program_source.code_spec.source_language}'."
         )
     wrapper_name = program_source.entry_point.name + "_wrapper"
+    # Nothing else in the wrapper may start with `_gt4py_p_`, so parameters cannot clash.
+    params = [(f"_gt4py_p_{p.name}", p.type_) for p in program_source.entry_point.parameters]
 
     Stmt = ReturnStmt if program_source.entry_point.returns else ExprStmt
     file_binding = BindingFile(
@@ -275,18 +277,13 @@ def create_bindings(
         ],
         wrapper=WrapperFunction(
             name=wrapper_name,
-            parameters=[
-                FunctionParameter(name=param.name, type_=param.type_)
-                for param in program_source.entry_point.parameters
-            ],
+            parameters=[FunctionParameter(name=name, type_=type_) for name, type_ in params],
             body=Stmt(
                 expr=FunctionCall(
                     target=program_source.entry_point,
                     args=[
-                        make_argument(
-                            param.name, param.type_, unstructured_horizontal_has_unit_stride
-                        )
-                        for param in program_source.entry_point.parameters
+                        make_argument(name, type_, unstructured_horizontal_has_unit_stride)
+                        for name, type_ in params
                     ],
                 )
             ),
