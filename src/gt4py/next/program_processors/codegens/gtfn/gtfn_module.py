@@ -157,7 +157,6 @@ class GTFNTranslationStep(
         self,
         program: itir.Program,
         offset_provider: common.OffsetProvider | common.OffsetProviderType,
-        column_axis: Optional[common.Dimension],
     ) -> str:
         if self.enable_itir_transforms:
             new_program = self._preprocess_program(program, offset_provider)
@@ -168,7 +167,6 @@ class GTFNTranslationStep(
         gtfn_ir = GTFN_lowering.apply(
             new_program,
             offset_provider_type=common.offset_provider_to_type(offset_provider),
-            column_axis=column_axis,
         )
 
         return GTFNCodegen.apply(gtfn_ir)
@@ -203,11 +201,7 @@ class GTFNTranslationStep(
             f"{', '.join(connectivity_args_expr)})({', '.join(args_expr)});"
         )
         decl_src = cpp_interface.render_function_declaration(function, body=decl_body)
-        stencil_src = self.generate_stencil_source(
-            program,
-            inp.args.offset_provider,
-            inp.args.column_axis,
-        )
+        stencil_src = self.generate_stencil_source(program, inp.args.offset_provider)
         source_code = "\n".join(
             [
                 f"#include <{self._backend_header()}>",

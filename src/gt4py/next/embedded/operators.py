@@ -11,7 +11,6 @@ from typing import Any, Callable, Generic, Optional, ParamSpec, Sequence, TypeVa
 
 from typing_extensions import TypeIs
 
-from gt4py import eve
 from gt4py._core import definitions as core_defs
 from gt4py.eve import xtyping
 from gt4py.next import common, errors, field_utils, named_collections, utils
@@ -46,11 +45,19 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         common.Field[Any, core_defs.ScalarT]
         | tuple[common.Field[Any, core_defs.ScalarT] | tuple, ...]
     ):
-        scan_range = embedded_context.get_closure_column_range()
-        assert self.axis == scan_range.dim
-        scan_axis = scan_range.dim
+        scan_axis = self.axis
         all_args = [*args, *kwargs.values()]
         domain_intersection = _intersect_scan_args(*all_args)
+        column_ranges = embedded_context.get_column_ranges()
+        if scan_axis not in column_ranges.dims:
+            raise errors.exceptions.EmbeddedExecutionError(
+                f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
+            )
+        scan_range = column_ranges[scan_axis]
+        if scan_axis in domain_intersection.dims:
+            scan_range = common.NamedRange(
+                scan_axis, scan_range.unit_range & domain_intersection[scan_axis].unit_range
+            )
         non_scan_domain = common.Domain(*[nr for nr in domain_intersection if nr.dim != scan_axis])
 
         out_domain = common.Domain(
@@ -131,7 +138,7 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
             else _get_out_domain(container_extracted_out)
         )
 
-        new_context_kwargs["closure_column_range"] = _get_vertical_range(out_domain)
+        new_context_kwargs["column_ranges"] = _get_vertical_ranges(out_domain)
 
         with embedded_context.update(**new_context_kwargs):
             res = op(*args, **kwargs)
@@ -146,11 +153,14 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
         return op(*args, **kwargs)
 
 
-@utils.tree_map
-def _get_vertical_range(domain: common.Domain) -> common.NamedRange | eve.NothingType:
-    vertical_dim_filtered = [nr for nr in domain if nr.dim.kind == common.DimensionKind.VERTICAL]
-    assert len(vertical_dim_filtered) <= 1
-    return vertical_dim_filtered[0] if vertical_dim_filtered else eve.NOTHING
+def _get_vertical_ranges(domain: xtyping.MaybeNestedInTuple[common.Domain]) -> common.Domain:
+    ranges: dict[common.Dimension, common.NamedRange] = {}
+    ambiguous: set[common.Dimension] = set()
+    for d in utils.flatten_nested_tuple((domain,)):
+        for nr in d:
+            if nr.dim.kind == common.DimensionKind.VERTICAL and ranges.setdefault(nr.dim, nr) != nr:
+                ambiguous.add(nr.dim)
+    return common.Domain(*(nr for dim, nr in ranges.items() if dim not in ambiguous))
 
 
 def _tuple_assign_field(
