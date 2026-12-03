@@ -114,7 +114,7 @@ class DimensionCategory(StrEnum):
     CARTESIAN_AXIS = "cartesian_axis"
     #: A local (neighbor) dimension, including `iterator.builtins.ConstList`.
     #: TODO: derived from `kind is LOCAL` in this version; a `LocalDimensionIndex` level in the
-    #: class hierarchy (later in the stack) will decide it instead.
+    #: class hierarchy (later in another PR) will decide it instead.
     LOCAL = "local"
     #: Any other direct `DimensionIndex` subclass: mesh locations and index spaces without
     #: geometry.
