@@ -219,7 +219,7 @@ def test_tuple_subscript_in_domain(identity_def, gtir_identity_fundef):
         out: gtx.Field[[IDim], float64],
         t: tuple[gtx.int32, tuple[gtx.int32, gtx.int32]],
     ):
-        identity(in_field, out=out, domain={IDim: (t[0], t[1][1])})
+        identity(in_field, out=out, domain={IDim: (t[0], t[-1][-1])})
 
     itir_node = ProgramLowering.apply(
         ProgramParser.apply_to_function(program),

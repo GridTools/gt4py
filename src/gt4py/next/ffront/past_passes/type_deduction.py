@@ -144,16 +144,23 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
         value = self.visit(node.value, **kwargs)
         slice_ = self.visit(node.slice_, **kwargs)
         new_type = value.type
-        if isinstance(value.type, (ts.TupleType, ts.NamedCollectionType)):
+        if isinstance(value.type, ts.TupleType):
+            size = len(value.type.types)
             index = slice_.value if isinstance(slice_, past.Constant) else None
             # `type(...) is int` rejects `bool`
-            if type(index) is not int or not 0 <= index < len(value.type.types):
+            if type(index) is not int or not -size <= index < size:
                 raise errors.DSLError(
                     node.location,
                     f"Tuples need to be indexed with literal integers in "
-                    f"[0, {len(value.type.types)}), got '{node.slice_}'.",
+                    f"[-{size}, {size}), got '{node.slice_}'.",
                 )
             new_type = value.type.types[index]
+        elif isinstance(value.type, ts.NamedCollectionType):
+            raise errors.DSLError(
+                node.location,
+                f"Values of type '{value.type}' can not be subscripted, access the fields of "
+                f"named collections by name: {', '.join(value.type.keys)}.",
+            )
         elif not isinstance(value.type, ts.FieldType):
             raise errors.DSLError(
                 node.location, f"Values of type '{value.type}' can not be subscripted."

@@ -762,23 +762,28 @@ def test_nested_named_tuple_subscript(cartesian_case):
         return scale * a
 
     @gtx.program
-    def testee(a: cases.IJField, bounds: NestedBounds, out: cases.IJField):
+    def testee(
+        a: cases.IJField,
+        bounds: tuple[IBounds, tuple[gtx.int32, gtx.int32], gtx.int32],
+        out: cases.IJField,
+    ):
         scale_by(
             a,
-            bounds[2],
+            bounds[-1],
             out=out,
             domain={
-                IDim: (bounds[0][0], bounds[0][2]),
-                JDim: (bounds[1].lower, bounds.j[1]),
+                IDim: (bounds[0].lower, bounds[0].upper),
+                JDim: (bounds[1][0], bounds[1][-1]),
             },
         )
 
-    bounds = _nested_bounds(cartesian_case)
+    nested = _nested_bounds(cartesian_case)
+    bounds = (nested.i, tuple(nested.j), nested.scale)
     a = cases.allocate(cartesian_case, testee, "a")()
     out = cases.allocate(cartesian_case, testee, "out").zeros()()
 
     ref = np.zeros_like(out.asnumpy())
-    region = (slice(bounds.i.lower, bounds.i.upper), slice(bounds.j.lower, bounds.j.upper))
-    ref[region] = bounds.scale * a.asnumpy()[region]
+    region = (slice(nested.i.lower, nested.i.upper), slice(nested.j.lower, nested.j.upper))
+    ref[region] = nested.scale * a.asnumpy()[region]
 
     cases.verify(cartesian_case, testee, a, bounds, out=out, ref=ref)

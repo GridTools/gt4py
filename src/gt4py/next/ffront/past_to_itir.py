@@ -521,9 +521,12 @@ class ProgramLowering(
         return im.tuple_get(named_tup_type.keys.index(node.attr), self.visit(node.value, **kwargs))
 
     def visit_Subscript(self, node: past.Subscript, **kwargs: Any) -> itir.FunCall:
-        assert isinstance(node.value.type, (ts.TupleType, ts.NamedCollectionType))
+        assert isinstance(node.value.type, ts.TupleType)
         assert isinstance(node.slice_, past.Constant)
-        return im.tuple_get(node.slice_.value, self.visit(node.value, **kwargs))
+        index = node.slice_.value
+        if index < 0:  # `tuple_get` takes the non-negative position
+            index += len(node.value.type.types)
+        return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_BinOp(self, node: past.BinOp, **kwargs: Any) -> itir.FunCall:
         return itir.FunCall(

@@ -289,8 +289,17 @@ def _out_of_range_index(in_field: _InField, out: _InField, t: tuple[gtx.int32, g
     _identity(in_field, out=out, domain={IDim: (t[0], t[2])})
 
 
-def _negative_index(in_field: _InField, out: _InField, t: tuple[gtx.int32, gtx.int32]):
-    _identity(in_field, out=out, domain={IDim: (t[0], t[-1])})
+def _negative_out_of_range_index(in_field: _InField, out: _InField, t: tuple[gtx.int32, gtx.int32]):
+    _identity(in_field, out=out, domain={IDim: (t[-3], t[1])})
+
+
+class _Bounds(NamedTuple):
+    lower: gtx.int32
+    upper: gtx.int32
+
+
+def _named_collection_index(in_field: _InField, out: _InField, d: _Bounds):
+    _identity(in_field, out=out, domain={IDim: (d[0], d[1])})
 
 
 def _bool_index(in_field: _InField, out: _InField, t: tuple[gtx.int32, gtx.int32]):
@@ -307,7 +316,8 @@ def _scalar_index(in_field: _InField, out: _InField, s: gtx.int32):
         (_scalar_index, "can not be subscripted"),
         (_non_literal_index, "Tuples need to be indexed with literal integers"),
         (_out_of_range_index, "Tuples need to be indexed with literal integers"),
-        (_negative_index, "Tuples need to be indexed with literal integers"),
+        (_negative_out_of_range_index, "Tuples need to be indexed with literal integers"),
+        (_named_collection_index, "access the fields of named collections by name: lower, upper"),
         (_bool_index, "Tuples need to be indexed with literal integers"),
     ],
 )
@@ -316,13 +326,9 @@ def test_invalid_collection_element_access(program, message):
         ProgramParser.apply_to_function(program)
 
 
-def test_locally_defined_named_tuple_subscript():
-    class LocalNamedTuple(NamedTuple):
-        lower: gtx.int32
-        upper: gtx.int64
-
-    def program(in_field: _InField, out: _InField, d: LocalNamedTuple):
-        _identity(in_field, out=out, domain={IDim: (d[0], d[1])})
+def test_negative_tuple_subscript_type():
+    def program(in_field: _InField, out: _InField, t: tuple[gtx.int32, gtx.int64]):
+        _identity(in_field, out=out, domain={IDim: (t[-2], t[-1])})
 
     past_node = ProgramParser.apply_to_function(program)
 
