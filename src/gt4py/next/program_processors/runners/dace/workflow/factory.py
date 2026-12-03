@@ -15,7 +15,7 @@ import warnings
 from collections.abc import Callable
 from typing import Any, ClassVar, Final, TypeAlias
 
-import gt4py
+import gt4py  # tach-ignore(only used to get the path of the package)
 from gt4py.next import backend as next_backend, config
 from gt4py.next.otf import artifacts, recipes, stages, workflow
 from gt4py.next.otf.compilation import cache
