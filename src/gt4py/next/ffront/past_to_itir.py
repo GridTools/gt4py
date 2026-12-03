@@ -491,12 +491,8 @@ class ProgramLowering(
     def visit_Subscript(self, node: past.Subscript, **kwargs: Any) -> itir.FunCall:
         assert isinstance(node.value.type, ts.TupleType)
         assert isinstance(node.slice_, past.Constant)
-        index = ffront_ti.tuple_index(
-            node.value.type,
-            node.slice_.value,
-            location=node.location,
-            index_repr=str(node.slice_),
-        )
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = node.slice_.value % len(node.value.type.types)
         return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_BinOp(self, node: past.BinOp, **kwargs: Any) -> itir.FunCall:

@@ -20,7 +20,6 @@ from gt4py.next.ffront import (
     foast_introspection,
     lowering_utils,
     stages as ffront_stages,
-    type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
 from gt4py.next.ffront.foast_passes import utils as foast_utils
@@ -253,12 +252,8 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 node.index.args[0].value, self.visit(node.value, **kwargs)
             )
         assert isinstance(node.value.type, ts.TupleType)
-        index = ffront_type_info.tuple_index(
-            node.value.type,
-            foast_utils.expr_to_index(node.index),
-            location=node.location,
-            index_repr=str(node.index),
-        )
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = foast_utils.expr_to_index(node.index) % len(node.value.type.types)
         return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_TupleExpr(self, node: foast.TupleExpr, **kwargs: Any) -> itir.Expr:

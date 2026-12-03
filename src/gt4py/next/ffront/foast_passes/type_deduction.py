@@ -453,10 +453,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                     index = foast_utils.expr_to_index(node.index)
                 except ValueError:
                     index = None
-                index = ffront_type_info.tuple_index(
+                new_type = ffront_type_info.tuple_element_type(
                     new_value.type, index, location=node.location, index_repr=str(node.index)
                 )
-                new_type = new_value.type.types[index]
             case ts.OffsetType(source=source, target=(target1, target2), tag=tag):
                 if not target2.kind == DimensionKind.LOCAL:
                     raise errors.DSLError(
