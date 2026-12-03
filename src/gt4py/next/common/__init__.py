@@ -124,7 +124,6 @@ from gt4py.next.common.offset_providers import (
     OffsetProviderElem as OffsetProviderElem,
     OffsetProviderType as OffsetProviderType,
     OffsetProviderTypeElem as OffsetProviderTypeElem,
-    dimension_tag_key as dimension_tag_key,
     get_offset as get_offset,
     get_offset_type as get_offset_type,
     has_offset as has_offset,

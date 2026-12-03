@@ -41,9 +41,7 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
     return all(isinstance(el, OffsetProviderTypeElem) for el in obj.values())
 
 
-def dimension_tag_key(
-    key: str | dimensions.Dimension | dimensions.DimensionRef, *, what: str
-) -> str:
+def _dimension_tag_key(key: str | dimensions.Dimension | dimensions.DimensionRef) -> str:
     """
     Normalize a key of a string-keyed configuration mapping that may name a dimension.
 
@@ -52,7 +50,7 @@ def dimension_tag_key(
     if isinstance(key, (dimensions.DimensionMeta, dimensions.DimensionRef)):
         return dimensions.dimension_ref(key).tag
     if not isinstance(key, str):
-        raise TypeError(f"{what} key must be a string or a dimension, got '{key!r}'.")
+        raise TypeError(f"Expected a string or a dimension as key, got '{key!r}'.")
     return key
 
 
@@ -63,7 +61,7 @@ def normalize_offset_provider(offset_provider: Mapping[Any, _V]) -> dict[str, _V
     """Key an offset provider by strings: a dimension key (a local dimension) becomes its tag."""
     if all(isinstance(k, str) for k in offset_provider):
         return offset_provider  # type: ignore[return-value] # the common case, no copy
-    return {dimension_tag_key(k, what="Offset provider"): v for k, v in offset_provider.items()}
+    return {_dimension_tag_key(k): v for k, v in offset_provider.items()}
 
 
 def normalize_symbolic_domain_sizes(
@@ -79,7 +77,7 @@ def normalize_symbolic_domain_sizes(
         return None
     result: dict[str, _V] = {}
     for key, value in sizes.items():
-        tag = dimension_tag_key(key, what="'symbolic_domain_sizes'")
+        tag = _dimension_tag_key(key)
         if ":" not in tag:
             raise ValueError(
                 f"'symbolic_domain_sizes' key '{tag}' is not a dimension tag ('module:qualname')"
