@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from gt4py import storage as gt_storage
+from gt4py._core import definitions as core_defs
 from gt4py.cartesian import gtscript
 from gt4py.cartesian.frontend import gtscript_frontend
 from gt4py.cartesian.gtscript import (
@@ -1813,17 +1814,7 @@ def test_reset_mask_2d(backend: str) -> None:
     [
         "debug",
         pytest.param("dace:cpu", marks=[pytest.mark.uses_dace]),
-        pytest.param(
-            "dace:gpu",
-            marks=[
-                pytest.mark.uses_dace,
-                pytest.mark.requires_gpu,
-                pytest.mark.xfail(
-                    raises=SystemExit,
-                    reason="DaCe issue: Missing `_gbar` symbol for global sync inside nested SDFG.",
-                ),
-            ],
-        ),
+        pytest.param("dace:gpu", marks=[pytest.mark.uses_dace, pytest.mark.requires_gpu]),
         pytest.param("gt:gpu", marks=[pytest.mark.requires_gpu]),
     ],
 )
@@ -1893,7 +1884,7 @@ def test_enum_runtime(backend):
 
 
 @pytest.mark.parametrize("backend", ALL_BACKENDS)
-def test_enum_runtime(backend):
+def test_negated_bool_runtime(backend):
 
     @gtscript.stencil(backend=backend)
     def the_stencil(out_field: Field[int], done: bool):  # type: ignore

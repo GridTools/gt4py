@@ -29,19 +29,17 @@ from gt4py.next.ffront.stages import ConcretePASTProgramDef
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms import remap_symbols, replace_get_domain_range_with_constants
-from gt4py.next.otf import arguments, definitions, workflow
+from gt4py.next.otf import arguments, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
 
 
-# FIXME[#1582](tehrengruber): This should only depend on the program not the arguments. Remove
-#  dependency as soon as column axis can be deduced from ITIR in consumers of the CompilableProgram.
-def past_to_gtir(inp: ConcretePASTProgramDef) -> definitions.CompilableProgramDef:
+def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     """
     Lower a PAST program definition to Iterator IR.
 
     Example:
         >>> from gt4py import next as gtx
-        >>> from gt4py.next.otf import arguments, toolchain
+        >>> from gt4py.next.otf import arguments, workflow
         >>> IDim = gtx.Dimension("I")
 
         >>> @gtx.field_operator
@@ -58,12 +56,11 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> definitions.CompilableProgramDe
         ...     args=tuple(param.type for param in copy_program.past_stage.past_node.params),
         ...     kwargs={},
         ...     offset_provider={},
-        ...     column_axis=None,
         ...     argument_descriptor_contexts={},
         ... )
 
         >>> itir_copy = past_to_gtir(
-        ...     toolchain.ConcreteArtifact(copy_program.past_stage, compile_time_args)
+        ...     workflow.ConcreteArtifact(copy_program.past_stage, compile_time_args)
         ... )
 
         >>> print(itir_copy.data.id)
@@ -143,52 +140,23 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> definitions.CompilableProgramDe
     kwargs: dict[str, ts.TypeSpec] = {
         k: ffront_ti.named_collections_to_tuple_types(v) for k, v in inp.args.kwargs.items()
     }
-    compile_time_args = dataclasses.replace(
-        inp.args, args=args, kwargs=kwargs, column_axis=_column_axis(all_closure_vars)
-    )
+    compile_time_args = dataclasses.replace(inp.args, args=args, kwargs=kwargs)
 
     if config.DEBUG or inp.data.debug:
         devtools.debug(itir_program)
 
-    return definitions.CompilableProgramDef(data=itir_program, args=compile_time_args)
+    return stages.CompilableProgramDef(data=itir_program, args=compile_time_args)
 
 
 def past_to_gtir_factory(
     cached: bool = True,
-) -> workflow.Workflow[ConcretePASTProgramDef, definitions.CompilableProgramDef]:
+) -> workflow.Workflow[ConcretePASTProgramDef, stages.CompilableProgramDef]:
     wf = workflow.make_step(past_to_gtir)
     if cached:
         wf = workflow.CachedStep.in_memory(
             wf, input_fingerprinter=ffront_stages.semantic_fingerprinter
         )
     return wf
-
-
-def _column_axis(all_closure_vars: dict[str, Any]) -> Optional[common.Dimension]:
-    # construct mapping from column axis to scan operators defined on
-    #  that dimension. only one column axis is allowed, but we can use
-    #  this mapping to provide good error messages.
-    scanops_per_axis: dict[common.Dimension, list[str]] = {}
-    for name, gt_callable in transform_utils._filter_closure_vars_by_type(
-        all_closure_vars, gtcallable.GTCallable
-    ).items():
-        if isinstance((type_ := gt_callable.__gt_type__()), ts_ffront.ScanOperatorType):
-            scanops_per_axis.setdefault(type_.axis, []).append(name)
-
-    if len(scanops_per_axis.values()) == 0:
-        return None
-
-    if len(scanops_per_axis.values()) != 1:
-        scanops_per_axis_str = "\n".join(
-            f"- {dim.value}: {', '.join(scanops)}" for dim, scanops in scanops_per_axis.items()
-        )
-
-        raise TypeError(
-            "Only 'ScanOperator's defined on the same axis "
-            f"can be used in a 'Program', found:\n{scanops_per_axis_str}\n"
-        )
-
-    return iter(scanops_per_axis.keys()).__next__()
 
 
 def _compute_field_slice(node: past.Subscript) -> list[past.Slice]:

@@ -9,6 +9,7 @@
 """Fast access to the auto optimization on DaCe."""
 
 import enum
+import typing
 import warnings
 from typing import Any, Callable, Optional, Sequence, TypeAlias, Union
 
@@ -19,7 +20,6 @@ from dace.transformation import dataflow as dace_dataflow, pass_pipeline as dace
 from dace.transformation.auto import auto_optimize as dace_aoptimize
 from dace.transformation.passes import analysis as dace_analysis
 
-from gt4py.eve import extended_typing as xtyping
 from gt4py.next import common as gtx_common, utils as gtx_utils
 from gt4py.next.program_processors.runners.dace import (
     library_nodes as gtx_library_nodes,
@@ -161,6 +161,7 @@ def gt_auto_optimize(
     scan_loop_unrolling: bool = False,
     scan_loop_unrolling_factor: int = 0,
     disable_splitting: bool = False,
+    split_maps_with_nested_sdfg: bool = True,
     reuse_transients: bool = False,
     gpu_launch_bounds: Optional[int | str] = None,
     gpu_launch_factor: Optional[int] = None,
@@ -171,6 +172,9 @@ def gt_auto_optimize(
     fuse_tasklets: bool = False,
     validate: bool = True,
     validate_all: bool = False,
+    vertical_split_allow_shared_output: bool = False,
+    vertical_split_shared_output_data: Optional[Sequence[str]] = None,
+    vertical_split_shared_output_dimension: Optional[Union[gtx_common.Dimension, str]] = None,
     **kwargs: Any,
 ) -> dace.SDFG:
     """Performs GT4Py specific optimizations on the SDFG in place.
@@ -221,6 +225,20 @@ def gt_auto_optimize(
         scan_loop_unrolling: Whether to unroll scan loops.
         scan_loop_unrolling_factor: The unroll factor to use when unrolling scan loops.
         disable_splitting: Disable the splitting transformations.
+        split_maps_with_nested_sdfg: If `False` the Map range splitting
+            transformations (used by `gt_vertical_map_split_fusion()` and
+            `gt_horizontal_map_split_fusion()`) will not split Maps that contain a
+            nested SDFG. Splitting such Maps creates a deep copy of the nested SDFGs
+            for every fragment, which can make the optimization and compilation
+            very slow. Defaults to `True`. Has no effect if `disable_splitting` is set.
+        vertical_split_allow_shared_output: Allow vertical map splitting through
+            shared outputs when their reads and writes form safe partitions.
+        vertical_split_shared_output_data: If given, restrict shared-output splitting to
+            candidates connected through these arrays. `None` allows any eligible array;
+            an empty sequence disables shared-output splitting. Does not enable
+            splitting by itself; `vertical_split_allow_shared_output` must also be `True`.
+        vertical_split_shared_output_dimension: For shared outputs, require equal
+            map ranges except along this dimension.
         reuse_transients: Run the `TransientReuse` transformation, might reduce memory footprint.
         gpu_launch_bounds: Use this value as `__launch_bounds__` for _all_ GPU Maps.
         gpu_launch_factor: Use the number of threads times this value as `__launch_bounds__`
@@ -344,6 +362,10 @@ def gt_auto_optimize(
             sdfg=sdfg,
             assume_pointwise=assume_pointwise,
             disable_splitting=disable_splitting,
+            split_maps_with_nested_sdfg=split_maps_with_nested_sdfg,
+            vertical_split_allow_shared_output=vertical_split_allow_shared_output,
+            vertical_split_shared_output_data=vertical_split_shared_output_data,
+            vertical_split_shared_output_dimension=vertical_split_shared_output_dimension,
             optimization_hooks=optimization_hooks,
             validate_all=validate_all,
         )
@@ -460,7 +482,11 @@ def _gt_auto_process_top_level_maps(
     assume_pointwise: bool,
     optimization_hooks: dict[GT4PyAutoOptHook, GT4PyAutoOptHookFun],
     disable_splitting: bool,
+    split_maps_with_nested_sdfg: bool,
     validate_all: bool,
+    vertical_split_allow_shared_output: bool = False,
+    vertical_split_shared_output_data: Optional[Sequence[str]] = None,
+    vertical_split_shared_output_dimension: Optional[Union[gtx_common.Dimension, str]] = None,
 ) -> dace.SDFG:
     """Optimize the Maps at the top level of the SDFG inplace.
 
@@ -500,6 +526,7 @@ def _gt_auto_process_top_level_maps(
     # TODO(phimuell): Remove this hack as soon as DaCe is fixed.
     # TODO(phimuell): Maybe switch to `reset_cfg_list()`?
     sdfg_hash = sdfg.hash_sdfg()
+    hash_before_step = sdfg_hash
 
     if GT4PyAutoOptHook.TopLevelDataFlowPre in optimization_hooks:
         optimization_hooks[GT4PyAutoOptHook.TopLevelDataFlowPre](sdfg)  # type: ignore[call-arg]
@@ -609,7 +636,7 @@ def _gt_auto_process_top_level_maps(
             # TODO(phimuell): Implement a data cleaner.
             dace_sdutils.canonicalize_memlet_trees(sdfg)
             dace_propagation.propagate_memlets_sdfg(sdfg)
-            sdfg.apply_transformations_repeated(
+            nb_applied_splits = sdfg.apply_transformations_repeated(
                 [
                     gtx_transformations.MapSplitter(
                         single_use_data=single_use_data,
@@ -622,8 +649,11 @@ def _gt_auto_process_top_level_maps(
             )
             # TODO(phimuell): Find out how to skip the propagation and integrating it
             #   into the split transformation.
-            dace_sdutils.canonicalize_memlet_trees(sdfg)
-            dace_propagation.propagate_memlets_sdfg(sdfg)
+            if nb_applied_splits != 0:
+                # Without an applied split the SDFG is the one the canonicalization and the
+                #  propagation above already ran on, and both are idempotent.
+                dace_sdutils.canonicalize_memlet_trees(sdfg)
+                dace_propagation.propagate_memlets_sdfg(sdfg)
 
             # Split the top level AccessNodes.
             # NOTE: This function will also update `single_use_data`.
@@ -652,6 +682,9 @@ def _gt_auto_process_top_level_maps(
                 run_simplify=False,
                 run_map_fusion=True,
                 fuse_map_fragments=False,  # To avoid uncontrolled Map fusing.
+                allow_shared_output=vertical_split_allow_shared_output,
+                shared_output_data=vertical_split_shared_output_data,
+                shared_output_split_dimension=vertical_split_shared_output_dimension,
                 skip=gtx_transformations.constants._GT_AUTO_OPT_TOP_LEVEL_STAGE_SIMPLIFY_SKIP_LIST,
                 consolidate_edges_only_if_not_extending=True,
                 single_use_data=single_use_data,
@@ -661,6 +694,7 @@ def _gt_auto_process_top_level_maps(
                 check_fusion_callback=optimization_hooks.get(  # type: ignore[arg-type]
                     GT4PyAutoOptHook.TopLevelDataFlowMapFusionVerticalCallBack, None
                 ),
+                split_maps_with_nested_sdfg=split_maps_with_nested_sdfg,
                 validate=False,
                 validate_all=validate_all,
             )
@@ -677,6 +711,7 @@ def _gt_auto_process_top_level_maps(
                 check_fusion_callback=optimization_hooks.get(  # type: ignore[arg-type]
                     GT4PyAutoOptHook.TopLevelDataFlowMapFusionHorizontalCallBack, None
                 ),
+                split_maps_with_nested_sdfg=split_maps_with_nested_sdfg,
                 validate=False,
                 validate_all=validate_all,
             )
@@ -706,15 +741,27 @@ def _gt_auto_process_top_level_maps(
         old_sdfg_hash, sdfg_hash = sdfg_hash, sdfg.hash_sdfg()
         if old_sdfg_hash == sdfg_hash:
             break
+        step_has_modified_sdfg = sdfg_hash != hash_before_step
 
         # The SDFG was modified by the transformations above. The SDFG was
         #  modified. Call Simplify and try again to further optimize.
-        gtx_transformations.gt_simplify(
+        simplify_result = gtx_transformations.gt_simplify(
             sdfg,
             validate=False,
             validate_all=validate_all,
             skip=gtx_transformations.constants._GT_AUTO_OPT_TOP_LEVEL_STAGE_SIMPLIFY_SKIP_LIST,
         )
+
+        # `gt_simplify()` reports every pass it applied, so `None` means the SDFG is still the one
+        #  the hash above was taken from.
+        if simplify_result is None:
+            # The next iteration would start from the same SDFG as this one. If this one changed
+            #  nothing, it would repeat itself and find nothing again.
+            if not step_has_modified_sdfg:
+                break
+            hash_before_step = sdfg_hash
+        else:
+            hash_before_step = sdfg.hash_sdfg()
 
     # Replace `concat_where` nodes
     # TODO(phimuell): Are there better locations for this transformation?
@@ -1020,7 +1067,7 @@ def _gt_auto_post_processing(
             pass
 
         case _ as unreachable:
-            xtyping.assert_never(unreachable)
+            typing.assert_never(unreachable)
 
     if validate_all:
         sdfg.validate()

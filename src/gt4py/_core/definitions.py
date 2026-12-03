@@ -14,22 +14,14 @@ import enum
 import functools
 import math
 import numbers
-
-import numpy as np
-import numpy.typing as npt
-
-import gt4py.eve as eve
-from gt4py._core import types as core_types
-from gt4py.eve.extended_typing import (
+from collections.abc import Iterator, Sequence
+from typing import (
     TYPE_CHECKING,
     Any,
     Final,
     Generic,
-    Iterator,
     Literal,
-    Protocol,
     Self,
-    Sequence,
     TypeAlias,
     TypeGuard,
     TypeVar,
@@ -37,6 +29,13 @@ from gt4py.eve.extended_typing import (
     cast,
     overload,
 )
+
+import numpy as np
+import numpy.typing as npt
+from typing_extensions import Protocol
+
+import gt4py.eve as eve
+from gt4py._core import types as core_types
 
 
 try:
@@ -177,10 +176,11 @@ def dtype_kind(sc_type: type[ScalarT]) -> DTypeKind: ...
 
 def dtype_kind(sc_type: type[ScalarT]) -> DTypeKind:
     """Return the data type kind of the given scalar type."""
+    # `np.bool_` is not registered as `numbers.Integral`
+    if is_boolean_integral_type(sc_type):
+        return DTypeKind.BOOL
     if issubclass(sc_type, numbers.Integral):
-        if is_boolean_integral_type(sc_type):
-            return DTypeKind.BOOL
-        elif is_positive_integral_type(sc_type):
+        if is_positive_integral_type(sc_type):
             return DTypeKind.UINT
         else:
             return DTypeKind.INT

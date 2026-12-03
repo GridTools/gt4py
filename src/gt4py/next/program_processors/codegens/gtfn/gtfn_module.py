@@ -9,22 +9,19 @@
 from __future__ import annotations
 
 import dataclasses
-import functools
 from typing import Any, Final, Optional
 
-import factory
 import numpy as np
 
 from gt4py._core import definitions as core_defs
-from gt4py.eve import codegen
 from gt4py.next import common
 from gt4py.next.ffront import fbuiltins
 from gt4py.next.iterator import ir as itir
+from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import pass_manager
-from gt4py.next.otf import code_specs, definitions, stages, workflow
+from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import cpp_interface, interface
-from gt4py.next.program_processors.codegens.gtfn.codegen import GTFNCodegen, GTFNIMCodegen
-from gt4py.next.program_processors.codegens.gtfn.gtfn_ir_to_gtfn_im_ir import GTFN_IM_lowering
+from gt4py.next.program_processors.codegens.gtfn.codegen import GTFNCodegen
 from gt4py.next.program_processors.codegens.gtfn.itir_to_gtfn_ir import GTFN_lowering
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
@@ -37,32 +34,49 @@ def get_param_description(name: str, type_: Any) -> interface.Parameter:
 
 
 @dataclasses.dataclass(frozen=True)
+class GTFNProgramSource(artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec]):
+    """
+    Program source emitted by the GTFN translation step.
+
+    It extends the generic `ProgramSource` with properties of the translated program
+    that only the GTFN toolchain needs, e.g. the grid type, which the GTFN bindings
+    step uses to decide whether the horizontal dimensions have unit stride.
+
+    TODO(edopao): This subclass should be removed once the unit-stride dimensions
+    are derived from the backend allocator layout, which is the long-term solution.
+    """
+
+    grid_type: common.GridType
+
+
+@dataclasses.dataclass(frozen=True)
 class GTFNTranslationStep(
     workflow.ReplaceEnabledWorkflowMixin[
-        definitions.CompilableProgramDef,
-        stages.ProgramSource[code_specs.HeaderAndSourceCodeSpec],
+        stages.CompilableProgramDef,
+        artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec],
     ],
     workflow.ChainableWorkflowMixin[
-        definitions.CompilableProgramDef,
-        stages.ProgramSource[code_specs.HeaderAndSourceCodeSpec],
+        stages.CompilableProgramDef,
+        artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec],
     ],
 ):
-    code_spec: Optional[code_specs.HeaderAndSourceCodeSpec] = None
+    code_spec: Optional[artifacts.HeaderAndSourceCodeSpec] = None
     # TODO replace by more general mechanism, see https://github.com/GridTools/gt4py/issues/1135
     enable_itir_transforms: bool = True
-    use_imperative_backend: bool = False
-    device_type: core_defs.DeviceType = core_defs.DeviceType.CPU
+    # No default: the device must agree with the other steps of the pipeline, so
+    # forgetting to pass it must fail instead of silently targeting the CPU.
+    device_type: core_defs.DeviceType = dataclasses.field(kw_only=True)
     symbolic_domain_sizes: dict[str, itir.Expr] | None = None
     use_max_domain_range_on_unstructured_shift: bool | None = None
 
-    def _default_code_spec(self) -> code_specs.HeaderAndSourceCodeSpec:
+    def _default_code_spec(self) -> artifacts.HeaderAndSourceCodeSpec:
         match self.device_type:
             case core_defs.DeviceType.CUDA:
-                return code_specs.CUDACodeSpec()
+                return artifacts.CUDACodeSpec()
             case core_defs.DeviceType.ROCM:
-                return code_specs.HIPCodeSpec()
+                return artifacts.HIPCodeSpec()
             case core_defs.DeviceType.CPU:
-                return code_specs.CPPCodeSpec()
+                return artifacts.CPPCodeSpec()
             case _:
                 raise self._not_implemented_for_device_type()
 
@@ -147,33 +161,19 @@ class GTFNTranslationStep(
         program: itir.Program,
         offset_provider: common.OffsetProvider | common.OffsetProviderType,
     ) -> itir.Program:
-        apply_common_transforms = functools.partial(
-            pass_manager.apply_common_transforms,
+        return pass_manager.apply_common_transforms(
+            program,
             extract_temporaries=True,
+            unroll_reduce=True,
             offset_provider=offset_provider,
             symbolic_domain_sizes=self.symbolic_domain_sizes,
             use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
         )
 
-        new_program = apply_common_transforms(
-            program, unroll_reduce=not self.use_imperative_backend
-        )
-
-        if self.use_imperative_backend and any(
-            node.id == "neighbors"
-            for node in new_program.pre_walk_values().if_isinstance(itir.SymRef)
-        ):
-            # if we don't unroll, there may be lifts left in the itir which can't be lowered to
-            # gtfn. In this case, just retry with unrolled reductions.
-            new_program = apply_common_transforms(program, unroll_reduce=True)
-
-        return new_program
-
     def generate_stencil_source(
         self,
         program: itir.Program,
         offset_provider: common.OffsetProvider | common.OffsetProviderType,
-        column_axis: Optional[common.Dimension],
     ) -> str:
         if self.enable_itir_transforms:
             new_program = self._preprocess_program(program, offset_provider)
@@ -184,20 +184,11 @@ class GTFNTranslationStep(
         gtfn_ir = GTFN_lowering.apply(
             new_program,
             offset_provider_type=common.offset_provider_to_type(offset_provider),
-            column_axis=column_axis,
         )
 
-        if self.use_imperative_backend:
-            gtfn_im_ir = GTFN_IM_lowering().visit(node=gtfn_ir)
-            generated_code = GTFNIMCodegen.apply(gtfn_im_ir)
-        else:
-            generated_code = GTFNCodegen.apply(gtfn_ir)
+        return GTFNCodegen.apply(gtfn_ir)
 
-        return codegen.format_source("cpp", generated_code, style="LLVM")
-
-    def __call__(
-        self, inp: definitions.CompilableProgramDef
-    ) -> stages.ProgramSource[code_specs.HeaderAndSourceCodeSpec]:
+    def __call__(self, inp: stages.CompilableProgramDef) -> GTFNProgramSource:
         """Generate GTFN C++ code from the ITIR definition."""
         program: itir.Program = inp.data
 
@@ -225,28 +216,23 @@ class GTFNTranslationStep(
             f"{', '.join(connectivity_args_expr)})({', '.join(args_expr)});"
         )
         decl_src = cpp_interface.render_function_declaration(function, body=decl_body)
-        stencil_src = self.generate_stencil_source(
-            program,
-            inp.args.offset_provider,
-            inp.args.column_axis,
-        )
-        source_code = interface.format_source(
-            self._code_spec(),
-            f"""
-                    #include <{self._backend_header()}>
-                    #include <gridtools/sid/dimension_to_tuple_like.hpp>
-                    {stencil_src}
-                    {decl_src}
-                    """.strip(),
+        stencil_src = self.generate_stencil_source(program, inp.args.offset_provider)
+        source_code = "\n".join(
+            [
+                f"#include <{self._backend_header()}>",
+                "#include <gridtools/sid/dimension_to_tuple_like.hpp>",
+                stencil_src,
+                decl_src,
+            ]
         )
 
-        module: stages.ProgramSource[code_specs.HeaderAndSourceCodeSpec] = stages.ProgramSource(
+        return GTFNProgramSource(
             entry_point=function,
             library_deps=(interface.LibraryDependency(self._library_name(), "master"),),
             source_code=source_code,
             code_spec=self._code_spec(),
+            grid_type=ir_misc.grid_type_from_program(program),
         )
-        return module
 
     def _backend_header(self) -> str:
         match self.device_type:
@@ -266,7 +252,7 @@ class GTFNTranslationStep(
             case _:
                 raise self._not_implemented_for_device_type()
 
-    def _code_spec(self) -> code_specs.HeaderAndSourceCodeSpec:
+    def _code_spec(self) -> artifacts.HeaderAndSourceCodeSpec:
         return self.code_spec if self.code_spec is not None else self._default_code_spec()
 
     def _library_name(self) -> str:
@@ -284,13 +270,10 @@ class GTFNTranslationStep(
         )
 
 
-class GTFNTranslationStepFactory(factory.Factory[GTFNTranslationStep]):
-    class Meta:
-        model = GTFNTranslationStep
+translate_program_cpu: Final[stages.TranslationStep] = GTFNTranslationStep(
+    device_type=core_defs.DeviceType.CPU
+)
 
-
-translate_program_cpu: Final[definitions.TranslationStep] = GTFNTranslationStepFactory()  # type: ignore[assignment] # factory-boy typing not precise enough
-
-translate_program_gpu: Final[definitions.TranslationStep] = GTFNTranslationStepFactory(  # type: ignore[assignment] # factory-boy typing not precise enough
+translate_program_gpu: Final[stages.TranslationStep] = GTFNTranslationStep(
     device_type=core_defs.DeviceType.CUDA
 )

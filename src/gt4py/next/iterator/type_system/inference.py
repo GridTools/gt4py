@@ -11,10 +11,11 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
+from collections.abc import Callable
+from typing import Any, Optional, TypeVar, Union
 
 from gt4py import eve
 from gt4py.eve import concepts
-from gt4py.eve.extended_typing import Any, Callable, Optional, TypeVar, Union
 from gt4py.next import common
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_as_fieldop, is_call_to
@@ -548,7 +549,7 @@ class ITIRTypeInference(eve.NodeTranslator):
             return tuple_.type.types[index]
 
         # Additional information beyond what is given by the argument types
-        syntactic_info = {}
+        syntactic_info: dict[str, Any] = {}
         if is_applied_as_fieldop(node):
             # Collect shifts and pass them as a kwarg to :func:`type_synthesizer.applied_as_fieldop`.
             # The node is available here, but not within the `TypeSynthesizer`, so we handle it here.
@@ -559,6 +560,10 @@ class ITIRTypeInference(eve.NodeTranslator):
                 if not referenced_fun_names
                 else None
             )
+            if is_call_to(stencil, "scan"):
+                axis = stencil.args[3]
+                assert isinstance(axis, itir.AxisLiteral)
+                syntactic_info["scan_axis"] = common.Dimension(value=axis.value, kind=axis.kind)
 
         fun = self.visit(node.fun, ctx=ctx)
         args = self.visit(node.args, ctx=ctx)
