@@ -78,6 +78,22 @@ def test_scan_operator_parameters_and_local_names(cartesian_case):
     cases.verify(cartesian_case, testee, a, out=out, ref=np.cumsum((2.0 * a.asnumpy()) ** 2))
 
 
+@pytest.mark.uses_scan
+def test_scan_operator_parameter_named_like_builtin(cartesian_case):
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    def testee_scan(state: float64, log: float64) -> float64:
+        return state + log
+
+    @gtx.program
+    def testee(a: gtx.Field[[KDim], float64], out: gtx.Field[[KDim], float64]):
+        testee_scan(a, out=out)
+
+    a = cases.allocate(cartesian_case, testee, "a")()
+    out = cases.allocate(cartesian_case, testee, "out").zeros()()
+
+    cases.verify(cartesian_case, testee, a, out=out, ref=np.cumsum(a.asnumpy()))
+
+
 @pytest.mark.parametrize("name", ["new", "backend", "tmp_alloc__"])
 def test_dimension_names(cartesian_case, name):
     Dim = gtx.Dimension(name)

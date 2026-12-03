@@ -288,7 +288,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             )
             extracted_functions.append(fun_def)
             return SymRef(id=fun_id)
-        if node.id in itir_builtins.BUILTINS:
+        if node.id in itir_builtins.BUILTINS and node.id not in kwargs["symtable"]:
             return SymRef(id=node.id)
         return SymRef(id=cpp_utils.program_symbol(node.id))
 
