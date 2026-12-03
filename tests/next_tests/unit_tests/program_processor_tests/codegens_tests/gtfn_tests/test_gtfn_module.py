@@ -107,7 +107,6 @@ def _make_compilable_program(
             args=tuple(param.type for param in program.params),
             kwargs={},
             offset_provider=offset_provider,
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )
