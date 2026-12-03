@@ -18,7 +18,9 @@ import gt4py.next.common as common
 import gt4py.next.errors.exceptions as exceptions
 
 
-_column_ranges: contextvars.ContextVar[common.Domain] = contextvars.ContextVar("_column_ranges")
+_column_ranges: contextvars.ContextVar[tuple[common.NamedRange, ...]] = contextvars.ContextVar(
+    "_column_ranges"
+)
 _offset_provider: contextvars.ContextVar[common.OffsetProvider] = contextvars.ContextVar(
     "_offset_provider"
 )
@@ -31,14 +33,16 @@ _NO_DEFAULT_SENTINEL: Any = object()
 
 
 @overload
-def get_column_ranges() -> common.Domain: ...
+def get_column_ranges() -> tuple[common.NamedRange, ...]: ...
 
 
 @overload
-def get_column_ranges(default: _T) -> common.Domain | _T: ...
+def get_column_ranges(default: _T) -> tuple[common.NamedRange, ...] | _T: ...
 
 
-def get_column_ranges(default: _T = _NO_DEFAULT_SENTINEL) -> common.Domain | _T:
+def get_column_ranges(
+    default: _T = _NO_DEFAULT_SENTINEL,
+) -> tuple[common.NamedRange, ...] | _T:
     """Ranges of the column (scan) dimensions in the current embedded execution context."""
     result = _column_ranges.get(default)
     if result is _NO_DEFAULT_SENTINEL:
@@ -69,7 +73,7 @@ def get_offset_provider(default: _T = _NO_DEFAULT_SENTINEL) -> common.OffsetProv
 @contextlib.contextmanager
 def update(
     *,
-    column_ranges: common.Domain | eve.NothingType = eve.NOTHING,
+    column_ranges: tuple[common.NamedRange, ...] | eve.NothingType = eve.NOTHING,
     offset_provider: common.OffsetProvider | eve.NothingType = eve.NOTHING,
 ) -> Generator[None, None, None]:
     """Context handler updating the current embedded context with the provided values."""
