@@ -1155,6 +1155,11 @@ class TestDimensionRef:
                 "LocalAxis", (CartesianAxisIndex,), {}, kind=common.DimensionKind.LOCAL
             )
 
+    def test_must_be_declared_at_module_level(self):
+        with pytest.raises(TypeError, match="must be declared at module level"):
+
+            class _Local(CartesianAxisIndex): ...
+
     def test_repr_is_distinct_from_the_class(self):
         ref = common.dimension_ref(IDim)
         assert repr(ref) == f"DimensionRef({IDim.tag}, horizontal, cartesian_axis)"
@@ -1289,35 +1294,18 @@ class TestCodegenName:
     )
     def test_known_values(self, tag, expected):
         assert common.codegen_name(tag) == expected
-        assert common.from_codegen_name(expected) == tag
 
-    @pytest.mark.parametrize(
-        "tag",
-        [
-            "_u",
-            "_d",
-            "_c",
-            "_l",
-            "_r",
-            "a_ud.b",
-            "_ud_du",
-            "..",
-            "__",
-            "[]",
-            "a[b.c]",
-            "_l[_r]",
-            "a:_c",
-        ],
-    )
-    def test_roundtrip_adversarial(self, tag):
-        """Tags that look like the escape sequences themselves must still round-trip."""
-        assert common.from_codegen_name(common.codegen_name(tag)) == tag
+    def test_injective_on_escape_lookalikes(self):
+        """Tags that look like the escape sequences themselves must still be told apart."""
+        tags = ["_u", "_d", "_c", "_l", "_r", "a_ud.b", "_ud_du", "..", "__", "[]", "a[b.c]"]
+        tags += ["_l[_r]", "a:_c", "u", ".", "_"]
+        assert len({common.codegen_name(tag) for tag in tags}) == len(tags)
 
     def test_output_is_a_valid_identifier(self):
         for tag in ["mod.V2E.Local", "a.b_c", "_CONST_DIM", "pkg.sub.Dim", "mod.Staggered[mod.K]"]:
             assert re.fullmatch(r"[A-Za-z_]\w*", common.codegen_name(tag)), tag
 
-    def test_injective_and_reversible_exhaustively(self):
+    def test_injective_exhaustively(self):
         """
         Exhaustive over the characters that can actually collide, to a length that covers
         every interaction between them.
@@ -1335,7 +1323,6 @@ class TestCodegenName:
                     f"collision: {seen.get(mangled)!r} and {tag!r} both map to {mangled!r}"
                 )
                 seen[mangled] = tag
-                assert common.from_codegen_name(mangled) == tag
         assert len(seen) == sum(len(alphabet) ** n for n in range(1, 5))
 
 

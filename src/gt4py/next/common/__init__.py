@@ -85,7 +85,6 @@ from gt4py.next.common.dimensions import (
     dimension_ref as dimension_ref,
     dimension_refs as dimension_refs,
     flip_staggered as flip_staggered,
-    from_codegen_name as from_codegen_name,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
     is_capturing_dimension_classes as is_capturing_dimension_classes,

@@ -543,8 +543,8 @@ class DimensionIndex(metaclass=DimensionMeta):
             )
         if "<locals>" in cls.__qualname__:
             raise TypeError(
-                f"'{cls.__qualname__}' must be declared at module level: a dimension is"
-                " referenced from the IR by its qualified name, which has to be importable."
+                f"'{cls.__qualname__}' must be declared at module level: a dimension's tag is"
+                " its qualified name, which must be unique and lets the class be pickled."
             )
         if cls.__module__ == "__mp_main__":
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
@@ -652,9 +652,6 @@ def split_parametrized_tag(tag: Tag) -> tuple[Tag, Tag] | None:
     return match["owner"], match["base"]
 
 
-_CODEGEN_UNESCAPE: Final = {"u": "_", "d": ".", "c": ":", "l": "[", "r": "]"}
-
-
 def codegen_name(tag: Tag) -> str:
     """
     Mangle a dimension or offset tag into a valid generated identifier.
@@ -673,8 +670,6 @@ def codegen_name(tag: Tag) -> str:
         'mod_cV2E_dLocal'
         >>> codegen_name("a_b.c")
         'a_ub_dc'
-        >>> from_codegen_name(codegen_name("my__mod:X"))
-        'my__mod:X'
     """
     # `_` first, so the underscores introduced by the other escapes are not re-escaped
     return (
@@ -684,23 +679,6 @@ def codegen_name(tag: Tag) -> str:
         .replace("[", "_l")
         .replace("]", "_r")
     )
-
-
-def from_codegen_name(name: str) -> Tag:
-    """
-    Recover a tag from the identifier `codegen_name` produced for it.
-
-    Args:
-        name: An identifier produced by `codegen_name`.
-
-    Returns:
-        The original tag.
-
-    Examples:
-        >>> from_codegen_name("mod_cV2E_dLocal")
-        'mod:V2E.Local'
-    """
-    return re.sub(r"_([udclr])", lambda m: _CODEGEN_UNESCAPE[m.group(1)], name)
 
 
 #: The range of a `DimensionRange`: any `UnitRange` (a `Domain` narrows it to an `_Rng`).

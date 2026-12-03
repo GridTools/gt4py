@@ -58,34 +58,26 @@ def connectivity_identifier(offset: str) -> str:
     return f"{CONNECTIVITY_INDENTIFIER_PREFIX}{gtx_common.codegen_name(offset)}"
 
 
-def connectivity_offset(name: str) -> Optional[str]:
-    """
-    Recover the offset-provider key from a connectivity array name.
-
-    The inverse of `connectivity_identifier`.
-
-    Args:
-        name: An SDFG array name.
-
-    Returns:
-        The offset-provider key (a tag), or `None` if `name` is not a connectivity identifier.
-    """
-    if (m := CONNECTIVITY_INDENTIFIER_RE.match(name)) is None:
+def _connectivity_offset(
+    name: str, offset_provider_type: gtx_common.OffsetProviderType
+) -> Optional[str]:
+    """The offset-provider key whose connectivity array is called `name`, if any."""
+    if not name.startswith(CONNECTIVITY_INDENTIFIER_PREFIX):
         return None
-    return gtx_common.from_codegen_name(m[1])
+    return next(
+        (offset for offset in offset_provider_type if connectivity_identifier(offset) == name),
+        None,
+    )
 
 
 def is_connectivity_identifier(
     name: str, offset_provider_type: gtx_common.OffsetProviderType | None = None
 ) -> bool:
-    if (offset := connectivity_offset(name)) is None:
-        return False
-    elif offset_provider_type is None:
+    if offset_provider_type is None:
         # If no offset provider type is provided, we assume there is a connectivity identifier
         # that matches the CONNECTIVITY_INDENTIFIER_RE.
-        return True
-    else:
-        return gtx_common.has_offset(offset_provider_type, offset)
+        return CONNECTIVITY_INDENTIFIER_RE.match(name) is not None
+    return _connectivity_offset(name, offset_provider_type) is not None
 
 
 def _field_symbol(
@@ -95,11 +87,12 @@ def _field_symbol(
     offset_provider_type: gtx_common.OffsetProviderType | None,
 ) -> dace.symbol:
     dim = gtx_common.dimension_ref(dim)  # a class or a ref
-    if (offset := connectivity_offset(field_name)) is None:
+    if CONNECTIVITY_INDENTIFIER_RE.match(field_name) is None:
         name = f"__{field_name}_{gtx_common.codegen_name(dim.tag)}_{sym}"
     else:  # a connectivity field
         assert offset_provider_type is not None
-        assert offset in offset_provider_type
+        offset = _connectivity_offset(field_name, offset_provider_type)
+        assert offset is not None
         conn_type = offset_provider_type[offset]
         assert isinstance(conn_type, gtx_common.NeighborConnectivityType)
         if dim == conn_type.source_dim:

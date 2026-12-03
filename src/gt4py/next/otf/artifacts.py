@@ -60,6 +60,9 @@ class SDFGCodeSpec(SourceCodeSpec):
 
     source_language: str = "SDFG"
     file_extension: str = "sdfg"
+    #: Offset-provider keys of the connectivity tables the SDFG takes as arguments, sorted. The
+    #: array names are mangled, so the bindings need the keys to look the tables up.
+    connectivity_keys: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
