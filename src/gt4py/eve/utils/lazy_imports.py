@@ -18,6 +18,12 @@ semantics deliberately follow PEP 810, so call sites can be migrated to the
   a regular import statement would do. Until then it is not in `sys.modules`.
 - A failed import is not cached: the next use retries it.
 
+Usage, instead of `import cupyx.profiler as profiler`:
+
+    from gt4py.eve import utils
+
+    profiler = utils.lazy_import_module("cupyx.profiler")
+
 Differences with PEP 810:
 
 - Only module globals bound to the proxy are rebound to the real module on
