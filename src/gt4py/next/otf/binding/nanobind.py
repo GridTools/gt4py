@@ -125,25 +125,25 @@ class BindingCodeGenerator(TemplatedGenerator):
     def visit_WrapperFunction(
         self, node: WrapperFunction, **kwargs: Any
     ) -> Union[str, Collection[str]]:
-        return_stmt = "return _gt4py_return;" if isinstance(node.body, ReturnStmt) else ""
+        return_stmt = "return _gt_return;" if isinstance(node.body, ReturnStmt) else ""
         return self.generic_visit(node, return_stmt=return_stmt)
 
     WrapperFunction = as_jinja(
         """\
         decltype(auto) {{name}}(
-            {{"\n,".join(parameters + ["std::optional<nanobind::dict> exec_info"])}}
+            {{"\n,".join(parameters + ["std::optional<nanobind::dict> _gt_exec_info"])}}
         )
         {
-            if (!exec_info.has_value()) {
+            if (!_gt_exec_info.has_value()) {
                 {{body}}            
                 {{return_stmt}}
             }
             else {
-                auto _gt4py_start = std::chrono::high_resolution_clock::now();
+                auto _gt_start = std::chrono::high_resolution_clock::now();
                 {{body}}
                 {% if _this_node.on_device %}cudaDeviceSynchronize();{% endif %}
-                auto _gt4py_stop = std::chrono::high_resolution_clock::now();
-                exec_info->operator[]("run_cpp_duration") = std::chrono::duration<double>(_gt4py_stop - _gt4py_start).count();
+                auto _gt_stop = std::chrono::high_resolution_clock::now();
+                _gt_exec_info->operator[]("run_cpp_duration") = std::chrono::duration<double>(_gt_stop - _gt_start).count();
                 {{return_stmt}}
             }
         }\
@@ -154,7 +154,7 @@ class BindingCodeGenerator(TemplatedGenerator):
 
     ExprStmt = as_jinja("""{{expr}};""")
 
-    ReturnStmt = as_jinja("""auto _gt4py_return = {{expr}};""")
+    ReturnStmt = as_jinja("""auto _gt_return = {{expr}};""")
 
     BindingModule = as_jinja(
         """\
@@ -252,8 +252,8 @@ def create_bindings(
             f"Can only create bindings for C++ program sources, received '{program_source.code_spec.source_language}'."
         )
     wrapper_name = program_source.entry_point.name + "_wrapper"
-    # Nothing else in the wrapper may start with `_gt_`, so parameters cannot clash.
-    params = [(f"_gt_{p.name}", p.type_) for p in program_source.entry_point.parameters]
+    # Wrapper locals are `_gt_*` but never `_gt_p_*`, so parameters cannot clash with them.
+    params = [(f"_gt_p_{p.name}", p.type_) for p in program_source.entry_point.parameters]
 
     Stmt = ReturnStmt if program_source.entry_point.returns else ExprStmt
     file_binding = BindingFile(
