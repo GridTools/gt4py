@@ -13,9 +13,11 @@ import functools
 import inspect
 import pathlib
 import symtable
+import sys
 import textwrap
 import types
-from collections.abc import Callable, Iterator
+import typing
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -80,6 +82,46 @@ def get_closure_vars_from_function(function: Callable) -> dict[str, Any]:
 
     # nonlocals override globals, sorted for deterministic results
     return dict(sorted({**closure_vars, **nonlocals}.items()))
+
+
+def _namespace_annotations(namespace: Mapping[str, Any]) -> Mapping[str, Any]:
+    if (annotations := namespace.get("__annotations__")) is not None:
+        return annotations
+    if sys.version_info >= (3, 14) and (annotate := namespace.get("__annotate__")) is not None:
+        import annotationlib
+
+        return annotationlib.call_annotate_function(annotate, annotationlib.Format.FORWARDREF)
+    return {}
+
+
+def is_final(namespace: Mapping[str, Any], name: str) -> bool:
+    """Whether `name` is annotated as `typing.Final` in the module namespace `namespace`."""
+    annotation = _namespace_annotations(namespace).get(name)
+    if isinstance(annotation, typing.ForwardRef):
+        annotation = annotation.__forward_arg__
+    if isinstance(annotation, str):
+        try:
+            annotation = eval(annotation, dict(namespace))
+        except Exception:
+            return False
+    return annotation is typing.Final or typing.get_origin(annotation) is typing.Final
+
+
+def get_constant_closure_var_names(function: Callable) -> frozenset[str]:
+    """
+    Names of the closure variables of `function` whose values may be folded into constants.
+
+    These are the variables captured from an enclosing function and the globals annotated as
+    `typing.Final`.
+    """
+    nonlocal_names = frozenset(function.__code__.co_freevars)
+    global_ns = function.__globals__
+    final_names = {
+        name
+        for name in _namespace_annotations(global_ns)
+        if name not in nonlocal_names and is_final(global_ns, name)
+    }
+    return nonlocal_names | final_names
 
 
 def make_source_definition_from_function(func: Callable | types.CodeType) -> SourceDefinition:

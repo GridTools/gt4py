@@ -7,12 +7,14 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import types
+from typing import Final
 
 import numpy as np
+import pytest
 
 import gt4py.next as gtx
 import gt4py.next.ffront.field_operator_ast as foast
-from gt4py.next import Dims, Dimension, float64, where
+from gt4py.next import Dims, Dimension, errors, float64, where
 from gt4py.next.ffront.foast_passes import closure_var_folding
 from gt4py.next.ffront.func_to_foast import FieldOperatorParser
 
@@ -33,6 +35,12 @@ helpers = types.ModuleType("helpers")
 helpers.helper = helper
 more_helpers = types.ModuleType("more_helpers")
 more_helpers.also_helper = helper
+constants = types.ModuleType("constants")
+exec("from typing import Final\nFINAL: Final = 2.0\nPLAIN = 3.0\n", vars(constants))
+
+FINAL_SCALAR: Final = 2.0
+QUOTED_FINAL_SCALAR: "Final[float]" = 3.0
+PLAIN_SCALAR = 4.0
 
 
 def _parse(func):
@@ -109,9 +117,52 @@ def test_synthesized_operator_name_does_not_depend_on_the_source_path():
     ) == closure_var_folding._operator_name(helper)
 
 
-def test_module_scalar_attribute_is_folded():
+def _constant_values(node) -> list:
+    return [c.value for c in node.pre_walk_values().if_isinstance(foast.Constant)]
+
+
+def test_final_global_scalar_is_folded():
+    def testee(a: IField) -> IField:
+        return a * FINAL_SCALAR + QUOTED_FINAL_SCALAR
+
+    assert _constant_values(_parse(testee)) == [2.0, 3.0]
+
+
+def test_captured_scalar_is_folded():
+    captured = 5.0
+
+    def testee(a: IField) -> IField:
+        return a * captured
+
+    assert _constant_values(_parse(testee)) == [5.0]
+
+
+def test_plain_global_scalar_is_rejected():
+    def testee(a: IField) -> IField:
+        return a * PLAIN_SCALAR
+
+    with pytest.raises(errors.NonConstantClosureVariableError, match="'PLAIN_SCALAR'"):
+        _parse(testee)
+
+
+def test_final_module_scalar_attribute_is_folded():
+    def testee(a: IField) -> IField:
+        return a * constants.FINAL
+
+    assert _constant_values(_parse(testee)) == [2.0]
+
+
+def test_non_final_module_scalar_attribute_is_rejected():
+    def testee(a: IField) -> IField:
+        return a * constants.PLAIN
+
+    with pytest.raises(errors.NonConstantClosureVariableError, match="'constants.PLAIN'"):
+        _parse(testee)
+
+
+def test_third_party_module_scalar_attribute_is_rejected():
     def testee(a: IField) -> IField:
         return a * np.pi
 
-    constants = _parse(testee).pre_walk_values().if_isinstance(foast.Constant).to_list()
-    assert [c.value for c in constants] == [np.pi]
+    with pytest.raises(errors.NonConstantClosureVariableError, match="'numpy.pi'"):
+        _parse(testee)

@@ -294,11 +294,15 @@ geopotential(a, out=result)
 print(result.asnumpy())
 ```
 
+A single global scalar is accepted if it is annotated as `typing.Final`
+(`GRAVITY: Final = 9.80665`), and so is a scalar captured from an enclosing
+function, for example a parameter of a function that creates operators.
+
 ```{important}
 The compiled backends **inline the values of the constants** in the generated
 code when the operator is compiled. This is why they have to be immutable: a
-plain global variable (`GRAVITY = 9.80665`) is only accepted in embedded
-execution, and the compiled backends reject it.
+plain global variable (`GRAVITY = 9.80665`) is rejected when the operator is
+defined.
 ```
 
 ```{tip}

@@ -16,7 +16,11 @@ from gt4py.eve.concepts import SourceLocation
 from gt4py.next import errors
 from gt4py.next.ffront.ast_passes.fix_missing_locations import FixMissingLocations
 from gt4py.next.ffront.ast_passes.remove_docstrings import RemoveDocstrings
-from gt4py.next.ffront.source_utils import SourceDefinition, get_closure_vars_from_function
+from gt4py.next.ffront.source_utils import (
+    SourceDefinition,
+    get_closure_vars_from_function,
+    get_constant_closure_var_names,
+)
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
@@ -176,6 +180,8 @@ class DialectParser(ast.NodeVisitor, Generic[DialectRootT]):
         source_definition: SourceDefinition,
         closure_vars: dict[str, Any],
         annotations: dict[str, Any],
+        *,
+        constant_closure_var_names: Collection[str] = frozenset(),
     ) -> DialectRootT:
         definition_ast: ast.AST
         definition_ast = parse_source_definition(source_definition)
@@ -190,6 +196,7 @@ class DialectParser(ast.NodeVisitor, Generic[DialectRootT]):
             ).visit(cls._preprocess_definition_ast(definition_ast)),
             closure_vars,
             annotations,
+            constant_closure_var_names=frozenset(constant_closure_var_names),
         )
 
         return output_ast
@@ -199,7 +206,12 @@ class DialectParser(ast.NodeVisitor, Generic[DialectRootT]):
         src = SourceDefinition.from_function(function)
         closure_vars = get_closure_vars_from_function(function)
         annotations = typing.get_type_hints(function)
-        return cls.apply(src, closure_vars, annotations)
+        return cls.apply(
+            src,
+            closure_vars,
+            annotations,
+            constant_closure_var_names=get_constant_closure_var_names(function),
+        )
 
     @classmethod
     def _preprocess_definition_ast(cls, definition_ast: ast.AST) -> ast.AST:
@@ -207,7 +219,12 @@ class DialectParser(ast.NodeVisitor, Generic[DialectRootT]):
 
     @classmethod
     def _postprocess_dialect_ast(
-        cls, output_ast: DialectRootT, closure_vars: dict[str, Any], annotations: dict[str, Any]
+        cls,
+        output_ast: DialectRootT,
+        closure_vars: dict[str, Any],
+        annotations: dict[str, Any],
+        *,
+        constant_closure_var_names: frozenset[str],
     ) -> DialectRootT:
         return output_ast
 

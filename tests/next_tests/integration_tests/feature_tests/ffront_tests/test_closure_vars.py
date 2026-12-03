@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import types
+from typing import Final
 
 import numpy as np
 import pytest
@@ -75,12 +76,49 @@ def test_module_prefixed_type_constructor(cartesian_case):
     cases.verify_with_default_data(cartesian_case, shifted, ref=lambda a: a + 1.0)
 
 
-def test_module_attribute_scalar_constant(cartesian_case):
-    @gtx.field_operator
-    def offset_by_pi(a: cases.IFloatField) -> cases.IFloatField:
-        return a + np.pi
+_FINAL_OFFSET: Final = 2.0
 
-    cases.verify_with_default_data(cartesian_case, offset_by_pi, ref=lambda a: a + np.pi)
+#: stand-in for a module of constants ('import constants')
+constants_module = types.ModuleType("constants_module")
+exec("from typing import Final\nOFFSET: Final = 3.0\n", vars(constants_module))
+
+
+def test_final_global_scalar(cartesian_case):
+    @gtx.field_operator
+    def offset(a: cases.IFloatField) -> cases.IFloatField:
+        return a + _FINAL_OFFSET
+
+    cases.verify_with_default_data(cartesian_case, offset, ref=lambda a: a + 2.0)
+
+
+def test_final_module_attribute_scalar(cartesian_case):
+    @gtx.field_operator
+    def offset(a: cases.IFloatField) -> cases.IFloatField:
+        return a + constants_module.OFFSET
+
+    cases.verify_with_default_data(cartesian_case, offset, ref=lambda a: a + 3.0)
+
+
+def _make_scale(factor: float):
+    @gtx.field_operator
+    def scale(a: cases.IFloatField) -> cases.IFloatField:
+        return a * factor
+
+    return scale
+
+
+def test_captured_scalar(cartesian_case):
+    scale_by_two, scale_by_three = _make_scale(2.0), _make_scale(3.0)
+    cases.verify_with_default_data(cartesian_case, scale_by_two, ref=lambda a: a * 2.0)
+    cases.verify_with_default_data(cartesian_case, scale_by_three, ref=lambda a: a * 3.0)
+
+
+def test_non_final_module_attribute_scalar_error():
+    with pytest.raises(errors.NonConstantClosureVariableError, match="'numpy.pi'"):
+
+        @gtx.field_operator
+        def offset(a: cases.IFloatField) -> cases.IFloatField:
+            return a + np.pi
 
 
 @gtx.field_operator
@@ -88,17 +126,9 @@ def _increment(a: cases.IFloatField) -> cases.IFloatField:
     return a + 1.0
 
 
-@gtx.field_operator
-def _double(a: cases.IFloatField) -> cases.IFloatField:
-    return a + a
-
-
 #: stand-in for a real helper module ('import helpers')
 helpers_module = types.ModuleType("helpers_module")
 helpers_module.increment = _increment
-#: stand-in for a second module defining an operator with the same definition name
-other_helpers_module = types.ModuleType("other_helpers_module")
-other_helpers_module.increment = _double
 
 increment_alias = _increment
 
@@ -130,16 +160,18 @@ def test_same_field_operator_under_two_names(cartesian_case):
 
 
 def test_same_named_field_operators_from_different_modules(cartesian_case):
-    @gtx.field_operator
-    def use_first(a: cases.IFloatField) -> cases.IFloatField:
-        return helpers_module.increment(a)
+    from ....artifacts.dummy_package import dummy_module, other_dummy_module
 
     @gtx.field_operator
-    def use_second(a: cases.IFloatField) -> cases.IFloatField:
-        return other_helpers_module.increment(a)
+    def use_first(a: cases.IKField) -> cases.IKField:
+        return dummy_module.field_op_sample(a)
+
+    @gtx.field_operator
+    def use_second(a: cases.IKField) -> cases.IKField:
+        return other_dummy_module.field_op_sample(a)
 
     @gtx.program
-    def prog(a: cases.IFloatField, out1: cases.IFloatField, out2: cases.IFloatField):
+    def prog(a: cases.IKField, out1: cases.IKField, out2: cases.IKField):
         use_first(a, out=out1)
         use_second(a, out=out2)
 
@@ -153,7 +185,7 @@ def test_same_named_field_operators_from_different_modules(cartesian_case):
         out1,
         out2,
         inout=(out1, out2),
-        ref=(a.asnumpy() + 1.0, a.asnumpy() + a.asnumpy()),
+        ref=(a.asnumpy(), a.asnumpy() + a.asnumpy()),
     )
 
 

@@ -16,7 +16,7 @@ import gt4py.next.ffront.field_operator_ast as foast
 from gt4py._core import definitions as core_defs
 from gt4py.eve import NodeTranslator, concepts, traits
 from gt4py.next import errors
-from gt4py.next.ffront import dialect_ast_enums, experimental, fbuiltins, gtcallable
+from gt4py.next.ffront import dialect_ast_enums, experimental, fbuiltins, gtcallable, source_utils
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
 from gt4py.next.type_system import type_translation
 
@@ -56,21 +56,31 @@ class ClosureVarFolding(NodeTranslator, traits.VisitorWithSymbolTableTrait):
     nodes. `Attribute` nodes that refer to attributes of closure variables
     are recursively replaced by `Constant` nodes.
 
-    References that reach a value through a module (`np.pi`, `gtx.where`,
+    Scalar closure variables become `Constant`s if they are constant: a name in
+    `constant_closure_var_names` or a module attribute annotated `Final` in its
+    module. Any other scalar closure variable is an error.
+
+    References that reach a value through a module (`gtx.where`,
     `helpers.helper`) or refer to a builtin under another name are resolved by
-    value: scalars become `Constant`s, builtins and `GTCallable`s become a
-    `Name` of a canonical, value-derived symbol that is added to `closure_vars`
-    and to the function's closure variable symbols.
+    value: builtins and `GTCallable`s become a `Name` of a canonical,
+    value-derived symbol that is added to `closure_vars` and to the function's
+    closure variable symbols.
     """
 
     closure_vars: dict[str, Any]
+    constant_closure_var_names: frozenset[str]
     _added_closure_vars: dict[str, Any] = dataclasses.field(default_factory=dict)
 
     @classmethod
     def apply(
-        cls, node: foast.FunctionDefinition | foast.FieldOperator, closure_vars: dict[str, Any]
+        cls,
+        node: foast.FunctionDefinition | foast.FieldOperator,
+        closure_vars: dict[str, Any],
+        constant_closure_var_names: frozenset[str] = frozenset(),
     ) -> foast.FunctionDefinition:
-        return cls(closure_vars=closure_vars).visit(node)
+        return cls(
+            closure_vars=closure_vars, constant_closure_var_names=constant_closure_var_names
+        ).visit(node)
 
     def _closure_value(
         self,
@@ -100,6 +110,10 @@ class ClosureVarFolding(NodeTranslator, traits.VisitorWithSymbolTableTrait):
         value = self._closure_value(node, current_closure_vars, symtable)
         if isinstance(value, type_translation.ConstantPythonNamespaceObject):
             return foast.Constant(value=value, location=node.location)
+        if core_defs.is_scalar_type(value):
+            if node.id not in self.constant_closure_var_names:
+                raise errors.NonConstantClosureVariableError(node.location, node.id)
+            return foast.Constant(value=value, location=node.location)
         if (name := _builtin_name(value)) is not None and name != node.id:
             return self._reference(name, value, node.location, current_closure_vars, symtable)
         return node
@@ -126,6 +140,11 @@ class ClosureVarFolding(NodeTranslator, traits.VisitorWithSymbolTableTrait):
             if (name := _builtin_name(leaf) or _operator_name(leaf)) is not None:
                 return self._reference(name, leaf, node.location, current_closure_vars, symtable)
             if core_defs.is_scalar_type(leaf):
+                module = self._closure_value(node.value, current_closure_vars, symtable)
+                if not source_utils.is_final(vars(module), node.attr):
+                    raise errors.NonConstantClosureVariableError(
+                        node.location, f"{module.__name__}.{node.attr}"
+                    )
                 return foast.Constant(value=leaf, location=node.location)
         return node
 

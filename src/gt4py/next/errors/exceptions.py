@@ -142,6 +142,32 @@ class UndefinedSymbolError(DSLError):
         self.sym_name = name
 
 
+class NonConstantClosureVariableError(DSLError):
+    code: ClassVar[str] = "non-constant-closure-variable"
+
+    sym_name: str
+
+    def __init__(self, location: Optional[SourceLocation], name: str) -> None:
+        super().__init__(
+            location,
+            f"Scalar closure variable '{name}' is not a compile-time constant.",
+            label="referenced here",
+            notes=[
+                (
+                    "Scalars are folded into the compiled code, so only globals annotated "
+                    "'Final' and variables captured from an enclosing function are accepted."
+                )
+            ],
+            hints=[
+                (
+                    "Annotate the global as 'Final', or group the constants in a "
+                    "'FrozenNamespace' or an 'Enum'."
+                )
+            ],
+        )
+        self.sym_name = name
+
+
 class MissingAttributeError(DSLError):
     attr_name: str
 
