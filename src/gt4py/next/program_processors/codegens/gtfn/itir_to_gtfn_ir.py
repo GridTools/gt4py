@@ -244,7 +244,6 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
     _unary_op_map: ClassVar[dict[str, str]] = {"not_": "!"}
 
     offset_provider_type: common.OffsetProviderType
-    column_axis: Optional[common.Dimension]
     grid_type: common.GridType
 
     # we use one UID generator per instance such that the generated ids are
@@ -259,7 +258,6 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         node: itir.Program,
         *,
         offset_provider_type: common.OffsetProviderType,
-        column_axis: Optional[common.Dimension],
     ) -> Program:
         if not isinstance(node, itir.Program):
             raise TypeError(f"Expected a 'Program', got '{type(node).__name__}'.")
@@ -268,9 +266,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         grid_type = ir_utils_misc.grid_type_from_program(node)
         if grid_type == common.GridType.UNSTRUCTURED:
             node = _CannonicalizeUnstructuredDomain.apply(node)
-        return cls(
-            offset_provider_type=offset_provider_type, column_axis=column_axis, grid_type=grid_type
-        ).visit(node)
+        return cls(offset_provider_type=offset_provider_type, grid_type=grid_type).visit(node)
 
     def visit_Sym(self, node: itir.Sym, **kwargs: Any) -> Sym:
         return Sym(id=cpp_utils.program_symbol(node.id))
@@ -526,6 +522,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 isinstance(execution, ScanExecution)
                 and isinstance(res[-1], ScanExecution)
                 and execution.backend == res[-1].backend
+                and execution.axis == res[-1].axis
             ):
                 res[-1] = merge(res[-1], execution)
             else:
@@ -597,13 +594,13 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 inputs=[i + 1 for i, _ in enumerate(inputs)],
                 init=self.visit(stencil.args[2], **kwargs),
             )
-            column_axis = self.column_axis
-            assert isinstance(column_axis, common.Dimension)
+            axis = stencil.args[3]
+            assert isinstance(axis, itir.AxisLiteral)
             return ScanExecution(
                 backend=backend,
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
-                axis=SymRef(id=cpp_utils.dimension_tag(column_axis.value)),
+                axis=SymRef(id=cpp_utils.dimension_tag(axis.value)),
             )
         assert projector is None  # only scans have projectors
         return StencilExecution(

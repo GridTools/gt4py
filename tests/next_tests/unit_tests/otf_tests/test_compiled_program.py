@@ -103,7 +103,6 @@ def test_inlining_of_scalars_works(testee_prog):
             args=list(testee_prog.past_stage.past_node.type.definition.pos_or_kw_args.values()),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={
                 arguments.StaticArg: {"cond": arguments.StaticArg(value=True)}
             },
@@ -587,7 +586,6 @@ def test_inlining_of_static_domain_works(testee_prog, uids: utils.IDGeneratorPoo
             args=list(testee_prog.past_stage.past_node.type.definition.pos_or_kw_args.values()),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={
                 arguments.FieldDomainDescriptor: {"out": arguments.FieldDomainDescriptor(domain)}
             },

@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Final, Literal, Optional
+from typing import Any, Final, Literal
 
 import dace
 
@@ -436,7 +436,6 @@ class DaCeTranslator(
         self,
         ir: itir.Program,
         offset_provider: common.OffsetProvider,
-        column_axis: Optional[common.Dimension],
     ) -> dace.SDFG:
         offset_provider_type = common.offset_provider_to_type(offset_provider)
         on_gpu = self.device_type != core_defs.DeviceType.CPU
@@ -457,7 +456,7 @@ class DaCeTranslator(
             use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
         )
 
-        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, offset_provider_type, column_axis)
+        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
 
         constant_symbols = find_constant_symbols(
             ir,
@@ -518,7 +517,6 @@ class DaCeTranslator(
         sdfg = self.generate_sdfg(
             program,
             inp.args.offset_provider,  # TODO(havogt): should be offset_provider_type once the transformation don't require run-time info
-            inp.args.column_axis,
         )
 
         arg_types = inp.args.args
