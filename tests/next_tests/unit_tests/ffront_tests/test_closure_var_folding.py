@@ -14,9 +14,11 @@ import pytest
 
 import gt4py.next as gtx
 import gt4py.next.ffront.field_operator_ast as foast
+import gt4py.next.ffront.program_ast as past
 from gt4py.next import Dims, Dimension, errors, float64, where
-from gt4py.next.ffront.foast_passes import closure_var_folding
+from gt4py.next.ffront import closure_var_folding
 from gt4py.next.ffront.func_to_foast import FieldOperatorParser
+from gt4py.next.ffront.func_to_past import ProgramParser
 
 
 I = Dimension("I")
@@ -39,8 +41,10 @@ constants = types.ModuleType("constants")
 exec("from typing import Final\nFINAL: Final = 2.0\nPLAIN = 3.0\n", vars(constants))
 
 FINAL_SCALAR: Final = 2.0
+FINAL_STOP: Final = 5
 QUOTED_FINAL_SCALAR: "Final[float]" = 3.0
 PLAIN_SCALAR = 4.0
+PLAIN_STOP = 5
 
 
 def _parse(func):
@@ -166,3 +170,29 @@ def test_third_party_module_scalar_attribute_is_rejected():
 
     with pytest.raises(errors.NonConstantClosureVariableError, match="'numpy.pi'"):
         _parse(testee)
+
+
+def test_program_final_global_scalar_is_folded():
+    def testee(a: IField, out: IField):
+        helper(a, out=out, domain={I: (0, FINAL_STOP)})
+
+    node = ProgramParser.apply_to_function(testee)
+    assert [c.value for c in node.pre_walk_values().if_isinstance(past.Constant)] == [0, 5]
+
+
+def test_program_plain_global_scalar_is_rejected():
+    def testee(a: IField, out: IField):
+        helper(a, out=out, domain={I: (0, PLAIN_STOP)})
+
+    with pytest.raises(errors.NonConstantClosureVariableError, match="'PLAIN_STOP'"):
+        ProgramParser.apply_to_function(testee)
+
+
+def test_program_module_prefixed_operator_gets_a_synthesized_name():
+    def testee(a: IField, out: IField):
+        helpers.helper(a, out=out)
+
+    node = ProgramParser.apply_to_function(testee)
+    name = closure_var_folding._operator_name(helper)
+    assert node.body[0].func.id == name
+    assert name in _closure_symbol_ids(node)

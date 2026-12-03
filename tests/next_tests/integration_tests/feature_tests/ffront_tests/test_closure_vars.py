@@ -199,6 +199,78 @@ def test_aliased_field_operator_in_program(cartesian_case):
     cases.verify(cartesian_case, prog, a, out, inout=out, ref=a.asnumpy() + 1.0)
 
 
+@gtx.field_operator
+def _identity(a: cases.IField) -> cases.IField:
+    return a
+
+
+_FINAL_STOP: Final = 5
+
+
+def _verify_identity_up_to(cartesian_case, prog, start: int, stop: int) -> None:
+    a = cases.allocate(cartesian_case, prog, "a")()
+    out = cases.allocate(cartesian_case, prog, "out")()
+    ref = out.asnumpy().copy()
+    ref[start:stop] = a.asnumpy()[start:stop]
+    cases.verify(cartesian_case, prog, a, out, inout=out, ref=ref)
+
+
+def test_final_global_scalar_in_program_domain(cartesian_case):
+    @gtx.program
+    def prog(a: cases.IField, out: cases.IField):
+        _identity(a, out=out, domain={cases.IDim: (1, _FINAL_STOP)})
+
+    _verify_identity_up_to(cartesian_case, prog, 1, 5)
+
+
+def test_enum_members_in_program_domain(cartesian_case):
+    import enum
+
+    class Bounds(enum.IntEnum):
+        START = 1
+        STOP = 4
+
+    @gtx.program
+    def prog(a: cases.IField, out: cases.IField):
+        _identity(a, out=out, domain={cases.IDim: (Bounds.START, Bounds.STOP)})
+
+    _verify_identity_up_to(cartesian_case, prog, 1, 4)
+
+
+def _make_program(stop: int):
+    @gtx.program
+    def prog(a: cases.IField, out: cases.IField):
+        _identity(a, out=out, domain={cases.IDim: (0, stop)})
+
+    return prog
+
+
+def test_captured_scalar_in_program_domain(cartesian_case):
+    _verify_identity_up_to(cartesian_case, _make_program(2), 0, 2)
+    _verify_identity_up_to(cartesian_case, _make_program(4), 0, 4)
+
+
+def test_module_prefixed_field_operator_in_program(cartesian_case):
+    @gtx.program
+    def prog(a: cases.IFloatField, out: cases.IFloatField):
+        helpers_module.increment(a, out=out)
+
+    a = cases.allocate(cartesian_case, prog, "a")()
+    out = cases.allocate(cartesian_case, prog, "out")()
+    cases.verify(cartesian_case, prog, a, out, inout=out, ref=a.asnumpy() + 1.0)
+
+
+_PLAIN_STOP = 5
+
+
+def test_plain_global_scalar_in_program_error():
+    with pytest.raises(errors.NonConstantClosureVariableError, match="'_PLAIN_STOP'"):
+
+        @gtx.program
+        def prog(a: cases.IField, out: cases.IField):
+            _identity(a, out=out, domain={cases.IDim: (0, _PLAIN_STOP)})
+
+
 def test_module_prefixed_builtin_shadowed_by_local_error():
     with pytest.raises(errors.DSLError, match="shadowed"):
 

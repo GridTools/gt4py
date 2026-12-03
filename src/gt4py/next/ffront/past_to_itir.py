@@ -290,6 +290,7 @@ class ProgramLowering(
             node_kwargs.pop("out"), domain, **kwargs
         )
 
+        assert isinstance(node.func, past.Name)
         assert isinstance(node.func.type, (ts_ffront.FieldOperatorType, ts_ffront.ScanOperatorType))
 
         args, node_kwargs = type_info.canonicalize_arguments(node.func.type, node.args, node_kwargs)
@@ -491,6 +492,7 @@ class ProgramLowering(
         )
 
     def visit_Call(self, node: past.Call, **kwargs: Any) -> itir.FunCall:
+        assert isinstance(node.func, past.Name)
         if node.func.id in ["maximum", "minimum"]:
             assert len(node.args) == 2
             return itir.FunCall(

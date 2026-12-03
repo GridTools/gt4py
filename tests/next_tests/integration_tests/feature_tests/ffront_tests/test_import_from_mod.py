@@ -105,19 +105,23 @@ def test_import_offset_module_sparse_shift(unstructured_case):
     )
 
 
-# TODO: these set of features should be allowed as module imports in a later PR
-def test_import_module_errors_future_allowed(cartesian_case):
+def test_import_module_prefixed_field_operator_in_program(cartesian_case):
     from ....artifacts.dummy_package import dummy_module
 
+    @gtx.program
+    def prog(f: cases.IKField, out: cases.IKField):
+        dummy_module.field_op_sample(f, out=out)
+
+    f = cases.allocate(cartesian_case, prog, "f")()
+    out = cases.allocate(cartesian_case, prog, "out")()
+    cases.verify(cartesian_case, prog, f, out, inout=out, ref=f.asnumpy())
+
+
+# TODO: these set of features should be allowed as module imports in a later PR
+def test_import_module_errors_future_allowed(cartesian_case):
     with pytest.raises(gtx.errors.DSLError):
 
         @gtx.field_operator
         def field_op(f: cases.IField):
             type_ = gtx.int32
             return astype(f, type_)
-
-    with pytest.raises(gtx.errors.DSLError):
-
-        @gtx.program
-        def field_op(f: cases.IField):
-            dummy_module.field_op_sample(f, out=f, offset_provider={})
