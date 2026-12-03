@@ -102,12 +102,8 @@ class DimensionCategory(StrEnum):
     """
     What a dimension is, beyond its `kind`: a property of each declaration (ADR 0030).
 
-    `IDim` and `Cell` are both `HORIZONTAL`, and only the first is a Cartesian axis, so this
-    cannot be derived from `kind`. Below the frontend it replaces `issubclass` checks against
-    the dimension class hierarchy; use the predicates `is_cartesian_axis` and
-    `is_local_dimension`, which accept a class or a `DimensionRef`.
-
-    Extensible: further categories (slot, label, ...) can be added as members.
+    It cannot be derived from `kind`: `IDim` and `Cell` are both `HORIZONTAL`, and only the first
+    is a Cartesian axis. See `is_cartesian_axis` and `is_local_dimension`.
     """
 
     #: Either cell class of a Cartesian axis: a `CartesianAxisIndex` or a `Staggered[...]`.
@@ -124,15 +120,13 @@ class DimensionCategory(StrEnum):
         return self.value
 
 
-#: The module of the `Staggered` dimension constructor; the module of every staggered tag.
-#: NOTE: a literal, not `__name__`: it is part of the tags (and fingerprints), so it must not
-#: depend on the submodule that declares `Staggered`.
+#: The module in every staggered tag. A literal, not `__name__`: tags must not depend on the
+#: submodule that declares `Staggered`.
 _STAGGERED_MODULE: Final = "gt4py.next.common"
 
 
-#: Interned refs, so equal refs are the identical object. This keeps `pickle`-based content
-#: hashes (`eve.utils.content_hash`) independent of how a structure was built: pickle memoizes
-#: by identity, so two equal-but-distinct refs would serialize differently from a shared one.
+#: Interned refs: equal refs are the identical object, because pickle memoizes by identity and
+#: `pickle`-based content hashes (`eve.utils.content_hash`) would differ otherwise.
 _DIMENSION_REF_INTERN: weakref.WeakValueDictionary[tuple[Any, ...], DimensionRef] = (
     weakref.WeakValueDictionary()
 )
@@ -143,11 +137,7 @@ _DIMENSION_REF_INTERN_LOCK: Final = threading.RLock()
 
 class _InternedDimensionRefMeta(type):
     """
-    Makes `DimensionRef(...)` an interning factory.
-
-    Arguments are coerced and checked *before* the lookup, and lookup, creation and registration
-    happen under one lock, so an existing ref is never re-initialized and a rejected call never
-    touches the table. `dataclasses.replace` and unpickling go through here too.
+    Makes `DimensionRef(...)` an interning factory, also for `dataclasses.replace` and unpickling.
     """
 
     def __call__(  # a factory with the dataclass's signature
@@ -175,18 +165,12 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     """
     An immutable, interned value referring to a dimension, for everything below the frontend.
 
-    The Python class stays a dimension's identity in user code, in embedded execution and at
-    the Python edge; type specifications, the IR and the backends carry this value instead, so
-    they are self-contained: kind, category and staggered base are in the value, and nothing
-    has to import the module that declared the class to recover them.
+    Type specifications, the IR and the backends carry it instead of the class, so they do not
+    need to import the module that declared the dimension. `dimension_ref(cls)` creates it.
 
-    `dimension_ref(cls)` produces it, once per class. Equal refs are the identical object.
-
-    A ref never compares equal to a dimension class. Such a comparison is always a missed
-    conversion at the Python edge; with `config.STRICT_DIMENSION_REF_COMPARISON` it raises
-    (in both directions, for `==` and `!=`). Hash-based lookups (`cls in {ref}`, a dict keyed by
-    refs looked up with a class) never reach `__eq__` when the hashes differ, so they cannot be
-    guarded and are simply misses.
+    A ref never compares equal to a dimension class: such a comparison is a missed conversion,
+    and raises with `config.STRICT_DIMENSION_REF_COMPARISON`. Hash-based lookups (`cls in {ref}`)
+    cannot be checked and are simply misses.
 
     Examples:
         >>> class I(CartesianAxisIndex): ...
@@ -233,16 +217,12 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     def tag(self) -> Tag:
         """
         The dimension's IR spelling: `module:qualname`, `<staggered>[<base tag>]` if staggered.
-
-        The colon records where the module path ends, so `resolve` needs no prefix search.
         """
         if self.base is not None:
             return f"{self.module}:Staggered[{self.base.tag}]"
         return f"{self.module}:{self.qualname}"
 
-    # NOTE: the single place deciding what makes two refs the same dimension: all fields. Two
-    # declarations with the same qualified name but a different kind or category (a re-run
-    # notebook cell) are different dimensions. Return `self.tag` for tag-only identity.
+    # All fields: the same qualified name with another kind or category is another dimension.
     def _identity_key(self) -> tuple[Any, ...]:
         return (self.module, self.qualname, self.kind, self.category, self.base)
 
@@ -268,8 +248,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         return f"{self.qualname}[{self.kind}]"
 
     def __repr__(self) -> str:
-        # Distinct from a class's repr (`pkg:IDim[horizontal]`), so a message mixing the two does
-        # not read "IDim vs IDim".
+        # distinct from the class's repr (`pkg:IDim[horizontal]`)
         return f"DimensionRef({self.tag}, {self.kind}, {self.category})"
 
     def __copy__(self) -> Self:
@@ -337,9 +316,7 @@ def dimension_ref(dim: Dimension | DimensionRef) -> DimensionRef:
     """
     Return the value referring to `dim` (a dimension class or already a ref).
 
-    The conversion point from the Python edge to everything below the frontend. Memoized on
-    the class itself, so it is computed once per class (and a redefined class gets its own,
-    equal one if nothing but the class object changed).
+    Memoized on the class itself. This is the only conversion point from classes to refs.
     """
     if isinstance(dim, DimensionRef):
         return dim
@@ -386,11 +363,8 @@ def capture_dimension_classes() -> Iterator[list[tuple[DimensionRef, Dimension]]
     """
     Record the `(ref, class)` pair of every dimension class converted to a ref in the block.
 
-    `dimension_ref` is *the* conversion point from the Python edge, so wrapping a conversion
-    (`type_translation.from_type_hint` of a declaration, `from_value` of an argument) in this
-    yields exactly the classes it used, for every annotation and value form the conversion
-    supports. The Python edge uses it to compare dimensions by class identity, below which only
-    (equal-by-value) refs remain.
+    Wrapping a type translation (of an annotation or an argument) in this yields exactly the
+    classes it used, so that a call can compare dimensions by class identity.
     """
     sink: list[tuple[DimensionRef, Dimension]] = []
     token = _DIMENSION_CLASS_CAPTURE.set(sink)
@@ -414,9 +388,7 @@ def check_consistent_dimension_refs(refs: Iterable[DimensionRef]) -> None:
     Reject two different refs spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
-    offset-provider keys). The base of a staggered dimension counts as well: gtfn aliases the
-    staggered tag type to the base's. Arises from a notebook cell re-run with a different `kind`,
-    mixed with fields or operators of the previous definition.
+    offset-provider keys). The base of a staggered dimension is checked as well.
     """
     seen: dict[Tag, DimensionRef] = {}
     for ref in (r for top in refs for r in (top, top.base) if r is not None):
@@ -429,19 +401,12 @@ def check_consistent_dimension_refs(refs: Iterable[DimensionRef]) -> None:
 
 class DimensionMeta(type):
     """
-    Metaclass of all dimension classes: the behaviour of a dimension, which is a class.
-
-    Operators applied to a class object (`I + 1`, `I < 5`) dispatch through its metaclass,
-    so this is the only place they can live.
+    Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I < 5`.
     """
 
     kind: DimensionKind
 
-    # NOTE: mandatory, not redundant. Python sets `__hash__ = None` on any class body that
-    # defines `__eq__` without it -- metaclasses included -- and `__eq__` below stays for the
-    # `I == 5` overload. Without this every dimension class is unhashable, which breaks
-    # `domain({I: 2})`, dimension-keyed dicts, and eve's validator memoisation on annotation
-    # objects (so `ts.DimensionType` would fail at import).
+    # NOTE: mandatory, Python sets `__hash__ = None` in a class body that only defines `__eq__`.
     __hash__ = type.__hash__
 
     @property
@@ -449,8 +414,7 @@ class DimensionMeta(type):
         """
         The dimension's identity: its qualified Python name, and its spelling in the IR.
 
-        A property rather than a settable attribute, so it cannot drift from the type it
-        names. Use `__qualname__` for display; see `__str__`. Always the tag of its ref.
+        Use `__qualname__` for display, see `__str__`.
         """
         return dimension_ref(cast(Dimension, cls)).tag
 
@@ -459,10 +423,7 @@ class DimensionMeta(type):
         """
         Reject `SomeDim.value`: a dimension's name is `tag`, `value` is an index position.
 
-        Without this the read silently returns the `value` slot descriptor of the *instance*
-        attribute, a nonsense value that only surfaces much later (e.g. as a missing
-        offset-provider key). Instance access (`SomeDim(0).value`) is unaffected: a metaclass
-        attribute is not on an instance's lookup path.
+        Without this the read would silently return the slot descriptor of the instance attribute.
         """
         raise AttributeError(
             f"'{cls.__qualname__}' is a dimension and has no 'value': its name is '.tag',"
@@ -473,13 +434,11 @@ class DimensionMeta(type):
         return f"{cls.tag}[{cls.kind}]"
 
     def __str__(cls) -> str:
-        # NOTE: the unqualified name, so diagnostics stay readable. `tag` is identity, not a
-        # display name; `repr` carries the module and disambiguates when it matters.
+        # the unqualified name, for readable diagnostics; `repr` has the full tag
         return f"{cls.__qualname__}[{cls.kind}]"
 
-    # The self-type is an unbounded `TypeVar`, as in typeshed's `EnumMeta.__iter__`: a bound
-    # (`type[_D]` with `_D: DimensionIndex`) is not a supertype of the metaclass, which mypy
-    # rejects at the definition. At a call site `_T` still binds to the dimension class.
+    # The self-type is an unbounded `TypeVar` (as in typeshed's `EnumMeta.__iter__`), because mypy
+    # rejects a bound one: it is not a supertype of the metaclass.
     @overload
     def at(cls: type[_T], value: IntIndex, /) -> _T: ...
     @overload
@@ -537,11 +496,8 @@ class DimensionMeta(type):
             f" 'None' for an open bound) or a range ('at(range(0, 10))'), got {args!r}."
         )
 
-    # NOTE: the self-type restricts index arithmetic to a Cartesian axis for the type checkers:
-    # both bind it correctly at every call site (`C + 1` is an error for a mesh location `C`),
-    # and both reject it at the definition site, each with its own diagnostic -- mypy `[misc]`
-    # ("self" parameter missing) and pyright `reportGeneralTypeIssues` ("must be a supertype of
-    # its class") -- hence the two suppressions. The runtime check covers unannotated code.
+    # NOTE: the self-type restricts index arithmetic to Cartesian axes. mypy and pyright apply it at
+    # the call sites, but reject the definition, hence the two suppressions.
     def __add__(  # type: ignore[misc]
         cls: type[AnyCartesianAxisIndex],  # pyright: ignore[reportGeneralTypeIssues]
         offset: int | float,
@@ -586,9 +542,6 @@ class DimensionMeta(type):
     def __eq__(  # type: ignore[misc]
         cls: Dimension, value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
-        # NOTE: dimension-vs-dimension comparison is deliberately *not* handled here. A
-        # dimension's identity is its type, so `type.__eq__` (identity) is the correct
-        # answer; overriding it with `(tag, kind)` equality is what ADR 0030 rejects.
         if isinstance(value, DimensionMeta):
             return NotImplemented  # both sides decline, so Python falls back to identity
         if isinstance(value, core_defs.INTEGRAL_TYPES):
@@ -615,9 +568,8 @@ class DimensionIndex(metaclass=DimensionMeta):
     """
     A dimension. A concrete dimension is a *subclass*; an index along it an *instance*.
 
-    This is the shape `enum.Enum` uses: the class is the collection, the instances are its
-    members. A dimension's identity is its type, and `tag` -- its qualified Python name --
-    is how it is spelled in the IR. `value` is an index position along it.
+    As in `enum.Enum`, the class is the collection and the instances are its members. `tag`, its
+    qualified Python name, is how a dimension is spelled in the IR.
 
     Examples:
         >>> class I(CartesianAxisIndex): ...
@@ -662,9 +614,8 @@ class DimensionIndex(metaclass=DimensionMeta):
                 " referenced from the IR by its qualified name, which has to be importable."
             )
         if cls.__module__ == "__mp_main__":
-            # A `multiprocessing` spawn worker re-imports a script's `__main__` under this name and
-            # makes `__main__` an alias of it. The dimension must have the same tag and fingerprint
-            # there as in the parent process.
+            # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
+            # fingerprint must be the same as in the parent process.
             cls.__module__ = "__main__"
         if kind is not None:
             cls.kind = kind
@@ -694,14 +645,9 @@ class DimensionIndex(metaclass=DimensionMeta):
 
 #: A concrete dimension, i.e. the *class* itself rather than an index into it.
 #:
-#: NOTE: a PEP 695 `type` statement, not a plain `TypeAlias`, so that `Dimension("I")` fails
-#: loudly: a plain alias for `type[X]` is a `types.GenericAlias`, and calling one forwards to
-#: `type("I")`, i.e. `str`, with no error. A `TypeAliasType` is not callable.
-#:
-#: The cost is that `get_origin()` of a PEP 695 alias is `None` rather than the aliased
-#: origin, so a site dispatching on an annotation's shape must resolve it first (see
-#: `xtyping.resolve_annotation`). `eve.datamodels` stores annotations *unresolved*, so this
-#: applies to anything reading `__datamodel_fields__[...].type` too.
+#: NOTE: a `type` statement, not a plain `TypeAlias`, so that `Dimension("I")` raises: calling a
+#: plain alias of `type[X]` would return `type("I")`, i.e. `str`. Code that inspects annotations
+#: must resolve the alias first, see `xtyping.resolve_annotation`.
 type Dimension = type[DimensionIndex]
 
 
@@ -713,13 +659,8 @@ class AnyCartesianAxisIndex(DimensionIndex):
     """
     Either cell class of a Cartesian axis: a declared `CartesianAxisIndex` or its `Staggered[...]`.
 
-    An axis is an oriented integer line with two cell classes, its 0-cells and its 1-cells; a
-    declared dimension names one and its staggered partner the other (ADR 0030). Only Cartesian
-    shifts need this level -- `D + n`, `D - n` and `as_offset` -- while comparisons (`D == n`,
-    `D < n`, which build a `Domain`) stay available on every dimension, mesh locations included.
-
-    Annotate with this level where any cell class of an axis is accepted; declare axes with
-    `CartesianAxisIndex`.
+    See ADR 0030. Use it in annotations where both are accepted, i.e. for Cartesian shifts;
+    declare axes with `CartesianAxisIndex`.
     """
 
     __slots__ = ()
@@ -730,9 +671,7 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
     A declared dimension on a Cartesian axis: integer index arithmetic and one staggered partner.
 
     Mesh locations (vertices, edges, cells) and index spaces without geometry subclass
-    `DimensionIndex` directly. Only a `CartesianAxisIndex` can be staggered, so
-    `Staggered[Staggered[K]]`, `Staggered[C]` for a mesh location `C` and staggering a local
-    dimension are errors for the type checkers and at runtime.
+    `DimensionIndex` directly. Only a `CartesianAxisIndex` can be staggered.
 
     Examples:
         >>> class I(CartesianAxisIndex): ...
@@ -818,12 +757,7 @@ class DimensionRange(NamedTuple, Generic[_RangeT_co]):
         return f"{self.dim.__qualname__}={self.value}"
 
 
-#: Interned staggered dimensions, keyed by their *base dimension class*.
-#:
-#: NOTE: this is not the name-keyed dimension registry ADR 0030 rejects. It is memoization of
-#: a type constructor -- keyed by identity, populated only by `StaggeredMeta.__getitem__`, and
-#: never consulted to turn a user-authored name into a class. `typing`'s own subscription cache
-#: plays the same role for generic aliases.
+#: Interned staggered dimensions, by base dimension class (not by name, see ADR 0030).
 _STAGGERED_CACHE: dict[Dimension, Dimension] = {}
 
 
@@ -831,9 +765,7 @@ class StaggeredMeta(DimensionMeta):
     """
     Metaclass of `Staggered`, whose subscription builds and interns a *real* class.
 
-    A PEP 695 generic cannot be used here: `Staggered[K]` would be a `typing._GenericAlias`,
-    not a class, so it would fail `issubclass` and eve's `type[DimensionIndex]` validation,
-    and its `tag` could not name the base dimension. See ADR 0030.
+    With a PEP 695 generic, `Staggered[K]` would not be a class. See ADR 0030.
     """
 
     #: Set by `__getitem__` on each parametrization. Its presence is what distinguishes a
@@ -861,9 +793,7 @@ class StaggeredMeta(DimensionMeta):
                 Dimension,
                 StaggeredMeta(
                     f"Staggered[{base.__qualname__}]",
-                    # NOTE: deliberately not `(cls, base)`. A staggered dimension is a
-                    # *different* dimension, so `issubclass(Staggered[K], K)` must be false,
-                    # or a staggered field would be accepted wherever a base one is required.
+                    # not `(cls, base)`: `issubclass(Staggered[K], K)` must be false
                     (cls,),
                     {
                         "_staggered_base": base,
@@ -875,19 +805,14 @@ class StaggeredMeta(DimensionMeta):
                     },
                 ),
             )
-            # NOTE: `setdefault`, not an assignment: compilation runs in threads, and two of them
-            # building `Staggered[K]` at once must still see one class (identity is the dimension).
+            # NOTE: `setdefault`, so that two threads building `Staggered[K]` get the same class.
             staggered = _STAGGERED_CACHE.setdefault(base, staggered)
         return staggered
 
 
 if TYPE_CHECKING:
-    # Checkers see an ordinary generic dimension, so `Staggered[K]` works in an annotation and
-    # inside `Field[Dims[Staggered[K]], ...]`. The runtime form below builds a real, interned
-    # class so that `issubclass` and eve's `type[...]` validation work. The bound names the
-    # *declared* level, and `Staggered[K]` is only an `AnyCartesianAxisIndex`, so a doubly
-    # staggered dimension, a staggered mesh location and a staggered local dimension are all
-    # `[type-var]` errors. Verified under `mypy --strict` and pyright.
+    # Type checkers see an ordinary generic. Its bound rejects doubly staggered dimensions,
+    # mesh locations and local dimensions.
     class Staggered[D: CartesianAxisIndex](AnyCartesianAxisIndex):
         base: ClassVar[type[CartesianAxisIndex]]
 
@@ -901,14 +826,12 @@ else:
         returns the identical object, so it round-trips through the IR by identity.
         """
 
-        # NOTE: pinned, so that the class, its refs and its pickles agree with the tags, which
-        # name `_STAGGERED_MODULE` (see there), whichever submodule declares it.
+        # NOTE: pinned, so that the class and its pickles agree with the tags.
         __module__ = _STAGGERED_MODULE
         __slots__ = ()
 
         def __init_subclass__(cls, /, **kwargs: Any) -> None:
-            # NOTE: gate on the namespace marker the metaclass sets, not on a module-level
-            # "currently building" flag -- compilation runs in worker processes and threads.
+            # the marker is set by the metaclass
             if "_staggered_base" not in cls.__dict__:
                 raise TypeError(
                     f"'{cls.__qualname__}' cannot subclass a staggered dimension directly;"
@@ -921,12 +844,8 @@ def _reduce_staggered(cls: StaggeredMeta) -> Any:
     """
     Pickle a staggered dimension through its base, falling back to by-reference.
 
-    `Staggered[K].__qualname__` contains brackets, which `pickle.save_global` cannot look up,
-    and `copyreg` is the only hook consulted before `save_global` for a class. Reconstruction
-    goes through `StaggeredMeta.__getitem__`, so identity is preserved.
-
-    The bare `Staggered` base is also a `StaggeredMeta` instance but has no `base`, so it must
-    fall through to ordinary by-reference pickling.
+    `pickle` cannot look up the brackets in `Staggered[K].__qualname__`. The bare `Staggered` has
+    no `base` and is pickled by reference.
     """
     if "base" not in cls.__dict__:
         return cls.__qualname__
@@ -947,8 +866,7 @@ def is_staggered(dim: Dimension | DimensionRef) -> bool:
     """
     Return whether `dim` (a class or a ref) is a staggered dimension.
 
-    For a class, checks for the marker the metaclass sets, not `issubclass(dim, Staggered)`: the
-    latter is also true of the bare `Staggered` base, which has no base dimension to recover.
+    Not `issubclass(dim, Staggered)`, which is also true for the bare `Staggered`.
     """
     if isinstance(dim, DimensionRef):
         return dim.base is not None
@@ -1020,11 +938,8 @@ def cartesian_shift(
 
 
 def _dimension_order_key(dim: Dimension | DimensionRef) -> tuple[int, str, str]:
-    # NOTE: `qualname`, not `tag`. The tag is qualified, so ordering by it would make a
-    # field's canonical dimension order depend on *which module* each dimension is declared in --
-    # moving a declaration would silently reorder a field's dimensions. The unqualified name keeps
-    # the ordering a property of the dimensions themselves; `tag` only breaks ties between
-    # same-named dimensions from different modules, so the order stays total.
+    # NOTE: `qualname` first, not `tag`: moving a declaration to another module must not reorder a
+    # field's dimensions. `tag` only breaks ties between same-named dimensions.
     base = as_non_staggered(dimension_ref(dim))
     return (_DIM_KIND_ORDER[base.kind], base.qualname, base.tag)
 
@@ -1066,7 +981,7 @@ def promote_dims(*dims_list: Sequence[_AnyDimT]) -> list[_AnyDimT]:
 
     The resulting list contains all unique dimensions from the input lists,
     sorted first by dims_kind_order, i.e., `Dimension.kind` (`HORIZONTAL` < `LOCAL` < `VERTICAL`) and then
-    lexicographically by `Dimension.tag`.
+    lexicographically by their unqualified name.
 
     Examples:
         >>> from gt4py.next.common import Dimension
@@ -1112,8 +1027,7 @@ RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
 
 
 #: Slice syntax for a range on a dimension, `field[I(5):I(10)]`; a missing bound is open, and
-#: the only step is 1. A PEP 695 alias, evaluated lazily: `slice` is not subscriptable at
-#: runtime, so evaluating `DimensionSlice.__value__` raises (nothing needs to).
+#: the only step is 1. Evaluated lazily, because `slice` is not subscriptable at runtime.
 type DimensionSlice[D: DimensionIndex] = (
     slice[D, D, Literal[1] | None]
     | slice[D, None, Literal[1] | None]

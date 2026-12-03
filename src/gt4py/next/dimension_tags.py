@@ -9,15 +9,7 @@
 """
 Dimension tags: their spelling in generated code and their resolution back to classes.
 
-A dimension's tag is its qualified Python name, `module:qualname` (see ADR 0030). This module
-holds the two translations of a tag that live outside the dimension model itself:
-
-- `codegen_name` / `from_codegen_name`: the injective mapping between a tag (or an offset
-  tag) and a valid identifier in generated code, shared by all backends.
-- `resolve`: the dimension class a tag names, by importing it, for code running embedded in
-  the user's process; `bind_dimension_classes` pins the answer to a program's own classes.
-
-The public entry point `resolve` is re-exported as `gtx.resolve`.
+A dimension's tag is its qualified Python name, `module:qualname` (see ADR 0030).
 """
 
 from __future__ import annotations
@@ -40,12 +32,8 @@ def codegen_name(tag: Tag) -> str:
     """
     Mangle a dimension or offset tag into a valid generated identifier.
 
-    A tag contains dots, a colon and, for a parametrized dimension such as `Staggered[pkg:K]`,
-    brackets, all illegal in a C++ identifier, a DaCe symbol and `eve`'s `SymbolName`
-    (`^[a-zA-Z_]\\w*$`). The underscore is the only available separator, so it is escaped
-    too: every `_` in the result starts a two-character escape, which keeps the mapping
-    injective (unlike, e.g., doubling underscores and mapping dots to single ones, where
-    `'..'` and `'_'` would collide).
+    Dots, colons and brackets are escaped, and so is the underscore: every `_` in the result
+    starts a two-character escape, which keeps the mapping injective.
 
     Args:
         tag: A dimension or offset tag, i.e. a qualified Python name.
@@ -114,17 +102,10 @@ def resolve(dim: Tag | DimensionRef) -> Dimension:
     """
     Return the dimension class a tag or ref names, by importing it.
 
-    Not memoized: the answer is the module's *current* attribute, so a dimension redefined in
-    a re-run notebook cell resolves to the new class (`importlib` already caches the module).
-
-    Only for code running in the user's process that needs the class back: iterator-embedded
-    execution and the roundtrip backend. The compile path works on `DimensionRef` values.
-
-    A tag is `module:qualname` (`pkgutil.resolve_name` syntax), so this is an import followed by
-    an attribute walk -- the same way `pickle` references a class. Parametrized dimensions such
-    as `Staggered[K]` have no importable qualname; their tag has the form
-    `<owner tag>[<base tag>]` and is resolved by subscripting the owner, which goes through its
-    intern table and so returns the identical class.
+    Only for code running in the user's process that needs the class back (the roundtrip backend);
+    the compile path works on `DimensionRef` values. Not memoized, so a dimension redefined in a
+    re-run notebook cell resolves to the new class. A staggered tag, `<owner tag>[<base tag>]`, is
+    resolved by subscripting the owner.
 
     Args:
         dim: A dimension tag, or a ref (whose kind and category must then match the class).
