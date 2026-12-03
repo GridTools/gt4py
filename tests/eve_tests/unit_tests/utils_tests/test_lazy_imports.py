@@ -49,6 +49,7 @@ class TestLazyImportModule:
 
         yield make
 
+        lazy_imports._unresolved_proxies.clear()
         for name in set(sys.modules) - set(saved_modules):
             del sys.modules[name]
         sys.modules.update(saved_modules)
@@ -200,7 +201,7 @@ class TestLazyImportModule:
         assert plug.WHERE == "extra"
 
         assert eve.utils.lazy_import_module("lzpkg.alias") is os
-        assert eve.utils.lazy_import_module("lzpkg.missing", on_missing="none") is None
+        assert eve.utils.lazy_import_module("lzpkg.missing", raise_if_missing=False) is None
         with pytest.raises(ModuleNotFoundError):
             eve.utils.lazy_import_module("lzpkg.missing")
 
@@ -235,11 +236,11 @@ class TestLazyImportModule:
         make_modules({"lzpkg/__init__.py": "", "lzpkg/module.py": ""})
         monkeypatch.setitem(sys.modules, "lzblocked", None)  # standard way to block an import
 
-        assert eve.utils.lazy_import_module(fullname, on_missing="none") is None
+        assert eve.utils.lazy_import_module(fullname, raise_if_missing=False) is None
         with pytest.raises(ModuleNotFoundError):
             eve.utils.lazy_import_module(fullname)
         with pytest.raises(ModuleNotFoundError):
-            eve.utils.lazy_import_module(fullname, on_missing="raise")
+            eve.utils.lazy_import_module(fullname, raise_if_missing=True)
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(fullname)  # check plain import agrees
 
@@ -248,11 +249,7 @@ class TestLazyImportModule:
         make_modules({"lzpkg/__init__.py": "raise ImportError('broken parent')\n"})
 
         with pytest.raises(ImportError, match="broken parent"):
-            eve.utils.lazy_import_module("lzpkg.missing", on_missing="none")
-
-    def test_invalid_on_missing(self):
-        with pytest.raises(ValueError, match="on_missing"):
-            eve.utils.lazy_import_module("sys", on_missing="ignore")
+            eve.utils.lazy_import_module("lzpkg.missing", raise_if_missing=False)
 
     def test_broken_library(self, make_modules):
         make_modules({"lzbroken/__init__.py": "A = 1\nraise ImportError('broken library')\n"})
@@ -306,7 +303,7 @@ class TestLazyImportModule:
         )
         import lzholder
 
-        lzholder.PROXY = eve.utils.lazy_import_module("lzhalf", rebind_in=vars(lzholder))
+        lzholder.PROXY = eve.utils.lazy_import_module("lzhalf", global_rebind=vars(lzholder))
 
         assert lzholder.PROXY.GOOD == 1
         assert (lzholder.SEEN, lzholder.STILL_LAZY) == ("not yet", True)
@@ -335,12 +332,12 @@ class TestLazyImportModule:
         thread.join()
         assert eve.utils.lazy_import_module("lzslow") is sys.modules["lzslow"]
 
-    def test_invalid_rebind_in(self, make_modules):
+    def test_invalid_global_rebind(self, make_modules):
         make_modules({"lzpkg/__init__.py": "X = 1\n"})
-        with pytest.raises(TypeError, match="rebind_in"):
-            eve.utils.lazy_import_module("lzpkg", rebind_in=types.ModuleType("holder"))
-        with pytest.raises(TypeError, match="rebind_in"):
-            eve.utils.lazy_import_module("lzpkg", rebind_in=vars(int))
+        with pytest.raises(TypeError, match="global_rebind"):
+            eve.utils.lazy_import_module("lzpkg", global_rebind=types.ModuleType("holder"))
+        with pytest.raises(TypeError, match="global_rebind"):
+            eve.utils.lazy_import_module("lzpkg", global_rebind=vars(int))
 
     def test_package_below_non_package_parent(self, make_modules, tmp_path):
         (tmp_path / "lzdir").mkdir()
@@ -356,8 +353,10 @@ class TestLazyImportModule:
             }
         )
         for _ in range(2):  # same answer before and after importing the parent
-            assert eve.utils.lazy_import_module("lzmod.child.leaf", on_missing="none") is not None
-            assert eve.utils.lazy_import_module("lzmod.child.nope", on_missing="none") is None
+            assert (
+                eve.utils.lazy_import_module("lzmod.child.leaf", raise_if_missing=False) is not None
+            )
+            assert eve.utils.lazy_import_module("lzmod.child.nope", raise_if_missing=False) is None
         assert eve.utils.lazy_import_module("lzmod.child.leaf").X == 1
 
     def test_alias_registered_by_intermediate_parent(self, make_modules):
@@ -371,7 +370,7 @@ class TestLazyImportModule:
             }
         )
         for _ in range(2):
-            module = eve.utils.lazy_import_module("lzpkg.ns.mod.alias", on_missing="none")
+            module = eve.utils.lazy_import_module("lzpkg.ns.mod.alias", raise_if_missing=False)
             assert module is sys.modules["lzpkg.ns.mod.alias"]
 
     @pytest.mark.parametrize("circular", [False, True])
@@ -436,7 +435,7 @@ class TestLazyImportModule:
         assert "lzns" in sys.modules
         assert "lzns.part.leaf" not in sys.modules
         part = eve.utils.lazy_import_module("lzns.part")
-        assert eve.utils.lazy_import_module("lzns.missing", on_missing="none") is None
+        assert eve.utils.lazy_import_module("lzns.missing", raise_if_missing=False) is None
 
         assert leaf.X == 1
         assert eve.utils.resolve_lazy_module(part) is sys.modules["lzns.part"]
@@ -458,10 +457,10 @@ class TestLazyImportModule:
         assert not eve.utils.is_lazy_module(plug)
         assert plug is sys.modules["lzpkg.plug"]
 
-    @pytest.mark.parametrize("on_missing", ["raise", "none"])
-    def test_available_module_returns_proxy(self, make_modules, on_missing):
+    @pytest.mark.parametrize("raise_if_missing", [True, False])
+    def test_available_module_returns_proxy(self, make_modules, raise_if_missing):
         make_modules({"lzpkg/__init__.py": "X = 1\n"})
-        proxy = eve.utils.lazy_import_module("lzpkg", on_missing=on_missing)
+        proxy = eve.utils.lazy_import_module("lzpkg", raise_if_missing=raise_if_missing)
 
         assert eve.utils.is_lazy_module(proxy)
         assert proxy.X == 1
@@ -469,7 +468,7 @@ class TestLazyImportModule:
     @pytest.mark.parametrize("fullname", ["", ".", ".lzpkg", "lzpkg.", "lzpkg..sub"])
     def test_invalid_names(self, fullname):
         with pytest.raises(ValueError, match="Invalid module name"):
-            eve.utils.lazy_import_module(fullname, on_missing="none")
+            eve.utils.lazy_import_module(fullname, raise_if_missing=False)
 
     def test_alias_registered_by_non_package_parent(self, make_modules):
         make_modules(
@@ -484,7 +483,7 @@ class TestLazyImportModule:
 
         assert child is sys.modules["lzmod"].CHILD
         assert child is importlib.import_module("lzmod.child")
-        assert eve.utils.lazy_import_module("lzmod.missing", on_missing="none") is None
+        assert eve.utils.lazy_import_module("lzmod.missing", raise_if_missing=False) is None
 
     def test_non_import_errors_propagate(self, make_modules):
         make_modules({"lzbroken/__init__.py": "raise RuntimeError('no device')\n"})
@@ -572,11 +571,11 @@ class TestLazyImportModule:
         assert result.returncode == 0, result.stdout + result.stderr
         assert "1 passed" in result.stdout
 
-    def test_rebind_in(self, make_modules):
+    def test_global_rebind(self, make_modules):
         make_modules({"lzpkg/__init__.py": "X = 1\n", "lzother.py": "X = 2\n"})
         other = eve.utils.lazy_import_module("lzother")
         namespace: dict = {"other": other, "unrelated": 42}
-        proxy = eve.utils.lazy_import_module("lzpkg", rebind_in=namespace)
+        proxy = eve.utils.lazy_import_module("lzpkg", global_rebind=namespace)
         namespace["lzpkg"] = namespace["alias"] = proxy
 
         assert namespace["lzpkg"].__name__ == "lzpkg"  # no import, no rebinding
@@ -589,7 +588,78 @@ class TestLazyImportModule:
         assert proxy.X == 1  # copies of the proxy keep working
         assert eve.utils.resolve_lazy_module(proxy) is real
 
-    def test_rebind_in_before_publishing_module(self, make_modules):
+    USER_MODULE = """
+        from gt4py import eve
+
+        lib = alias = eve.utils.lazy_import_module("lzpkg")
+        not_rebound = eve.utils.lazy_import_module("lzother", global_rebind=False)
+
+        def in_function():
+            global from_function
+            from_function = eve.utils.lazy_import_module("lzfunc")
+
+        class InClass:
+            lib = eve.utils.lazy_import_module("lzclass")
+
+        in_function()
+        """
+
+    def test_global_rebind_in_calling_module(self, make_modules):
+        make_modules(
+            {
+                **{f"{name}.py": "X = 1\n" for name in ("lzpkg", "lzother", "lzfunc", "lzclass")},
+                "lzuser.py": self.USER_MODULE,
+            }
+        )
+        import lzuser
+
+        names = ("lib", "alias", "not_rebound", "from_function")
+        assert all(eve.utils.is_lazy_module(getattr(lzuser, name)) for name in names)
+        assert eve.utils.is_lazy_module(lzuser.InClass.lib)
+        assert {"lzpkg", "lzother", "lzfunc", "lzclass"}.isdisjoint(sys.modules)
+
+        assert [getattr(lzuser, name).X for name in names] == [1, 1, 1, 1]
+        assert lzuser.InClass.lib.X == 1
+
+        assert lzuser.lib is lzuser.alias is sys.modules["lzpkg"]
+        # Only calls at module level rebind the globals of the caller
+        assert eve.utils.is_lazy_module(lzuser.not_rebound)
+        assert eve.utils.is_lazy_module(lzuser.from_function)
+        assert eve.utils.is_lazy_module(lzuser.InClass.lib)
+
+    def test_global_rebind_shared_by_calls(self, make_modules):
+        user = 'from gt4py import eve\nlib = eve.utils.lazy_import_module("lzpkg")\n'
+        make_modules({"lzpkg.py": "X = 1\n", "lzuser1.py": user, "lzuser2.py": user})
+        import lzuser1
+        import lzuser2
+
+        namespace: dict = {}
+        namespace["lib"] = eve.utils.lazy_import_module("lzpkg", global_rebind=namespace)
+        unbound = eve.utils.lazy_import_module("lzpkg", global_rebind=False)
+
+        assert eve.utils.is_lazy_module(unbound)
+        assert lzuser1.lib is lzuser2.lib is namespace["lib"] is unbound
+
+        assert lzuser2.lib.X == 1
+
+        real = sys.modules["lzpkg"]
+        assert lzuser1.lib is lzuser2.lib is namespace["lib"] is real
+        assert eve.utils.lazy_import_module("lzpkg") is real
+        assert eve.utils.resolve_lazy_module(unbound) is real
+        assert "lzpkg" not in lazy_imports._unresolved_proxies
+
+    def test_new_proxy_after_module_removal(self, make_modules):
+        make_modules({"lzpkg.py": "X = 1\n"})
+        proxy = eve.utils.lazy_import_module("lzpkg")
+        first = eve.utils.resolve_lazy_module(proxy)
+        del sys.modules["lzpkg"]
+
+        new_proxy = eve.utils.lazy_import_module("lzpkg")
+
+        assert new_proxy is not proxy and eve.utils.is_lazy_module(new_proxy)
+        assert eve.utils.resolve_lazy_module(new_proxy) is not first
+
+    def test_global_rebind_before_publishing_module(self, make_modules):
         # Other threads must not find the proxy in a name after using it successfully.
         make_modules({"lzpkg/__init__.py": "X = 1\n"})
         resolved_at_rebind = []
@@ -602,7 +672,7 @@ class TestLazyImportModule:
                 super().__setitem__(key, value)
 
         namespace = Namespace()
-        namespace["lzpkg"] = proxy = eve.utils.lazy_import_module("lzpkg", rebind_in=namespace)
+        namespace["lzpkg"] = proxy = eve.utils.lazy_import_module("lzpkg", global_rebind=namespace)
 
         assert proxy.X == 1
         assert resolved_at_rebind == [None]
@@ -638,7 +708,7 @@ class TestLazyImportModule:
         thread.join()
         assert proxy.X == 1
 
-    def test_rebind_in_after_failure(self, make_modules, tmp_path):
+    def test_global_rebind_after_failure(self, make_modules, tmp_path):
         flag = tmp_path / "fail_import"
         flag.touch()
         make_modules(
@@ -652,7 +722,9 @@ class TestLazyImportModule:
             }
         )
         namespace: dict = {}
-        namespace["lzflaky"] = proxy = eve.utils.lazy_import_module("lzflaky", rebind_in=namespace)
+        namespace["lzflaky"] = proxy = eve.utils.lazy_import_module(
+            "lzflaky", global_rebind=namespace
+        )
         with pytest.raises(ImportError, match="transient failure"):
             _ = proxy.X
         assert namespace["lzflaky"] is proxy
@@ -662,10 +734,10 @@ class TestLazyImportModule:
         assert proxy.X == 1
         assert namespace["lzflaky"] is sys.modules["lzflaky"]
 
-    def test_rebind_in_name_rebound_by_user(self, make_modules):
+    def test_global_rebind_name_rebound_by_user(self, make_modules):
         make_modules({"lzpkg/__init__.py": "X = 1\n"})
         namespace: dict = {}
-        proxy = eve.utils.lazy_import_module("lzpkg", rebind_in=namespace)
+        proxy = eve.utils.lazy_import_module("lzpkg", global_rebind=namespace)
         namespace["lzpkg"] = "something else"
 
         assert proxy.X == 1
