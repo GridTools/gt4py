@@ -89,6 +89,10 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         dtype=int,
         default=0,
     )
+    full_column_threshold = dace_properties.Property(
+        dtype=int,
+        default=0,
+    )
 
     # Set of nodes that are independent of the blocking parameter.
     _independent_nodes: Optional[OrderedSet[dace_nodes.AccessNode]]
@@ -107,6 +111,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         require_independent_nodes: Optional[bool] = None,
         promote_independent_memlets: Optional[bool] = None,
         independent_node_threshold: Optional[int] = None,
+        full_column_threshold: Optional[int] = None,
     ) -> None:
         super().__init__()
         if blocking_parameters is not None:
@@ -124,6 +129,8 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             self.promote_independent_memlets = promote_independent_memlets
         if independent_node_threshold is not None:
             self.independent_node_threshold = independent_node_threshold
+        if full_column_threshold is not None:
+            self.full_column_threshold = full_column_threshold
         self._independent_nodes = None
         self._dependent_nodes = None
         self._memlet_to_promote = None
@@ -151,6 +158,15 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             if p in map_params:
                 return p
         return None
+
+    def _is_full_column(self, size) -> bool:
+        if self.full_column_size is None:
+            return False
+        return ((size == self.full_column_size) == True and
+                (size >= self.blocking_size) == True)
+
+    def _effective_blocking_size(self, size) -> int:
+        return self.full_column_threshold if self._is_full_column(size) else self.blocking_size
 
     def can_be_applied(
         self,
@@ -206,7 +222,10 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         #                    For example: if we want to have grid_size[block_var_idx] > 5, block_var_range = 35
         #                    and block_size = 8, then the blocking_size should be lowered to 7 instead of disabling
         #                    the transformation.
-        if (map_range_size[block_var_idx] <= self.blocking_size) == True:  # noqa: E712 [true-false-comparison]  # SymPy Fancy comparison.
+        size = map_range_size[block_var_idx]
+        full_column = self._is_full_column(size)
+
+        if not full_column and (size <= self.blocking_size) == True:
             return False
 
         if not self.partition_map_output(matched_blocking_var, graph, sdfg, outer_entry):
@@ -215,20 +234,20 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         if self.promote_independent_memlets:
             # Partition must be computer first
             self._populate_memlet_to_promote(matched_blocking_var, graph, outer_entry)
+        if not full_column:
+            if (
+                not self._independent_nodes
+                and self.require_independent_nodes
+                and (
+                    not self.promote_independent_memlets
+                    or (self._memlet_to_promote is not None and len(self._memlet_to_promote) == 0)
+                )
+            ):
+                return False
 
-        if (
-            not self._independent_nodes
-            and self.require_independent_nodes
-            and (
-                not self.promote_independent_memlets
-                or (self._memlet_to_promote is not None and len(self._memlet_to_promote) == 0)
-            )
-        ):
-            return False
-
-        # Check if the blocking is a good idea.
-        if not self._check_if_blocking_can_promote_anything(state=graph):
-            return False
+            # Check if the blocking is a good idea.
+            if not self._check_if_blocking_can_promote_anything(state=graph):
+                return False
 
         # Disable by default scans because there is `ScanLoopUnrolling` for them
         #  (if the blocking is done in the same dimension as the scan).

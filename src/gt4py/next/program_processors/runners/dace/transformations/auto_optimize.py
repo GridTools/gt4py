@@ -175,6 +175,7 @@ def gt_auto_optimize(
     vertical_split_allow_shared_output: bool = False,
     vertical_split_shared_output_data: Optional[Sequence[str]] = None,
     vertical_split_shared_output_dimension: Optional[Union[gtx_common.Dimension, str]] = None,
+    blocking_full_column_threshold: Optional[int] = None
     **kwargs: Any,
 ) -> dace.SDFG:
     """Performs GT4Py specific optimizations on the SDFG in place.
@@ -785,6 +786,7 @@ def _gt_auto_process_dataflow_inside_maps(
     blocking_only_if_independent_nodes: Optional[bool],
     promote_independent_memlets_for_blocking: Optional[bool],
     blocking_independent_node_threshold: Optional[int],
+    blocking_full_column_threshold: Optional[int],
     scan_loop_unrolling: bool,
     scan_loop_unrolling_factor: int,
     fuse_tasklets: bool,
@@ -814,6 +816,7 @@ def _gt_auto_process_dataflow_inside_maps(
                 require_independent_nodes=blocking_only_if_independent_nodes,
                 promote_independent_memlets=promote_independent_memlets_for_blocking,
                 independent_node_threshold=blocking_independent_node_threshold,
+                full_column_threshold=blocking_full_column_threshold,
             ),
             validate=False,
             validate_all=validate_all,
