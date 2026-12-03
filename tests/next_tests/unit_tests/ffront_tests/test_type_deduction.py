@@ -805,3 +805,42 @@ def test_concat_where_wrong_structure_nested():
         match="Second and third argument to 'concat_where' must have the same tuple/collection structure",
     ):
         parsed = FieldOperatorParser.apply_to_function(testee)
+
+
+def _tuple_index_non_literal(t: tuple[int32, int32], i: int32) -> int32:
+    return t[i]
+
+
+def _tuple_index_out_of_range(t: tuple[int32, int32]) -> int32:
+    return t[2]
+
+
+def _tuple_index_negative_out_of_range(t: tuple[int32, int32]) -> int32:
+    return t[-3]
+
+
+def _tuple_index_bool(t: tuple[int32, int32]) -> int32:
+    return t[True]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        _tuple_index_non_literal,
+        _tuple_index_out_of_range,
+        _tuple_index_negative_out_of_range,
+        _tuple_index_bool,
+    ],
+)
+def test_invalid_tuple_index(definition):
+    with pytest.raises(errors.DSLError, match="Tuples need to be indexed with literal integers"):
+        _ = FieldOperatorParser.apply_to_function(definition)
+
+
+def test_negative_tuple_index_type():
+    def negative_index(t: tuple[int32, int64]) -> int64:
+        return t[-1]
+
+    parsed = FieldOperatorParser.apply_to_function(negative_index)
+
+    assert parsed.body.stmts[-1].value.type == ts.ScalarType(kind=ts.ScalarKind.INT64)
