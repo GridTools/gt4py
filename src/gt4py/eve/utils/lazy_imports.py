@@ -276,8 +276,8 @@ def lazy_import_module(
     """Return a proxy of a module which is imported on first attribute access.
 
     Temporary equivalent of `lazy import <module> as <alias>` (PEP 810): the
-    module docstring lists the differences. Subpackages (e.g.
-    `"cupyx.profiler"`) need their own call.
+    module docstring lists the differences. Subpackages (e.g. `"cupyx.profiler"`)
+    need their own call.
 
     Args:
         name: Name of the module, e.g. `"cupy"`, `"jax.numpy"` or, relative to
