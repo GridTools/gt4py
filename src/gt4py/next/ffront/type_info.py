@@ -18,15 +18,15 @@ from gt4py.next.ffront.type_specifications import ProgramType
 from gt4py.next.type_system import type_info
 
 
-def tuple_element_type(
+def tuple_index(
     tuple_type: ts.TupleType,
     index: Any,
     *,
     location: Optional[SourceLocation],
     index_repr: str,
-) -> ts.TypeSpec:
+) -> int:
     """
-    Return the type of the element of a tuple at `index`, with negative indices counting from the end.
+    Return the non-negative position of `index` in a tuple, with negative indices counting from the end.
 
     Args:
         tuple_type: The type of the subscripted tuple.
@@ -45,7 +45,7 @@ def tuple_element_type(
             f"Tuples need to be indexed with literal integers in [-{size}, {size}), "
             f"got '{index_repr}'.",
         )
-    return tuple_type.types[index]
+    return index % size
 
 
 named_collections_to_tuple_types = cast(

@@ -146,12 +146,13 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
         slice_ = self.visit(node.slice_, **kwargs)
         new_type = value.type
         if isinstance(value.type, ts.TupleType):
-            new_type = ffront_type_info.tuple_element_type(
+            index = ffront_type_info.tuple_index(
                 value.type,
                 slice_.value if isinstance(slice_, past.Constant) else None,
                 location=node.location,
                 index_repr=str(node.slice_),
             )
+            new_type = value.type.types[index]
         elif isinstance(value.type, ts.NamedCollectionType):
             raise errors.DSLError(
                 node.location,
