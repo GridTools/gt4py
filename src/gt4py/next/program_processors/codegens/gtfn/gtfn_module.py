@@ -132,7 +132,7 @@ class GTFNTranslationStep(
                 # parameter
                 parameters.append(
                     interface.Parameter(
-                        name=GENERATED_CONNECTIVITY_PARAM_PREFIX + name.lower(),
+                        name=GENERATED_CONNECTIVITY_PARAM_PREFIX + name,
                         type_=ts.FieldType(
                             dims=list(connectivity_type.domain),
                             dtype=type_translation.from_dtype(connectivity_type.dtype),
@@ -146,7 +146,7 @@ class GTFNTranslationStep(
                     f"generated::{dimension_tag(connectivity_type.domain[0].value)}_t, "
                     f"generated::{dimension_tag(connectivity_type.domain[1].value)}_t, "
                     f"{connectivity_type.max_neighbors}"
-                    f">(std::forward<decltype({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name.lower()})>({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name.lower()}))"
+                    f">(std::forward<decltype({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name})>({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name}))"
                 )
                 arg_exprs.append(
                     f"gridtools::hymap::keys<generated::{dimension_tag(name)}_t>::make_values({nbtbl})"
