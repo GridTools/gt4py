@@ -38,6 +38,9 @@ if TYPE_CHECKING:
     from gt4py.next.common import connectivities, domains
 else:
     # Higher layers, only needed when a `Dimension` operator is called (not seen by `tach`)
+    # TODO(egparedes): decide in #2899 if the `Dimension` operators (`I + 1`, `I < 1`) are core
+    #   functionality or an embedded implementation. In the latter case, register them lazily
+    #   (as done for the fbuiltins) and remove this dependency.
     connectivities = utils.lazy_import_module(".connectivities")
     domains = utils.lazy_import_module(".domains")
 
