@@ -40,11 +40,12 @@ def test_program_gtir_regression(cartesian_case):
     [
         (metrics.DISABLED, ()),
         (metrics.MINIMAL, ("total",)),
-        (metrics.PERFORMANCE, ("total", "compute")),
-        (metrics.ALL, ("compute", "total")),
+        pytest.param(
+            metrics.PERFORMANCE, ("total", "compute"), marks=pytest.mark.uses_program_metrics
+        ),
+        pytest.param(metrics.ALL, ("compute", "total"), marks=pytest.mark.uses_program_metrics),
     ],
 )
-@pytest.mark.uses_program_metrics
 def test_collect_metrics(cartesian_case, metrics_level, expected_names):
     if cases.runs_embedded(cartesian_case):
         pytest.skip("Precompiled program with embedded execution is not possible.")

@@ -51,7 +51,6 @@ class ProgramBackendId(_PythonObjectIdMixin, str, enum.Enum):
     ROUNDTRIP = "gt4py.next.program_processors.runners.roundtrip.default"
     ROUNDTRIP_NO_TRANSFORMS = "gt4py.next.program_processors.runners.roundtrip.no_transforms"
     GTIR_EMBEDDED = "gt4py.next.program_processors.runners.roundtrip.gtir"
-    ROUNDTRIP_WITH_TEMPORARIES = "gt4py.next.program_processors.runners.roundtrip.with_temporaries"
     DOUBLE_ROUNDTRIP = "gt4py.next.program_processors.runners.double_roundtrip.backend"
 
 
@@ -185,6 +184,7 @@ USES_MESH_WITH_SKIP_VALUES = "uses_mesh_with_skip_values"
 USES_PROGRAM_METRICS = "uses_program_metrics"
 USES_SCALAR_IN_DOMAIN_AND_FO = "uses_scalar_in_domain_and_fo"
 USES_CONCAT_WHERE = "uses_concat_where"
+USES_CONCAT_WHERE_MIXED_LOCAL_DIMS = "uses_concat_where_mixed_local_dims"
 EMBEDDED_CONCAT_WHERE_INFINITE_DOMAIN = "embedded_concat_where_infinite_domain"
 EMBEDDED_CONCAT_WHERE_NON_CONTIGUOUS_DOMAIN = "embedded_concat_where_non_contiguous_domain"
 USES_PROGRAM_WITH_SLICED_OUT_ARGUMENTS = "uses_program_with_sliced_out_arguments"
@@ -223,9 +223,7 @@ OFFSET_TAG_DIFFERING_FROM_LOCAL_DIM_MESSAGE = (
 COMMON_SKIP_TEST_LIST = [
     (USES_APPLIED_SHIFTS, XFAIL, UNSUPPORTED_MESSAGE),
     (USES_NEGATIVE_MODULO, XFAIL, UNSUPPORTED_MESSAGE),
-    (USES_REDUCTION_WITH_ONLY_SPARSE_FIELDS, XFAIL, REDUCTION_WITH_ONLY_SPARSE_FIELDS_MESSAGE),
     (USES_SPARSE_FIELDS_AS_OUTPUT, XFAIL, UNSUPPORTED_MESSAGE),
-    (USES_TUPLES_ARGS_WITH_DIFFERENT_BUT_PROMOTABLE_DIMS, XFAIL, UNSUPPORTED_MESSAGE),
 ]
 # Markers to skip because of missing features in the domain inference
 DOMAIN_INFERENCE_SKIP_LIST = [
@@ -239,6 +237,7 @@ DACE_SKIP_TEST_LIST = (
         (USES_COMPOSITE_SHIFTS, XFAIL, UNSUPPORTED_MESSAGE),
         (USES_LIFT, XFAIL, UNSUPPORTED_MESSAGE),
         (USES_REDUCE_WITH_LAMBDA, XFAIL, UNSUPPORTED_MESSAGE),
+        (USES_REDUCTION_WITH_ONLY_SPARSE_FIELDS, XFAIL, REDUCTION_WITH_ONLY_SPARSE_FIELDS_MESSAGE),
         (USES_SPARSE_FIELDS, XFAIL, UNSUPPORTED_MESSAGE),
         (USES_TUPLE_ITERATOR, XFAIL, UNSUPPORTED_MESSAGE),
         (
@@ -255,11 +254,6 @@ DACE_SKIP_TEST_LIST = (
 )
 EMBEDDED_SKIP_LIST = [
     (CHECKS_SPECIFIC_ERROR, XFAIL, UNSUPPORTED_MESSAGE),
-    (
-        USES_SCAN_WITHOUT_FIELD_ARGS,
-        XFAIL,
-        UNSUPPORTED_MESSAGE,
-    ),  # we can't extract the field type from scan args
     (EMBEDDED_CONCAT_WHERE_INFINITE_DOMAIN, XFAIL, UNSUPPORTED_MESSAGE),
     (EMBEDDED_CONCAT_WHERE_NON_CONTIGUOUS_DOMAIN, XFAIL, UNSUPPORTED_MESSAGE),
     (
@@ -268,7 +262,11 @@ EMBEDDED_SKIP_LIST = [
         OFFSET_TAG_DIFFERING_FROM_LOCAL_DIM_MESSAGE,
     ),
 ]
-JAX_EMBEDDED_SKIP_LIST = EMBEDDED_SKIP_LIST + [
+#: a scan without field arguments has no buffer to take the array type from, so it allocates with NumPy
+NON_NUMPY_EMBEDDED_SKIP_LIST = EMBEDDED_SKIP_LIST + [
+    (USES_SCAN_WITHOUT_FIELD_ARGS, XFAIL, UNSUPPORTED_MESSAGE),
+]
+JAX_EMBEDDED_SKIP_LIST = NON_NUMPY_EMBEDDED_SKIP_LIST + [
     (USES_PROGRAM_WITH_SLICED_OUT_ARGUMENTS, XFAIL, UNSUPPORTED_MESSAGE),
 ]
 #: under a tracing compiler, scalar arguments are traced unless they are in `static_params`
@@ -278,19 +276,19 @@ TRACED_SCALARS_SKIP_LIST = [
     (USES_SCAN_CARRY_IN_CONTROL_FLOW, XFAIL, UNSUPPORTED_MESSAGE),
 ]
 JAX_JIT_SKIP_LIST = JAX_EMBEDDED_SKIP_LIST + TRACED_SCALARS_SKIP_LIST
-TORCH_COMPILE_SKIP_LIST = EMBEDDED_SKIP_LIST + TRACED_SCALARS_SKIP_LIST
+TORCH_COMPILE_SKIP_LIST = NON_NUMPY_EMBEDDED_SKIP_LIST + TRACED_SCALARS_SKIP_LIST
 # TODO(havogt): inductor builds CPU code with `$CXX`, which is `hipcc` on the ROCm CI and fails
 TORCH_COMPILE_CPU_MESSAGE = "'torch.compile' on CPU is skipped for now."
-ARRAY_API_STRICT_EMBEDDED_SKIP_LIST = EMBEDDED_SKIP_LIST + [
+ARRAY_API_STRICT_EMBEDDED_SKIP_LIST = NON_NUMPY_EMBEDDED_SKIP_LIST + [
     (USES_MATH_OUTSIDE_ARRAY_API, XFAIL, "Not in the Array API standard."),
 ]
 ROUNDTRIP_SKIP_LIST = DOMAIN_INFERENCE_SKIP_LIST + [
     (USES_PROGRAM_METRICS, XFAIL, UNSUPPORTED_MESSAGE),
     (USES_SPARSE_FIELDS_AS_OUTPUT, XFAIL, UNSUPPORTED_MESSAGE),
-    (USES_TUPLES_ARGS_WITH_DIFFERENT_BUT_PROMOTABLE_DIMS, XFAIL, UNSUPPORTED_MESSAGE),
-    (USES_CONCAT_WHERE, XFAIL, UNSUPPORTED_MESSAGE),
+    (USES_CONCAT_WHERE_MIXED_LOCAL_DIMS, XFAIL, UNSUPPORTED_MESSAGE),
 ]
 GTIR_EMBEDDED_SKIP_LIST = ROUNDTRIP_SKIP_LIST + [
+    (USES_CONCAT_WHERE, XFAIL, UNSUPPORTED_MESSAGE),
     # NOTE: not in `ROUNDTRIP_SKIP_LIST`: the roundtrip backend passes this, only the
     # lower-level `iterator/embedded.py` execution keys on the local dimension's name.
     (
@@ -321,32 +319,38 @@ GTFN_SKIP_TEST_LIST = (
 #: (<test_marker>, <skip_definition, <skip_message>)
 BACKEND_SKIP_TEST_MATRIX = {
     EmbeddedIds.NUMPY_EXECUTION: EMBEDDED_SKIP_LIST,
-    EmbeddedIds.CUPY_EXECUTION: EMBEDDED_SKIP_LIST,
+    EmbeddedIds.CUPY_EXECUTION: NON_NUMPY_EMBEDDED_SKIP_LIST,
     EmbeddedIds.JAX_NUMPY_EXECUTION: JAX_EMBEDDED_SKIP_LIST,
     EmbeddedIds.ARRAY_API_STRICT_EXECUTION: ARRAY_API_STRICT_EMBEDDED_SKIP_LIST,
-    EmbeddedIds.TORCH_EXECUTION: EMBEDDED_SKIP_LIST,
-    EmbeddedIds.TORCH_CUDA_EXECUTION: EMBEDDED_SKIP_LIST,
+    EmbeddedIds.TORCH_EXECUTION: NON_NUMPY_EMBEDDED_SKIP_LIST,
+    EmbeddedIds.TORCH_CUDA_EXECUTION: NON_NUMPY_EMBEDDED_SKIP_LIST,
     OptionalProgramBackendId.DACE_CPU: DACE_SKIP_TEST_LIST,
     OptionalProgramBackendId.DACE_GPU: DACE_SKIP_TEST_LIST,
     OptionalProgramBackendId.DACE_CPU_NO_OPT: DACE_SKIP_TEST_LIST,
     OptionalProgramBackendId.JAX_JIT: JAX_JIT_SKIP_LIST,
     OptionalProgramBackendId.TORCH_COMPILE: [(ALL, SKIP, TORCH_COMPILE_CPU_MESSAGE)],
     OptionalProgramBackendId.TORCH_COMPILE_CUDA: TORCH_COMPILE_SKIP_LIST,
-    ProgramBackendId.GTFN_CPU: GTFN_SKIP_TEST_LIST
-    + [(USES_SCAN_NESTED, XFAIL, UNSUPPORTED_MESSAGE)],
-    ProgramBackendId.GTFN_GPU: GTFN_SKIP_TEST_LIST
-    + [(USES_SCAN_NESTED, XFAIL, UNSUPPORTED_MESSAGE)],
-    ProgramFormatterId.GTFN_CPP_FORMATTER: DOMAIN_INFERENCE_SKIP_LIST
-    + [
-        (USES_REDUCTION_WITH_ONLY_SPARSE_FIELDS, XFAIL, REDUCTION_WITH_ONLY_SPARSE_FIELDS_MESSAGE),
-    ],
+    ProgramBackendId.GTFN_CPU: GTFN_SKIP_TEST_LIST,
+    ProgramBackendId.GTFN_GPU: GTFN_SKIP_TEST_LIST,
+    ProgramFormatterId.GTFN_CPP_FORMATTER: DOMAIN_INFERENCE_SKIP_LIST,
     ProgramFormatterId.LISP_FORMATTER: DOMAIN_INFERENCE_SKIP_LIST,
     ProgramBackendId.ROUNDTRIP: ROUNDTRIP_SKIP_LIST,
     ProgramBackendId.DOUBLE_ROUNDTRIP: ROUNDTRIP_SKIP_LIST,
-    ProgramBackendId.ROUNDTRIP_WITH_TEMPORARIES: ROUNDTRIP_SKIP_LIST
-    + [
-        (ALL, XFAIL, UNSUPPORTED_MESSAGE),
-        (USES_STRIDED_NEIGHBOR_OFFSET, XFAIL, UNSUPPORTED_MESSAGE),
-    ],
     ProgramBackendId.GTIR_EMBEDDED: GTIR_EMBEDDED_SKIP_LIST,
 }
+
+
+def apply_backend_exclusions(request: pytest.FixtureRequest, backend_id: object) -> None:
+    """Apply the first entry of `BACKEND_SKIP_TEST_MATRIX` matching the test's markers.
+
+    `XFAIL` entries are applied as markers, not raised, so that the test still runs and a
+    passing test is reported as an unexpected pass (failure under `xfail_strict`).
+    """
+    for marker, skip_mark, msg in BACKEND_SKIP_TEST_MATRIX.get(backend_id, []):
+        if marker == ALL or request.node.get_closest_marker(marker):
+            reason = msg.format(marker=marker, backend=backend_id)
+            if skip_mark is XFAIL:
+                request.applymarker(pytest.mark.xfail(reason=reason, strict=True))
+            else:
+                skip_mark(reason)
+            return
