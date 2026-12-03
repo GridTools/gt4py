@@ -51,11 +51,10 @@ from gt4py.next.common import ranges
 if TYPE_CHECKING:
     from gt4py.next.common import connectivities, domains
 else:
-    # Higher layers, only needed when a `Dimension` operator is called (not seen by `tach`).
-    # The comparisons (`I < 1`) are core functionality: they build a `Domain`.
-    # TODO(egparedes): `I + 1` is only evaluated in Python, mainly by embedded execution. If
-    #   `CartesianConnectivity` moves to `embedded`, register `+` and `-` from there, as done
-    #   for the fbuiltins, and remove the dependency on `connectivities`.
+    # An import cycle: the `Dimension` operators build objects of higher layers (`I < 1` a
+    # `Domain`, `I + 1` a `Connectivity`). Importing them lazily only hides it (also from `tach`).
+    # TODO(egparedes): break the cycle, e.g. by registering the operators from outside, as done
+    #   for the fbuiltins.
     connectivities = utils.lazy_import_module(".connectivities")
     domains = utils.lazy_import_module(".domains")
 
@@ -97,29 +96,6 @@ class DimensionKind(StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
-@enum.unique
-class DimensionCategory(StrEnum):
-    """
-    What a dimension is, beyond its `kind`: a property of each declaration (ADR 0030).
-
-    It cannot be derived from `kind`: `IDim` and `Cell` are both `HORIZONTAL`, and only the first
-    is a Cartesian axis. See `is_cartesian_axis` and `is_local_dimension`.
-    """
-
-    #: Either cell class of a Cartesian axis: a `CartesianAxisIndex` or a `Staggered[...]`.
-    CARTESIAN_AXIS = "cartesian_axis"
-    # TODO(egparedes): derived from `kind is LOCAL` in this version; a `LocalDimensionIndex` level
-    #   in the class hierarchy (later in another PR) will decide it instead.
-    #: A local (neighbor) dimension, including `iterator.builtins.ConstList`.
-    LOCAL = "local"
-    #: Any other direct `DimensionIndex` subclass: mesh locations and index spaces without
-    #: geometry.
-    OTHER = "other"
-
-    def __str__(self) -> str:
-        return self.value
-
-
 #: The module in every staggered tag. A literal, not `__name__`: tags must not depend on the
 #: submodule that declares `Staggered`.
 _STAGGERED_MODULE: Final = "gt4py.next.common"
@@ -145,14 +121,16 @@ class _InternedDimensionRefMeta(type):
         module: str,
         qualname: str,
         kind: DimensionKind | str,
-        category: DimensionCategory | str,
+        is_cartesian_axis: bool = False,
         base: Optional[DimensionRef] = None,
     ) -> DimensionRef:
         if not isinstance(module, str) or not isinstance(qualname, str):
             raise TypeError(f"Invalid dimension module or qualname: {module!r}, {qualname!r}.")
+        if not isinstance(is_cartesian_axis, bool):
+            raise TypeError(f"'is_cartesian_axis' must be a 'bool', got {is_cartesian_axis!r}.")
         if base is not None and not isinstance(base, DimensionRef):
             raise TypeError(f"Invalid staggered base: {base!r}.")
-        key = (module, qualname, DimensionKind(kind), DimensionCategory(category), base)
+        key = (module, qualname, DimensionKind(kind), is_cartesian_axis, base)
         with _DIMENSION_REF_INTERN_LOCK:
             if (ref := _DIMENSION_REF_INTERN.get(key)) is None:
                 ref = super().__call__(*key)  # validates in `__post_init__`, then registered
@@ -186,16 +164,18 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     module: str
     qualname: str
     kind: DimensionKind
-    category: DimensionCategory
+    #: Whether it is either cell class of a Cartesian axis: a `CartesianAxisIndex` or a
+    #: `Staggered[...]`. Not derivable from `kind`: `IDim` and `Cell` are both `HORIZONTAL`.
+    is_cartesian_axis: bool = False
     #: The base dimension of a staggered dimension, `None` otherwise.
     base: Optional[DimensionRef] = None
 
     def __post_init__(self) -> None:
-        if self.category is DimensionCategory.LOCAL and self.kind is not DimensionKind.LOCAL:
-            raise ValueError(f"A local dimension must have kind 'local': '{self!r}'.")
+        if self.is_cartesian_axis and self.kind is DimensionKind.LOCAL:
+            raise ValueError(f"A Cartesian axis cannot have kind 'local': '{self!r}'.")
         if self.base is not None:
             base = self.base
-            if base.base is not None or base.category is not DimensionCategory.CARTESIAN_AXIS:
+            if base.base is not None or not base.is_cartesian_axis:
                 raise TypeError(
                     f"'{base}' is not a declared Cartesian axis and cannot be staggered."
                 )
@@ -203,7 +183,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
                 self.module != _STAGGERED_MODULE
                 or self.qualname != f"Staggered[{base.qualname}]"
                 or self.kind is not base.kind
-                or self.category is not DimensionCategory.CARTESIAN_AXIS
+                or not self.is_cartesian_axis
             ):
                 raise ValueError(f"'{self!r}' is not the staggered dimension of '{base!r}'.")
         # NOTE: not a dataclass field, so neither pickled (see `__reduce__`) nor fingerprinted.
@@ -211,7 +191,10 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
 
     def __reduce__(self) -> tuple[Any, ...]:
         # By value, through the constructor, so an unpickled ref is interned too.
-        return (DimensionRef, (self.module, self.qualname, self.kind, self.category, self.base))
+        return (
+            DimensionRef,
+            (self.module, self.qualname, self.kind, self.is_cartesian_axis, self.base),
+        )
 
     @property
     def tag(self) -> Tag:
@@ -222,9 +205,9 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
             return f"{self.module}:Staggered[{self.base.tag}]"
         return f"{self.module}:{self.qualname}"
 
-    # All fields: the same qualified name with another kind or category is another dimension.
+    # All fields: the same qualified name with e.g. another kind is another dimension.
     def _identity_key(self) -> tuple[Any, ...]:
-        return (self.module, self.qualname, self.kind, self.category, self.base)
+        return (self.module, self.qualname, self.kind, self.is_cartesian_axis, self.base)
 
     def __eq__(self, other: object) -> bool:
         if self is other:
@@ -252,7 +235,8 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
 
     def __repr__(self) -> str:
         # distinct from the class's repr (`pkg:IDim[horizontal]`)
-        return f"DimensionRef({self.tag}, {self.kind}, {self.category})"
+        axis = ", cartesian_axis" if self.is_cartesian_axis else ""
+        return f"DimensionRef({self.tag}, {self.kind}{axis})"
 
     def __copy__(self) -> Self:
         return self
@@ -261,7 +245,9 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         return self
 
     @classmethod
-    def from_tag(cls, tag: Tag, kind: DimensionKind, category: DimensionCategory) -> DimensionRef:
+    def from_tag(
+        cls, tag: Tag, kind: DimensionKind, *, is_cartesian_axis: bool = False
+    ) -> DimensionRef:
         """
         Rebuild a ref from its tag plus the two fields a tag does not spell, without importing.
 
@@ -274,12 +260,12 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
                 raise ValueError(
                     f"'{tag}' is not a dimension tag: only 'Staggered' is parametrized."
                 )
-            base = cls.from_tag(base_tag, kind, DimensionCategory.CARTESIAN_AXIS)
+            base = cls.from_tag(base_tag, kind, is_cartesian_axis=True)
             return _staggered_ref(base)
         module, sep, qualname = tag.partition(":")
         if not sep or not module or not qualname or ":" in qualname:
             raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
-        return cls(module=module, qualname=qualname, kind=kind, category=category)
+        return cls(module=module, qualname=qualname, kind=kind, is_cartesian_axis=is_cartesian_axis)
 
 
 def _staggered_ref(base: DimensionRef) -> DimensionRef:
@@ -287,7 +273,7 @@ def _staggered_ref(base: DimensionRef) -> DimensionRef:
         module=_STAGGERED_MODULE,
         qualname=f"Staggered[{base.qualname}]",
         kind=base.kind,
-        category=DimensionCategory.CARTESIAN_AXIS,
+        is_cartesian_axis=True,
         base=base,
     )
 
@@ -310,14 +296,11 @@ def dimension_ref(dim: Dimension | DimensionRef) -> DimensionRef:
         if "base" in dim.__dict__:  # a staggered dimension, see `is_staggered`
             ref = _staggered_ref(dimension_ref(dim.base))  # type: ignore[attr-defined] # staggered
         else:
-            if issubclass(dim, AnyCartesianAxisIndex):
-                category = DimensionCategory.CARTESIAN_AXIS
-            elif dim.kind is DimensionKind.LOCAL:
-                category = DimensionCategory.LOCAL
-            else:
-                category = DimensionCategory.OTHER
             ref = DimensionRef(
-                module=dim.__module__, qualname=dim.__qualname__, kind=dim.kind, category=category
+                module=dim.__module__,
+                qualname=dim.__qualname__,
+                kind=dim.kind,
+                is_cartesian_axis=issubclass(dim, AnyCartesianAxisIndex),
             )
         type.__setattr__(dim, _REF_ATTR, ref)
     if (sink := _DIMENSION_CLASS_CAPTURE.get()) is not None:
@@ -866,7 +849,7 @@ def flip_staggered(dim: Dimension | DimensionRef) -> Dimension | DimensionRef:
     if isinstance(dim, DimensionRef):
         if dim.base is not None:
             return dim.base
-        if dim.category is not DimensionCategory.CARTESIAN_AXIS:
+        if not dim.is_cartesian_axis:
             raise TypeError(
                 f"'{dim.qualname}' is not a declared Cartesian axis and cannot be staggered:"
                 " only a dimension declared as 'CartesianAxisIndex' has a staggered partner."
@@ -889,13 +872,8 @@ def as_non_staggered(dim: Dimension | DimensionRef) -> Dimension | DimensionRef:
 
 
 def is_cartesian_axis(dim: Dimension | DimensionRef) -> bool:
-    """Return whether `dim` is either cell class of a Cartesian axis (see `DimensionCategory`)."""
-    return dimension_ref(dim).category is DimensionCategory.CARTESIAN_AXIS
-
-
-def is_local_dimension(dim: Dimension | DimensionRef) -> bool:
-    """Return whether `dim` (a class or a ref) is a local (neighbor) dimension."""
-    return dimension_ref(dim).category is DimensionCategory.LOCAL
+    """Return whether `dim` (a class or a ref) is either cell class of a Cartesian axis."""
+    return dimension_ref(dim).is_cartesian_axis
 
 
 @overload

@@ -266,9 +266,9 @@ def test_named_range_horizontal():
 
 
 def test_axis_literal_spec_from_suffixes_without_import():
-    # the suffixes are the kind and category: with the tag, they rebuild the spec, and nothing is
+    # the tag and the suffixes rebuild the spec, and nothing is
     # imported (the module does not exist)
-    testee = "not.imported:Outer.Localₗˡ: [x, y["
+    testee = "not.imported:Outer.Localₗ: [x, y["
     expected = ir.FunCall(
         fun=ir.SymRef(id="named_range"),
         args=[
@@ -277,7 +277,6 @@ def test_axis_literal_spec_from_suffixes_without_import():
                     module="not.imported",
                     qualname="Outer.Local",
                     kind=common.DimensionKind.LOCAL,
-                    category=common.DimensionCategory.LOCAL,
                 )
             ),
             ir.SymRef(id="x"),
@@ -486,7 +485,7 @@ def test_short_dimension_name_without_header_is_rejected(testee):
     "testee",
     [
         pytest.param(f"dim IDim = {IDim.tag}ₕᵃ; IDimᵥ", id="kind"),
-        pytest.param(f"dim IDim = {IDim.tag}ₕᵃ; IDimₕˡ", id="category"),
+        pytest.param(f"dim Cell = pkg:Cellₕ; Cellₕᵃ", id="cartesian_axis"),
     ],
 )
 def test_short_dimension_name_contradicting_its_declaration_is_rejected(testee):

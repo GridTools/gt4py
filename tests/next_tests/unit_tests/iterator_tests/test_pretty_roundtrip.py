@@ -44,9 +44,9 @@ def _ref(
     module: str,
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.VERTICAL,
-    category: common.DimensionCategory = common.DimensionCategory.CARTESIAN_AXIS,
+    is_cartesian_axis: bool = True,
 ) -> common.DimensionRef:
-    return common.DimensionRef(module=module, qualname=qualname, kind=kind, category=category)
+    return common.DimensionRef(module, qualname, kind, is_cartesian_axis)
 
 
 def _axes(*dims: common.DimensionRef | type) -> ir.FunCall:
@@ -55,7 +55,7 @@ def _axes(*dims: common.DimensionRef | type) -> ir.FunCall:
 
 def _staggered(base: common.DimensionRef) -> common.DimensionRef:
     return common.DimensionRef.from_tag(
-        f"gt4py.next.common:Staggered[{base.tag}]", base.kind, base.category
+        f"gt4py.next.common:Staggered[{base.tag}]", base.kind, is_cartesian_axis=True
     )
 
 
@@ -114,7 +114,6 @@ ROUNDTRIP_CASES = [
                 module="not.imported",
                 qualname="Outer.Local",
                 kind=common.DimensionKind.LOCAL,
-                category=common.DimensionCategory.LOCAL,
             )
         ),
         id="axis_literal_not_importable",
@@ -133,7 +132,7 @@ ROUNDTRIP_CASES = [
             _ref("maillage.géo", "Δx"),
             _ref("other.géo", "Δx"),  # collides: told apart by non-ASCII module parts
             _staggered(_ref("maillage.géo", "Ωz")),
-            _ref("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL, common.DimensionCategory.LOCAL),
+            _ref("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL, is_cartesian_axis=False),
         ),
         id="non_ascii_identifiers",
     ),

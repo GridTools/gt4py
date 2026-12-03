@@ -276,10 +276,10 @@ class LocalDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
 
 
 @pytest.mark.parametrize(
-    "dim, suffix", [(IDim, "ₕᵃ"), (KDim, "ᵥᵃ"), (Vertex, "ₕ"), (LocalDim, "ₗˡ")]
+    "dim, suffix", [(IDim, "ₕᵃ"), (KDim, "ᵥᵃ"), (Vertex, "ₕ"), (LocalDim, "ₗ")]
 )
 def test_axis_literal(dim, suffix):
-    # the body names the dimension and its kind; the header spells the tag, kind and category
+    # the body names the dimension and its kind; the header spells the tag and all suffixes
     expected = f"dim {dim.__qualname__} = {dim.tag}{suffix};\n{dim.__qualname__}{suffix[0]}"
     assert pformat(ir.AxisLiteral(dim=dim)) == expected
 
@@ -295,7 +295,7 @@ def test_axis_literal_of_unimportable_spec():
         module="not.loaded",
         qualname="KDim",
         kind=common.DimensionKind.VERTICAL,
-        category=common.DimensionCategory.CARTESIAN_AXIS,
+        is_cartesian_axis=True,
     )
     assert pformat(ir.AxisLiteral(dim=spec)) == "dim KDim = not.loaded:KDimᵥᵃ;\nKDimᵥ"
 
@@ -327,9 +327,9 @@ def _ref(
     module: str,
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
-    category: common.DimensionCategory = common.DimensionCategory.OTHER,
+    is_cartesian_axis: bool = False,
 ) -> common.DimensionRef:
-    return common.DimensionRef(module=module, qualname=qualname, kind=kind, category=category)
+    return common.DimensionRef(module, qualname, kind, is_cartesian_axis)
 
 
 def test_short_names_are_qualnames_if_unique():
@@ -350,10 +350,14 @@ def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
 
 
 def test_colliding_staggered_short_names_are_told_apart_by_their_base():
-    vertical, axis = common.DimensionKind.VERTICAL, common.DimensionCategory.CARTESIAN_AXIS
-    k1, k2 = (_ref(module, "K", vertical, axis) for module in ("pkg.one", "pkg.two"))
+    vertical = common.DimensionKind.VERTICAL
+    k1, k2 = (
+        _ref(module, "K", vertical, is_cartesian_axis=True) for module in ("pkg.one", "pkg.two")
+    )
     k1_half, k2_half = (
-        common.DimensionRef.from_tag(f"gt4py.next.common:Staggered[{k.tag}]", vertical, axis)
+        common.DimensionRef.from_tag(
+            f"gt4py.next.common:Staggered[{k.tag}]", vertical, is_cartesian_axis=True
+        )
         for k in (k1, k2)
     )
     testee = im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in (k1, k2, k1_half, k2_half)))

@@ -415,7 +415,7 @@ def _canonicalize_nb_fields(
     ...     dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64),
     ... )
     >>> _canonicalize_nb_fields(input_field)
-    FieldType(dims=[DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:Vertex, horizontal, other)], dtype=ListType(element_type=ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None), offset_type=DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:V2E, local, local)))
+    FieldType(dims=[DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:Vertex, horizontal)], dtype=ListType(element_type=ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None), offset_type=DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:V2E, local)))
     """
     match input_:
         case tuple() | ts.TupleType():
@@ -508,7 +508,7 @@ def _resolve_dimensions(
         >>> _resolve_dimensions(
         ...     common.dimension_refs(input_dims), shift_tuple, offset_provider_type
         ... )
-        [DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:Cell, horizontal, other), DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:K, vertical, cartesian_axis)]
+        [DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:Cell, horizontal), DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:K, vertical, cartesian_axis)]
         >>> from gt4py.next.iterator.ir_utils import ir_makers as im
         >>> class IDim(common.CartesianAxisIndex): ...
         >>> IHalfDim = common.flip_staggered(IDim)

@@ -23,7 +23,6 @@ from gt4py.next.type_system import type_specifications as ts
 
 
 _AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer._AXIS_KIND_SUFFIX.items()}
-_AXIS_CATEGORY_FROM_SUFFIX = {v: k for k, v in pretty_printer._AXIS_CATEGORY_SUFFIX.items() if v}
 
 
 GRAMMAR = r"""
@@ -54,7 +53,7 @@ GRAMMAR = r"""
     // occur in an identifier: Python NFKC-normalizes them (e.g. `ₕ` to `h`).
     TAG: /[^\W\d]\w*(?:\.[^\W\d]\w*)*(?::[^\W\d]\w*(?:\.[^\W\d]\w*)*)?(?:\[[^\W\d]\w*(?:\.[^\W\d]\w*)*(?::[^\W\d]\w*(?:\.[^\W\d]\w*)*)?\])?/
     OFFSET_LITERAL: ( INT_LITERAL | TAG ) "ₒ"
-    AXIS_LITERAL: TAG ("ᵥ" | "ₕ" | "ₗ") ("ᵃ" | "ˡ")?
+    AXIS_LITERAL: TAG ("ᵥ" | "ₕ" | "ₗ") "ᵃ"?
     INFINITY_LITERAL: "∞" | "-∞"
     _literal: INT_LITERAL | FLOAT_LITERAL | OFFSET_LITERAL | AXIS_LITERAL | INFINITY_LITERAL
     ID_NAME: CNAME
@@ -130,14 +129,10 @@ GRAMMAR = r"""
 """  # noqa: RUF001 [ambiguous-unicode-character-string]
 
 
-def _split_axis_literal(
-    text: str,
-) -> tuple[str, common.DimensionKind, common.DimensionCategory | None]:
-    """Split an axis literal into its name, kind and category (`None` if not spelled)."""
-    category = _AXIS_CATEGORY_FROM_SUFFIX.get(text[-1])
-    if category is not None:
-        text = text[:-1]
-    return text[:-1], _AXIS_KIND_FROM_SUFFIX[text[-1]], category
+def _split_axis_literal(text: str) -> tuple[str, common.DimensionKind, bool]:
+    """Split an axis literal into its name, kind and whether it is spelled as a Cartesian axis."""
+    name = text.removesuffix(pretty_printer._CARTESIAN_AXIS_SUFFIX)
+    return name[:-1], _AXIS_KIND_FROM_SUFFIX[name[-1]], name != text
 
 
 def _is_full_tag(name: str) -> bool:
@@ -146,10 +141,10 @@ def _is_full_tag(name: str) -> bool:
 
 
 def _full_dimension_ref(text: str) -> common.DimensionRef:
-    # NOTE: the suffixes are the kind and the category (if absent: the default); with the tag
-    # they rebuild the `DimensionRef` without importing the declaring module.
-    tag, kind, category = _split_axis_literal(text)
-    return common.DimensionRef.from_tag(tag, kind, category or common.DimensionCategory.OTHER)
+    # NOTE: the tag and the suffixes rebuild the `DimensionRef` without importing the declaring
+    # module.
+    tag, kind, is_cartesian_axis = _split_axis_literal(text)
+    return common.DimensionRef.from_tag(tag, kind, is_cartesian_axis=is_cartesian_axis)
 
 
 def _bare_literal(value: str) -> ir.Literal:
@@ -220,16 +215,16 @@ class ToIrTransformer(lark_visitors.Transformer):
         return ir.InfinityLiteral.POSITIVE
 
     def AXIS_LITERAL(self, value: lark_lexer.Token) -> ir.AxisLiteral:
-        name, kind, category = _split_axis_literal(value.value)
+        name, kind, is_cartesian_axis = _split_axis_literal(value.value)
         if _is_full_tag(name):
             return ir.AxisLiteral(dim=_full_dimension_ref(value.value))
         if (dim := self.dimensions.get(name)) is None:
             raise ValueError(
                 f"Dimension '{name}' is not declared. A short dimension name needs a header entry"
                 f" '{pretty_printer.DIMENSION_HEADER_KEYWORD} {name} = <module>:<qualname>"
-                "<kind><category>;'; otherwise spell the full tag 'module:qualname' in place."
+                "<suffixes>;'; otherwise spell the full tag 'module:qualname' in place."
             )
-        if dim.kind != kind or (category is not None and dim.category != category):
+        if dim.kind != kind or (is_cartesian_axis and not dim.is_cartesian_axis):
             raise ValueError(
                 f"'{value.value}' does not match the declaration of '{name}':"
                 f" '{pretty_printer.format_full_axis_literal(dim)}'."
@@ -414,8 +409,8 @@ def pparse(pretty_str: str) -> ir.Node:
     Parse the text `pretty_printer.pformat` prints back to the IR node.
 
     A dimension is either spelled in full in place (`module:qualname` with its kind and
-    category suffixes, e.g. `my.dims:IDimₕᵃ`), which keeps hand-written IR easy, or by a short
-    name with its kind suffix (`IDimₕ`) declared in the header (`dim IDim = my.dims:IDimₕᵃ;`).
+    Cartesian axis suffixes, e.g. `my.dims:IDimₕᵃ`), which keeps hand-written IR easy, or by a
+    short name with its kind suffix (`IDimₕ`) declared in the header (`dim IDim = my.dims:IDimₕᵃ;`).
     A short name that the header does not declare is an error: nothing is imported to guess it.
 
     Raises:

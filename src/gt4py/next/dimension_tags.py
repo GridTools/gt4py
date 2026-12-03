@@ -87,7 +87,7 @@ def resolve(dim: Tag | DimensionRef) -> Dimension:
     fields too.
 
     Args:
-        dim: A dimension tag, or a ref (whose kind and category must then match the class).
+        dim: A dimension tag, or a ref (which must then match the class).
 
     Returns:
         The dimension class.

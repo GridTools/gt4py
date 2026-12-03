@@ -12,9 +12,9 @@ Inspired by P. Yelland, “A New Approach to Optimal Code Formatting”, 2015
 
 Dimensions are printed by a short name followed by their kind suffix (`ₕ` horizontal, `ᵥ`
 vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
-dimension's full spelling: its tag `module:qualname`, kind suffix and category suffix (`ᵃ`
-Cartesian axis, `ˡ` local, none otherwise). `pretty_parser` rebuilds the exact
-`DimensionRef`s from it, without importing anything:
+dimension's full spelling: its tag `module:qualname`, kind suffix and, for a
+Cartesian axis, `ᵃ`. `pretty_parser` rebuilds the exact `DimensionRef`s from it, without
+importing anything:
 
     dim IDim = my.model.dims:IDimₕᵃ;
     dim Staggered[KDim] = gt4py.next.common:Staggered[my.model.dims:KDim]ᵥᵃ;
@@ -22,7 +22,7 @@ Cartesian axis, `ˡ` local, none otherwise). `pretty_parser` rebuilds the exact
 
 The short name is the qualname. Different dimensions sharing one are told apart by the
 shortest module suffix that distinguishes them (`dims.IDim`, `other.dims.IDim`). Dimensions
-that share their whole tag (they differ only in kind or category) have no distinguishing
+that share their whole tag (they differ only in the suffixes) have no distinguishing
 short name and are printed in full in place.
 
 `pformat` serializes: it prints the header, so its output parses back. `str(node)` displays:
@@ -160,21 +160,18 @@ _AXIS_KIND_SUFFIX: Final = {
     common.DimensionKind.VERTICAL: "ᵥ",
     common.DimensionKind.LOCAL: "ₗ",
 }
-#: Printed after the kind suffix; the default category prints nothing. Together with the tag
-#: and the kind it is enough to rebuild the `DimensionRef` without importing anything.
-_AXIS_CATEGORY_SUFFIX: Final = {
-    common.DimensionCategory.CARTESIAN_AXIS: "ᵃ",
-    common.DimensionCategory.LOCAL: "ˡ",
-    common.DimensionCategory.OTHER: "",
-}
+#: Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
+#: enough to rebuild the `DimensionRef` without importing anything.
+_CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
 
 #: Keyword of a dimension header entry: `dim <short name> = <full axis literal>;`.
 DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 
 def format_full_axis_literal(dim: common.DimensionRef) -> str:
-    """The self-contained spelling of a dimension: tag, kind suffix and category suffix."""
-    return dim.tag + _AXIS_KIND_SUFFIX[dim.kind] + _AXIS_CATEGORY_SUFFIX[dim.category]
+    """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
+    axis_suffix = _CARTESIAN_AXIS_SUFFIX if dim.is_cartesian_axis else ""
+    return dim.tag + _AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
 
 
 def _module_depth(dim: common.DimensionRef) -> int:
@@ -198,12 +195,12 @@ def short_dimension_names(dims: Iterable[common.DimensionRef]) -> dict[common.Di
     The short name is the qualname. Where several dimensions would share one, each of them is
     prefixed by one more component of its module path, until the names differ or the module
     paths are exhausted. Dimensions that still share a name (their tags are equal, they differ
-    in kind or category only) get none.
+    in the suffixes only) get none.
 
     Returns:
         The short name of each dimension that has one; deterministic for a given set of `dims`.
     """
-    unique = sorted(set(dims), key=lambda dim: (dim.tag, dim.kind.value, dim.category.value))
+    unique = sorted(set(dims), key=lambda dim: (dim.tag, dim.kind.value, dim.is_cartesian_axis))
     depths = dict.fromkeys(unique, 0)
     while True:
         groups: dict[str, list[common.DimensionRef]] = {}

@@ -84,13 +84,12 @@ disappears.
 Classes stay the identity in user code, in embedded execution and wherever a call
 enters GT4Py. Type specifications, the IR and the backends instead carry a
 `DimensionRef`: an immutable, interned value with the class's module, qualname,
-`kind`, a `DimensionCategory` (Cartesian axis, local, other) and, for a staggered
-dimension, its base. The conversion happens once per class, where classes enter
-the toolchain (type translation of annotations and arguments, offset providers,
-scan axes).
+`kind`, whether it is a Cartesian axis and, for a staggered dimension, its base. The
+conversion happens once per class, where classes enter the toolchain (type translation
+of annotations and arguments, offset providers, scan axes).
 
 Below the frontend, two refs are equal if all their fields are: the same qualified
-name, `kind`, category and staggered base is the same dimension. The IR is therefore
+name, `kind`, Cartesian axis flag and staggered base is the same dimension. The IR is therefore
 self-contained and a compile task ships no user classes (except, for now, inside the
 offset provider, see below).
 
@@ -140,10 +139,10 @@ field operator's `domain` argument are not compared, and `python -O` disables th
    required for parametrized dimensions — see Staggered below.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
-   qualified name, `kind` and category (a staggered one through its base), so moving a
+   qualified name, `kind` and Cartesian axis flag (a staggered one through its base), so moving a
    declaration to another module invalidates compiled artifacts. Re-running a notebook
-   cell that declares the same dimension reuses them, unless its `kind` or category
-   changed.
+   cell that declares the same dimension reuses them, unless one of
+   these changed.
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
    DaCe or `eve` identifier, so all backends share one reversible escape

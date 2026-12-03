@@ -336,8 +336,8 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
 
 
 def _dimension_deconstruction(obj: common.DimensionMeta, *, strict: bool = True) -> Deconstruction:
-    # NOTE: by reference, like any class, plus its ref, which has the declared `kind` and category.
-    # They decide a field's layout order (`order_dimensions`), the scan axis and whether there is
+    # NOTE: by reference, like any class, plus its ref, which has the declared `kind` and whether
+    # it is a Cartesian axis. They decide a field's layout order (`order_dimensions`), the scan axis and whether there is
     # index arithmetic, so a dimension redefined under the same name with another one (a re-run
     # notebook cell) must not reuse cached stages or artifacts. A staggered dimension goes through
     # its base (see above), so it inherits this. See ADR 0030.

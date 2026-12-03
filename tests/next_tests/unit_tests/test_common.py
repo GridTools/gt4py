@@ -37,7 +37,6 @@ from gt4py.next.common import (
     unit_range,
 )
 from gt4py.next.embedded import array_ops
-from gt4py.next.iterator import builtins as itir_builtins
 
 
 class X(CartesianAxisIndex): ...
@@ -1108,9 +1107,9 @@ class TestDimensionRef:
     def test_fields(self):
         spec = common.dimension_ref(common.Staggered[KDim])
         assert spec.kind is common.DimensionKind.VERTICAL
-        assert spec.category is common.DimensionCategory.CARTESIAN_AXIS
+        assert spec.is_cartesian_axis is True
         assert spec.base == common.dimension_ref(KDim)
-        assert common.dimension_ref(ECDim).category is common.DimensionCategory.OTHER
+        assert common.dimension_ref(ECDim).is_cartesian_axis is False
 
     def test_staggered_helpers_on_specs(self):
         k = common.dimension_ref(KDim)
@@ -1123,7 +1122,12 @@ class TestDimensionRef:
     def test_from_tag_roundtrip(self):
         for dim in (IDim, common.Staggered[KDim], ECDim):
             spec = common.dimension_ref(dim)
-            assert common.DimensionRef.from_tag(spec.tag, spec.kind, spec.category) == spec
+            assert (
+                common.DimensionRef.from_tag(
+                    spec.tag, spec.kind, is_cartesian_axis=spec.is_cartesian_axis
+                )
+                == spec
+            )
 
     def test_resolve(self):
         assert dimension_tags.resolve(common.dimension_ref(IDim)) is IDim
@@ -1148,10 +1152,8 @@ class TestDimensionRef:
 
         assert _NoGlobals(io.BytesIO(data)).load() == spec
 
-    def test_local_category(self):
-        assert common.dimension_ref(V2E).category is common.DimensionCategory.LOCAL
-        assert common.is_local_dimension(common.dimension_ref(itir_builtins.ConstList))
-        assert common.is_local_dimension(V2E) and not common.is_local_dimension(ECDim)
+    def test_is_cartesian_axis(self):
+        assert common.is_cartesian_axis(IDim)
         assert common.is_cartesian_axis(common.dimension_ref(IDim))
         assert not common.is_cartesian_axis(common.dimension_ref(V2E))
 
@@ -1186,20 +1188,22 @@ class TestDimensionRef:
         fields = {f.name: getattr(ref, f.name) for f in dataclasses.fields(ref)}
         assert common.DimensionRef(**fields) is ref
         assert pickle.loads(pickle.dumps(ref)) is ref
-        assert common.DimensionRef.from_tag(ref.tag, ref.kind, ref.category) is ref
+        assert common.DimensionRef.from_tag(ref.tag, ref.kind, is_cartesian_axis=True) is ref
         assert dataclasses.replace(ref) is ref
 
     def test_rejected_construction_leaves_the_interned_ref_intact(self):
         ref = common.dimension_ref(IDim)
         # a string kind is coerced *before* the lookup: same interned object, still an enum
-        assert common.DimensionRef(ref.module, ref.qualname, "horizontal", "cartesian_axis") is ref
+        assert common.DimensionRef(ref.module, ref.qualname, "horizontal", True) is ref
         assert ref.kind is common.DimensionKind.HORIZONTAL
         with pytest.raises(ValueError):
-            common.DimensionRef(ref.module, ref.qualname, "sideways", "cartesian_axis")
-        with pytest.raises(ValueError, match="must have kind 'local'"):
-            common.DimensionRef(ref.module, ref.qualname, "horizontal", "local")
+            common.DimensionRef(ref.module, ref.qualname, "sideways", True)
+        with pytest.raises(ValueError, match="cannot have kind 'local'"):
+            common.DimensionRef(ref.module, ref.qualname, "local", True)
+        with pytest.raises(TypeError, match="must be a 'bool'"):
+            common.DimensionRef(ref.module, ref.qualname, "horizontal", "cartesian_axis")
         assert ref.kind is common.DimensionKind.HORIZONTAL
-        assert ref.category is common.DimensionCategory.CARTESIAN_AXIS
+        assert ref.is_cartesian_axis is True
         assert common.dimension_ref(IDim) is ref
 
     def test_interning_under_contention(self):
@@ -1211,7 +1215,7 @@ class TestDimensionRef:
         def build(i: int) -> common.DimensionRef:
             barrier.wait()
             return common.DimensionRef(
-                "contention_mod", f"Dim{i // 8}", "horizontal", "other"
+                "contention_mod", f"Dim{i // 8}", "horizontal"
             )  # 8 threads race on each name
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
@@ -1227,7 +1231,7 @@ class TestDimensionRef:
             "module",
             "qualname",
             "kind",
-            "category",
+            "is_cartesian_axis",
             "base",
         ]
         assert b"_hash" not in pickle.dumps(ref)
@@ -1240,7 +1244,7 @@ class TestDimensionRef:
 
         dtype = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
         ref = common.dimension_ref(IDim)
-        parsed = common.DimensionRef.from_tag(ref.tag, ref.kind, ref.category)
+        parsed = common.DimensionRef.from_tag(ref.tag, ref.kind, is_cartesian_axis=True)
         assert eve_utils.content_hash([ts.FieldType(dims=[IDim], dtype=dtype), ref]) == (
             eve_utils.content_hash([ts.FieldType(dims=[parsed], dtype=dtype), parsed])
         )
@@ -1250,7 +1254,7 @@ class TestDimensionRef:
             common.DimensionRef.from_tag(
                 f"pkg:Other[{KDim.tag}]",
                 common.DimensionKind.VERTICAL,
-                common.DimensionCategory.CARTESIAN_AXIS,
+                is_cartesian_axis=True,
             )
 
     @pytest.mark.parametrize(
@@ -1367,8 +1371,8 @@ class TestCartesianAxisIndex:
         assert (ECDim == 3) == Domain(dims=(ECDim,), ranges=(UnitRange(3, 4),))
 
 
-def test_a_dimension_fingerprint_includes_its_kind_and_category():
-    # `kind` sets the layout order and the category allows index arithmetic, so a dimension
+def test_a_dimension_fingerprint_includes_its_ref():
+    # `kind` sets the layout order and a Cartesian axis allows index arithmetic, so a dimension
     # redefined under the same name with another one (a re-run notebook cell) must not reuse
     # cached stages or artifacts; a staggered dimension follows its base.
     from gt4py.next import fingerprinting
