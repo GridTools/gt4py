@@ -10,11 +10,9 @@
 """
 The foundational concepts of `gt4py.next`, organized in layers.
 
-The package is split in submodules, listed here from the lowest to the highest
-layer. Each submodule only imports from the layers below it (apart from
-annotation-only imports under `TYPE_CHECKING` and the lazy imports needed by
-the operator syntax of `Dimension`, see `dimensions`). `tach.toml` enforces
-this rule, although it does not see those lazy imports.
+Each submodule only imports from the ones listed before it, which `tach.toml`
+enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
+and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
 2. `dimensions`: `Dimension` and its kinds, ordering and promotion of dimensions,
@@ -24,13 +22,10 @@ this rule, although it does not see those lazy imports.
 5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.
 6. `offset_providers`: offset provider types and helpers.
 
-All public names are re-exported here, so that `common.X` keeps working
-for any `X` defined in one of the submodules.
+The names of the submodules are re-exported here, so `common.X` keeps working.
 """
 
 from __future__ import annotations
-
-from typing import TYPE_CHECKING
 
 from gt4py._core.ndarray_utils import BufferInfo as BufferInfo
 from gt4py.next.common.connectivities import (
@@ -47,7 +42,6 @@ from gt4py.next.common.connectivities import (
     is_neighbor_table as is_neighbor_table,
 )
 from gt4py.next.common.dimensions import (
-    _DIM_KIND_ORDER as _DIM_KIND_ORDER,
     _STAGGERED_PREFIX as _STAGGERED_PREFIX,
     AbsoluteIndexElement as AbsoluteIndexElement,
     AbsoluteIndexSequence as AbsoluteIndexSequence,
@@ -70,8 +64,6 @@ from gt4py.next.common.dimensions import (
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
     Tag as Tag,
-    _check_dims as _check_dims,
-    _promote_dims as _promote_dims,
     as_any_index_sequence as as_any_index_sequence,
     as_non_staggered as as_non_staggered,
     check_dims as check_dims,
@@ -92,7 +84,6 @@ from gt4py.next.common.domains import (
     DomainLike as DomainLike,
     FiniteDomain as FiniteDomain,
     GridType as GridType,
-    _broadcast_ranges as _broadcast_ranges,
     domain as domain,
 )
 from gt4py.next.common.fields import (
@@ -123,25 +114,5 @@ from gt4py.next.common.ranges import (
     Infinity as Infinity,
     RangeLike as RangeLike,
     UnitRange as UnitRange,
-    _as_int as _as_int,
-    _Left as _Left,
-    _Right as _Right,
-    _Rng as _Rng,
     unit_range as unit_range,
 )
-
-
-if TYPE_CHECKING:
-    from gt4py.next.common.dimensions import (
-        _AnyDim as _AnyDim,
-        _DimA as _DimA,
-        _DimB as _DimB,
-        _DimC as _DimC,
-        _DimD as _DimD,
-    )
-    from gt4py.next.common.fields import (
-        _P as _P,
-        _R as _R,
-        GTBuiltInFuncDispatcher as GTBuiltInFuncDispatcher,
-        _Value as _Value,
-    )

@@ -37,12 +37,9 @@ from gt4py.next.common import ranges
 if TYPE_CHECKING:
     from gt4py.next.common import connectivities, domains
 else:
-    # Higher layers needed by the operator syntax of `Dimension`, only used
-    # when an operator is called. Note that `tach` does not see these imports.
-    connectivities = utils.lazy_import_module(
-        "gt4py.next.common.connectivities", rebind_in=globals()
-    )
-    domains = utils.lazy_import_module("gt4py.next.common.domains", rebind_in=globals())
+    # Higher layers, only needed when a `Dimension` operator is called (not seen by `tach`)
+    connectivities = utils.lazy_import_module(".connectivities")
+    domains = utils.lazy_import_module(".domains")
 
 
 DimT = TypeVar("DimT", bound="Dimension")  # , covariant=True)
