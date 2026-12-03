@@ -41,8 +41,14 @@ class CuPyOps(array_ops.ArrayOps):
     def setitem(
         self, array: core_defs.NDArrayObject, key: common.RelativeIndexSequence, value: Any
     ) -> core_defs.NDArrayObject:
+        self.check_assignable(value)
         array[key] = value  # type: ignore[index] # `NDArrayObject` typing is not complete
         return array
+
+    def take(
+        self, array: core_defs.NDArrayObject, indices: core_defs.NDArrayObject, *, axis: int
+    ) -> core_defs.NDArrayObject:
+        return cp.take(array, indices, axis=axis)  # out-of-range indices wrap around
 
     def to_numpy(self, array: core_defs.NDArrayObject) -> np.ndarray:
         return cp.asnumpy(array)

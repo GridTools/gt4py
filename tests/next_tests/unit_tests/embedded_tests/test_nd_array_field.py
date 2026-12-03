@@ -6,11 +6,13 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import dataclasses
 import math
 import operator
 import pickle
 from typing import Callable, Iterable, Optional
 
+import array_api_compat
 import array_api_strict
 import numpy as np
 import pytest
@@ -27,6 +29,7 @@ from gt4py.next.common import (
     UnitRange,
 )
 from gt4py.next.embedded import (
+    array_ops,
     context as embedded_context,
     exceptions as embedded_exceptions,
     nd_array_field,
@@ -41,6 +44,8 @@ from next_tests.unit_tests.conftest import (
     asarray,
     is_array_api_strict,
     is_cupy,
+    is_torch,
+    strict_array_on_device1,
 )
 
 
@@ -115,32 +120,17 @@ def are_equal_fields(a: Field, b: Field) -> bool:
     return (a.domain == b.domain) and (a.asnumpy() == b.asnumpy()).all()
 
 
-def _skip_or_expect_no_buffer_info(xp) -> bool:
-    """Whether `xp` arrays have no buffer info; skips libraries for which it is undefined."""
-    if xp.__name__ == "jax.numpy":
-        return True
-    if xp.__name__ not in ("numpy", "cupy"):
-        pytest.skip(
-            "Buffer pointers and strides are outside the Array API standard; "
-            "'BufferInfo.from_ndarray' knows NumPy and CuPy only."
-        )
-    return False
-
-
 def test_nd_array_field_buffer_info(nd_array_implementation):
-    import dataclasses
 
     data = asarray(nd_array_implementation, [[1.0, 2.0], [3.0, 4.0]], dtype=np.float64)
     field = common._field(data, domain=common.domain({D0: 2, D1: 2}))
     assert field.array_ns is nd_array_implementation
-    if _skip_or_expect_no_buffer_info(nd_array_implementation):
-        with pytest.raises(NotImplementedError):
-            field.__gt_buffer_info__
-        return
 
     field_ndarray = field.ndarray
     buffer_info = field.__gt_buffer_info__
-    assert buffer_info == common.BufferInfo.from_ndarray(field_ndarray)
+    assert buffer_info == array_ops.of(field_ndarray).buffer_info(field_ndarray)
+    assert buffer_info.shape == (2, 2)
+    assert buffer_info.dtype == core_defs.dtype(np.float64)
 
     field[...] = 1.0
     if field.__gt_buffer_info__ is buffer_info:
@@ -151,6 +141,26 @@ def test_nd_array_field_buffer_info(nd_array_implementation):
             field.ndarray = data
     else:
         assert field_ndarray is not field.ndarray
+
+
+def test_nd_array_field_buffer_info_refreshed_on_buffer_replacement(nd_array_implementation):
+    def make_field():
+        data = asarray(nd_array_implementation, [[1.0, 2.0], [3.0, 4.0]], dtype=np.float64)
+        return common._field(data, domain=common.domain({D0: 2, D1: 2}))
+
+    exported, not_exported = make_field(), make_field()
+    old_buffer = exported.ndarray
+    old_data_ptr = exported.__gt_buffer_info__.data_ptr
+
+    exported[...] = 1.0
+    not_exported[...] = 1.0
+
+    assert exported.__dict__["__gt_buffer_info__"] == array_ops.of(exported.ndarray).buffer_info(
+        exported.ndarray
+    )
+    if exported.ndarray is not old_buffer:
+        assert exported.__gt_buffer_info__.data_ptr != old_data_ptr
+    assert "__gt_buffer_info__" not in not_exported.__dict__
 
 
 _NOT_IN_ARRAY_API = ("fmod", "cbrt", "gamma")
@@ -346,6 +356,78 @@ def test_as_scalar(nd_array_implementation):
     assert isinstance(result, np.float32)
 
 
+def test_0d_array_operand(nd_array_implementation):
+    field = _make_field_or_scalar([1.0, 2.0], nd_array_implementation)
+
+    result = field * asarray(nd_array_implementation, 3.0, dtype=np.float32)
+
+    np.testing.assert_array_equal(result.asnumpy(), [3.0, 6.0])
+    assert result.asnumpy().dtype == np.float32
+
+
+def test_setitem_0d_array(nd_array_implementation):
+    field = _make_field_or_scalar([1.0, 2.0, 3.0], nd_array_implementation)
+
+    field[field.domain.slice_at[1:2]] = asarray(nd_array_implementation, 7.0, dtype=np.float32)
+
+    np.testing.assert_array_equal(field.asnumpy(), [1.0, 7.0, 3.0])
+
+
+def test_math_builtins_on_0d_arrays(nd_array_implementation):
+    four = asarray(nd_array_implementation, 4.0, dtype=np.float32)
+    two = asarray(nd_array_implementation, 2, dtype=np.int32)
+
+    xp = array_ops.of(four).xp
+    for result, expected in ((fbuiltins.sqrt(four), 2.0), (fbuiltins.maximum(four, 5.0), 5.0)):
+        assert result.ndim == 0 and array_ops.of(result).xp is xp
+        assert result.dtype == array_ops.of(four).dtype(np.float32)
+        assert float(result) == expected
+    as_float = fbuiltins.astype(two, np.float64)
+    assert as_float.ndim == 0 and array_ops.of(as_float).xp is xp
+    assert as_float.dtype == array_ops.of(as_float).dtype(np.float64)
+    assert float(as_float) == 2.0
+
+
+def test_broadcast_0d_array(nd_array_implementation):
+    two = asarray(nd_array_implementation, 2.0, dtype=np.float32)
+    field = _make_field_or_scalar([1.0, 2.0, 3.0], nd_array_implementation)
+
+    broadcasted = fbuiltins.broadcast(two, (D0,))
+
+    # as for a scalar: the value itself, which broadcasts in the operations it takes part in
+    assert broadcasted is two
+    np.testing.assert_array_equal((field * broadcasted).asnumpy(), [2.0, 4.0, 6.0])
+
+
+def test_where_with_0d_array_branches(nd_array_implementation):
+    mask = common._field(
+        asarray(nd_array_implementation, [True, False], dtype=np.bool_),
+        domain=common.domain({D0: 2}),
+    )
+    one = asarray(nd_array_implementation, 1.0, dtype=np.float32)
+
+    first, second = fbuiltins.where(mask, (one, 2.0), (3.0, one))
+
+    np.testing.assert_array_equal(first.asnumpy(), [1.0, 3.0])
+    np.testing.assert_array_equal(second.asnumpy(), [2.0, 1.0])
+
+
+def test_astype_tuple_with_0d_array(nd_array_implementation):
+    two = asarray(nd_array_implementation, 2, dtype=np.int32)
+
+    as_float, scalar = fbuiltins.astype((two, np.int32(3)), np.float64)
+
+    assert as_float.ndim == 0 and as_float.dtype == array_ops.of(as_float).dtype(np.float64)
+    assert scalar == 3.0 and isinstance(scalar, np.float64)
+
+
+def test_math_builtins_reject_nd_arrays(nd_array_implementation):
+    values = asarray(nd_array_implementation, [1.0, 4.0], dtype=np.float32)
+
+    with pytest.raises(AssertionError):
+        fbuiltins.sqrt(values)
+
+
 def product_nd_array_implementation_params():
     for xp1 in ND_ARRAY_IMPLEMENTATIONS:
         for xp2 in ND_ARRAY_IMPLEMENTATIONS:
@@ -440,6 +522,11 @@ def test_neighbor_reduction_keeps_dtype(
     with embedded_context.update(offset_provider={"E2V": conn}):
         if dtype == "bool" and is_array_api_strict(nd_array_implementation):
             with pytest.raises(TypeError):
+                builtin(field, axis=E2V)
+            return
+        if dtype in ("uint16", "uint32", "uint64") and is_torch(nd_array_implementation):
+            # torch has no reductions for these dtypes
+            with pytest.raises(NotImplementedError):
                 builtin(field, axis=E2V)
             return
         result = builtin(field, axis=E2V)
@@ -928,6 +1015,110 @@ def _gather_case(xp, field_dims, conn_dims, codomain, table, skip_value=None):
     return field, conn, data
 
 
+@pytest.mark.parametrize("start", [0, 3, -2])
+@pytest.mark.parametrize(
+    "layout",
+    [
+        "neighbor_leading",
+        "neighbor_trailing",
+        "neighbor_middle",
+        "one_dim",
+        "same_dim",
+        "permutation",
+    ],
+)
+def test_gather_premap_single_axis(nd_array_implementation, layout, start):
+    NV, NK, NX, NE = 6, 3, 2, 5
+    rng = np.random.default_rng(0)
+    v_range = UnitRange(start, start + NV)
+    k, x = (_GK, UnitRange(0, NK)), (_GX, UnitRange(0, NX))
+    if layout == "same_dim":
+        conn_dims = [(_GV, v_range), (_GV2V, UnitRange(0, 3))]
+    elif layout == "permutation":
+        conn_dims = [(_GV, v_range)]
+    else:
+        conn_dims = [(_GE, UnitRange(0, NE)), (_GE2V, UnitRange(0, 2))]
+    field_dims = {
+        "neighbor_leading": [(_GV, v_range), k],
+        "neighbor_trailing": [k, (_GV, v_range)],
+        "neighbor_middle": [x, (_GV, v_range), k],
+        "one_dim": [(_GV, v_range)],
+        "same_dim": [(_GV, v_range), k],
+        "permutation": [(_GV, v_range), k],
+    }[layout]
+    table_shape = tuple(len(r) for _, r in conn_dims)
+    table = (
+        start + rng.permutation(NV)
+        if layout == "permutation"
+        else rng.integers(start, start + NV, size=table_shape)
+    ).astype(np.int32)
+    field, conn, data = _gather_case(nd_array_implementation, field_dims, conn_dims, _GV, table)
+
+    result = field.premap(conn)
+
+    axis = [d for d, _ in field_dims].index(_GV)
+    expected_dims = (
+        *(d for d, _ in field_dims[:axis]),
+        *(d for d, _ in conn_dims),
+        *(d for d, _ in field_dims[axis + 1 :]),
+    )
+    expected_ranges = (
+        *(r for _, r in field_dims[:axis]),
+        *(r for _, r in conn_dims),
+        *(r for _, r in field_dims[axis + 1 :]),
+    )
+    assert result.domain == common.Domain(dims=expected_dims, ranges=expected_ranges)
+    assert np.array_equal(result.asnumpy(), np.take(data, table - start, axis=axis))
+
+
+# with 3 neighbors the (GV, GV2V) block is square, so a transposed result has the right shape
+@pytest.mark.parametrize("n_neighbors", [3, 4])
+def test_gather_premap_codomain_in_non_leading_connectivity_position(
+    nd_array_implementation, n_neighbors
+):
+    # the output keeps the field's dimension order (GV, GV2V, GK), not the connectivity's (GV2V, GV)
+    rng = np.random.default_rng(7)
+    table = rng.integers(0, 3, size=(n_neighbors, 5)).astype(np.int32)  # (GV2V, GV) -> GV
+    field, conn, data = _gather_case(
+        nd_array_implementation,
+        [(_GV, UnitRange(0, 3)), (_GK, UnitRange(0, 2))],
+        [(_GV2V, UnitRange(5, 5 + n_neighbors)), (_GV, UnitRange(0, 5))],
+        _GV,
+        table,
+    )
+
+    result = field.premap(conn)
+
+    assert result.domain == common.Domain(
+        dims=(_GV, _GV2V, _GK),
+        ranges=(UnitRange(0, 3), UnitRange(5, 5 + n_neighbors), UnitRange(0, 2)),
+    )
+    expected = np.empty((3, n_neighbors, 2))
+    for v in range(3):
+        for n in range(n_neighbors):
+            expected[v, n, :] = data[table[n, v], :]
+    assert np.array_equal(result.asnumpy(), expected)
+
+
+def test_gather_premap_single_axis_narrowed(nd_array_implementation):
+    # the last edge maps entirely outside the field, so the output loses it
+    table = np.asarray([[0, 1], [2, 3], [4, 5], [7, 8]], dtype=np.int32)
+    field, conn, data = _gather_case(
+        nd_array_implementation,
+        [(_GV, UnitRange(0, 6)), (_GK, UnitRange(0, 2))],
+        [(_GE, UnitRange(0, 4)), (_GE2V, UnitRange(0, 2))],
+        _GV,
+        table,
+    )
+
+    result = field.premap(conn)
+
+    assert result.domain == common.Domain(
+        dims=(_GE, _GE2V, _GK), ranges=(UnitRange(0, 3), UnitRange(0, 2), UnitRange(0, 2))
+    )
+    assert np.array_equal(result.asnumpy(), np.take(data, table[:3], axis=0))
+
+
 # with start -3 the neighbor 2 becomes the valid index -1, so the skip value must lie outside the
 # codomain range there
 @pytest.mark.parametrize("start, skip_value", [(0, -1), (5, -1), (8, -1), (-3, -100)])
@@ -964,6 +1155,165 @@ def test_gather_premap_skip_values_on_offset_domain(
     if with_second_connectivity:
         expected = expected[..., k_table]
     assert np.array_equal(result.asnumpy()[is_neighbor], expected[is_neighbor])
+
+
+def _gather_reference(data, field_domain, connectivities, out_domain):
+    """Loop-based simultaneous gather and the mask of output positions without a skipped neighbor."""
+    by_codomain = {
+        codomain: (table, domain, skip) for table, domain, codomain, skip in connectivities
+    }
+    out = np.zeros(out_domain.shape)
+    valid = np.ones(out_domain.shape, dtype=bool)
+    for idx in np.ndindex(*out_domain.shape):
+        coord = {nr.dim: nr.unit_range.start + i for nr, i in zip(out_domain, idx)}
+        field_idx = []
+        for nr in field_domain:
+            if nr.dim in by_codomain:
+                table, domain, skip = by_codomain[nr.dim]
+                value = int(
+                    table[tuple(coord[d] - domain[d].unit_range.start for d in domain.dims)]
+                )
+                if value == skip:
+                    valid[idx] = False
+                    break
+            else:
+                value = coord[nr.dim]
+            field_idx.append(value - nr.unit_range.start)
+        else:
+            out[idx] = data[tuple(field_idx)]
+    return out, valid
+
+
+def _table(rng, domain, codomain_range, skip_value=None):
+    table = rng.integers(codomain_range.start, codomain_range.stop, size=domain.shape)
+    if skip_value is not None:
+        table[rng.random(domain.shape) < 0.25] = skip_value
+    return table.astype(np.int32)
+
+
+def _multi_gather_case(name, rng):
+    v, k = (_GV, UnitRange(3, 9)), (_GK, UnitRange(2, 6))
+    e, e2v, x = (_GE, UnitRange(0, 5)), (_GE2V, UnitRange(0, 2)), (_GX, UnitRange(0, 7))
+    if name == "as_offset":  # (GE, GK) -> GK on a (GE, GK) field
+        field_dims, conns, out_dims = [e, k], [([e, k], _GK, -1)], [e, k]
+    elif name == "neighbor_and_level":  # (GE, GE2V) -> GV and (GE, GE2V, GK) -> GK on (GV, GK)
+        field_dims = [v, k]
+        conns = [([e, e2v], _GV, -1), ([e, e2v, k], _GK, None)]
+        out_dims = [e, e2v, k]
+    elif name == "per_level_neighbor":  # (GE, GK) -> GV on a (GV, GK) field
+        field_dims, conns, out_dims = [v, k], [([e, k], _GV, -1)], [e, k]
+    elif name == "as_offset_narrowed":  # GE and GK narrowed by the table, negative GE start
+        field_dims = [(_GE, UnitRange(-2, 3)), k]
+        conn_dims = [(_GE, UnitRange(-1, 2)), (_GK, UnitRange(3, 5))]
+        conns, out_dims = [(conn_dims, _GK, -1)], conn_dims
+    elif name == "neighbor_and_level_narrowed":  # the level table narrows GK
+        field_dims = [v, k]
+        k_narrowed = (_GK, UnitRange(3, 5))
+        conns = [([e, e2v], _GV, -1), ([e, e2v, k_narrowed], _GK, None)]
+        out_dims = [e, e2v, k_narrowed]
+    elif name == "per_level_neighbor_narrowed":  # the table narrows GK, negative GK starts
+        field_dims = [v, (_GK, UnitRange(-3, 2))]
+        k_narrowed = (_GK, UnitRange(-2, 1))
+        conns, out_dims = [([e, k_narrowed], _GV, -1)], [e, k_narrowed]
+    elif name == "disjoint":  # (GE, GE2V) -> GV and a (GK,) -> GK permutation on (GV, GK)
+        field_dims = [v, k]
+        conns = [([e, e2v], _GV, -1), ([k], _GK, "permutation")]
+        out_dims = [e, e2v, k]
+    else:
+        assert name == "diagonal"  # (GX,) -> GV and (GX,) -> GE on (GV, GE): out[x] = f[a[x], b[x]]
+        field_dims = [v, (_GE, UnitRange(-2, 3))]
+        conns = [([x], _GV, None), ([x], _GE, None)]
+        out_dims = [x]
+    field_domain = common.Domain(
+        dims=tuple(d for d, _ in field_dims), ranges=tuple(r for _, r in field_dims)
+    )
+    connectivities = []
+    for conn_dims, codomain, skip in conns:
+        domain = common.Domain(
+            dims=tuple(d for d, _ in conn_dims), ranges=tuple(r for _, r in conn_dims)
+        )
+        codomain_range = field_domain[codomain].unit_range
+        if skip == "permutation":
+            table = (codomain_range.start + rng.permutation(len(codomain_range))).astype(np.int32)
+            skip = None
+        else:
+            table = _table(rng, domain, codomain_range, skip)
+        connectivities.append((table, domain, codomain, skip))
+    out_domain = common.Domain(
+        dims=tuple(d for d, _ in out_dims), ranges=tuple(r for _, r in out_dims)
+    )
+    return field_domain, connectivities, out_domain
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "as_offset",
+        "as_offset_narrowed",
+        "neighbor_and_level",
+        "neighbor_and_level_narrowed",
+        "per_level_neighbor",
+        "per_level_neighbor_narrowed",
+        "disjoint",
+        "diagonal",
+    ],
+)
+def test_gather_premap_multiple_or_reading_connectivities(nd_array_implementation, name):
+    rng = np.random.default_rng(1)
+    field_domain, connectivities, out_domain = _multi_gather_case(name, rng)
+    data = rng.random(field_domain.shape)
+    field = common._field(asarray(nd_array_implementation, data), domain=field_domain)
+    conn_fields = [
+        common._connectivity(
+            asarray(nd_array_implementation, table),
+            domain=domain,
+            codomain=codomain,
+            skip_value=skip,
+        )
+        for table, domain, codomain, skip in connectivities
+    ]
+
+    result = field.premap(*conn_fields)
+
+    assert result.domain == out_domain
+    expected, valid = _gather_reference(data, field_domain, connectivities, out_domain)
+    assert valid.any()
+    assert np.array_equal(result.asnumpy()[valid], expected[valid])
+
+
+@pytest.mark.parametrize(
+    "conn_dims, codomains, expected_dims",
+    [
+        # two connectivities over disjoint ranges of the same new dimension
+        ([[(_GX, UnitRange(0, 3))], [(_GX, UnitRange(3, 6))]], [_GV, _GE], (_GX,)),
+        # a reshuffle over a range of the field dimension the field does not have
+        ([[(_GE, UnitRange(5, 7))]], [_GE], (_GV, _GE)),
+    ],
+    ids=["disjoint_new_dimension", "outside_field"],
+)
+def test_gather_premap_empty_output(nd_array_implementation, conn_dims, codomains, expected_dims):
+    field_domain = common.Domain(dims=(_GV, _GE), ranges=(UnitRange(3, 9), UnitRange(-2, 3)))
+    field = common._field(
+        asarray(nd_array_implementation, np.ones(field_domain.shape)), domain=field_domain
+    )
+    conns = [
+        common._connectivity(
+            asarray(  # every entry maps into the field, so only the domains are disjoint
+                nd_array_implementation,
+                np.full([len(r) for _, r in dims], field_domain[codomain].unit_range.start),
+                dtype=np.int32,
+            ),
+            domain=common.Domain(dims=tuple(d for d, _ in dims), ranges=tuple(r for _, r in dims)),
+            codomain=codomain,
+        )
+        for dims, codomain in zip(conn_dims, codomains)
+    ]
+
+    result = field.premap(*conns)
+
+    assert result.domain.dims == expected_dims
+    assert result.domain.is_empty()
+    assert result.asnumpy().shape == result.domain.shape
 
 
 @pytest.mark.parametrize(
@@ -1712,7 +2062,6 @@ def test_field_unsupported_index(index):
     "index, value",
     [
         ((1, 1), 42.0),
-        ((1, slice(None)), np.ones((10,)) * 42.0),
         (
             (1, slice(None)),
             common._field(
@@ -1744,9 +2093,6 @@ _ROW = np.arange(10) * 2.0
         ((1, 1), 42.0, lambda xp, v: v),
         ((1, 1), 42, lambda xp, v: v),
         ((1, 1), np.float32(42.5), lambda xp, v: v),
-        ((1, slice(None)), _ROW, lambda xp, v: asarray(xp, v, dtype=np.float64)),
-        ((1, slice(None)), _ROW, lambda xp, v: asarray(xp, v, dtype=np.float32)),
-        ((1, slice(None)), _ROW, lambda xp, v: v),
         (
             (1, slice(None)),
             _ROW,
@@ -1755,24 +2101,26 @@ _ROW = np.arange(10) * 2.0
                 domain=common.Domain(NamedRange(D1, UnitRange(0, 10))),
             ),
         ),
+        (
+            (1, slice(None)),
+            _ROW,
+            lambda xp, v: common._field(
+                asarray(xp, v, dtype=np.float32),
+                domain=common.Domain(NamedRange(D1, UnitRange(0, 10))),
+            ),
+        ),
     ],
     ids=[
         "python-float",
         "python-int",
         "numpy-scalar",
-        "array",
-        "array-other-dtype",
-        "numpy-array",
         "field",
+        "field-other-dtype",
     ],
 )
 def test_setitem_array_libraries(nd_array_implementation, index, source, make_value):
     xp = nd_array_implementation
     value = make_value(xp, source)
-    if is_cupy(xp) and isinstance(value, np.ndarray):
-        pytest.skip("CuPy does not assign a non-scalar NumPy array.")
-    if is_array_api_strict(xp) and isinstance(value, np.ndarray):
-        pytest.skip("Assigning an array of another library is tested separately.")
     field = common._field(
         asarray(xp, np.arange(100).reshape(10, 10), dtype=np.float64),
         domain=common.Domain(dims=(D0, D1), ranges=(UnitRange(0, 10), UnitRange(0, 10))),
@@ -1800,14 +2148,35 @@ def test_astype_c_type_alias(nd_array_implementation, c_type, expected):
     assert np.array_equal(result.asnumpy(), np.asarray([1, 2], dtype=expected))
 
 
-def test_setitem_array_of_other_library_raises():
+def _other_library_pairs():
+    for field_xp in ND_ARRAY_IMPLEMENTATIONS:
+        for value_xp in ND_ARRAY_IMPLEMENTATIONS:
+            if field_xp is not value_xp:
+                marks = pytest.mark.requires_gpu if is_cupy(field_xp) or is_cupy(value_xp) else ()
+                yield pytest.param(
+                    field_xp, value_xp, id=f"{field_xp.__name__}-{value_xp.__name__}", marks=marks
+                )
+
+
+@pytest.mark.parametrize("field_xp, value_xp", _other_library_pairs())
+def test_setitem_field_of_other_library_raises(field_xp, value_xp):
+    domain = common.Domain(NamedRange(D0, UnitRange(0, 3)))
+    field = common._field(asarray(field_xp, np.arange(3), dtype=np.float64), domain=domain)
+    value = common._field(asarray(value_xp, np.ones(3), dtype=np.float64), domain=domain)
+
+    with pytest.raises(TypeError, match="Cannot assign"):
+        field[...] = value
+
+
+def test_setitem_plain_array_raises(nd_array_implementation):
+    xp = nd_array_implementation
     field = common._field(
-        asarray(array_api_strict, np.arange(3), dtype=np.float64),
+        asarray(xp, np.arange(3), dtype=np.float64),
         domain=common.Domain(NamedRange(D0, UnitRange(0, 3))),
     )
 
-    with pytest.raises(TypeError, match="Cannot assign an array of 'numpy'"):
-        field[...] = np.ones(3)
+    with pytest.raises(TypeError, match=r"ndarray\[\.\.\.\]"):
+        field[...] = asarray(xp, np.ones(3), dtype=np.float64)
 
 
 def test_setitem_wrong_domain():
@@ -1865,7 +2234,6 @@ def test_nd_array_field_pickle_roundtrip():
 
 
 def test_nd_array_connectivity_field_buffer_info(nd_array_implementation):
-    import dataclasses
 
     V = Dimension("V")
     E = Dimension("E")
@@ -1879,13 +2247,11 @@ def test_nd_array_connectivity_field_buffer_info(nd_array_implementation):
         codomain=V,
     )
     assert e2v_conn.array_ns is nd_array_implementation
-    if _skip_or_expect_no_buffer_info(nd_array_implementation):
-        with pytest.raises(NotImplementedError):
-            e2v_conn.__gt_buffer_info__
-        return
 
     buffer_info = e2v_conn.__gt_buffer_info__
-    assert buffer_info == common.BufferInfo.from_ndarray(e2v_conn.ndarray)
+    assert buffer_info == array_ops.of(e2v_conn.ndarray).buffer_info(e2v_conn.ndarray)
+    assert buffer_info.shape == (E_STOP - E_START,)
+    assert buffer_info.dtype == core_defs.dtype(np.int32)
     assert buffer_info is e2v_conn.__gt_buffer_info__
 
 
@@ -1900,7 +2266,7 @@ def test_nd_array_connectivity_field_getstate_excludes_runtime_caches():
     )
 
     _ = e2v_conn._inverse_image(UnitRange(2, 5))
-    assert "_cache" in e2v_conn.__dict__
+    assert "_inverse_image_cache" in e2v_conn.__dict__
 
     _ = e2v_conn.__gt_buffer_info__
     assert "__gt_buffer_info__" in e2v_conn.__dict__
@@ -1908,7 +2274,8 @@ def test_nd_array_connectivity_field_getstate_excludes_runtime_caches():
     state = e2v_conn.__getstate__()
     assert state["_codomain"] == V
     assert state["_skip_value"] is None
-    assert "_cache" not in state
+    assert "_inverse_image_cache" not in state
+    assert "_restrict_cache" not in state
     assert "__gt_buffer_info__" not in state
 
 
@@ -1933,7 +2300,8 @@ def test_nd_array_connectivity_field_setstate_restores_state_without_caches():
     assert restored.codomain == original.codomain
     assert restored.skip_value == original.skip_value
     assert np.array_equal(restored.ndarray, original.ndarray)
-    assert "_cache" not in restored.__dict__
+    assert "_inverse_image_cache" not in restored.__dict__
+    assert "_restrict_cache" not in restored.__dict__
     assert "__gt_buffer_info__" not in restored.__dict__
 
 
@@ -2102,14 +2470,14 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
         ([[1, 0, -1], [1, 0, 0]], [(0, 2), (1, 3)]),
     ],
 )
-def test_hyperslice(index_array, expected):
+def test_inverse_image_box(index_array, expected):
     index_array = np.asarray(index_array)
     image_range = common.UnitRange(0, 1)
     skip_value = -1
 
     expected = tuple(slice(*e) for e in expected) if expected is not None else None
 
-    result = nd_array_field._hyperslice(index_array, image_range, np, skip_value)
+    result = nd_array_field._inverse_image_box(index_array, image_range, np, skip_value)
 
     assert result == expected
 
@@ -2319,103 +2687,6 @@ def test_concat(fields_data, dim, expected_data, expect_error):
         np.testing.assert_allclose(result.asnumpy(), expected_array)
 
 
-@pytest.mark.requires_jax
-def test_jax_jit_field_arguments():
-    import jax
-
-    domain = common.domain({D0: (1, 3), D1: (2, 5)})
-    a = common._field(
-        jax.numpy.asarray(np.arange(6, dtype=np.float64).reshape(2, 3)), domain=domain
-    )
-    b = common._field(jax.numpy.ones((2, 3), dtype=np.float64), domain=domain)
-
-    @jax.jit
-    def add(x, y):
-        return x + y
-
-    result = add(a, b)
-
-    assert isinstance(result, common.Field)
-    assert result.domain == domain
-    np.testing.assert_allclose(result.asnumpy(), a.asnumpy() + b.asnumpy())
-
-
-@pytest.mark.requires_jax
-def test_jax_pytree_roundtrip():
-    import jax
-
-    domain = common.domain({D0: (1, 3), D1: (2, 5)})
-    field = common._field(jax.numpy.ones((2, 3), dtype=np.float64), domain=domain)
-
-    children, treedef = jax.tree_util.tree_flatten(field)
-
-    assert len(children) == 1
-    assert children[0] is field.ndarray
-
-    restored = jax.tree_util.tree_unflatten(treedef, children)
-    assert restored.domain == domain
-
-    other_field = common._field(
-        jax.numpy.ones((2, 3), dtype=np.float64), domain=common.domain({D0: (0, 2), D1: (2, 5)})
-    )
-    # the domain is part of the tree structure, hence a domain change forces a 'jax.jit' retrace
-    assert jax.tree_util.tree_structure(other_field) != treedef
-
-
-@pytest.mark.requires_jax
-def test_jax_pytree_rejects_fields_of_other_libraries():
-    import jax
-
-    field = common._field(np.ones(3), domain=common.domain({D0: 3}))
-
-    with pytest.raises(AssertionError, match="Only fields of JAX arrays"):
-        jax.jit(lambda f: f * 2.0)(field)
-
-
-@pytest.mark.requires_jax
-def test_jax_pytree_non_array_leaves():
-    import jax
-
-    D_BATCH = Dimension("D_BATCH")
-    field = common._field(jax.numpy.arange(3.0), domain=common.domain({D0: 3}))
-    batched = common._field(jax.numpy.ones((2, 3)), domain=common.domain({D_BATCH: 2, D0: 3}))
-
-    shapes = jax.tree.map(lambda x: x.shape, field)
-    assert jax.tree.leaves(shapes) == [3]
-    assert jax.eval_shape(lambda f: f * 2.0, field).ndarray.shape == (3,)
-    # a field with an axis index as leaf, as `vmap` prefix for the batched field's buffer
-    axes = nd_array_field.NdArrayField(common.domain({D0: 3}), 0)
-    sums = jax.vmap(lambda f: f.ndarray.sum(), in_axes=(axes,))(
-        nd_array_field.NdArrayField(common.domain({D0: 3}), batched.ndarray)
-    )
-    np.testing.assert_allclose(sums, [3.0, 3.0])
-
-
-@pytest.mark.requires_jax
-def test_jax_traced_array_dispatch():
-    import jax
-
-    domain = common.domain({D0: (0, 3)})
-    x = jax.numpy.arange(3, dtype=np.float64)
-
-    def loss(arr):
-        field = common._field(arr, domain=domain)
-        assert isinstance(field, nd_array_field.NdArrayField)
-        assert field.array_ns is jax.numpy
-        return jax.numpy.sum((field * field).ndarray)
-
-    np.testing.assert_allclose(jax.grad(loss)(x), 2.0 * x.__array__())
-    np.testing.assert_allclose(jax.jit(loss)(x), loss(x))
-
-    offsets = jax.numpy.asarray([[2, 0], [1, 2]])
-    codomain = common.domain({D0: (0, 2), D1: (0, 2)})
-
-    def make_connectivity(arr):
-        return common._connectivity(arr, codomain=D0, domain=codomain).ndarray
-
-    np.testing.assert_array_equal(jax.jit(make_connectivity)(offsets), offsets)
-
-
 def test_connectivity_field_setitem_raises():
     conn = common._connectivity(
         np.asarray([[0, 1], [-1, -1]]),
@@ -2426,3 +2697,64 @@ def test_connectivity_field_setitem_raises():
 
     with pytest.raises(TypeError, match="item assignment"):
         conn[NamedIndex(D1, 1)] = np.asarray([0, 1])
+
+
+def test_connectivity_field_restrict_keeps_inverse_image_cache(monkeypatch):
+    V = Dimension("V")
+    E = Dimension("E")
+    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
+    conn = common._connectivity(
+        np.asarray([[0, 1], [1, 2], [2, 3]]),
+        codomain=V,
+        domain=common.domain({E: (0, 3), E2VDim: (0, 2)}),
+    )
+    field = common._field(np.asarray([10.0, 20.0]), domain=common.domain({V: (0, 2)}))
+    calls = 0
+    inverse_image_box = nd_array_field._inverse_image_box
+
+    def counting_inverse_image_box(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return inverse_image_box(*args, **kwargs)
+
+    monkeypatch.setattr(nd_array_field, "_inverse_image_box", counting_inverse_image_box)
+
+    for _ in range(3):
+        result = field.premap(conn[NamedIndex(E2VDim, 0)])
+
+    assert calls == 1
+    assert result.domain == common.domain({E: (0, 2)})
+    np.testing.assert_array_equal(result.asnumpy(), [10.0, 20.0])
+
+
+def _scan_cumsum(x, k_dim):
+    from gt4py.next.embedded import context as embedded_context, operators
+
+    scan = operators.ScanOperator(lambda state, v: state + v, forward=True, init=0.0, axis=k_dim)
+    with embedded_context.update(
+        column_ranges=(NamedRange(k_dim, UnitRange(0, 4)),), offset_provider={}
+    ):
+        return scan(x)
+
+
+def test_scan_result_in_namespace_and_on_device_of_inputs(nd_array_implementation):
+    K = Dimension("K", kind=DimensionKind.VERTICAL)
+    data = asarray(nd_array_implementation, np.ones(4), dtype=np.float64)
+
+    result = _scan_cumsum(common._field(data, domain=common.domain({K: 4})), K)
+
+    assert array_api_compat.array_namespace(result.ndarray) is array_api_compat.array_namespace(
+        data
+    )
+    assert array_api_compat.device(result.ndarray) == array_api_compat.device(data)
+    np.testing.assert_array_equal(result.asnumpy(), [1.0, 2.0, 3.0, 4.0])
+
+
+def test_scan_result_on_non_default_device_of_inputs():
+    K = Dimension("K", kind=DimensionKind.VERTICAL)
+    data = strict_array_on_device1(np.ones(4))
+
+    result = _scan_cumsum(common._field(data, domain=common.domain({K: 4})), K)
+
+    assert result.ndarray.device == data.device
+    np.testing.assert_array_equal(result.asnumpy(), [1.0, 2.0, 3.0, 4.0])

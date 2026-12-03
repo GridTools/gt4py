@@ -136,11 +136,9 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
             mock_auto_optimize.assert_called_once_with(
                 sdfg,
                 gpu=on_gpu,
-                constant_symbols={
-                    "__a_IDim_stride": 1,
-                    "__b_IDim_stride": 1,
-                    "__out_IDim_stride": 1,
-                },
+                # `testee` is a cartesian program: the horizontal strides are not set
+                #  to 1, although `unstructured_horizontal_has_unit_stride` is enabled.
+                constant_symbols={},
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 gpu_block_size=optimization_args["gpu_block_size"],
                 gpu_block_size_2d=optimization_args["gpu_block_size_2d"],
@@ -360,6 +358,39 @@ def test_make_toolchain_derives_workspace_and_memory_mode_from_one_config():
     )
     assert backend.external_workspace is cfg.external_workspace
     assert backend.executor.compilation.bind_func_name == cfg.bind_func_name
+
+
+@pytest.mark.parametrize(
+    "gpu, expected_mode",
+    [
+        (False, gtx_transformations.TransientMemoryMode.PERSISTENT),
+        (True, gtx_transformations.TransientMemoryMode.POOL),
+    ],
+    ids=["CPU", "GPU"],
+)
+def test_translator_default_transient_memory_mode(gpu, expected_mode):
+    # Building the translator does not need a GPU, so the GPU case also runs without CuPy.
+    translator = dace_wf_factory.make_dace_translator(dace_wf_factory.DaCeConfig(gpu=gpu))
+
+    assert translator.auto_optimize_args["transient_memory_mode"] == expected_mode
+
+
+@pytest.mark.parametrize("gpu", [False, True], ids=["CPU", "GPU"])
+@pytest.mark.parametrize(
+    "transient_memory_mode",
+    [
+        mode
+        for mode in gtx_transformations.TransientMemoryMode
+        if mode is not gtx_transformations.TransientMemoryMode.EXTERNAL
+    ],
+)
+def test_translator_keeps_explicit_transient_memory_mode(gpu, transient_memory_mode):
+    translator = dace_wf_factory.make_dace_translator(
+        dace_wf_factory.DaCeConfig(gpu=gpu),
+        auto_optimize_args={"transient_memory_mode": transient_memory_mode},
+    )
+
+    assert translator.auto_optimize_args["transient_memory_mode"] == transient_memory_mode
 
 
 def test_make_toolchain_rejects_derived_optimization_args():

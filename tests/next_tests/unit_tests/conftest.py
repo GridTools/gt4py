@@ -113,12 +113,17 @@ ND_ARRAY_IMPLEMENTATIONS: Final[list[ModuleType]] = [
     np,
     *_optional_module("cupy"),
     *_optional_module("jax.numpy"),
+    *_optional_module("torch"),
     array_api_strict,
 ]
 
 
 def is_cupy(xp: ModuleType) -> bool:
     return xp.__name__ == "cupy"
+
+
+def is_torch(xp: ModuleType) -> bool:
+    return xp.__name__ == "torch"
 
 
 def is_array_api_strict(xp: ModuleType) -> bool:
@@ -148,3 +153,10 @@ def nd_array_implementation(request):
 @pytest.fixture(params=nd_array_implementation_params())
 def nd_array_implementation_and_device_type(request):
     yield request.param
+
+
+def strict_array_on_device1(data):
+    """An array-api-strict float64 array on a device other than its default one."""
+    return array_api_strict.asarray(
+        data, dtype=array_api_strict.float64, device=array_api_strict.Device("device1")
+    )

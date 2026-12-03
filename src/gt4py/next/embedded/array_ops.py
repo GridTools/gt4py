@@ -25,11 +25,12 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Mapping
 from types import ModuleType
-from typing import Any, ClassVar, Final
+from typing import Any, ClassVar, Final, TypeAlias
 
 import array_api_compat
 import array_api_compat.numpy as compat_numpy
 import numpy as np
+from typing_extensions import TypeIs
 
 from gt4py._core import definitions as core_defs, ndarray_utils as core_ndarray_utils
 from gt4py.next import common
@@ -106,6 +107,20 @@ class ArrayOps:
             device=None if like is None else self.device(like),
         )
 
+    def empty(
+        self,
+        shape: tuple[int, ...],
+        *,
+        dtype: Any,
+        like: core_defs.NDArrayObject | None = None,
+    ) -> core_defs.NDArrayObject:
+        """An uninitialized array of this namespace, on the device of `like` if given."""
+        return self.xp.empty(
+            shape,
+            dtype=self.dtype(dtype),
+            device=None if like is None else self.device(like),
+        )
+
     def operand(self, value: Any, like: core_defs.NDArrayObject) -> Any:
         """
         `value` as an operand of an elementwise function next to the array `like`.
@@ -176,24 +191,59 @@ class ArrayOps:
         (NumPy, CuPy) assign directly; JAX arrays are immutable and need
         `.at[key].set(value)`.
         """
+        self.check_assignable(value)
         if isinstance(value, np.generic):
             value = self.xp.asarray(value, device=self.device(array))
-        elif not isinstance(value, bool | int | float):
-            if array_api_compat.array_namespace(value) is not self.xp:
-                raise TypeError(
-                    f"Cannot assign an array of '{type(value).__module__}' to an array of"
-                    f" '{self.xp.__name__}'."
-                )
         if not isinstance(value, bool | int | float) and value.dtype != array.dtype:
             value = self.xp.astype(value, array.dtype)
         array[key] = value  # type: ignore[index] # `NDArrayObject` typing is not complete
         return array
 
+    def take(
+        self, array: core_defs.NDArrayObject, indices: core_defs.NDArrayObject, *, axis: int
+    ) -> core_defs.NDArrayObject:
+        """
+        `array` gathered along `axis` at the integer array `indices`.
+
+        The result has shape `array.shape[:axis] + indices.shape + array.shape[axis + 1:]`.
+        For an `array` of at least one dimension and a non-empty `axis`, out-of-range entries of
+        `indices` (skipped neighbors) select an unspecified element of the axis; they never raise
+        and never read out of bounds.
+        """
+        xp = self.xp
+        axis %= array.ndim
+        flat = xp.clip(xp.reshape(indices, (-1,)), 0, array.shape[axis] - 1)
+        out_shape = (*array.shape[:axis], *indices.shape, *array.shape[axis + 1 :])
+        return xp.reshape(xp.take(array, flat, axis=axis), out_shape)
+
+    def check_assignable(self, value: Any) -> None:
+        """Raise `TypeError` unless `value` is a scalar or an array of this namespace."""
+        if isinstance(value, bool | int | float | np.generic):
+            return
+        try:
+            same_library = of(value).xp is self.xp
+        except TypeError:
+            same_library = False
+        if not same_library:
+            raise TypeError(
+                f"Cannot assign an object of type '{type(value).__module__}.{type(value).__name__}'"
+                f" to an array of '{self.xp.__name__}'."
+            )
+
+    def scalar(self, array: core_defs.NDArrayObject) -> Any:
+        """
+        The element of the 0-d `array`, as a NumPy scalar.
+
+        Libraries with tracing override it to return a traced `array` itself: its value is
+        only known at run time.
+        """
+        return self.to_numpy(array)[()]
+
     def to_numpy(self, array: core_defs.NDArrayObject) -> np.ndarray:
         return np.from_dlpack(array, device="cpu", copy=None)  # type: ignore[arg-type] # `NDArrayObject` typing is not complete
 
-    def buffer_info(self, array: core_defs.NDArrayObject) -> common.BufferInfo:
-        return common.BufferInfo.from_ndarray(array)
+    def buffer_info(self, array: core_defs.NDArrayObject) -> core_ndarray_utils.BufferInfo:
+        return core_ndarray_utils.BufferInfo.from_dlpack(array)
 
 
 _ops_by_namespace: dict[ModuleType, ArrayOps] = {}
@@ -224,6 +274,24 @@ def of(array: Any) -> ArrayOps:
             array_api_compat.array_namespace(array)
         )
         return ops
+
+
+def is_0d_array(value: Any) -> bool:
+    """A 0-d array that is not a scalar, e.g. a traced scalar argument under `jax.jit`."""
+    return (
+        not core_defs.is_scalar_type(value)
+        and getattr(value, "ndim", None) == 0
+        and array_api_compat.is_array_api_obj(value)
+    )
+
+
+#: A scalar or an array; `is_scalar_like` narrows to it, since typing has no 0-d arrays
+NDValue: TypeAlias = core_defs.Scalar | core_defs.NDArrayObject
+
+
+def is_scalar_like(value: Any) -> TypeIs[NDValue]:
+    """A scalar, or a 0-d array."""
+    return core_defs.is_scalar_type(value) or is_0d_array(value)
 
 
 def default() -> ArrayOps:

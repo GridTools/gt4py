@@ -162,7 +162,7 @@ def test_dont_extract_projector(projector_maker, inp_type, out_type, uids: utils
     domain = im.domain("cartesian_domain", {IDim: (0, 1)})
     # this is a a scan, because we assert that we only extract projectors from scans
     scan = im.as_fieldop(
-        im.call("scan")(im.lambda_("state", "inp")(im.call("deref")("inp")), True, 0), domain
+        im.scan(im.lambda_("state", "inp")(im.call("deref")("inp")), True, 0, KDim), domain
     )(im.ref("inp", inp_type))
 
     testee = program_factory(

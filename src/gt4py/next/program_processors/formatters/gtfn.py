@@ -19,5 +19,4 @@ def format_cpp(program: itir.Program, *args: Any, **kwargs: Any) -> str:
     return gtfn_translation.generate_stencil_source(
         program,
         offset_provider=kwargs.get("offset_provider", {}),
-        column_axis=kwargs.get("column_axis", None),
     )

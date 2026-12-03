@@ -28,7 +28,8 @@ try:
 except ImportError:
 
     def _np_gamma(a: core_defs.NDArrayObject) -> core_defs.NDArrayObject:
-        return np.vectorize(math.gamma, otypes=[a.dtype])(a)
+        # `[()]`: a scalar for a scalar argument, as from a ufunc
+        return np.vectorize(math.gamma, otypes=[np.result_type(a)])(a)[()]
 
 
 class NumPyOps(array_ops.ArrayOps):
@@ -56,8 +57,14 @@ class NumPyOps(array_ops.ArrayOps):
     def setitem(
         self, array: core_defs.NDArrayObject, key: common.RelativeIndexSequence, value: Any
     ) -> core_defs.NDArrayObject:
+        self.check_assignable(value)
         array[key] = value  # type: ignore[index] # `NDArrayObject` typing is not complete
         return array
+
+    def take(
+        self, array: core_defs.NDArrayObject, indices: core_defs.NDArrayObject, *, axis: int
+    ) -> core_defs.NDArrayObject:
+        return np.take(array, indices, axis=axis, mode="clip")  # type: ignore[call-overload] # `NDArrayObject` typing is not complete
 
     def to_numpy(self, array: core_defs.NDArrayObject) -> np.ndarray:
         return np.asarray(array)
