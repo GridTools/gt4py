@@ -302,7 +302,7 @@ def lazy_import_module(
             importing an installed module are raised on first access.
         global_rebind: Namespace whose names bound to the proxy are rebound
             to the real module on first use. `True` uses the globals of the
-            caller, only for calls at module level; `False` adds no namespace;
+            caller, but not for calls in functions; `False` adds no namespace;
             a mutable mapping is used as given. The names bound at that time
             are rebound in the namespaces of all the calls sharing the proxy.
 
