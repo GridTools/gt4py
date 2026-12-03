@@ -160,10 +160,9 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         return None
 
     def _is_full_column(self, size) -> bool:
-        if self.full_column_size is None:
+        if self.full_column_threshold is None:
             return False
-        return ((size == self.full_column_size) == True and
-                (size >= self.blocking_size) == True)
+        return (size >= self.full_column_threshold) == True 
 
     def _effective_blocking_size(self, size) -> int:
         return self.full_column_threshold if self._is_full_column(size) else self.blocking_size
