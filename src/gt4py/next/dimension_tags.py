@@ -7,19 +7,17 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-Dimension tags: their spelling in generated code and their resolution back to classes.
+Dimension tags: their spelling in generated code.
 
 A dimension's tag is its qualified Python name, `module:qualname` (see ADR 0030).
 """
 
 from __future__ import annotations
 
-import importlib
 import re
-from typing import Any, Final, cast
+from typing import Final
 
-from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionRef, Tag
+from gt4py.next.common import Tag
 
 
 _CODEGEN_UNESCAPE: Final = {"u": "_", "d": ".", "c": ":", "l": "[", "r": "]"}
@@ -71,71 +69,3 @@ def from_codegen_name(name: str) -> Tag:
         'mod:V2E.Local'
     """
     return re.sub(r"_([udclr])", lambda m: _CODEGEN_UNESCAPE[m.group(1)], name)
-
-
-def resolve(dim: Tag | DimensionRef) -> Dimension:
-    """
-    Return the dimension class a tag or ref names, by importing it.
-
-    Only for code running in the user's process that needs the class back (the roundtrip backend);
-    the compile path works on `DimensionRef` values. A staggered tag, `<owner tag>[<base tag>]`, is
-    resolved by subscripting the owner.
-
-    Not memoized, so a dimension redefined in a re-run notebook cell resolves to the new class. A
-    roundtrip program declared with the previous class, but only loaded (i.e. first called) after
-    the re-run, therefore fails with a `KeyError`: re-run the cells defining the program and its
-    fields too.
-
-    Args:
-        dim: A dimension tag, or a ref (which must then match the class).
-
-    Returns:
-        The dimension class.
-
-    Raises:
-        ValueError: If the module is not importable, the attribute walk fails, or a given ref
-            does not describe the class found (e.g. it was redefined with another kind).
-
-    Examples:
-        >>> resolve("gt4py.next.common:DimensionIndex") is common.DimensionIndex
-        True
-    """
-    if isinstance(dim, DimensionRef):
-        cls = resolve(dim.tag)
-        if (found := common.dimension_ref(cls)) != dim:
-            raise ValueError(
-                f"'{dim.tag}' resolves to '{found!r}', which does not match '{dim!r}'."
-            )
-        return cls
-
-    tag = dim
-    if (parts := common.split_parametrized_tag(tag)) is not None:
-        owner_tag, base_tag = parts
-        owner = resolve(owner_tag)
-        if not isinstance(owner, common.StaggeredMeta):
-            raise ValueError(
-                f"Cannot resolve tag '{tag}': '{owner_tag}' is not a parametrized dimension."
-            )
-        return owner[resolve(base_tag)]  # type: ignore[index] # a StaggeredMeta, checked
-
-    module_name, sep, qualname = tag.partition(":")
-    if not sep:
-        raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
-    try:
-        obj: Any = importlib.import_module(module_name)
-    except ImportError as ex:
-        raise ValueError(
-            f"Cannot resolve dimension tag '{tag}': module '{module_name}' is not importable. A"
-            " dimension referenced from the IR must be declared at module level in an importable"
-            " module."
-        ) from ex
-    for attr in qualname.split("."):
-        try:
-            obj = getattr(obj, attr)
-        except AttributeError as ex:
-            raise ValueError(
-                f"Cannot resolve dimension tag '{tag}': '{module_name}' has no attribute '{qualname}'."
-            ) from ex
-    if not isinstance(obj, common.DimensionMeta):
-        raise ValueError(f"Tag '{tag}' resolves to '{obj}', which is not a dimension.")
-    return cast(Dimension, obj)

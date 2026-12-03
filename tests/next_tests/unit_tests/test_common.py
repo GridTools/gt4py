@@ -1091,10 +1091,6 @@ class TestStaggered:
         assert not issubclass(common.Staggered[KDim], common.CartesianAxisIndex)
         assert not issubclass(common.Staggered[KDim], KDim)
 
-    def test_resolve_rejects_a_bracketed_tag_of_another_owner(self):
-        with pytest.raises(ValueError, match="not a parametrized dimension"):
-            dimension_tags.resolve(f"{KDim.tag}[{KDim.tag}]")
-
 
 class TestDimensionRef:
     def test_tag_format(self):
@@ -1128,15 +1124,6 @@ class TestDimensionRef:
                 )
                 == spec
             )
-
-    def test_resolve(self):
-        assert dimension_tags.resolve(common.dimension_ref(IDim)) is IDim
-        assert dimension_tags.resolve(common.Staggered[KDim].tag) is common.Staggered[KDim]
-        wrong_kind = dataclasses.replace(
-            common.dimension_ref(IDim), kind=common.DimensionKind.VERTICAL
-        )
-        with pytest.raises(ValueError, match="does not match"):
-            dimension_tags.resolve(wrong_kind)
 
     def test_pickles_by_value(self):
         spec = common.dimension_ref(common.Staggered[KDim])
@@ -1280,31 +1267,6 @@ class TestDimensionRef:
         # a staggered dimension refers to its base, also where the base itself is absent
         with pytest.raises(ValueError, match=f"share the tag '{ref.tag}'"):
             common.check_consistent_dimension_refs([common.flip_staggered(ref), redefined])
-
-    def test_resolve_after_redefinition(self, monkeypatch):
-        module = types.ModuleType("nbmod_spike")
-        monkeypatch.setitem(sys.modules, "nbmod_spike", module)
-
-        def declare(**kwargs):
-            module.KDim = common.DimensionMeta(
-                "KDim",
-                (common.CartesianAxisIndex,),
-                {"__module__": "nbmod_spike", "__qualname__": "KDim", "__slots__": ()},
-                **kwargs,
-            )
-            return module.KDim
-
-        first = declare(kind=common.DimensionKind.VERTICAL)
-        ref = common.dimension_ref(first)
-        assert dimension_tags.resolve(ref) is first
-        # a re-run cell: same kind, so an equal ref, resolving to the *current* class
-        second = declare(kind=common.DimensionKind.VERTICAL)
-        assert common.dimension_ref(second) == ref
-        assert dimension_tags.resolve(ref) is second
-        # a re-run cell with another kind: the old ref no longer describes the class
-        declare()
-        with pytest.raises(ValueError, match="does not match"):
-            dimension_tags.resolve(ref)
 
 
 class TestDimensionKeyedConfiguration:

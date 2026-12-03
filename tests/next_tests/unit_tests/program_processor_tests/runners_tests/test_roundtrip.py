@@ -6,7 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-import dataclasses
 import os
 
 import pytest
@@ -78,18 +77,77 @@ def test_load_module_caches_by_debug_flag(debug_order, monkeypatch):
         os.remove(modules[True].__file__)
 
 
-def test_load_rejects_redefined_dimension():
-    """A dimension that changed its kind since the artifact was made is an error on load."""
-    ref = common.dimension_ref(D)
-    artifact = roundtrip.RoundtripArtifact(
-        source_code="def testee(): ...\n",
-        entry_point_name="testee",
-        axis_dims={"D": ref},
-        dispatch_backend=None,
-        debug=False,
-    )
-    artifact.load()
+def _declare(module: str, kind=common.DimensionKind.HORIZONTAL) -> common.Dimension:
+    """Declare a dimension `K` whose module does not need to exist."""
+    namespace = {"__name__": module, "gtx": gtx}
+    exec(f"class K(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.{kind.name}): ...", namespace)
+    return namespace["K"]
 
-    stale = dataclasses.replace(ref, kind=common.DimensionKind.VERTICAL)
-    with pytest.raises(ValueError, match="does not match"):
-        dataclasses.replace(artifact, axis_dims={"D": stale}).load()
+
+def _field(*dims: common.Dimension) -> common.Field:
+    return gtx.zeros({dim: (0, 2) for dim in dims})
+
+
+def test_bind_dimensions_uses_the_classes_of_the_arguments():
+    k = _declare("not.importable")
+    ref = common.dimension_ref(k)
+    axis_dims = {"k": ref, "k_half": common.flip_staggered(ref), "d": common.dimension_ref(D)}
+
+    for arg in (_field(k), _field(common.Staggered[k])):
+        bindings = roundtrip._bind_dimensions(axis_dims, ((arg, 1.0), _field(D)), {})
+        assert bindings == {"k": k, "k_half": common.Staggered[k], "d": D}
+
+
+def test_bind_dimensions_synthesizes_the_other_classes():
+    ref = common.dimension_ref(_declare("not.importable", common.DimensionKind.VERTICAL))
+    axis_dims = {"k": ref, "k_half": common.flip_staggered(ref)}
+
+    bindings = roundtrip._bind_dimensions(axis_dims, (_field(D),), {})
+
+    assert {name: common.dimension_ref(cls) for name, cls in bindings.items()} == axis_dims
+    assert bindings["k_half"] is common.Staggered[bindings["k"]]
+    # the same classes in every call, so that the loaded module is reused
+    assert roundtrip._bind_dimensions(axis_dims, (), {}) == bindings
+
+
+def test_bind_dimensions_rejects_a_redefined_dimension():
+    first, second = _declare("mod"), _declare("mod")
+    with pytest.raises(ValueError, match="two different classes"):
+        roundtrip._bind_dimensions({}, (_field(first), _field(second)), {})
+
+    vertical = _declare("mod", common.DimensionKind.VERTICAL)
+    with pytest.raises(ValueError, match="share the tag"):
+        roundtrip._bind_dimensions({"k": common.dimension_ref(first)}, (_field(vertical),), {})
+
+
+def test_program_on_dimensions_that_cannot_be_imported():
+    k = _declare("not.importable")
+    domain = im.domain(common.GridType.CARTESIAN, {k: (0, 2)})
+    program = itir.Program(
+        id="testee",
+        function_definitions=[],
+        params=[itir.Sym(id="out")],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.as_fieldop("deref", domain)(im.call("index")(itir.AxisLiteral(dim=k))),
+                domain=domain,
+                target=itir.SymRef(id="out"),
+            )
+        ],
+    )
+    source_code, entry_point_name, axis_dims = roundtrip._generate_source(
+        program,
+        debug=False,
+        use_embedded=True,
+        offset_provider={},
+        transforms=lambda ir, *, offset_provider: ir,
+    )
+    artifact = roundtrip.RoundtripArtifact(
+        source_code, entry_point_name, axis_dims, dispatch_backend=None, debug=False
+    )
+    out = gtx.zeros({k: (0, 2)}, dtype=gtx.int32)
+
+    artifact.load()(out, offset_provider={})
+
+    assert out.asnumpy().tolist() == [0, 1]

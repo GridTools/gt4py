@@ -42,7 +42,6 @@ from .common import (
     unit_range,
 )
 from .constructors import FieldConstructor, as_connectivity, as_field, empty, full, ones, zeros
-from .dimension_tags import resolve
 
 # for their side effects: the field implementation, and the `ArrayOps` and pytrees of the
 # installed array libraries
@@ -127,7 +126,6 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all]
     "CartesianAxisIndex",
     "DimensionKind",
     "Staggered",
-    "resolve",
     "Dims",
     "Field",
     "CartesianConnectivity",
