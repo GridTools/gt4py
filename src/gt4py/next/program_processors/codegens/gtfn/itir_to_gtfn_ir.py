@@ -14,7 +14,7 @@ from ordered_set import OrderedSet
 
 import gt4py.eve as eve
 from gt4py.eve.concepts import SymbolName
-from gt4py.next import common, dimension_tags, utils
+from gt4py.next import common, utils
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -88,7 +88,7 @@ def _dimension_tag(dim: common.DimensionRef, grid_type: common.GridType) -> TagD
             common.DimensionKind.HORIZONTAL: _horizontal_dimension,
             common.DimensionKind.VERTICAL: _vertical_dimension,
         }.get(dim.kind)
-    return TagDefinition(name=Sym(id=dimension_tags.codegen_name(dim.tag)), alias=alias)
+    return TagDefinition(name=Sym(id=common.codegen_name(dim.tag)), alias=alias)
 
 
 def _collect_tag_definitions(
@@ -115,7 +115,7 @@ def _collect_tag_definitions(
     return {
         **{dim.tag: _dimension_tag(dim, grid_type) for dim in dims},
         **{
-            name: TagDefinition(name=Sym(id=dimension_tags.codegen_name(name)))
+            name: TagDefinition(name=Sym(id=common.codegen_name(name)))
             for name in offset_provider_type
         },
     }
@@ -145,12 +145,10 @@ def _add_staggered_aliases(
         # the program (which carry their staggered base) are looked up.
         if tag_def.alias is None and (base_name := staggered_bases.get(name)) is not None:
             # ensure the base tag exists (as alias target and loop dimension) in this position
-            result.setdefault(
-                base_name, TagDefinition(name=Sym(id=dimension_tags.codegen_name(base_name)))
-            )
+            result.setdefault(base_name, TagDefinition(name=Sym(id=common.codegen_name(base_name))))
             aliases[name] = TagDefinition(
-                name=Sym(id=dimension_tags.codegen_name(name)),
-                alias=SymRef(id=dimension_tags.codegen_name(base_name)),
+                name=Sym(id=common.codegen_name(name)),
+                alias=SymRef(id=common.codegen_name(base_name)),
             )
         else:
             result[name] = tag_def
@@ -431,7 +429,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 ):
                     # `o` is an offset-provider key, i.e. a qualified tag: mangle it exactly as
                     # its `TagDefinition` was, or the reference names an undeclared tag type.
-                    connectivities.append(SymRef(id=dimension_tags.codegen_name(o)))
+                    connectivities.append(SymRef(id=common.codegen_name(o)))
         return UnstructuredDomain(
             tagged_sizes=sizes, tagged_offsets=domain_offsets, connectivities=connectivities
         )
@@ -620,7 +618,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
                 # the scan axis names its `generated::<name>_t` tag type: mangle as declared
-                axis=SymRef(id=dimension_tags.codegen_name(axis.value)),
+                axis=SymRef(id=common.codegen_name(axis.value)),
             )
         assert projector is None  # only scans have projectors
         return StencilExecution(

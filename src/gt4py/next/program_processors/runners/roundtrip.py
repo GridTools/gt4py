@@ -24,7 +24,6 @@ from gt4py.next import (
     common,
     config,
     custom_layout_allocators as next_allocators,
-    dimension_tags,
     utils,
 )
 from gt4py.next.ffront import foast_to_gtir, foast_to_past, past_to_itir
@@ -67,18 +66,14 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
     # that name to the real object, looked up by the unmangled tag.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
         # an integer offset literal is a shift amount, not a name
-        return (
-            dimension_tags.codegen_name(node.value)
-            if isinstance(node.value, str)
-            else str(node.value)
-        )
+        return common.codegen_name(node.value) if isinstance(node.value, str) else str(node.value)
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> str:
-        return dimension_tags.codegen_name(node.value)
+        return common.codegen_name(node.value)
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> str:
-        domain = dimension_tags.codegen_name(node.domain.value)
-        codomain = dimension_tags.codegen_name(node.codomain.value)
+        domain = common.codegen_name(node.domain.value)
+        codomain = common.codegen_name(node.codomain.value)
         return f"gtx.CartesianConnectivity({domain}, codomain={codomain})"
 
     FunCall = as_fmt("{fun}({','.join(args)})")
@@ -190,9 +185,9 @@ def _generate_source(
     )
 
     offset_literals_src = "\n".join(
-        f'{dimension_tags.codegen_name(o)} = offset("{o}")' for o in offset_literals
+        f'{common.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
-    axis_dims = {dimension_tags.codegen_name(o.value): o.dim for o in axis_literals_set}
+    axis_dims = {common.codegen_name(o.value): o.dim for o in axis_literals_set}
     source_code = f"{header}{offset_literals_src}\n{program}"
 
     assert isinstance(ir, itir.Program)

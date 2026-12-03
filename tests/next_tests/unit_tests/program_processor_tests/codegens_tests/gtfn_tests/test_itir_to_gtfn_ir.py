@@ -9,7 +9,7 @@
 import pytest
 
 import gt4py.next as gtx
-from gt4py.next import common, dimension_tags
+from gt4py.next import common
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.codegens.gtfn import gtfn_ir, itir_to_gtfn_ir as it2gtfn
@@ -77,7 +77,7 @@ def test_unstructured_param_dimension_tag(dim, alias):
     )
     result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={})
     aliases = {str(tag.name.id): tag.alias for tag in result.offset_definitions}
-    assert aliases[dimension_tags.codegen_name(dim.tag)] == alias
+    assert aliases[common.codegen_name(dim.tag)] == alias
 
 
 def _scan_execution(axis: str, output: str) -> gtfn_ir.ScanExecution:

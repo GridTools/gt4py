@@ -13,7 +13,7 @@ from typing import Final, Literal, Optional
 
 import dace
 
-from gt4py.next import common as gtx_common, dimension_tags
+from gt4py.next import common as gtx_common
 from gt4py.next.iterator import builtins as gtir_builtins
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.runners.dace.lowering import gtir_python_codegen
@@ -55,7 +55,7 @@ def as_itir_type(dtype: dace.typeclass) -> ts.ScalarType:
 
 def connectivity_identifier(offset: str) -> str:
     """Name of the SDFG array holding the connectivity of an offset-provider key."""
-    return f"{CONNECTIVITY_INDENTIFIER_PREFIX}{dimension_tags.codegen_name(offset)}"
+    return f"{CONNECTIVITY_INDENTIFIER_PREFIX}{gtx_common.codegen_name(offset)}"
 
 
 def connectivity_offset(name: str) -> Optional[str]:
@@ -72,7 +72,7 @@ def connectivity_offset(name: str) -> Optional[str]:
     """
     if (m := CONNECTIVITY_INDENTIFIER_RE.match(name)) is None:
         return None
-    return dimension_tags.from_codegen_name(m[1])
+    return gtx_common.from_codegen_name(m[1])
 
 
 def is_connectivity_identifier(
@@ -96,7 +96,7 @@ def _field_symbol(
 ) -> dace.symbol:
     dim = gtx_common.dimension_ref(dim)  # a class or a ref
     if (offset := connectivity_offset(field_name)) is None:
-        name = f"__{field_name}_{dimension_tags.codegen_name(dim.tag)}_{sym}"
+        name = f"__{field_name}_{gtx_common.codegen_name(dim.tag)}_{sym}"
     else:  # a connectivity field
         assert offset_provider_type is not None
         assert offset in offset_provider_type

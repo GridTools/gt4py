@@ -143,7 +143,7 @@ field operator's `domain` argument are not compared, and `python -O` disables th
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
    DaCe or `eve` identifier, so all backends share one reversible escape
-   (`dimension_tags.codegen_name` / `from_codegen_name`).
+   (`common.codegen_name` / `from_codegen_name`).
 
 6. **Staggered dimensions become a real parametrized type.** ADR 0026's
    `_Staggered` *name prefix* cannot survive type identity: `Dimension(f"_Staggered{name}")`
