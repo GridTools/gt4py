@@ -168,9 +168,9 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     Type specifications, the IR and the backends carry it instead of the class, so they do not
     need to import the module that declared the dimension. `dimension_ref(cls)` creates it.
 
-    A ref never compares equal to a dimension class: such a comparison is a missed conversion,
-    and raises with `config.STRICT_DIMENSION_REF_COMPARISON`. Hash-based lookups (`cls in {ref}`)
-    cannot be checked and are simply misses.
+    A ref never compares equal to a dimension class: such a comparison is a missed conversion
+    and raises `TypeError`. Hash-based lookups (`cls in {ref}`) cannot be checked and are simply
+    misses.
 
     Examples:
         >>> class I(CartesianAxisIndex): ...
@@ -232,8 +232,11 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         if isinstance(other, DimensionRef):
             return self._identity_key() == other._identity_key()
         if isinstance(other, DimensionMeta):
-            _check_ref_class_comparison(self, other)
-            return False
+            # One side was not converted: a silent `False` would hide the bug.
+            raise TypeError(
+                f"Comparing {self!r} with the dimension class {other!r}: one side missed its"
+                " conversion at the Python edge (use 'common.dimension_ref(cls)')."
+            )
         return NotImplemented
 
     def __ne__(self, other: object) -> bool:
@@ -277,25 +280,6 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         if not sep or not module or not qualname or ":" in qualname:
             raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
         return cls(module=module, qualname=qualname, kind=kind, category=category)
-
-
-def _check_ref_class_comparison(ref: DimensionRef, cls: DimensionMeta) -> None:
-    """
-    Raise on a comparison of a ref with a class, if `config.STRICT_DIMENSION_REF_COMPARISON` is on.
-
-    They are never equal, so such a comparison is always a bug: one side was not converted with
-    `dimension_ref`. Without the flag it is silently `False`.
-    """
-    # Imported lazily: `config` must stay importable without `common`, and the flag is read at
-    # call time so that tests can toggle it.
-    # tach-ignore(`config` imports nothing from `gt4py.next.common`; the flag is read at call time)
-    from gt4py.next import config
-
-    if config.STRICT_DIMENSION_REF_COMPARISON:
-        raise TypeError(
-            f"Comparing {ref!r} with the dimension class {cls!r}: one side missed its"
-            " conversion at the Python edge (use 'common.dimension_ref(cls)')."
-        )
 
 
 def _staggered_ref(base: DimensionRef) -> DimensionRef:
