@@ -75,7 +75,7 @@ _INTROSPECTION_PROBES: Final = frozenset(
 )
 
 
-# Proxies not yet resolved, by module name: calls for the same module share the proxy.
+# Proxies not yet resolved, by absolute module name: calls for the same module share the proxy.
 # The lock guards the registry, and the rebinding and publication of resolved modules.
 _unresolved_proxies: Final[weakref.WeakValueDictionary[str, _LazyModuleProxy]] = (
     weakref.WeakValueDictionary()
@@ -257,7 +257,8 @@ def _is_module_available(fullname: str) -> bool:
 
 @overload
 def lazy_import_module(
-    fullname: str,
+    name: str,
+    package: Optional[str] = None,
     *,
     raise_if_missing: Literal[True] = True,
     global_rebind: bool | MutableMapping[str, Any] = True,
@@ -266,7 +267,8 @@ def lazy_import_module(
 
 @overload
 def lazy_import_module(
-    fullname: str,
+    name: str,
+    package: Optional[str] = None,
     *,
     raise_if_missing: bool,
     global_rebind: bool | MutableMapping[str, Any] = True,
@@ -274,18 +276,20 @@ def lazy_import_module(
 
 
 def lazy_import_module(
-    fullname: str,
+    name: str,
+    package: Optional[str] = None,
     *,
     raise_if_missing: bool = True,
     global_rebind: bool | MutableMapping[str, Any] = True,
 ) -> Optional[types.ModuleType]:
     """Return a proxy of a module which is imported on first attribute access.
 
-    Temporary equivalent of `lazy import <fullname> as <name>` (PEP 810),
+    Temporary equivalent of `lazy import <module> as <alias>` (PEP 810),
     see the module docstring. Subpackages (e.g. `"cupyx.profiler"`) need
     their own call, as with regular imports.
 
-    Calls for the same module name share the proxy while it is not imported.
+    Calls for the same module (after resolving relative names) share the
+    proxy while it is not imported.
     The proxy is not the real module: identity checks (`is`, `==`, dict keys)
     and `importlib.reload()` need `resolve_lazy_module()`. Any attribute
     access imports the module, except `__name__`, `__class__` and a few dunder
@@ -295,7 +299,10 @@ def lazy_import_module(
     for the rest, an `AttributeError` is turned into an `ImportError`.
 
     Args:
-        fullname: Absolute name of the module, e.g. `"cupy"` or `"jax.numpy"`.
+        name: Name of the module, e.g. `"cupy"`, `"jax.numpy"` or, relative to
+            `package`, `".sibling"`.
+        package: Anchor for relative names, as in `importlib.import_module()`.
+            Defaults to the package of the caller.
         raise_if_missing: If the module is not installed, raise
             `ModuleNotFoundError` (`True`) or return `None` (`False`). Errors
             importing an installed module are raised on first access.
@@ -315,8 +322,8 @@ def lazy_import_module(
         ModuleNotFoundError: if the module is not installed and
             `raise_if_missing` is `True`.
         ImportError: if a parent package has to be imported to find the module
-            and that import fails.
-        ValueError: if `fullname` is not an absolute module name.
+            and that import fails, or a relative name cannot be resolved.
+        ValueError: if `name` is not a valid module name.
         TypeError: if `global_rebind` is not a `bool` or a mutable mapping.
 
     Examples:
@@ -339,8 +346,23 @@ def lazy_import_module(
         For type checkers, call it in the `else` branch of an
         `if TYPE_CHECKING:` block containing the regular `import`.
     """
-    if "" in fullname.split("."):  # empty, relative or with empty components
-        raise ValueError(f"Invalid module name: expected an absolute name, got '{fullname}'.")
+    caller_globals: Optional[dict[str, Any]] = None
+    is_module_level_call = False
+    if (frame := inspect.currentframe()) is not None and (caller := frame.f_back) is not None:
+        caller_globals = caller.f_globals
+        # At module level, the local namespace is the global one
+        is_module_level_call = caller.f_locals is caller_globals
+        del caller
+    del frame
+
+    fullname = name
+    if name.startswith("."):
+        if package is None and caller_globals is not None:
+            package = caller_globals.get("__package__")
+        fullname = importlib.util.resolve_name(name, package)
+    if "" in fullname.split("."):  # empty or with empty components
+        raise ValueError(f"Invalid module name: '{name}'.")
+
     rebind_namespace: Optional[MutableMapping[str, Any]] = None
     if isinstance(global_rebind, MutableMapping):
         rebind_namespace = global_rebind
@@ -349,11 +371,8 @@ def lazy_import_module(
             "Invalid 'global_rebind' value: expected a bool or a mutable mapping,"
             f" got '{type(global_rebind)}'."
         )
-    elif global_rebind and (frame := inspect.currentframe()) is not None:
-        # Only for calls at module level, where the local namespace is the global one
-        if (caller := frame.f_back) is not None and caller.f_locals is caller.f_globals:
-            rebind_namespace = caller.f_globals
-        del frame, caller
+    elif global_rebind and is_module_level_call:
+        rebind_namespace = caller_globals
 
     # A module still being imported is not returned: its proxy waits for the import
     if (module := sys.modules.get(fullname)) is not None and not _is_initializing(module):

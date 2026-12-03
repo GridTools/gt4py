@@ -465,10 +465,67 @@ class TestLazyImportModule:
         assert eve.utils.is_lazy_module(proxy)
         assert proxy.X == 1
 
-    @pytest.mark.parametrize("fullname", ["", ".", ".lzpkg", "lzpkg.", "lzpkg..sub"])
+    @pytest.mark.parametrize("fullname", ["", "lzpkg.", "lzpkg..sub", ".lzpkg..sub"])
     def test_invalid_names(self, fullname):
         with pytest.raises(ValueError, match="Invalid module name"):
-            eve.utils.lazy_import_module(fullname, raise_if_missing=False)
+            eve.utils.lazy_import_module(fullname, "lzpkg", raise_if_missing=False)
+
+    def test_relative_names(self, make_modules):
+        make_modules(
+            {
+                "lzrel/__init__.py": "",
+                "lzrel/target.py": self.TRACE + "X = 1\n",
+                "lzrel/a.py": """
+                from gt4py import eve
+                lib = eve.utils.lazy_import_module(".target")
+                """,
+                "lzrel/sub/__init__.py": "",
+                "lzrel/sub/b.py": """
+                from gt4py import eve
+                lib = eve.utils.lazy_import_module("..target")
+                """,
+                "lzabs.py": """
+                from gt4py import eve
+                lib = eve.utils.lazy_import_module("lzrel.target")
+                missing = eve.utils.lazy_import_module("lzrel.sub.b", raise_if_missing=False)
+                """,
+            }
+        )
+        import lzabs
+        import lzrel.a
+        import lzrel.sub.b
+
+        # Different names of the same module share the proxy
+        proxy = eve.utils.lazy_import_module(".target", "lzrel")
+        assert eve.utils.is_lazy_module(proxy) and proxy.__name__ == "lzrel.target"
+        assert lzabs.lib is lzrel.a.lib is lzrel.sub.b.lib is proxy
+        assert eve.utils.lazy_import_module(".missing", "lzrel", raise_if_missing=False) is None
+        assert eve.utils.lazy_import_module(".", "lzrel") is lzrel
+        assert self.trace() == []
+
+        assert lzrel.sub.b.lib.X == 1
+
+        real = sys.modules["lzrel.target"]
+        assert lzabs.lib is lzrel.a.lib is lzrel.sub.b.lib is real
+
+    def test_unresolvable_relative_names(self, make_modules):
+        make_modules(
+            {
+                "lztop.py": """
+                from gt4py import eve
+                try:
+                    eve.utils.lazy_import_module(".sibling")
+                except ImportError as error:
+                    ERROR = error
+                """,
+                "lzrel/__init__.py": "",
+            }
+        )
+        import lztop
+
+        assert isinstance(lztop.ERROR, ImportError)  # top-level modules have no package
+        with pytest.raises(ImportError, match="beyond top-level package"):
+            eve.utils.lazy_import_module("...target", "lzrel")
 
     def test_alias_registered_by_non_package_parent(self, make_modules):
         make_modules(
