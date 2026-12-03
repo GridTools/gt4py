@@ -3,6 +3,16 @@ source_roots = [
     "src",
 ]
 exact = true
+# The submodules of `gt4py.next.common`, highest first: a layer can only import lower ones
+layers = [
+    "common",
+    "common_offset_providers",
+    "common_connectivities",
+    "common_fields",
+    "common_domains",
+    "common_dimensions",
+    "common_ranges",
+]
 # forbid_circular_dependencies = true
 # TODO(egparedes): try to solve the circular dependencies between
 #   gt4py.cartesian and gt4py.storage
@@ -48,65 +58,53 @@ depends_on = [
     { path = "gt4py.eve" },
 ]
 
-# The layers of `gt4py.next.common`, as described in its package docstring,
-# lowest first. An edge may only point to a lower layer.
 [[modules]]
 path = "gt4py.next.common"
+layer = "common"
 depends_on = [
     { path = "gt4py._core" },
-    { path = "gt4py.next.common.ranges" },
-    { path = "gt4py.next.common.dimensions" },
-    { path = "gt4py.next.common.domains" },
-    { path = "gt4py.next.common.fields" },
-    { path = "gt4py.next.common.connectivities" },
-    { path = "gt4py.next.common.offset_providers" },
 ]
 
 [[modules]]
 path = "gt4py.next.common.ranges"
+layer = "common_ranges"
 depends_on = [
     { path = "gt4py._core" },
 ]
 
 [[modules]]
 path = "gt4py.next.common.dimensions"
+layer = "common_dimensions"
 depends_on = [
     { path = "gt4py._core" },
     { path = "gt4py.eve" },
-    { path = "gt4py.next.common.ranges" },
 ]
 
 [[modules]]
 path = "gt4py.next.common.domains"
+layer = "common_domains"
 depends_on = [
     { path = "gt4py._core" },
     { path = "gt4py.eve" },
-    { path = "gt4py.next.common.ranges" },
-    { path = "gt4py.next.common.dimensions" },
 ]
 
 [[modules]]
 path = "gt4py.next.common.fields"
+layer = "common_fields"
 depends_on = [
     { path = "gt4py._core" },
     { path = "gt4py.eve" },
-    { path = "gt4py.next.common.dimensions" },
-    { path = "gt4py.next.common.domains" },
 ]
 
 [[modules]]
 path = "gt4py.next.common.connectivities"
+layer = "common_connectivities"
 depends_on = [
     { path = "gt4py._core" },
-    { path = "gt4py.next.common.ranges" },
-    { path = "gt4py.next.common.dimensions" },
-    { path = "gt4py.next.common.domains" },
-    { path = "gt4py.next.common.fields" },
 ]
 
 [[modules]]
 path = "gt4py.next.common.offset_providers"
+layer = "common_offset_providers"
 depends_on = [
-    { path = "gt4py.next.common.dimensions" },
-    { path = "gt4py.next.common.connectivities" },
 ]

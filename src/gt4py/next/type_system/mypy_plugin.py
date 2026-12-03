@@ -80,7 +80,7 @@ try:
             CellDim = Dimension("CellDim")  # this is not a type
             a: Field[Dims[CellDim], gtx.float]  # we transform this to Field[Dims[_DimA]] where _DimA *is* a type
 
-        The actual types are defined in 'gt4py.next.common', if typing.TYPE_CHECKING is true.
+        The actual types are defined in 'gt4py.next.common.dimensions', if typing.TYPE_CHECKING is true.
         """
         module_name = "gt4py.next.common.dimensions"
         dims = iter_dim_names()

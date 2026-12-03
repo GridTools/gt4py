@@ -25,8 +25,6 @@ and the lazy imports used by the `Dimension` operators (see `dimensions`).
 The names of the submodules are re-exported here, so `common.X` keeps working.
 """
 
-from __future__ import annotations
-
 from gt4py._core.ndarray_utils import BufferInfo as BufferInfo
 from gt4py.next.common.connectivities import (
     _DEFAULT_SKIP_VALUE as _DEFAULT_SKIP_VALUE,
