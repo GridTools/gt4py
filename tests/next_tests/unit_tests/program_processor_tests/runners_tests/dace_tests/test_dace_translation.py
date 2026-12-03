@@ -206,7 +206,7 @@ def test_translation_grid_type(grid_type):
         device_type=core_defs.DeviceType.CPU,
         auto_optimize=False,
         auto_optimize_args=None,
-        async_sdfg_call=False,
+        sync_sdfg_call=True,
         unstructured_horizontal_has_unit_stride=True,
         use_metrics=False,
     )
@@ -257,7 +257,7 @@ def test_find_constant_symbols_tuple_args(has_unit_stride, disable_field_origin)
         device_type=core_defs.DeviceType.CPU,
         auto_optimize=False,
         auto_optimize_args=None,
-        async_sdfg_call=False,
+        sync_sdfg_call=True,
         unstructured_horizontal_has_unit_stride=has_unit_stride,
         use_metrics=False,
         disable_field_origin_on_program_arguments=disable_field_origin,
