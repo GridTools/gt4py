@@ -1011,8 +1011,8 @@ wheels = [
 
 [[package]]
 name = "dace"
-version = "2.0.0b1"
-source = { git = "https://github.com/spcl/dace?branch=new-gpu-codegen-dev#37df7bdb5ca8454b7f2e7bf2109e60ca6594ea0e" }
+version = "2.0.0b2"
+source = { git = "https://github.com/spcl/dace?branch=new-gpu-codegen-dev#9d475bd3f2be3d0e526c19486475aa0770263056" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
@@ -1435,7 +1435,7 @@ jax-cuda12 = [
 ]
 jax-cuda13 = [
     { name = "cupy-cuda13x" },
-    { name = "jax", extra = ["cuda13-local"], marker = "extra == 'extra-5-gt4py-jax-cuda13' or (extra == 'extra-5-gt4py-cuda12' and extra == 'extra-5-gt4py-rocm6') or (extra == 'extra-5-gt4py-cuda12' and extra == 'extra-5-gt4py-rocm7') or (extra == 'extra-5-gt4py-rocm6' and extra == 'extra-5-gt4py-rocm7')" },
+    { name = "jax", extra = ["cuda13-local"], marker = "extra == 'extra-5-gt4py-jax-cuda13' or extra == 'extra-5-gt4py-cuda12' and (extra == 'extra-5-gt4py-rocm6' or extra == 'extra-5-gt4py-rocm7') or extra == 'extra-5-gt4py-rocm6' and extra == 'extra-5-gt4py-rocm7'" },
 ]
 next = [
     { name = "hypothesis" },
