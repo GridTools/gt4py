@@ -340,15 +340,21 @@ def test_parameters_named_like_binding_identifiers(cartesian_case):
         start: gtx.int32,
         stop: gtx.int32,
         exec_info: gtx.int32,
-        _gt4py_start: gtx.int32,
-        _gt4py_return: gtx.int32,
+        _gt_exec_info: gtx.int32,
+        _gt_start: gtx.int32,
+        _gt_return: gtx.int32,
     ):
-        add(inp, exec_info + _gt4py_start + _gt4py_return, out=out, domain={IDim: (start, stop)})
+        add(
+            inp,
+            exec_info + _gt_exec_info + _gt_start + _gt_return,
+            out=out,
+            domain={IDim: (start, stop)},
+        )
 
     start, stop = 1, cartesian_case.default_sizes[IDim] - 1
     inp = cases.allocate(cartesian_case, testee, "inp")()
     out = cases.allocate(cartesian_case, testee, "out")()
     ref = out.asnumpy().copy()
-    ref[start:stop] = inp.asnumpy()[start:stop] + 6
+    ref[start:stop] = inp.asnumpy()[start:stop] + 10
 
-    cases.verify(cartesian_case, testee, inp, out, start, stop, 1, 2, 3, inout=out, ref=ref)
+    cases.verify(cartesian_case, testee, inp, out, start, stop, 1, 2, 3, 4, inout=out, ref=ref)
