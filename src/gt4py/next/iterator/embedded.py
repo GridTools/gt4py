@@ -665,8 +665,8 @@ def _get_axes(
     ...     gtx.empty({IDim: range(3, 10)}, allocator=gtx.itir_python)
     ... )
 
-    >>> _get_axes((i_field, i_field))
-    (gt4py.next.iterator.embedded:IDim[horizontal],)
+    >>> _get_axes((i_field, i_field)) == (IDim,)
+    True
 
     >>> class JDim(gtx.CartesianAxisIndex): ...
     >>> j_field: LocatedField = _wrap_field(
@@ -683,8 +683,8 @@ def _get_axes(
       ...
     ValueError: Fields are defined on different axes.
 
-    >>> _get_axes((i_field, zero_dim_field), ignore_zero_dims=True)
-    (gt4py.next.iterator.embedded:IDim[horizontal],)
+    >>> _get_axes((i_field, zero_dim_field), ignore_zero_dims=True) == (IDim,)
+    True
     """
     if isinstance(field_or_tuple, tuple):
         els_axes = []

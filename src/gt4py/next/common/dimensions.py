@@ -403,8 +403,8 @@ class DimensionMeta(type):
             >>> class I(CartesianAxisIndex): ...
             >>> I.at(3)
             I=3
-            >>> I.at(0, 10)
-            DimensionRange(dim=gt4py.next.common.dimensions:I[horizontal], value=UnitRange(0, 10))
+            >>> print(I.at(0, 10))
+            I=(0:10)
             >>> I.at(5, None).value
             UnitRange(5, Infinity.POSITIVE)
             >>> I.at(range(2, 4)) == I.at(ranges.UnitRange(2, 4)) == I.at(2, 4)
@@ -509,6 +509,12 @@ class DimensionIndex(metaclass=DimensionMeta):
         >>> class K(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
         >>> str(I), K.kind
         ('I[horizontal]', <DimensionKind.VERTICAL: 'vertical'>)
+
+        `repr` spells the full tag, `module:qualname`, then the kind. In a doctest the module is
+        the one the docstring belongs to:
+
+        >>> I
+        gt4py.next.common.dimensions:I[horizontal]
 
         >>> I(0)
         I=0

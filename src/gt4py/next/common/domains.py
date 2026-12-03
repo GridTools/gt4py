@@ -131,15 +131,17 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
             >>> class I(CartesianAxisIndex): ...
             >>> class J(CartesianAxisIndex): ...
 
-            >>> Domain(DimensionRange(I, UnitRange(-1, 3))) & Domain(
-            ...     DimensionRange(I, UnitRange(1, 6))
+            >>> print(
+            ...     Domain(DimensionRange(I, UnitRange(-1, 3)))
+            ...     & Domain(DimensionRange(I, UnitRange(1, 6)))
             ... )
-            Domain(dims=(gt4py.next.common.domains:I[horizontal],), ranges=(UnitRange(1, 3),))
+            Domain(I=(1:3))
 
-            >>> Domain(
-            ...     DimensionRange(I, UnitRange(-1, 3)), DimensionRange(J, UnitRange(2, 4))
-            ... ) & Domain(DimensionRange(I, UnitRange(1, 6)))
-            Domain(dims=(gt4py.next.common.domains:I[horizontal], gt4py.next.common.domains:J[horizontal]), ranges=(UnitRange(1, 3), UnitRange(2, 4)))
+            >>> print(
+            ...     Domain(DimensionRange(I, UnitRange(-1, 3)), DimensionRange(J, UnitRange(2, 4)))
+            ...     & Domain(DimensionRange(I, UnitRange(1, 6)))
+            ... )
+            Domain(I=(1:3), J=(2:4))
         """
         broadcast_dims = tuple(dimensions.promote_dims(self.dims, other.dims))
         intersected_ranges = tuple(
@@ -193,8 +195,8 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
             >>> domain = Domain(
             ...     DimensionRange(I, UnitRange(0, 10)), DimensionRange(J, UnitRange(5, 15))
             ... )
-            >>> domain.slice_at[2:3, 2:5]
-            Domain(dims=(gt4py.next.common.domains:I[horizontal], gt4py.next.common.domains:J[horizontal]), ranges=(UnitRange(2, 3), UnitRange(7, 10)))
+            >>> print(domain.slice_at[2:3, 2:5])
+            Domain(I=(2:3), J=(7:10))
         """
 
         def _domain_slicer(*args: slice) -> Domain:
@@ -302,17 +304,17 @@ def domain(domain_like: DomainLike) -> Domain:
         >>> class I(CartesianAxisIndex): ...
         >>> class J(CartesianAxisIndex): ...
 
-        >>> domain(((I, (2, 4)), (J, (3, 5))))
-        Domain(dims=(gt4py.next.common.domains:I[horizontal], gt4py.next.common.domains:J[horizontal]), ranges=(UnitRange(2, 4), UnitRange(3, 5)))
+        >>> print(domain(((I, (2, 4)), (J, (3, 5)))))
+        Domain(I=(2:4), J=(3:5))
 
-        >>> domain({I: (2, 4), J: (3, 5)})
-        Domain(dims=(gt4py.next.common.domains:I[horizontal], gt4py.next.common.domains:J[horizontal]), ranges=(UnitRange(2, 4), UnitRange(3, 5)))
+        >>> print(domain({I: (2, 4), J: (3, 5)}))
+        Domain(I=(2:4), J=(3:5))
 
-        >>> domain(((I, 2), (J, 4)))
-        Domain(dims=(gt4py.next.common.domains:I[horizontal], gt4py.next.common.domains:J[horizontal]), ranges=(UnitRange(0, 2), UnitRange(0, 4)))
+        >>> print(domain(((I, 2), (J, 4))))
+        Domain(I=(0:2), J=(0:4))
 
-        >>> domain({I: 2, J: 4})
-        Domain(dims=(gt4py.next.common.domains:I[horizontal], gt4py.next.common.domains:J[horizontal]), ranges=(UnitRange(0, 2), UnitRange(0, 4)))
+        >>> print(domain({I: 2, J: 4}))
+        Domain(I=(0:2), J=(0:4))
     """
     if isinstance(domain_like, Domain):
         return domain_like

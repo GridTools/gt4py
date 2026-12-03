@@ -657,8 +657,8 @@ def as_connectivity(
         array([[0, 1],
                [1, 2],
                [2, 0]])
-        >>> conn.domain
-        Domain(dims=(gt4py.next.constructors:Vertex[horizontal], gt4py.next.constructors:V2EDim[local]), ranges=(UnitRange(0, 3), UnitRange(0, 2)))
+        >>> print(conn.domain)
+        Domain(Vertex=(0:3), V2EDim=(0:2))
     """
     if skip_value is eve.NOTHING:
         skip_value = (

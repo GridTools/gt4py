@@ -124,10 +124,8 @@ def domain_intersection(*domains: common.Domain) -> common.Domain:
 
     Example:
         >>> class I(common.CartesianAxisIndex): ...
-        >>> domain_intersection(
-        ...     common.domain({I: (0, 5)}), common.domain({I: (1, 3)})
-        ... )  # doctest: +ELLIPSIS
-        Domain(dims=(gt4py.next.embedded.common:I[horizontal],), ranges=(UnitRange(1, 3),))
+        >>> print(domain_intersection(common.domain({I: (0, 5)}), common.domain({I: (1, 3)})))
+        Domain(I=(1:3))
     """
     if not domains:
         return common.Domain()
