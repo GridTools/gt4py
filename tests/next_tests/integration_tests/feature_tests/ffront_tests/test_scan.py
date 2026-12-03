@@ -614,6 +614,45 @@ def test_scan_call_backward(cartesian_case):
 
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
+def test_scan_call_keyword_args(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float, scalar: float) -> float:
+        return carry + inp * scalar
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField, scalar: float) -> cases.IKFloatField:
+        return scan(add, axis=KDim, init=0.0)(scalar=scalar, inp=inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+
+    cases.verify(
+        cartesian_case, testee, inp, 2.0, out=out, ref=np.cumsum(2.0 * inp.asnumpy(), axis=1)
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_over_axis_not_in_inputs_combined_with_field(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(a: cases.IFloatField, b: cases.IKFloatField) -> cases.IKFloatField:
+        return scan(add, axis=KDim, init=0.0)(a) + b
+
+    ksize = cartesian_case.default_sizes[KDim]
+
+    cases.verify_with_default_data(
+        cartesian_case,
+        testee,
+        ref=lambda a, b: a[:, np.newaxis] * np.arange(1, ksize + 1) + b,
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
 @pytest.mark.uses_tuple_args
 def test_scan_call_tuple_arg(cartesian_case):
     @gtx.field_operator

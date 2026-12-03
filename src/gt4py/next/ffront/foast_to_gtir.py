@@ -409,23 +409,26 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         # `scan(scan_pass, axis=..., forward=..., init=...)`, lowered to a function of the
         # scan pass's arguments
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
-        forward, init = (
-            self.visit(node.kwargs[name], **kwargs)
-            if name in node.kwargs
-            else im.literal_from_value(fbuiltins.SCAN_DEFAULTS[name])
-            for name in ("forward", "init")
+        forward = (
+            self.visit(node.kwargs["forward"], **kwargs)
+            if "forward" in node.kwargs
+            else im.literal_from_value(fbuiltins.SCAN_DEFAULTS["forward"])
+        )
+        init = (
+            self.visit(node.kwargs["init"], **kwargs)
+            if "init" in node.kwargs
+            else im.literal_from_value(fbuiltins.SCAN_DEFAULTS["init"])
         )
         param_names = list(node.type.definition.pos_or_kw_args)
-        return im.lambda_(*param_names[1:])(
-            _lower_scan(
-                self.visit(node.args[0], **kwargs),
-                param_names,
-                forward,
-                init,
-                node.type.axis,
-                [im.ref(param) for param in param_names[1:]],
-            )
+        body = _lower_scan(
+            self.visit(node.args[0], **kwargs),
+            param_names,
+            forward,
+            init,
+            node.type.axis,
+            [im.ref(param) for param in param_names[1:]],
         )
+        return im.lambda_(*param_names[1:])(body)
 
     def _visit_astype(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
         # Note: the type to convert to is uniquely identified by its GT4Py type (`ConstructorType`),

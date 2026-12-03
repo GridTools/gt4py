@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import inspect
 import textwrap
 from typing import Any, Optional, Sequence, TypeAlias, TypeVar, cast
 
@@ -354,18 +355,10 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     def _visit_scan_call(self, node: foast.Call, **kwargs: Any) -> foast.Call:
         """Type `scan(pass, axis=..., forward=..., init=...)`, the callee of a call-site scan."""
         new_func = self.visit(node.func, **kwargs)
-        if len(node.args) != 1:
-            raise errors.DSLError(
-                node.location,
-                f"'scan' takes exactly one positional argument (the scan pass), got {len(node.args)}.",
-            )
-        if unexpected := set(node.kwargs) - {"axis", "forward", "init"}:
-            raise errors.DSLError(
-                node.location,
-                f"Unexpected keyword argument(s) {', '.join(sorted(unexpected))} to 'scan'.",
-            )
-        if "axis" not in node.kwargs:
-            raise errors.DSLError(node.location, "Missing argument 'axis' to 'scan'.")
+        try:
+            inspect.signature(fbuiltins.scan.function).bind(*node.args, **node.kwargs)
+        except TypeError as err:
+            raise errors.DSLError(node.location, f"Invalid arguments to 'scan': {err}.") from err
         new_pass = self.visit(node.args[0], **kwargs)
         if not isinstance(new_pass.type, ts_ffront.FieldOperatorType):
             raise errors.DSLError(

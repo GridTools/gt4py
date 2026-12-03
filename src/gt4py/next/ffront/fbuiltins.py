@@ -293,14 +293,11 @@ def broadcast(
 
 class ScanBuiltinFunction(BuiltInFunction[_R, _P]):
     def __gt_type__(self) -> ts.FunctionType:
+        # The arguments are checked against the signature of `scan` in type deduction.
         return ts.FunctionType(
-            pos_only_args=[ts.DeferredType(constraint=None)],
+            pos_only_args=[],
             pos_or_kw_args={},
-            kw_only_args={
-                "axis": ts.DeferredType(constraint=ts.DimensionType),
-                "forward": ts.DeferredType(constraint=ts.ScalarType),
-                "init": ts.DeferredType(constraint=(ts.ScalarType, ts.TupleType)),
-            },
+            kw_only_args={},
             returns=ts.DeferredType(constraint=None),
         )
 

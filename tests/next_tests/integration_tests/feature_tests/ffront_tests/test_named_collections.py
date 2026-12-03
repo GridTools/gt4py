@@ -13,7 +13,7 @@ import numpy as np
 from typing import NamedTuple
 
 import gt4py.next as gtx
-from gt4py.next import common, neighbor_sum
+from gt4py.next import common, neighbor_sum, scan
 from gt4py.next.ffront import decorator
 from gt4py.next.ffront.fbuiltins import where
 from gt4py.next.ffront.experimental import concat_where
@@ -338,9 +338,23 @@ def scan_named_tuple_wrapper(inp: gtx.Field[[KDim], gtx.float32]) -> gtx.Field[[
     return scan_named_tuple(inp).value
 
 
+@gtx.field_operator
+def _add_to_state_dataclass(state: StateDataclass, inp: gtx.float32) -> StateDataclass:
+    return StateDataclass(value=inp + state.value)
+
+
+@gtx.field_operator
+def scan_call_dataclass_wrapper(
+    inp: gtx.Field[[KDim], gtx.float32],
+) -> gtx.Field[[KDim], gtx.float32]:
+    return scan(
+        _add_to_state_dataclass, axis=cases.KDim, init=StateDataclass(value=gtx.float32(0.0))
+    )(inp).value
+
+
 @pytest.mark.parametrize(
     "testee",
-    [scan_named_tuple_wrapper, scan_dataclass_wrapper],
+    [scan_named_tuple_wrapper, scan_dataclass_wrapper, scan_call_dataclass_wrapper],
 )
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator

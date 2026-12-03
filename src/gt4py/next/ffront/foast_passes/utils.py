@@ -93,5 +93,5 @@ def is_literal(expr: foast.Expr) -> bool:
         case foast.UnaryOp():
             return is_literal(expr.operand)
         case foast.Call(func=foast.Name(type=ts.ConstructorType())):
-            return all(is_literal(arg) for arg in expr.args)
+            return all(is_literal(arg) for arg in (*expr.args, *expr.kwargs.values()))
     return False
