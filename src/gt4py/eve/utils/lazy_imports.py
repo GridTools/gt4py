@@ -101,6 +101,10 @@ class _LazyModuleProxy(types.ModuleType):
     without importing. Any other access (including `__dict__`, `dir()`,
     assignment and deletion) is forwarded to the real module, except for the
     introspection probes, which are missing until the module is imported.
+
+    If the import fails, an `ImportError` is turned into an `AttributeError`
+    for dunder attributes, and an `AttributeError` into an `ImportError` for
+    the rest, so `hasattr()` neither crashes nor hides the failure.
     """
 
     def __init__(self, fullname: str) -> None:
@@ -146,12 +150,9 @@ class _LazyModuleProxy(types.ModuleType):
         try:
             module = _LazyModuleProxy._resolve(self)
         except (ImportError, AttributeError) as error:
-            # Dunder probes (e.g. `hasattr(obj, "__file__")`) on a library failing to
-            # import must not crash: report the attribute as missing.
             if len(name) > 4 and name.startswith("__") and name.endswith("__"):
                 raise AttributeError(name) from error
             if isinstance(error, AttributeError):
-                # `hasattr()` and `getattr()` with a default would hide the failed import
                 module_name = namespace["__name__"]
                 raise ImportError(
                     f"Lazy import of '{module_name}' failed: {error!r}", name=module_name
@@ -284,19 +285,10 @@ def lazy_import_module(
 ) -> Optional[types.ModuleType]:
     """Return a proxy of a module which is imported on first attribute access.
 
-    Temporary equivalent of `lazy import <module> as <alias>` (PEP 810),
-    see the module docstring. Subpackages (e.g. `"cupyx.profiler"`) need
-    their own call, as with regular imports.
-
-    Calls for the same module (after resolving relative names) share the
-    proxy while it is not imported.
-    The proxy is not the real module: identity checks (`is`, `==`, dict keys)
-    and `importlib.reload()` need `resolve_lazy_module()`. Any attribute
-    access imports the module, except `__name__`, `__class__` and a few dunder
-    attributes probed by introspection tools (e.g. `__wrapped__`), which are
-    reported as missing until then. For other dunder attributes, an
-    `ImportError` raised by the import is turned into an `AttributeError`;
-    for the rest, an `AttributeError` is turned into an `ImportError`.
+    Temporary equivalent of `lazy import <module> as <alias>` (PEP 810): the
+    module docstring lists the differences. Calls for the same module share
+    the proxy while it is not imported, and subpackages (e.g.
+    `"cupyx.profiler"`) need their own call.
 
     Args:
         name: Name of the module, e.g. `"cupy"`, `"jax.numpy"` or, relative to
@@ -307,12 +299,10 @@ def lazy_import_module(
             `ModuleNotFoundError` (`True`) or return `None` (`False`). Errors
             importing an installed module are raised on first access.
         global_rebind: Namespace whose names bound to the proxy are rebound
-            to the real module on first use (similarly to PEP 810). `True`
-            uses the globals of the caller if the call is made at module
-            level (nothing is rebound for calls inside functions or classes),
-            `False` disables it, and a mutable mapping is used as given. The
-            namespaces of all the calls sharing the proxy are rebound. Copies
-            of the proxy stored elsewhere are not replaced.
+            to the real module on first use. `True` uses the globals of the
+            caller, only for calls at module level; `False` disables it; a
+            mutable mapping is used as given. The namespaces of all the calls
+            sharing the proxy are rebound.
 
     Returns:
         A proxy module, the real module if it is already imported, or `None`
@@ -333,15 +323,6 @@ def lazy_import_module(
         >>> lazy_import_module("not_installed_library", raise_if_missing=False) is None
         True
 
-        Rebinding the names of a namespace on first use (by default, the
-        globals of the calling module):
-
-        >>> namespace = {}
-        >>> namespace["fractions"] = lazy_import_module("fractions", global_rebind=namespace)
-        >>> str(namespace["fractions"].Fraction(1, 2))
-        '1/2'
-        >>> is_lazy_module(namespace["fractions"])
-        False
 
         For type checkers, call it in the `else` branch of an
         `if TYPE_CHECKING:` block containing the regular `import`.
