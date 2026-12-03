@@ -196,7 +196,8 @@ class BindingCodeGenerator(TemplatedGenerator):
     # itself a `gridtools::tuple` deduces the argument's own type, dropping one level of nesting.
     Tuple = as_jinja("""gridtools::fn::make_tuple({{','.join(elems)}})""")
 
-    DimensionSpec = as_jinja("""generated::{{name}}_t""")
+    def visit_DimensionSpec(self, node: DimensionSpec, **kwargs: Any) -> str:
+        return f"generated::{cpp_utils.dimension_tag(node.name)}_t"
 
 
 def _tuple_get(index: int, var: str) -> str:

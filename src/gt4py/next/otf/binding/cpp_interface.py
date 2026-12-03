@@ -38,4 +38,4 @@ def render_function_declaration(function: interface.Function, body: str) -> str:
 
 
 def render_function_call(function: interface.Function, args: Sequence[str]) -> str:
-    return f"{function.name}({', '.join(args)})"
+    return f"{function.cpp_name or function.name}({', '.join(args)})"

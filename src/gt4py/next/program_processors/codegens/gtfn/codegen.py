@@ -141,7 +141,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
 
     CartesianDomain = as_fmt("gtfn::cartesian_domain({tagged_sizes}, {tagged_offsets})")
     UnstructuredDomain = as_mako(
-        "gtfn::unstructured_domain(${tagged_sizes}, ${tagged_offsets}, connectivities__...)"
+        "gtfn::unstructured_domain(${tagged_sizes}, ${tagged_offsets}, _gt_connectivities...)"
     )
 
     def visit_OffsetLiteral(self, node: gtfn_ir.OffsetLiteral, **kwargs: Any) -> str:
@@ -169,7 +169,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         "[=](${','.join('auto ' + p for p in params)}){return ${expr};}"
     )  # TODO capture
 
-    Backend = as_fmt("make_backend(backend, {domain})")
+    Backend = as_fmt("make_backend(_gt_backend, {domain})")
 
     StencilExecution = as_mako(
         """
@@ -250,7 +250,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         )
 
     TemporaryAllocation = as_fmt(
-        "auto {id} = gridtools::sid::shift_sid_origin(gtfn::allocate_global_tmp<{dtype}>(tmp_alloc__, {tmp_sizes}), {shifts});"
+        "auto {id} = gridtools::sid::shift_sid_origin(gtfn::allocate_global_tmp<{dtype}>(_gt_tmp_alloc, {tmp_sizes}), {shifts});"
     )
 
     def visit_Program(self, node: gtfn_ir.Program, **kwargs: Any) -> Union[str, Collection[str]]:
@@ -300,9 +300,9 @@ class GTFNCodegen(codegen.TemplatedGenerator):
 
     ${block_sizes}
 
-    inline auto ${id} = [](auto... connectivities__){
-        return [connectivities__...](auto backend, ${','.join('auto&& ' + p for p in params)}){
-            auto tmp_alloc__ = gtfn::backend::tmp_allocator(backend);
+    inline auto ${id} = [](auto... _gt_connectivities){
+        return [_gt_connectivities...](auto _gt_backend, ${','.join('auto&& ' + p for p in params)}){
+            auto _gt_tmp_alloc = gtfn::backend::tmp_allocator(_gt_backend);
             ${'\\n'.join(temporaries)}
             ${'\\n'.join(executions)}
         };
