@@ -2732,7 +2732,7 @@ def _scan_cumsum(x, k_dim):
 
     scan = operators.ScanOperator(lambda state, v: state + v, forward=True, init=0.0, axis=k_dim)
     with embedded_context.update(
-        closure_column_range=NamedRange(k_dim, UnitRange(0, 4)), offset_provider={}
+        column_ranges=(NamedRange(k_dim, UnitRange(0, 4)),), offset_provider={}
     ):
         return scan(x)
 
