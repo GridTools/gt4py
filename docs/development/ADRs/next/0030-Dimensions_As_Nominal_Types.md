@@ -103,14 +103,12 @@ field operator's `domain` argument are not compared, and `python -O` disables th
 
 ### Consequences of the tag being a qualified name
 
-1. **Reconstruction from a tag is an exact import, only in the user's process.**
-   `gtx.resolve(tag)` imports the module before the `:` and walks the qualname,
-   as `pickle` references a class; the separator removes any ambiguity between
-   module path and attribute chain. It is used only where code runs in the user's
-   process on classes (the roundtrip backend), never on the compile path. It is not
-   memoized, so it sees a redefined class.
+1. **Nothing is imported from a tag.** The roundtrip backend, which runs the generated
+   program embedded, on classes, takes them from the fields and connectivities of each
+   call. It synthesizes a class from the ref only for a dimension that none of them
+   has: such a dimension exists only inside the program.
 
-2. **Types reaching the IR must be importable**, i.e. declared at module level.
+2. **Dimensions must be importable to be pickled**, i.e. declared at module level.
    `__init_subclass__` rejects a `<locals>` qualname as an early heuristic; it is
    neither necessary nor sufficient (`type("Dyn", ...)` inside a function passes,
    a class deleted after creation passes), so the authoritative check remains
@@ -129,8 +127,8 @@ field operator's `domain` argument are not compared, and `python -O` disables th
    re-imported by spawn workers as `__mp_main__`. A dimension created there takes
    `__main__` as its module, so its tag and fingerprint are the parent's and scripts keep
    parallel compilation, provided they have the `if __name__ == "__main__":` guard the
-   worker pool already requires: while a worker imports the script, its dimensions can be
-   neither pickled nor resolved. `(tag, kind)` value identity with a registry
+   worker pool already requires: while a worker imports the script, its dimensions cannot
+   be pickled. `(tag, kind)` value identity with a registry
    avoided this by pickling dimensions by value; that is the one case where it
    was strictly more convenient.
 
@@ -139,10 +137,9 @@ field operator's `domain` argument are not compared, and `python -O` disables th
    required for parametrized dimensions — see Staggered below.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
-   qualified name, `kind` and Cartesian axis flag (a staggered one through its base), so moving a
-   declaration to another module invalidates compiled artifacts. Re-running a notebook
-   cell that declares the same dimension reuses them, unless one of
-   these changed.
+   qualified name, `kind` and Cartesian axis flag (a staggered one through its base), so
+   moving a declaration to another module invalidates compiled artifacts. Re-running a
+   notebook cell that declares the same dimension reuses them, unless one of these changed.
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
    DaCe or `eve` identifier, so all backends share one reversible escape
@@ -168,10 +165,8 @@ field operator's `domain` argument are not compared, and `python -O` disables th
      `as_non_staggered(dim)` is `dim.base` — structural, no string sniffing; on a
      ref, the same is its `base` field. `issubclass(dim, Staggered)` would be
      wrong, because it is also true of the bare base, which has no `base`.
-   - `resolve` gains an `<owner tag>[<base tag>]` grammar and evaluates
-     `Staggered[resolve(inner)]`, hitting the same intern table, so a staggered
-     dimension round-trips through the IR to the *same* class object. This is the only
-     place where "resolution is an import" is not literally true.
+   - its tag is `<owner tag>[<base tag>]`, from which its ref, including the base, is
+     rebuilt without importing anything.
    - the intern table is keyed by a dimension *class*, not by a user-authored
      name. It is memoization of a type constructor, as `typing`'s own
      subscription cache is — not the name-keyed registry this ADR rejects.

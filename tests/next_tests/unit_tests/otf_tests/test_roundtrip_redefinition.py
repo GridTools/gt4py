@@ -7,10 +7,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-`resolve` must answer with the *current* class after a notebook-style redefinition.
+The roundtrip backend must run on the classes of the arguments after a notebook-style redefinition.
 
-The roundtrip backend resolves tags back to classes to run embedded; with a stale class, a
-second run after re-executing the defining module fails with a `KeyError` on the column axis.
+With a stale class, a second run after re-executing the defining module fails with a `KeyError` on
+the column axis.
 """
 
 import importlib
