@@ -12,6 +12,7 @@ from gt4py.next import errors
 from gt4py.next.ffront import (
     dialect_ast_enums,
     program_ast as past,
+    type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
 from gt4py.next.type_system import type_info, type_specifications as ts
@@ -145,16 +146,12 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
         slice_ = self.visit(node.slice_, **kwargs)
         new_type = value.type
         if isinstance(value.type, ts.TupleType):
-            size = len(value.type.types)
-            index = slice_.value if isinstance(slice_, past.Constant) else None
-            # `type(...) is int` rejects `bool`
-            if type(index) is not int or not -size <= index < size:
-                raise errors.DSLError(
-                    node.location,
-                    f"Tuples need to be indexed with literal integers in "
-                    f"[-{size}, {size}), got '{node.slice_}'.",
-                )
-            new_type = value.type.types[index]
+            new_type = ffront_type_info.tuple_element_type(
+                value.type,
+                slice_.value if isinstance(slice_, past.Constant) else None,
+                location=node.location,
+                index_repr=str(node.slice_),
+            )
         elif isinstance(value.type, ts.NamedCollectionType):
             raise errors.DSLError(
                 node.location,
