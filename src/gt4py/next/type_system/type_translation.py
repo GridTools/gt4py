@@ -447,7 +447,7 @@ def from_value(value: Any) -> ts.TypeSpec:
         if common.is_capturing_dimension_classes() and isinstance(
             value, named_collections.CUSTOM_NAMED_COLLECTION_TYPES
         ):
-            # The type comes from the collection's annotations; at the Python edge, the classes
+            # The type comes from the collection's annotations; at a program call, the classes
             # of the *values* matter too (see `common.capture_dimension_classes`).
             for key in named_collections.elements_keys(type(value)):
                 from_value(getattr(value, key))  # type: ignore[arg-type] # str keys

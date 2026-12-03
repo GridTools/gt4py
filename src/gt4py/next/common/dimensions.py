@@ -16,9 +16,7 @@ import dataclasses
 import enum
 import functools
 import re
-import threading
 import types
-import weakref
 from collections.abc import Iterable, Iterator, Sequence
 from typing import (
     TYPE_CHECKING,
@@ -96,19 +94,16 @@ class DimensionKind(StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
-#: The module in every staggered tag. A literal, not `__name__`: tags must not depend on the
-#: submodule that declares `Staggered`.
+#: The module in every staggered tag: the public import path of `Staggered`, not `__name__`.
+#: Tags end up in the IR, the generated code and the cache fingerprints, so they must not change
+#: when `Staggered` moves to another submodule of `common`.
 _STAGGERED_MODULE: Final = "gt4py.next.common"
 
 
-#: Interned refs: equal refs are the identical object, because pickle memoizes by identity and
-#: `pickle`-based content hashes (`eve.utils.content_hash`) would differ otherwise.
-_DIMENSION_REF_INTERN: weakref.WeakValueDictionary[tuple[Any, ...], DimensionRef] = (
-    weakref.WeakValueDictionary()
-)
-
-
-_DIMENSION_REF_INTERN_LOCK: Final = threading.RLock()
+#: Interned refs: equal refs are the identical object. `pickle` memoizes objects by identity, so
+#: two equal but distinct refs would give different `pickle`-based content hashes
+#: (`eve.utils.content_hash`) for equal IR.
+_DIMENSION_REF_INTERN: Final[dict[tuple[Any, ...], DimensionRef]] = {}
 
 
 class _InternedDimensionRefMeta(type):
@@ -131,10 +126,9 @@ class _InternedDimensionRefMeta(type):
         if base is not None and not isinstance(base, DimensionRef):
             raise TypeError(f"Invalid staggered base: {base!r}.")
         key = (module, qualname, DimensionKind(kind), is_cartesian_axis, base)
-        with _DIMENSION_REF_INTERN_LOCK:
-            if (ref := _DIMENSION_REF_INTERN.get(key)) is None:
-                ref = super().__call__(*key)  # validates in `__post_init__`, then registered
-                _DIMENSION_REF_INTERN[key] = ref
+        if (ref := _DIMENSION_REF_INTERN.get(key)) is None:
+            # validates in `__post_init__`; `setdefault`, so that racing threads get the same ref
+            ref = _DIMENSION_REF_INTERN.setdefault(key, super().__call__(*key))
         return ref
 
 
@@ -186,15 +180,13 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
                 or not self.is_cartesian_axis
             ):
                 raise ValueError(f"'{self!r}' is not the staggered dimension of '{base!r}'.")
-        # NOTE: not a dataclass field, so neither pickled (see `__reduce__`) nor fingerprinted.
+        # The hash is cached, since refs are hashed often. As an attribute, not a dataclass
+        # field, it is left out of the pickle (see `__reduce__`) and of the fingerprint.
         object.__setattr__(self, "_hash", hash(self._identity_key()))
 
     def __reduce__(self) -> tuple[Any, ...]:
         # By value, through the constructor, so an unpickled ref is interned too.
-        return (
-            DimensionRef,
-            (self.module, self.qualname, self.kind, self.is_cartesian_axis, self.base),
-        )
+        return (DimensionRef, self._identity_key())
 
     @property
     def tag(self) -> Tag:
@@ -215,10 +207,9 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         if isinstance(other, DimensionRef):
             return self._identity_key() == other._identity_key()
         if isinstance(other, DimensionMeta):
-            # One side was not converted: a silent `False` would hide the bug.
             raise TypeError(
-                f"Comparing {self!r} with the dimension class {other!r}: one side missed its"
-                " conversion at the Python edge (use 'common.dimension_ref(cls)')."
+                f"Comparing {self!r} with the dimension class {other!r}: missing a conversion"
+                " to 'DimensionRef'? (use 'common.dimension_ref(cls)')."
             )
         return NotImplemented
 
@@ -249,10 +240,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         cls, tag: Tag, kind: DimensionKind, *, is_cartesian_axis: bool = False
     ) -> DimensionRef:
         """
-        Rebuild a ref from its tag plus the two fields a tag does not spell, without importing.
-
-        Only `gt4py.next.common:Staggered[<base tag>]` is a staggered tag; its base has the same
-        kind and is a Cartesian axis by construction.
+        Rebuild a ref from its properties.
         """
         if (parts := split_parametrized_tag(tag)) is not None:
             owner_tag, base_tag = parts
@@ -278,15 +266,13 @@ def _staggered_ref(base: DimensionRef) -> DimensionRef:
     )
 
 
-#: The class attribute holding a dimension class's ref, computed once on first access.
+#: Name of the class attribute holding a dimension class's ref.
 _REF_ATTR: Final = "_gt_dimension_ref_"
 
 
 def dimension_ref(dim: Dimension | DimensionRef) -> DimensionRef:
     """
     Return the value referring to `dim` (a dimension class or already a ref).
-
-    Memoized on the class itself. This is the only conversion point from classes to refs.
     """
     if isinstance(dim, DimensionRef):
         return dim
@@ -344,26 +330,6 @@ def capture_dimension_classes() -> Iterator[list[tuple[DimensionRef, Dimension]]
 def dimension_refs(dims: Iterable[Dimension | DimensionRef]) -> list[DimensionRef]:
     """`dimension_ref` over a sequence; a converter for type-specification fields."""
     return [dimension_ref(dim) for dim in dims]
-
-
-def optional_dimension_ref(dim: Optional[Dimension | DimensionRef]) -> Optional[DimensionRef]:
-    return None if dim is None else dimension_ref(dim)
-
-
-def check_consistent_dimension_refs(refs: Iterable[DimensionRef]) -> None:
-    """
-    Reject two different refs spelled with the same tag.
-
-    They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
-    offset-provider keys). The base of a staggered dimension is checked as well.
-    """
-    seen: dict[Tag, DimensionRef] = {}
-    for ref in (r for top in refs for r in (top, top.base) if r is not None):
-        if (other := seen.setdefault(ref.tag, ref)) != ref:
-            raise ValueError(
-                f"Two different dimensions share the tag '{ref.tag}': {other!r} and {ref!r}."
-                " Was a dimension redefined (e.g. a notebook cell re-run with another 'kind')?"
-            )
 
 
 class DimensionMeta(type):
@@ -463,10 +429,10 @@ class DimensionMeta(type):
             f" 'None' for an open bound) or a range ('at(range(0, 10))'), got {args!r}."
         )
 
-    # NOTE: the self-type restricts index arithmetic to Cartesian axes. mypy and pyright apply it at
-    # the call sites, but reject the definition, hence the two suppressions.
+    # NOTE: the self-type restricts index arithmetic to Cartesian axes. mypy applies it at the call
+    # sites, but rejects the definition, hence the suppression.
     def __add__(  # type: ignore[misc]
-        cls: type[AnyCartesianAxisIndex],  # pyright: ignore[reportGeneralTypeIssues]
+        cls: type[AnyCartesianAxisIndex],
         offset: int | float,
     ) -> connectivities.Connectivity:
         if not issubclass(cls, AnyCartesianAxisIndex):
@@ -477,7 +443,7 @@ class DimensionMeta(type):
         return connectivities.connectivity_for_cartesian_shift(cls, offset)
 
     def __sub__(  # type: ignore[misc]
-        cls: type[AnyCartesianAxisIndex],  # pyright: ignore[reportGeneralTypeIssues]
+        cls: type[AnyCartesianAxisIndex],
         offset: int | float,
     ) -> connectivities.Connectivity:
         return cls + (-offset)
@@ -614,7 +580,7 @@ class DimensionIndex(metaclass=DimensionMeta):
         return type(self)
 
 
-#: A concrete dimension, i.e. the *class* itself rather than an index into it.
+#: A concrete dimension.
 #:
 #: NOTE: a `type` statement, not a plain `TypeAlias`, so that `Dimension("I")` raises: calling a
 #: plain alias of `type[X]` would return `type("I")`, i.e. `str`. Code that inspects annotations
@@ -622,7 +588,7 @@ class DimensionIndex(metaclass=DimensionMeta):
 type Dimension = type[DimensionIndex]
 
 
-#: A dimension class (at the Python edge) or its `DimensionRef` (below the frontend).
+#: A dimension class (in user code) or its `DimensionRef` (in the toolchain).
 type DimensionLike = Dimension | DimensionRef
 
 
@@ -779,15 +745,17 @@ class DimensionRange(NamedTuple, Generic[_RangeT_co]):
         return f"{self.dim.__qualname__}={self.value}"
 
 
-#: Interned staggered dimensions, by base dimension class (not by name, see ADR 0030).
+#: Interned staggered dimensions, by base dimension class: `Staggered[K]` must return the same
+#: class every time, since dimensions compare by identity.
 _STAGGERED_CACHE: dict[Dimension, Dimension] = {}
 
 
 class StaggeredMeta(DimensionMeta):
     """
-    Metaclass of `Staggered`, whose subscription builds and interns a *real* class.
+    Metaclass of `Staggered`: `Staggered[K]` creates a dimension class, once per base `K`.
 
-    With a PEP 695 generic, `Staggered[K]` would not be a class. See ADR 0030.
+    A generic `Staggered[D]` would make `Staggered[K]` a `typing` alias, not a class, and so not
+    a dimension.
     """
 
     #: Set by `__getitem__` on each parametrization. Its presence is what distinguishes a
@@ -878,6 +846,7 @@ def _make_staggered(base: Dimension) -> Dimension:
     return Staggered[base]  # type: ignore[valid-type] # runtime subscription, see StaggeredMeta
 
 
+# `pickle` stores a class by its `__qualname__`, which it cannot look up for `Staggered[K]`.
 copyreg.pickle(StaggeredMeta, _reduce_staggered)
 
 

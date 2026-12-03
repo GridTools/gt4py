@@ -285,6 +285,22 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
     return getattr(embedded, str(literal.type))(literal.value)
 
 
+def check_consistent_dimension_refs(refs: Iterable[common.DimensionRef]) -> None:
+    """
+    Reject two different refs spelled with the same tag.
+
+    They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
+    offset-provider keys). The base of a staggered dimension is checked as well.
+    """
+    seen: dict[common.Tag, common.DimensionRef] = {}
+    for ref in (r for top in refs for r in (top, top.base) if r is not None):
+        if (other := seen.setdefault(ref.tag, ref)) != ref:
+            raise ValueError(
+                f"Two different dimensions share the tag '{ref.tag}': {other!r} and {ref!r}."
+                " Was a dimension redefined (e.g. a notebook cell re-run with another 'kind')?"
+            )
+
+
 def check_program_dimension_refs(
     program: itir.Program,
     offset_provider_type: common.OffsetProviderType,
@@ -293,7 +309,7 @@ def check_program_dimension_refs(
     Reject a program in which two different `DimensionRef`s share a tag.
 
     Collects the refs of the parameter types, the axis literals and the offset-provider types;
-    see `common.check_consistent_dimension_refs`.
+    see `check_consistent_dimension_refs`.
     """
     refs: list[common.DimensionRef] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
@@ -306,4 +322,4 @@ def check_program_dimension_refs(
     for conn_type in offset_provider_type.values():
         if isinstance(conn_type, common.ConnectivityType):
             refs.extend((*conn_type.domain, conn_type.codomain))
-    common.check_consistent_dimension_refs(refs)
+    check_consistent_dimension_refs(refs)

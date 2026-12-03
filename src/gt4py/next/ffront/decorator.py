@@ -165,7 +165,7 @@ class _CompilableGTEntryPointMixin(Generic[ffront_stages.DSLDefinitionT]):
     @functools.cached_property
     def _declared_dimension_classes(self) -> dict[common.DimensionRef, common.Dimension]:
         """
-        The dimension classes the definition declares, by ref (the Python edge).
+        The dimension classes the definition declares, by ref.
 
         Captured from the very conversions the frontend does (`type_translation.from_type_hint`
         of each annotation), so every annotation form is covered by construction, plus the
@@ -197,7 +197,7 @@ class _CompilableGTEntryPointMixin(Generic[ffront_stages.DSLDefinitionT]):
         `common.capture_dimension_classes`) with the declared ones, by class identity.
 
         Below the frontend dimensions are `DimensionRef` values, and a dimension redefined with
-        the same kind (a re-run notebook cell) has an *equal* ref. At the Python edge the class
+        the same kind (a re-run notebook cell) has an *equal* ref. At a program call the class
         is the identity, so an argument built on the previous class is rejected here.
         """
         declared = self._declared_dimension_classes
@@ -477,7 +477,7 @@ class Program(_CompilableGTEntryPointMixin[ffront_stages.DSLProgramDef]):
                 arg_types, kwarg_types, captured = self._capture_argument_dimensions(
                     args, kwargs, offset_provider
                 )
-                # The Python edge: dimensions are compared by class identity before the type check
+                # Dimensions are compared by class identity before the type check
                 # below compares them as (equal-by-value) `DimensionRef`s.
                 self._check_dimension_identity(self.definition_stage.definition.__name__, captured)
                 # TODO: remove or make dependency on self.past_stage optional
@@ -659,7 +659,7 @@ class FieldOperator(_CompilableGTEntryPointMixin[ffront_stages.DSLFieldOperatorD
 
     def __call__(self, *args: Any, enable_jit: bool | None = None, **kwargs: Any) -> Any:
         if __debug__ and not embedded_context.within_valid_context() and self.definition_stage:
-            # called as a program: the Python edge, see `_check_dimension_identity`. A 0-d array
+            # called as a program: see `_check_dimension_identity`. A 0-d array
             # is a scalar to embedded execution (e.g. traced by `jax.jit`), has no type spec of
             # its own and no dimension, so it is skipped.
             *_, captured = self._capture_argument_dimensions(

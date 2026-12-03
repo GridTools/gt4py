@@ -28,6 +28,7 @@ from gt4py.next import (
 )
 from gt4py.next.ffront import foast_to_gtir, foast_to_past, past_to_itir
 from gt4py.next.iterator import builtins, ir as itir, transforms as itir_transforms
+from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
 
@@ -233,7 +234,7 @@ def _bind_dimensions(
                         f"The arguments use two different classes for the dimension '{cls.tag}'."
                         " Was it redefined (e.g. by re-running a notebook cell)?"
                     )
-    common.check_consistent_dimension_refs([*axis_dims.values(), *classes])
+    ir_misc.check_consistent_dimension_refs([*axis_dims.values(), *classes])
 
     def bind(ref: common.DimensionRef) -> common.Dimension:
         if (cls := classes.get(ref)) is not None:

@@ -7,7 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-Classes at the Python edge, refs inside: a redefined dimension is rejected when called.
+Classes in user code, refs in the toolchain: a redefined dimension is rejected when called.
 
 A notebook cell re-run redefines a dimension with the same kind, so the new class has a
 `DimensionRef` *equal* to the old one. Arguments built on the old class must still be rejected

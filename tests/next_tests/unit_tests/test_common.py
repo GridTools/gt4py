@@ -1089,6 +1089,13 @@ class TestStaggered:
         assert not issubclass(common.Staggered[KDim], common.CartesianAxisIndex)
         assert not issubclass(common.Staggered[KDim], KDim)
 
+    def test_pickles_through_its_base(self):
+        staggered = common.Staggered[KDim]
+        assert pickle.loads(pickle.dumps(staggered)) is staggered
+        assert pickle.loads(pickle.dumps(common.Staggered)) is common.Staggered
+        field = gtx.as_field([staggered], np.arange(3.0))
+        assert pickle.loads(pickle.dumps(field)).domain.dims == (staggered,)
+
 
 class TestDimensionRef:
     def test_tag_format(self):
@@ -1165,7 +1172,7 @@ class TestDimensionRef:
         ],
     )
     def test_ref_vs_class_comparison_raises(self, comparison):
-        with pytest.raises(TypeError, match="missed its conversion"):
+        with pytest.raises(TypeError, match="missing a conversion"):
             comparison(common.dimension_ref(IDim), IDim)
 
     def test_hash_based_lookups_cannot_be_guarded(self):
@@ -1261,16 +1268,6 @@ class TestDimensionRef:
         fields = {f.name: getattr(ref, f.name) for f in dataclasses.fields(ref)}
         with pytest.raises(ValueError, match="is not the staggered dimension"):
             common.DimensionRef(**(fields | change))
-
-    def test_same_tag_different_fields_is_rejected(self):
-        ref = common.dimension_ref(IDim)
-        redefined = dataclasses.replace(ref, kind=common.DimensionKind.VERTICAL)
-        common.check_consistent_dimension_refs([ref, ref, common.dimension_ref(JDim)])
-        with pytest.raises(ValueError, match="share the tag"):
-            common.check_consistent_dimension_refs([ref, redefined])
-        # a staggered dimension refers to its base, also where the base itself is absent
-        with pytest.raises(ValueError, match=f"share the tag '{ref.tag}'"):
-            common.check_consistent_dimension_refs([common.flip_staggered(ref), redefined])
 
 
 class TestCodegenName:

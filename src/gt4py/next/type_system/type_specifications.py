@@ -50,10 +50,16 @@ class VoidType(TypeSpec):
 
 
 # NOTE: type specifications store only `common.DimensionRef` values. The constructors accept
-# dimension classes too and convert them, so the Python edge can pass what it has.
+# dimension classes too and convert them, so that user code can pass what it has.
 def dimension_field() -> typing.Any:
     """A datamodel field holding a `common.DimensionRef`, converting a dimension class."""
     return eve_datamodels.field(converter=common.dimension_ref)
+
+
+def _optional_dimension_ref(
+    dim: Optional[common.Dimension | common.DimensionRef],
+) -> Optional[common.DimensionRef]:
+    return None if dim is None else common.dimension_ref(dim)
 
 
 def dimension_list_field() -> typing.Any:
@@ -142,7 +148,7 @@ class ListType(DataType):
     #: lowering use `iterator.builtins.ConstList` for the same thing.
     #: TODO(egparedes): use `iterator.builtins.ConstList` in type inference too, and drop `None`.
     offset_type: common.DimensionRef | None = eve_datamodels.field(
-        converter=common.optional_dimension_ref
+        converter=_optional_dimension_ref
     )
 
 
