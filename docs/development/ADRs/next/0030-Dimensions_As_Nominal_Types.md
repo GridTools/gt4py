@@ -109,8 +109,7 @@ field operator's `domain` argument are not compared, and `python -O` disables th
    as `pickle` references a class; the separator removes any ambiguity between
    module path and attribute chain. It is used only where code runs in the user's
    process on classes (the roundtrip backend), never on the compile path. It is not
-   memoized, so it sees a redefined class, and while a program loads it answers
-   with that program's own declared classes.
+   memoized, so it sees a redefined class.
 
 2. **Types reaching the IR must be importable**, i.e. declared at module level.
    `__init_subclass__` rejects a `<locals>` qualname as an early heuristic; it is
@@ -172,9 +171,8 @@ field operator's `domain` argument are not compared, and `python -O` disables th
      wrong, because it is also true of the bare base, which has no `base`.
    - `resolve` gains an `<owner tag>[<base tag>]` grammar and evaluates
      `Staggered[resolve(inner)]`, hitting the same intern table, so a staggered
-     dimension round-trips through the IR to the *same* class object. Besides a
-     loading program's own classes (consequence 1), this is the only place where
-     "resolution is an import" is not literally true.
+     dimension round-trips through the IR to the *same* class object. This is the only
+     place where "resolution is an import" is not literally true.
    - the intern table is keyed by a dimension *class*, not by a user-authored
      name. It is memoization of a type constructor, as `typing`'s own
      subscription cache is — not the name-keyed registry this ADR rejects.

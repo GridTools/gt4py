@@ -65,18 +65,3 @@ def test_rerun_module_with_roundtrip(tmp_path, monkeypatch):
     # the program loaded in the first run is still alive and still works on its own classes:
     # loading the second one must not have re-bound the first one's (cached) module
     assert np.allclose(_run(first_kdim, first_prog), [1, 2, 3, 4])
-
-
-def test_program_first_loaded_after_the_rerun(tmp_path, monkeypatch):
-    """The other order: the first program is compiled and loaded only after the re-run."""
-    (tmp_path / "nbmod_spike_scan2.py").write_text(_SOURCE)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    monkeypatch.delitem(sys.modules, "nbmod_spike_scan2", raising=False)
-    module = importlib.import_module("nbmod_spike_scan2")
-    first_kdim, first_prog = module.KDim, module.prog.with_backend(roundtrip.default)
-
-    module = importlib.reload(module)
-    second_prog = module.prog.with_backend(roundtrip.default)
-    assert np.allclose(_run(module.KDim, second_prog), [1, 2, 3, 4])
-    # loaded now, when its tags import the *new* classes: it must bind its own
-    assert np.allclose(_run(first_kdim, first_prog), [1, 2, 3, 4])

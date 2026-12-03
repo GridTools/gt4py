@@ -246,8 +246,7 @@ class RoundtripArtifact:
     debug: bool
 
     def load(self) -> artifacts.ExecutableProgram:
-        # NOTE: the generated program runs embedded, in the user's process, on dimension classes:
-        # the calling program's own (`dimension_tags.bind_dimension_classes`), else imported by tag.
+        # NOTE: the generated program runs embedded, in the user's process, on dimension classes.
         bindings = {name: dimension_tags.resolve(dim) for name, dim in self.axis_dims.items()}
         mod = _load_module(self.source_code, self.debug, bindings)
         fencil = getattr(mod, self.entry_point_name)
