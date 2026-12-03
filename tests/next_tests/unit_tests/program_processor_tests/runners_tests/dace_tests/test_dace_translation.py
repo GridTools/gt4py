@@ -192,7 +192,6 @@ def test_translation_grid_type(grid_type):
             args=tuple(param.type for param in ir.params),
             kwargs={},
             offset_provider=offset_provider,
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )
@@ -255,7 +254,7 @@ def test_find_constant_symbols_tuple_args(has_unit_stride, disable_field_origin)
         unstructured_horizontal_has_unit_stride=has_unit_stride,
         use_metrics=False,
         disable_field_origin_on_program_arguments=disable_field_origin,
-    ).generate_sdfg(ir, offset_provider={}, column_axis=None)
+    ).generate_sdfg(ir, offset_provider={})
 
     constant_symbols = dace_wf_translation.find_constant_symbols(
         ir=ir,
