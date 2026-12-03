@@ -311,11 +311,6 @@ def test_dimension_range_like(named_rng_like):
     assert dimension_range(named_rng_like) == (IDim, UnitRange(2, 4))
 
 
-def test_dimension_range_unit_range_alias():
-    rng = IDim.at(2, 4)
-    assert rng.unit_range is rng.value
-
-
 @pytest.mark.parametrize(
     "selection, expected",
     [

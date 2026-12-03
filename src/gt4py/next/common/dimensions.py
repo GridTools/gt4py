@@ -813,12 +813,6 @@ class DimensionRange(NamedTuple, Generic[_RangeT_co]):
     dim: Dimension
     value: _RangeT_co
 
-    @property
-    def unit_range(self) -> _RangeT_co:
-        """Alias of `value`."""
-        # TODO(egparedes): deprecate once downstream code (ICON4Py) reads `value`.
-        return self.value
-
     def __str__(self) -> str:
         # the same short form as a point (`I=3`)
         return f"{self.dim.__qualname__}={self.value}"
