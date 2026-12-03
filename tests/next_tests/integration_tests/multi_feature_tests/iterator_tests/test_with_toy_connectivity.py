@@ -229,7 +229,6 @@ def slice_sparse_stencil(sparse):
     return list_get(1, deref(sparse))
 
 
-@pytest.mark.uses_sparse_fields
 def test_slice_sparse(program_processor):
     program_processor, validate = program_processor
     inp = gtx.as_field([Vertex, V2VDim], v2v_arr)
