@@ -647,7 +647,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
 
         assert node.dtype
         return TemporaryAllocation(
-            id=cpp_utils.program_symbol(node.id),
+            id=SymbolName(cpp_utils.program_symbol(node.id)),
             dtype=dtype_to_cpp(node.dtype),
             domain=self.visit(node.domain, **kwargs),
         )
