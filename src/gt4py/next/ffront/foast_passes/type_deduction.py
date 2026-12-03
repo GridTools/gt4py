@@ -175,8 +175,8 @@ def _check_scan_args(
     axis: foast.Expr,
     forward: Optional[foast.Expr],
     init: Optional[foast.Expr],
-) -> Dimension:
-    """Check the arguments of a scan operator and return its axis. An absent `forward` or `init` is checked by its default."""
+) -> None:
+    """Check the arguments of a scan operator. An absent `forward` or `init` is checked by its default."""
     if not isinstance(axis.type, ts.DimensionType):
         raise errors.DSLError(
             axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
@@ -186,12 +186,17 @@ def _check_scan_args(
             axis.location,
             f"Argument 'axis' to scan operator '{name}' must be a vertical dimension.",
         )
-    for arg_name, arg in (("forward", forward), ("init", init)):
-        if arg is not None and not foast_utils.is_literal(arg):
-            raise errors.DSLError(
-                arg.location,
-                f"Argument '{arg_name}' to scan operator '{name}' must be a compile-time constant.",
-            )
+    if forward is not None and not foast_utils.is_literal(forward):
+        raise errors.DSLError(
+            forward.location,
+            f"Argument 'forward' to scan operator '{name}' must be a compile-time constant.",
+        )
+    # TODO(havogt): We will relax init to be run-time in a follow-up commit.
+    if init is not None and not foast_utils.is_literal(init):
+        raise errors.DSLError(
+            init.location,
+            f"Argument 'init' to scan operator '{name}' must be a compile-time constant.",
+        )
     forward_type = (
         forward.type
         if forward is not None
@@ -242,7 +247,6 @@ def _check_scan_args(
         raise errors.DSLError(
             location, f"Scan operator '{name}' must take and return scalars or tuples of scalars."
         )
-    return axis.type.dim
 
 
 class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
@@ -325,7 +329,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_forward = self.visit(node.forward, **kwargs)
         new_init = self.visit(node.init, **kwargs)
         new_definition = self.visit(node.definition, **kwargs)
-        axis = _check_scan_args(
+        _check_scan_args(
             node.location,
             node.id,
             new_definition.type,
@@ -334,7 +338,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             init=new_init,
         )
 
-        new_type = ts_ffront.ScanOperatorType(axis=axis, definition=new_definition.type)
+        new_type = ts_ffront.ScanOperatorType(
+            axis=new_axis.type.dim, definition=new_definition.type
+        )
         return foast.ScanOperator(
             id=node.id,
             axis=new_axis,
@@ -369,7 +375,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         pass_type = new_pass.type.definition
 
         new_kwargs = {name: self.visit(arg, **kwargs) for name, arg in node.kwargs.items()}
-        axis = _check_scan_args(
+        _check_scan_args(
             node.location,
             str(new_pass),
             pass_type,
@@ -383,7 +389,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             args=[new_pass],
             kwargs=new_kwargs,
             location=node.location,
-            type=ts_ffront.ScanOperatorType(axis=axis, definition=pass_type),
+            type=ts_ffront.ScanOperatorType(axis=new_kwargs["axis"].type.dim, definition=pass_type),
         )
 
     def visit_Name(self, node: foast.Name, **kwargs: Any) -> foast.Name:
@@ -846,6 +852,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         return foast.TupleExpr(elts=new_elts, type=new_type, location=node.location)
 
     def visit_Call(self, node: foast.Call, **kwargs: Any) -> foast.Call:
+        # TODO(havogt): This limitation will be removed with general higher-order function support.
         if _is_scan_builtin(node.func):
             raise errors.DSLError(
                 node.location,

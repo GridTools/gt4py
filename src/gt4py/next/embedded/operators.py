@@ -242,6 +242,5 @@ def _scan(
     return ScanOperator(scan_pass, forward, init, axis)(*args, **kwargs)
 
 
-# Registered here, not in `nd_array_field` like the other builtins: `nd_array_field` cannot
-# import this module, which depends on it through `field_utils`.
-nd_array_field.register_builtin(fbuiltins.scan, _scan)
+# TODO(havogt): Registration is here to avoid a circular import. Consider refactoring the structure of embedded builtins registration in nd_array_field.
+nd_array_field._register_builtin(fbuiltins.scan, _scan)

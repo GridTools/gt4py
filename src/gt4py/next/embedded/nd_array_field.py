@@ -800,7 +800,7 @@ def _inverse_image_box(
 _builtin_implementations: dict[fbuiltins.BuiltInFunction, Callable[..., Any]] = {}
 
 
-def register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., Any]) -> None:
+def _register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., Any]) -> None:
     """Register `impl` for `builtin`, unless the `ArrayOps` of the first field argument replaces it."""
 
     def dispatch(*args: Any, **kwargs: Any) -> Any:
@@ -813,11 +813,11 @@ def register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., Any
     _builtin_implementations[builtin] = dispatch
 
 
-register_builtin(
+_register_builtin(
     fbuiltins.abs,
     NdArrayField.__abs__,
 )
-register_builtin(
+_register_builtin(
     fbuiltins.power,
     NdArrayField.__pow__,
 )
@@ -829,21 +829,21 @@ for name in (
 ):
     if name in ["abs", "power"]:
         continue
-    register_builtin(getattr(fbuiltins, name), _make_builtin(name, name))
+    _register_builtin(getattr(fbuiltins, name), _make_builtin(name, name))
 
-register_builtin(
+_register_builtin(
     fbuiltins.minimum,
     _make_builtin("minimum", "minimum"),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.maximum,
     _make_builtin("maximum", "maximum"),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.fmod,
     _make_builtin("fmod", "fmod"),
 )
-register_builtin(fbuiltins.where, _make_builtin("where", "where"))
+_register_builtin(fbuiltins.where, _make_builtin("where", "where"))
 
 
 def _to_field(value: common.Field | core_defs.Scalar, like: NdArrayField) -> common.Field:
@@ -986,7 +986,7 @@ def _concat_where(
     return _concat(*f_slices, *t_slices, dim=domain_dim)
 
 
-register_builtin(experimental.concat_where, _concat_where)
+_register_builtin(experimental.concat_where, _concat_where)
 
 
 def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> common.Connectivity:
@@ -1010,7 +1010,7 @@ def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> com
     )
 
 
-register_builtin(experimental.as_offset, _as_offset)
+_register_builtin(experimental.as_offset, _as_offset)
 
 
 def _make_reduction(
@@ -1088,7 +1088,7 @@ def _make_reduction(
     return _builtin_op
 
 
-register_builtin(
+_register_builtin(
     fbuiltins.neighbor_sum,
     _make_reduction(
         "neighbor_sum",
@@ -1097,7 +1097,7 @@ register_builtin(
         lambda x: x.dtype.scalar_type(0),
     ),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.max_over,
     _make_reduction(
         "max_over",
@@ -1105,7 +1105,7 @@ register_builtin(
         lambda x: array_ops.of(x._ndarray).xp.min(x._ndarray),
     ),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.min_over,
     _make_reduction(
         "min_over",
@@ -1172,7 +1172,7 @@ def _builtins_broadcast(
     raise AssertionError("Scalar case not reachable from 'fbuiltins.broadcast'.")
 
 
-register_builtin(fbuiltins.broadcast, _builtins_broadcast)
+_register_builtin(fbuiltins.broadcast, _builtins_broadcast)
 
 
 def _astype(field: common.Field | core_defs.ScalarT | tuple, type_: type) -> NdArrayField:
@@ -1184,7 +1184,7 @@ def _astype(field: common.Field | core_defs.ScalarT | tuple, type_: type) -> NdA
     raise AssertionError("This is the NdArrayField implementation of 'fbuiltins.astype'.")
 
 
-register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # because fbuiltins.astype is overloaded
+_register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # because fbuiltins.astype is overloaded
 
 
 def _get_slices_from_domain_slice(
