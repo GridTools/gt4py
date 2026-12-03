@@ -173,8 +173,8 @@ def translate_domain(
     shifts: dict[itir.CartesianOffset, int],
 ) -> domain_utils.SymbolicDomain:
     # the keys are already `CartesianOffset`s (self-describing offsets); only the integer
-    # shift distances need to be wrapped into `OffsetLiteral`s
-    shift_tuples = [(offset, im.ensure_offset(distance)) for offset, distance in shifts.items()]
+    # shift distances need to be wrapped into literals
+    shift_tuples = [(offset, im.ensure_offset_index(distance)) for offset, distance in shifts.items()]
 
     shift_list = [item for sublist in shift_tuples for item in sublist]
 
@@ -209,9 +209,9 @@ def test_multi_length_shift():
             im.call(
                 im.call("shift")(
                     im.ensure_offset(Ioff),
-                    im.ensure_offset(1),
+                    im.ensure_offset_index(1),
                     im.ensure_offset(Ioff),
-                    im.ensure_offset(2),
+                    im.ensure_offset_index(2),
                 )
             )("arg0")
         )

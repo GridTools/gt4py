@@ -96,7 +96,7 @@ def ensure_expr(expr_like: ExprLike) -> itir.Expr:
     return expr_like
 
 
-def ensure_offset(str_or_offset: Union[str, itir.OffsetLiteral]) -> itir.OffsetLiteral:
+def ensure_offset(str_or_offset: str | itir.Expr) -> itir.Expr:
     """
     Convert an offset tag into an OffsetLiteral and let OffsetLiterals pass unchanged.
 
@@ -110,6 +110,7 @@ def ensure_offset(str_or_offset: Union[str, itir.OffsetLiteral]) -> itir.OffsetL
     """
     if isinstance(str_or_offset, str):
         return itir.OffsetLiteral(value=str_or_offset)
+    assert isinstance(str_or_offset, itir.Expr), str_or_offset
     return str_or_offset
 
 
