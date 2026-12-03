@@ -20,6 +20,7 @@ from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im, misc
 from gt4py.next.iterator.transforms import trace_shifts
 from gt4py.next.iterator.transforms.constant_folding import ConstantFolding
+from gt4py.next.type_system import type_info
 
 
 #: Threshold fraction of domain points which may be added to a domain on translation in order
@@ -63,8 +64,7 @@ _GRID_TYPE_MAPPING = {
 def _unstructured_translate_range_statically(
     range_: SymbolicRange,
     tag: str,
-    val: itir.OffsetLiteral
-    | Literal[trace_shifts.Sentinel.VALUE, trace_shifts.Sentinel.ALL_NEIGHBORS],
+    val: itir.Literal | Literal[trace_shifts.Sentinel.VALUE, trace_shifts.Sentinel.ALL_NEIGHBORS],
     connectivity: common.NeighborTable,
     expr: itir.Expr | None = None,
 ) -> SymbolicRange:
@@ -91,11 +91,11 @@ def _unstructured_translate_range_statically(
     if val in [trace_shifts.Sentinel.ALL_NEIGHBORS, trace_shifts.Sentinel.VALUE]:
         nb_index = slice(None)
     else:
-        nb_index = val.value  # type: ignore[assignment]  # assert above
+        nb_index = int(val.value)  # type: ignore[union-attr]  # assert above
 
     accessed = connectivity.ndarray[start:stop, nb_index]
 
-    if isinstance(val, itir.OffsetLiteral) and np.any(accessed == skip_value):
+    if isinstance(val, itir.Literal) and np.any(accessed == skip_value):
         # TODO(tehrengruber): Turn this into a configurable error. This is currently
         #  not possible since some test cases starting from ITIR containing
         #  `can_deref` might lead here. The frontend never emits such IR and domain
@@ -170,6 +170,7 @@ class SymbolicDomain:
         self: SymbolicDomain,
         shift: tuple[
             itir.OffsetLiteral
+            | itir.Literal
             | itir.CartesianOffset
             | Literal[trace_shifts.Sentinel.VALUE, trace_shifts.Sentinel.ALL_NEIGHBORS],
             ...,
@@ -189,22 +190,22 @@ class SymbolicDomain:
             if isinstance(off, itir.CartesianOffset):
                 if val is trace_shifts.Sentinel.VALUE:
                     raise NotImplementedError("Dynamic cartesian offsets not supported.")
-                assert isinstance(val, itir.OffsetLiteral) and isinstance(val.value, int)
+                assert isinstance(val, itir.Literal) and type_info.is_integral_scalar(val.type)
 
                 old_dim = misc.dim_from_axis_literal(off.domain)
                 new_dim = misc.dim_from_axis_literal(off.codomain)
 
                 assert new_dim not in new_ranges or old_dim == new_dim
 
-                new_range = SymbolicRange.translate(self.ranges[old_dim], val.value)
+                new_range = SymbolicRange.translate(self.ranges[old_dim], int(val.value))
                 new_ranges = dict(
                     (dim, range_) if dim != old_dim else (new_dim, new_range)
                     for dim, range_ in new_ranges.items()
                 )
             else:
-                assert isinstance(off, itir.OffsetLiteral) and isinstance(off.value, str)
+                assert isinstance(off, itir.OffsetLiteral)
                 assert (
-                    isinstance(val, itir.OffsetLiteral) and isinstance(val.value, int)
+                    isinstance(val, itir.Literal) and type_info.is_integral_scalar(val.type)
                 ) or val in [
                     trace_shifts.Sentinel.ALL_NEIGHBORS,
                     trace_shifts.Sentinel.VALUE,

@@ -1057,7 +1057,6 @@ class LambdaToDataflow(eve.NodeVisitor):
 
         assert isinstance(node.args[0], gtir.OffsetLiteral)
         offset = node.args[0].value
-        assert isinstance(offset, str)
         conn_type = self.subgraph_builder.get_offset_provider_type(offset)
         assert isinstance(conn_type, gtx_common.NeighborConnectivityType)
 
@@ -1712,23 +1711,18 @@ class LambdaToDataflow(eve.NodeVisitor):
         )
 
         # second argument should be the offset value, which could be a symbolic expression or a dynamic offset
-        offset_expr = (
-            SymbolExpr(offset_value_arg.value, gtir_to_sdfg_types.INDEX_DTYPE)
-            if isinstance(offset_value_arg, gtir.OffsetLiteral)
-            else self.visit(offset_value_arg)
-        )
+        offset_expr = self.visit(offset_value_arg)
 
         if isinstance(offset_provider_arg, gtir.CartesianOffset):
             return self._make_cartesian_shift(it, offset_provider_arg, offset_expr)
         else:
             assert isinstance(offset_provider_arg, gtir.OffsetLiteral)
-            assert isinstance(offset_provider_arg.value, str)
             offset_provider_type = self.subgraph_builder.get_offset_provider_type(
                 offset_provider_arg.value
             )
             assert isinstance(offset_provider_type, gtx_common.NeighborConnectivityType)
             # a named offset → unstructured shift; the offset value may be a static
-            # `OffsetLiteral` or a dynamic offset (handled by `_make_unstructured_shift`).
+            # `Literal` or a dynamic offset (handled by `_make_unstructured_shift`).
             # initially, the storage for the connectivity tables is created as transient;
             # when the tables are used, the storage is changed to non-transient,
             # so the corresponding arrays are supposed to be allocated by the SDFG caller

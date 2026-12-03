@@ -98,24 +98,21 @@ class UnrollReduce(PreserveLocationVisitor, NodeTranslator):
         has_skip_values = connectivity_type.has_skip_values
 
         acc: str = next(self.uids["_acc"])
-        offset: str = next(self.uids["_i"])
-        step: str = next(self.uids["_step"])
 
         assert isinstance(node.fun, itir.FunCall)
         fun, init = node.fun.args
 
-        elems = [im.list_get(offset, arg) for arg in node.args]
-        step_fun: itir.Expr = im.call(fun)(acc, *elems)
-        if has_skip_values:
-            check_arg = next(_get_neighbors_args(node.args))
-            offset_tag, it = check_arg.args
-            can_deref = im.can_deref(im.shift(offset_tag, offset)(it))
-            step_fun = im.if_(can_deref, step_fun, acc)
-        step_fun = im.lambda_(acc, offset)(step_fun)
+        # The neighbor index is substituted as a literal into each step (instead of binding it
+        # through a lambda parameter), so that backends see it as a static shift offset.
         expr = init
         for i in range(max_neighbors):
-            expr = im.call(step)(expr, itir.OffsetLiteral(value=i))
-        expr = im.let(step, step_fun)(expr)
+            offset = im.ensure_offset_index(i)
+            step = im.call(fun)(acc, *(im.list_get(offset, arg) for arg in node.args))
+            if has_skip_values:
+                check_arg = next(_get_neighbors_args(node.args))
+                offset_tag, it = check_arg.args
+                step = im.if_(im.can_deref(im.shift(offset_tag, offset)(it)), step, acc)
+            expr = im.let(acc, expr)(step)
 
         return expr
 

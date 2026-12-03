@@ -200,7 +200,7 @@ def fuse_as_fieldop(
 
 
 def _arg_inline_predicate(
-    node: itir.Expr, shifts: set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]]
+    node: itir.Expr, shifts: set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]
 ) -> bool:
     if _is_tuple_expr_of_literals(node):
         return True
@@ -405,7 +405,7 @@ class FuseAsFieldOp(
         uids: utils.IDGeneratorPool,
         enable_cse: bool = True,
         arg_predicate: Callable[
-            [itir.Expr, set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]]], bool
+            [itir.Expr, set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]], bool
         ]
         | None = None,
     ) -> itir.Expr:

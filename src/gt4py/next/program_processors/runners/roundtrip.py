@@ -145,7 +145,6 @@ def _generate_source(
         ir.pre_walk_values()
         .if_isinstance(itir.OffsetLiteral)
         .getattr("value")
-        .if_isinstance(str)
         .to_set()
     )
     axis_literals_set: Iterable[itir.AxisLiteral] = (

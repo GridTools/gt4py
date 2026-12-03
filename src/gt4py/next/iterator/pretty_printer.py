@@ -217,7 +217,7 @@ class PrettyPrinter(NodeTranslator):
         raise AssertionError()
 
     def visit_OffsetLiteral(self, node: ir.OffsetLiteral, *, prec: int) -> list[str]:
-        return [str(node.value) + "ₒ"]
+        return [node.value + "ₒ"]
 
     def visit_CartesianOffset(self, node: ir.CartesianOffset, *, prec: int) -> list[str]:
         (domain,) = self.visit(node.domain, prec=0)
