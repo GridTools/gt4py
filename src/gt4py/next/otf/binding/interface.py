@@ -24,6 +24,7 @@ class Function:
     name: str
     parameters: tuple[Parameter, ...]
     returns: bool = False
+    cpp_name: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
