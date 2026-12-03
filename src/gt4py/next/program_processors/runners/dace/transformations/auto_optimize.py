@@ -175,7 +175,7 @@ def gt_auto_optimize(
     vertical_split_allow_shared_output: bool = False,
     vertical_split_shared_output_data: Optional[Sequence[str]] = None,
     vertical_split_shared_output_dimension: Optional[Union[gtx_common.Dimension, str]] = None,
-    blocking_full_column_threshold: Optional[int] = None
+    blocking_full_column_threshold: Optional[int] = None,
     **kwargs: Any,
 ) -> dace.SDFG:
     """Performs GT4Py specific optimizations on the SDFG in place.
