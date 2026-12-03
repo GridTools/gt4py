@@ -6,11 +6,13 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import dataclasses
 import os
 
 import pytest
 
 from gt4py import next as gtx
+from gt4py.next import common
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.runners import roundtrip
@@ -74,3 +76,20 @@ def test_load_module_caches_by_debug_flag(debug_order, monkeypatch):
             assert roundtrip._load_module(source_code, debug, {}) is modules[debug]
     finally:
         os.remove(modules[True].__file__)
+
+
+def test_load_rejects_redefined_dimension():
+    """A dimension that changed its kind since the artifact was made is an error on load."""
+    ref = common.dimension_ref(D)
+    artifact = roundtrip.RoundtripArtifact(
+        source_code="def testee(): ...\n",
+        entry_point_name="testee",
+        axis_dims={"D": ref},
+        dispatch_backend=None,
+        debug=False,
+    )
+    artifact.load()
+
+    stale = dataclasses.replace(ref, kind=common.DimensionKind.VERTICAL)
+    with pytest.raises(ValueError, match="does not match"):
+        dataclasses.replace(artifact, axis_dims={"D": stale}).load()

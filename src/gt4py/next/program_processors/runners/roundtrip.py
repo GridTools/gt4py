@@ -123,7 +123,7 @@ def ${id}(${','.join(params)}):
 
 
 # Caches the generated source by IR hash so re-codegen is skipped within a process.
-_SOURCE_CACHE: dict[int, tuple[str, str, dict[str, str]]] = {}
+_SOURCE_CACHE: dict[int, tuple[str, str, dict[str, common.DimensionRef]]] = {}
 # Caches the loaded module by source string, debug flag and the identities of the dimension
 # classes bound into it, so re-exec is skipped within a process. A dimension redefined since (a
 # re-run notebook cell) has the same tag but a new class, and gets its own module: a cached module
@@ -137,12 +137,12 @@ def _generate_source(
     use_embedded: bool,
     offset_provider: common.OffsetProvider,
     transforms: itir_transforms.GTIRTransform,
-) -> tuple[str, str, dict[str, str]]:
+) -> tuple[str, str, dict[str, common.DimensionRef]]:
     """
     Generate the Python source for an ITIR program.
 
-    Returns ``(source_code, entry_point_name, axis_tags)``: the source refers to each dimension by
-    its mangled name, which `RoundtripArtifact.load` binds to the class its tag resolves to.
+    Returns ``(source_code, entry_point_name, axis_dims)``: the source refers to each dimension by
+    its mangled name, which `RoundtripArtifact.load` binds to the class its ref resolves to.
     """
     # TODO(tehrengruber): just a temporary solution until we have a proper generic
     #  caching mechanism
@@ -192,14 +192,14 @@ def _generate_source(
         f'{dimension_tags.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
     # the loader binds each mangled axis name to its dimension class, see `RoundtripArtifact.load`
-    axis_tags = {dimension_tags.codegen_name(o.value): o.value for o in axis_literals_set}
+    axis_dims = {dimension_tags.codegen_name(o.value): o.dim for o in axis_literals_set}
     source_code = f"{header}{offset_literals_src}\n{program}"
 
     assert isinstance(ir, itir.Program)
     entry_point_name = ir.id
 
-    _SOURCE_CACHE[cache_key] = (source_code, entry_point_name, axis_tags)
-    return source_code, entry_point_name, axis_tags
+    _SOURCE_CACHE[cache_key] = (source_code, entry_point_name, axis_dims)
+    return source_code, entry_point_name, axis_dims
 
 
 def _load_module(
@@ -240,15 +240,15 @@ class RoundtripArtifact:
 
     source_code: str
     entry_point_name: str
-    #: Mangled name in `source_code` -> dimension tag, bound to the current class on `load`.
-    axis_tags: dict[str, str]
+    #: Mangled name in `source_code` -> dimension ref, bound to the class it resolves to on `load`.
+    axis_dims: dict[str, common.DimensionRef]
     dispatch_backend: next_backend.Backend | None
     debug: bool
 
     def load(self) -> artifacts.ExecutableProgram:
         # NOTE: the generated program runs embedded, in the user's process, on dimension classes:
         # the calling program's own (`dimension_tags.bind_dimension_classes`), else imported by tag.
-        bindings = {name: dimension_tags.resolve(tag) for name, tag in self.axis_tags.items()}
+        bindings = {name: dimension_tags.resolve(dim) for name, dim in self.axis_dims.items()}
         mod = _load_module(self.source_code, self.debug, bindings)
         fencil = getattr(mod, self.entry_point_name)
         dispatch_backend = self.dispatch_backend
@@ -281,7 +281,7 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
     def __call__(self, inp: stages.CompilableProgramDef) -> RoundtripArtifact:
         debug = config.DEBUG if self.debug is None else self.debug
 
-        source_code, entry_point_name, axis_tags = _generate_source(
+        source_code, entry_point_name, axis_dims = _generate_source(
             inp.data,
             offset_provider=inp.args.offset_provider,
             debug=debug,
@@ -292,7 +292,7 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
         return RoundtripArtifact(
             source_code=source_code,
             entry_point_name=entry_point_name,
-            axis_tags=axis_tags,
+            axis_dims=axis_dims,
             dispatch_backend=self.dispatch_backend,
             debug=debug,
         )

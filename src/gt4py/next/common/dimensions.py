@@ -51,10 +51,11 @@ from gt4py.next.common import ranges
 if TYPE_CHECKING:
     from gt4py.next.common import connectivities, domains
 else:
-    # Higher layers, only needed when a `Dimension` operator is called (not seen by `tach`)
-    # TODO(egparedes): decide in #2899 if the `Dimension` operators (`I + 1`, `I < 1`) are core
-    #   functionality or an embedded implementation. In the latter case, register them lazily
-    #   (as done for the fbuiltins) and remove this dependency.
+    # Higher layers, only needed when a `Dimension` operator is called (not seen by `tach`).
+    # The comparisons (`I < 1`) are core functionality: they build a `Domain`.
+    # TODO(egparedes): `I + 1` is only evaluated in Python, mainly by embedded execution. If
+    #   `CartesianConnectivity` moves to `embedded`, register `+` and `-` from there, as done
+    #   for the fbuiltins, and remove the dependency on `connectivities`.
     connectivities = utils.lazy_import_module(".connectivities")
     domains = utils.lazy_import_module(".domains")
 
