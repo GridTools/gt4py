@@ -87,7 +87,7 @@ enters gt4py. Type specifications, the IR and the backends instead carry a
 `kind`, a `DimensionCategory` (Cartesian axis, local, other) and, for a staggered
 dimension, its base. The conversion happens once per class, where classes enter
 the toolchain (type translation of annotations and arguments, offset providers,
-the column axis).
+scan axes).
 
 Below the frontend, two refs are equal if all their fields are: the same qualified
 name, `kind`, category and staggered base is the same dimension. The IR is therefore

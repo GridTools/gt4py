@@ -1150,10 +1150,10 @@ def test_arithmetic_builtin():
 def test_scan():
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
     testee = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0)
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim)
     )(im.ref("a", float_i_field))
     expected = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0),
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim),
         domain,
     )(im.ref("a", float_i_field))
 

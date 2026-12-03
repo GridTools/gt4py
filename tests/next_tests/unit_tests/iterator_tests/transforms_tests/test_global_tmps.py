@@ -23,7 +23,7 @@ from gt4py.next.iterator.ir_utils import (
     ir_makers as im,
     misc as ir_utils_misc,
 )
-from next_tests.integration_tests.cases_utils import IDim
+from next_tests.integration_tests.cases_utils import IDim, KDim
 
 
 index_type = ts.ScalarType(kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper()))
@@ -159,7 +159,7 @@ def test_dont_extract_projector(projector_maker, inp_type, out_type, uids: utils
     domain = im.domain("cartesian_domain", {IDim: (0, 1)})
     # this is a a scan, because we assert that we only extract projectors from scans
     scan = im.as_fieldop(
-        im.call("scan")(im.lambda_("state", "inp")(im.call("deref")("inp")), True, 0), domain
+        im.scan(im.lambda_("state", "inp")(im.call("deref")("inp")), True, 0, KDim), domain
     )(im.ref("inp", inp_type))
 
     testee = program_factory(

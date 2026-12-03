@@ -137,7 +137,7 @@ def test_torch_scan_result_on_device_of_inputs(device):
         torch.ones(4, dtype=torch.float64, device=device), domain=common.domain({KV: 4})
     )
 
-    with embedded_context.update(closure_column_range=KV.at(0, 4), offset_provider={}):
+    with embedded_context.update(column_ranges=(KV.at(0, 4),), offset_provider={}):
         result = scan(x)
 
     assert result.ndarray.device.type == device

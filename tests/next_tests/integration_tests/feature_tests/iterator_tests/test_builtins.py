@@ -79,8 +79,7 @@ def field_maker(*arrays):
     return res
 
 
-def fencil(builtin, out, *inps, processor, as_column=False):
-    column_axis = IDim if as_column else None
+def fencil(builtin, out, *inps, processor):
     if len(inps) == 1:
 
         @fundef
@@ -92,7 +91,7 @@ def fencil(builtin, out, *inps, processor, as_column=False):
         def dispatch(arg0):
             return sten(builtin, arg0)
 
-        @fendef(offset_provider={}, column_axis=column_axis)
+        @fendef(offset_provider={})
         def fenimpl(size, arg0, out):
             domain = cartesian_domain(named_range(IDim, 0, size))
 
@@ -109,7 +108,7 @@ def fencil(builtin, out, *inps, processor, as_column=False):
         def dispatch(arg0, arg1):
             return sten(builtin, arg0, arg1)
 
-        @fendef(offset_provider={}, column_axis=column_axis)
+        @fendef(offset_provider={})
         def fenimpl(size, arg0, arg1, out):
             domain = cartesian_domain(named_range(IDim, 0, size))
 
@@ -126,7 +125,7 @@ def fencil(builtin, out, *inps, processor, as_column=False):
         def dispatch(arg0, arg1, arg2):
             return sten(builtin, arg0, arg1, arg2)
 
-        @fendef(offset_provider={}, column_axis=column_axis)
+        @fendef(offset_provider={})
         def fenimpl(size, arg0, arg1, arg2, out):
             domain = cartesian_domain(named_range(IDim, 0, size))
 
@@ -172,15 +171,14 @@ def arithmetic_and_logical_test_data():
     ]
 
 
-@pytest.mark.parametrize("as_column", [False, True])
 @pytest.mark.parametrize("builtin, inputs, expected", arithmetic_and_logical_test_data())
-def test_arithmetic_and_logical_builtins(program_processor, builtin, inputs, expected, as_column):
+def test_arithmetic_and_logical_builtins(program_processor, builtin, inputs, expected):
     program_processor, validate = program_processor
 
     inps = field_maker(*array_maker(*inputs))
     out = field_maker((np.zeros_like(*array_maker(expected))))[0]
 
-    fencil(builtin, out, *inps, processor=program_processor, as_column=as_column)
+    fencil(builtin, out, *inps, processor=program_processor)
 
     if validate:
         assert np.allclose(out.asnumpy(), expected)
@@ -198,9 +196,8 @@ def test_arithmetic_and_logical_functors_gtfn(builtin, inputs, expected):
     assert np.allclose(out.asnumpy(), expected)
 
 
-@pytest.mark.parametrize("as_column", [False, True])
 @pytest.mark.parametrize("builtin_name, inputs", math_builtin_test_data())
-def test_math_function_builtins(program_processor, builtin_name, inputs, as_column):
+def test_math_function_builtins(program_processor, builtin_name, inputs):
     program_processor, validate = program_processor
 
     if builtin_name == "gamma":
@@ -219,7 +216,6 @@ def test_math_function_builtins(program_processor, builtin_name, inputs, as_colu
         out,
         *inps,
         processor=program_processor,
-        as_column=as_column,
     )
 
     if validate:
@@ -290,10 +286,8 @@ def test_can_deref(program_processor, stencil):
         (int64(2147483648), int64, np.int64),
     ],
 )
-@pytest.mark.parametrize("as_column", [False, True])
-def test_cast(program_processor, as_column, input_value, dtype, np_dtype):
+def test_cast(program_processor, input_value, dtype, np_dtype):
     program_processor, validate = program_processor
-    column_axis = IDim if as_column else None
 
     inp = field_maker(np.array([input_value]))[0]
 
@@ -311,7 +305,6 @@ def test_cast(program_processor, as_column, input_value, dtype, np_dtype):
         casted_valued,
         out=out,
         offset_provider={},
-        column_axis=column_axis,
     )
 
     if validate:

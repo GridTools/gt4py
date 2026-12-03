@@ -8,7 +8,7 @@
 
 import dataclasses
 from collections import ChainMap
-from typing import Callable, Iterable, Optional, TypeVar, cast
+from typing import Callable, Iterable, TypeVar, cast
 
 from gt4py import eve
 from gt4py._core import definitions as core_defs
@@ -121,14 +121,18 @@ def unwrap_scan(
     identity function. This function allows treating a scan stencil like a regular stencil during
     a transformation avoiding the complexity introduced by the different IR format.
 
-    >>> scan = im.call("scan")(
-    ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))), True, 0.0
+    >>> class K(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
+    >>> scan = im.scan(
+    ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))),
+    ...     True,
+    ...     0.0,
+    ...     K,
     ... )
     >>> stencil, back_trafo = unwrap_scan(scan)
     >>> str(stencil)
     'λ(arg) → state + ·arg'
     >>> str(back_trafo(stencil))
-    'scan(λ(state, arg) → state + ·arg, True, 0.0)'
+    'scan(λ(state, arg) → state + ·arg, True, 0.0, Kᵥ)'
 
     In case a regular stencil is given it is returned as-is:
 
@@ -137,8 +141,8 @@ def unwrap_scan(
     >>> assert stencil == deref_stencil
     """
     if cpm.is_call_to(stencil, "scan"):
-        scan_pass, direction, init = stencil.args
-        assert isinstance(scan_pass, itir.Lambda)
+        scan_pass, direction, init, axis = stencil.args
+        assert isinstance(scan_pass, itir.Lambda) and isinstance(axis, itir.AxisLiteral)
         # remove scan pass state to be used by caller
         state_param = scan_pass.params[0]
         stencil_like = im.lambda_(*scan_pass.params[1:])(scan_pass.expr)
@@ -151,7 +155,7 @@ def unwrap_scan(
                     )
                 )
             )
-            return im.call("scan")(new_scan_pass, direction, init)
+            return im.scan(new_scan_pass, direction, init, axis)
 
         return stencil_like, restore_scan
 
@@ -284,13 +288,12 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
 def check_program_dimension_refs(
     program: itir.Program,
     offset_provider_type: common.OffsetProviderType,
-    column_axis: Optional[common.DimensionRef] = None,
 ) -> None:
     """
     Reject a program in which two different `DimensionRef`s share a tag.
 
-    Collects the refs of the parameter types, the axis literals, the offset-provider types and
-    the column axis; see `common.check_consistent_dimension_refs`.
+    Collects the refs of the parameter types, the axis literals and the offset-provider types;
+    see `common.check_consistent_dimension_refs`.
     """
     refs: list[common.DimensionRef] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
@@ -303,6 +306,4 @@ def check_program_dimension_refs(
     for conn_type in offset_provider_type.values():
         if isinstance(conn_type, common.ConnectivityType):
             refs.extend((*conn_type.domain, conn_type.codomain))
-    if column_axis is not None:
-        refs.append(column_axis)
     common.check_consistent_dimension_refs(refs)

@@ -12,7 +12,7 @@ import abc
 import dataclasses
 import enum
 from collections.abc import Callable, Mapping
-from typing import Any, Generic, Hashable, Optional, Self, TypeAlias, TypeVar, cast, final
+from typing import Any, Generic, Hashable, Self, TypeAlias, TypeVar, cast, final
 
 from typing_extensions import TypeIs
 
@@ -136,8 +136,6 @@ class CompileTimeArgs:
     args: tuple[ts.TypeSpec, ...]
     kwargs: dict[str, ts.TypeSpec]
     offset_provider: common.OffsetProvider  # TODO(havogt): replace with common.OffsetProviderType once the temporary pass doesn't require the runtime information
-    #: A `DimensionRef`; a dimension class passed to the constructor is converted.
-    column_axis: Optional[common.DimensionRef]
     #: A mapping from an argument descriptor type to a context containing the actual descriptors.
     #: If an argument or element of an argument has no descriptor, the respective value is `None`.
     #: E.g., for a tuple argument `a` with type `ts.TupleTupe(types=[field_t, int32_t])` a possible
@@ -145,7 +143,6 @@ class CompileTimeArgs:
     argument_descriptor_contexts: ArgStaticDescriptorsContextsByType
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "column_axis", common.optional_dimension_ref(self.column_axis))
         object.__setattr__(
             self, "offset_provider", common.normalize_offset_provider(self.offset_provider)
         )
@@ -161,7 +158,6 @@ class CompileTimeArgs:
         return cls(
             args=tuple(type_translation.from_value(arg) for arg in args),
             offset_provider=kwargs_copy.pop("offset_provider", {}),
-            column_axis=kwargs_copy.pop("column_axis", None),
             kwargs={
                 k: type_translation.from_value(v) for k, v in kwargs_copy.items() if v is not None
             },
@@ -170,7 +166,7 @@ class CompileTimeArgs:
 
     @classmethod
     def empty(cls) -> Self:
-        return cls(tuple(), {}, {}, None, {})
+        return cls(tuple(), {}, {}, {})
 
 
 # This is not really accurate, just an approximation

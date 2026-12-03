@@ -242,7 +242,6 @@ class RoundtripArtifact:
     entry_point_name: str
     #: Mangled name in `source_code` -> dimension tag, bound to the current class on `load`.
     axis_tags: dict[str, str]
-    column_axis: common.DimensionRef | None
     dispatch_backend: next_backend.Backend | None
     debug: bool
 
@@ -252,18 +251,12 @@ class RoundtripArtifact:
         bindings = {name: dimension_tags.resolve(tag) for name, tag in self.axis_tags.items()}
         mod = _load_module(self.source_code, self.debug, bindings)
         fencil = getattr(mod, self.entry_point_name)
-        captured_column_axis = (
-            None if self.column_axis is None else dimension_tags.resolve(self.column_axis)
-        )
         dispatch_backend = self.dispatch_backend
 
         def decorated_fencil(
             *args: Any,
             offset_provider: dict[str, common.Connectivity | common.Dimension],
             out: Any = None,
-            column_axis: Optional[
-                common.Dimension
-            ] = None,  # TODO(tehrengruber): unused, kept for signature compat
             **kwargs: Any,
         ) -> None:
             if out is not None:
@@ -272,7 +265,6 @@ class RoundtripArtifact:
                 *args,
                 offset_provider=offset_provider,
                 backend=dispatch_backend,
-                column_axis=captured_column_axis,
                 **kwargs,
             )
 
@@ -301,7 +293,6 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
             source_code=source_code,
             entry_point_name=entry_point_name,
             axis_tags=axis_tags,
-            column_axis=common.optional_dimension_ref(inp.args.column_axis),
             dispatch_backend=self.dispatch_backend,
             debug=debug,
         )

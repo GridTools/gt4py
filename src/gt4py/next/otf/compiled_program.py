@@ -691,7 +691,6 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
 
         compile_time_args = arguments.CompileTimeArgs(
             offset_provider=offset_provider,
-            column_axis=None,  # TODO(havogt): column_axis seems to a unused, even for programs with scans
             args=arg_types,
             kwargs=kwarg_types,
             argument_descriptor_contexts=argument_descriptor_contexts,

@@ -238,7 +238,9 @@ def expression_test_cases():
         ),
         (
             im.as_fieldop(
-                im.scan(im.lambda_("state", "inp")(im.plus("state", im.deref("inp"))), True, 0.0),
+                im.scan(
+                    im.lambda_("state", "inp")(im.plus("state", im.deref("inp"))), True, 0.0, KDim
+                ),
                 k_domain,
             )(im.ref("inp", float_k_field)),
             float_k_field,

@@ -14,6 +14,8 @@ from gt4py.next.iterator.transforms.collapse_tuple import CollapseTuple
 from gt4py.next.iterator.type_system import type_specifications as it_ts
 from gt4py.next.type_system import type_specifications as ts
 
+from next_tests.integration_tests.cases_utils import KDim
+
 
 int_type = ts.ScalarType(kind=ts.ScalarKind.INT32)
 
@@ -446,13 +448,16 @@ def test_flatten_as_fieldop_args_nested(uids: utils.IDGeneratorPool):
 
 def test_flatten_as_fieldop_args_scan(uids: utils.IDGeneratorPool):
     it_type = it_ts.IteratorType(
-        position_dims=[],
+        position_dims=[KDim],
         defined_dims=[],
         element_type=ts.TupleType(types=[int_type, int_type]),
     )
     testee = im.as_fieldop(
         im.scan(
-            im.lambda_("state", im.sym("it", it_type))(im.tuple_get(1, im.deref("it"))), True, 0
+            im.lambda_("state", im.sym("it", it_type))(im.tuple_get(1, im.deref("it"))),
+            True,
+            0,
+            KDim,
         )
     )(im.make_tuple(1, 2))
     expected = im.as_fieldop(
@@ -462,6 +467,7 @@ def test_flatten_as_fieldop_args_scan(uids: utils.IDGeneratorPool):
             ),
             True,
             0,
+            KDim,
         )
     )(1, 2)
     actual = CollapseTuple.apply(

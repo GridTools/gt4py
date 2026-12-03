@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Final, Literal, Optional
+from typing import Any, Final, Literal
 
 import dace
 
@@ -17,6 +17,7 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.instrumentation import metrics
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
+from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import scan_fusion as gtx_scan_fusion
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import interface
@@ -51,7 +52,10 @@ def find_constant_symbols(
             (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
         )
 
-    if unstructured_horizontal_has_unit_stride:
+    if (
+        unstructured_horizontal_has_unit_stride
+        and ir_misc.grid_type_from_program(ir) == common.GridType.UNSTRUCTURED
+    ):
         # Search the stride symbols corresponding to the horizontal dimension
         for name, field_type in field_params:
             h_dims = [dim for dim in field_type.dims if dim.kind == common.DimensionKind.HORIZONTAL]
@@ -432,7 +436,6 @@ class DaCeTranslator(
         self,
         ir: itir.Program,
         offset_provider: common.OffsetProvider,
-        column_axis: Optional[common.DimensionRef],
     ) -> dace.SDFG:
         offset_provider_type = common.offset_provider_to_type(offset_provider)
         on_gpu = self.device_type != core_defs.DeviceType.CPU
@@ -453,7 +456,7 @@ class DaCeTranslator(
             use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
         )
 
-        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, offset_provider_type, column_axis)
+        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
 
         constant_symbols = find_constant_symbols(
             ir,
@@ -514,7 +517,6 @@ class DaCeTranslator(
         sdfg = self.generate_sdfg(
             program,
             inp.args.offset_provider,  # TODO(havogt): should be offset_provider_type once the transformation don't require run-time info
-            inp.args.column_axis,
         )
 
         arg_types = inp.args.args

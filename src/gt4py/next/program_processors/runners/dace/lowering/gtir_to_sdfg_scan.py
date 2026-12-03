@@ -36,6 +36,7 @@ from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     domain_utils,
     ir_makers as im,
+    misc as ir_misc,
 )
 from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.program_processors.runners.dace import sdfg_args as gtx_dace_args
@@ -74,6 +75,7 @@ def _lower_lambda_to_nested_sdfg(
     lambda_params: Sequence[gtir.Sym],
     scan_forward: bool,
     scan_carry_symbol: gtir.Sym,
+    scan_dim: gtx_common.DimensionRef,
 ) -> tuple[gtir_to_sdfg.SubgraphContext, gtir_to_sdfg_types.FieldopResult]:
     """
     Helper method to lower the lambda node representing the scan stencil dataflow
@@ -101,6 +103,7 @@ def _lower_lambda_to_nested_sdfg(
             when False, traverse towards origin.
         scan_carry_symbol: The symbol used in the stencil expression to carry the
             intermediate result along the vertical dimension.
+        scan_dim: The dimension along which the scan is computed.
 
     Returns:
         A tuple of two elements:
@@ -140,8 +143,7 @@ def _lower_lambda_to_nested_sdfg(
     # We use the entry state for initialization of the scan carry variable.
     init_state = lambda_ctx.state
 
-    # use the vertical dimension in the domain as scan dimension
-    scan_dim_index = [sdfg_builder.is_column_axis(r.dim) for r in field_domain].index(True)
+    scan_dim_index = [r.dim for r in field_domain].index(scan_dim)
     scan_domain = field_domain[scan_dim_index]
 
     # extract the field layout and subset, to be used for the output of the scan operator
@@ -327,6 +329,7 @@ def _handle_dataflow_result_of_nested_sdfg(
     outer_ctx: gtir_to_sdfg.SubgraphContext,
     inner_data: gtir_to_sdfg_types.FieldopData,
     output_domain: infer_domain.NonTupleDomainAccess,
+    scan_dim: gtx_common.DimensionRef,
 ) -> gtir_to_sdfg_lambda.DataflowOutputEdge | None:
     assert isinstance(inner_data.gt_type, ts.FieldType)
     inner_dataname = inner_data.dc_node.data
@@ -346,7 +349,7 @@ def _handle_dataflow_result_of_nested_sdfg(
     field_dims, _field_origin, field_shape = gtir_domain.get_field_layout(
         gtir_domain.get_field_domain(output_domain)
     )
-    scan_dim_index = [sdfg_builder.is_column_axis(dim) for dim in field_dims].index(True)
+    scan_dim_index = field_dims.index(scan_dim)
     scan_column_size = field_shape[scan_dim_index]
 
     if bool(scan_column_size == 1):
@@ -458,7 +461,7 @@ def translate_scan_fieldop(
     )
 
     # parse scan parameters
-    assert len(scan_expr.args) == 3
+    assert len(scan_expr.args) == 4
     stencil_expr = scan_expr.args[0]
     assert isinstance(stencil_expr, gtir.Lambda)
 
@@ -475,6 +478,10 @@ def translate_scan_fieldop(
     init_expr = scan_expr.args[2]
     # visit the initialization value of the scan expression
     init_data = sdfg_builder.visit(init_expr, ctx=ctx)
+
+    # params[3]: the scan dimension
+    assert isinstance(scan_expr.args[3], gtir.AxisLiteral)
+    scan_dim = ir_misc.dim_from_axis_literal(scan_expr.args[3])
 
     # define the symbols passed as parameter to the lambda expression, which consists
     # of the carry argument and all lambda function arguments
@@ -496,6 +503,7 @@ def translate_scan_fieldop(
         lambda_params,
         scan_forward,
         im.sym(scan_carry, scan_carry_type),
+        scan_dim,
     )
 
     # visit the arguments to be passed to the lambda expression
@@ -565,13 +573,13 @@ def translate_scan_fieldop(
             outer_ctx=ctx,
             inner_data=output_data,
             output_domain=output_domain,
+            scan_dim=scan_dim,
         )
     )(lambda_output, node.annex.domain)
 
     # We call a helper method to create a map scope that will compute the entire field.
     # The column dimension is excluded from the map range, because it is traversed by
     # the `LoopRegion` inside the stencil dataflow.
-    scan_dim = next(r.dim for r in field_domain if sdfg_builder.is_column_axis(r.dim))
     result = gtir_to_sdfg_fieldop.create_field_operator(
         ctx=ctx,
         domain=field_domain,
