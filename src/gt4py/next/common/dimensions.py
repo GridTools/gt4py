@@ -586,6 +586,10 @@ class DimensionIndex(metaclass=DimensionMeta):
             cls.__module__ = "__main__"
         if kind is not None:
             cls.kind = kind
+        if cls.kind is DimensionKind.LOCAL and issubclass(cls, AnyCartesianAxisIndex):
+            raise TypeError(
+                f"'{cls.__qualname__}' is a Cartesian axis and cannot have kind 'local'."
+            )
 
     def __init__(self, value: int) -> None:
         self.value = value

@@ -1142,6 +1142,12 @@ class TestDimensionRef:
         assert common.is_cartesian_axis(common.dimension_ref(IDim))
         assert not common.is_cartesian_axis(common.dimension_ref(V2E))
 
+    def test_a_cartesian_axis_is_not_local(self):
+        with pytest.raises(TypeError, match="cannot have kind 'local'"):
+            common.DimensionMeta(
+                "LocalAxis", (CartesianAxisIndex,), {}, kind=common.DimensionKind.LOCAL
+            )
+
     def test_repr_is_distinct_from_the_class(self):
         ref = common.dimension_ref(IDim)
         assert repr(ref) == f"DimensionRef({IDim.tag}, horizontal, cartesian_axis)"

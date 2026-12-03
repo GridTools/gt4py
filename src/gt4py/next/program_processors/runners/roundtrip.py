@@ -63,7 +63,7 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
 
     # NOTE: a tag is a qualified Python name, which is not a valid Python *identifier*, so the
     # emitted program refers to each axis and offset through its mangled name. The header binds
-    # that name to the real object, looked up by the unmangled tag.
+    # the names of the offsets, `_bind_dimensions` those of the axes.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
         # an integer offset literal is a shift amount, not a name
         return common.codegen_name(node.value) if isinstance(node.value, str) else str(node.value)
