@@ -13,7 +13,7 @@ import numpy as np
 from typing import NamedTuple
 
 import gt4py.next as gtx
-from gt4py.next import common, neighbor_sum, scan
+from gt4py.next import common, float32, neighbor_sum, scan
 from gt4py.next.ffront import decorator
 from gt4py.next.ffront.fbuiltins import where
 from gt4py.next.ffront.experimental import concat_where
@@ -347,9 +347,9 @@ def _add_to_state_dataclass(state: StateDataclass, inp: gtx.float32) -> StateDat
 def scan_call_dataclass_wrapper(
     inp: gtx.Field[[KDim], gtx.float32],
 ) -> gtx.Field[[KDim], gtx.float32]:
-    return scan(
-        _add_to_state_dataclass, axis=cases.KDim, init=StateDataclass(value=gtx.float32(0.0))
-    )(inp).value
+    return scan(_add_to_state_dataclass, axis=cases.KDim, init=StateDataclass(value=float32(0.0)))(
+        inp
+    ).value
 
 
 @pytest.mark.parametrize(
