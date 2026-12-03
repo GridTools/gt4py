@@ -160,7 +160,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         return None
 
     def _is_full_column(self, size) -> bool:
-        if self.full_column_threshold is None:
+        if not self.full_column_threshold:
             return False
         return (size >= self.full_column_threshold) == True 
 
@@ -274,6 +274,8 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         map_params: list[str] = outer_entry.map.params
         matched_blocking_var: str | None = self._get_blocking_parameter(map_params)
         assert matched_blocking_var is not None
+        size = outer_entry.map.range.size()[map_params.index(matched_blocking_var)]
+        block_size = self._effective_blocking_size(size)
 
         # Now compute the partitions of the nodes.
         self.partition_map_output(matched_blocking_var, graph, sdfg, outer_entry)
@@ -283,7 +285,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
 
         # Modify the outer map and create the inner map.
         (outer_entry, outer_exit), (inner_entry, inner_exit) = self._prepare_inner_outer_maps(
-            matched_blocking_var, graph, outer_entry
+            matched_blocking_var, graph, outer_entry, block_size    
         )
 
         # Reconnect the edges
@@ -307,6 +309,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         matched_blocking_var: str,
         state: dace.SDFGState,
         outer_entry: dace_nodes.MapEntry,
+        block_size: int,
     ) -> tuple[
         tuple[dace_nodes.MapEntry, dace_nodes.MapExit],
         tuple[dace_nodes.MapEntry, dace_nodes.MapExit],
@@ -348,8 +351,8 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         inner_label = f"inner_{outer_map.label}"
         inner_range = {
             matched_blocking_var: dace_subsets.Range.from_string(
-                f"(({rng_start}) + ({coarse_block_var}) * ({self.blocking_size})):"
-                f"min(({rng_start}) + ({coarse_block_var} + 1) * ({self.blocking_size}), ({rng_stop}) + 1)"
+                f"(({rng_start}) + ({coarse_block_var}) * ({block_size})):"
+                f"min(({rng_start}) + ({coarse_block_var} + 1) * ({block_size}), ({rng_stop}) + 1)"
             )
         }
         inner_entry, inner_exit = state.add_map(
@@ -363,7 +366,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
 
         # Now we modify the properties of the outer map.
         coarse_block_range = dace_subsets.Range.from_string(
-            f"0:int_ceil((({rng_stop}) + 1) - ({rng_start}), ({self.blocking_size}))"
+            f"0:int_ceil((({rng_stop}) + 1) - ({rng_start}), ({block_size}))"
         ).ranges[0]
         outer_map.params[blocking_parameter_dim] = coarse_block_var
         outer_map.range[blocking_parameter_dim] = coarse_block_range
