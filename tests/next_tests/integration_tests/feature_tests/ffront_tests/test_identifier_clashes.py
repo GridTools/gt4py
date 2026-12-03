@@ -17,6 +17,7 @@ from next_tests.integration_tests.cases import KDim, cartesian_case
 from next_tests.integration_tests.cases_utils import exec_alloc_descriptor
 
 
+@pytest.mark.uses_cpp_keywords_as_names
 def test_program_parameters(cartesian_case):
     @gtx.field_operator
     def testee_op(
@@ -25,19 +26,23 @@ def test_program_parameters(cartesian_case):
         c: cases.IFloatField,
         d: cases.IFloatField,
         e: cases.IFloatField,
+        f: cases.IFloatField,
+        g: cases.IFloatField,
     ) -> cases.IFloatField:
-        return a + b + c + d + e
+        return a + b + c + d + e + f + g
 
     @gtx.program
     def testee(
         backend: cases.IFloatField,
+        new: cases.IFloatField,
+        auto: cases.IFloatField,
         ArgT0: cases.IFloatField,
         tmp_alloc__: cases.IFloatField,
         connectivities__: cases.IFloatField,
         _gt_backend: cases.IFloatField,
         out: cases.IFloatField,
     ):
-        testee_op(backend, ArgT0, tmp_alloc__, connectivities__, _gt_backend, out=out)
+        testee_op(backend, new, auto, ArgT0, tmp_alloc__, connectivities__, _gt_backend, out=out)
 
     cases.verify_with_default_data(cartesian_case, testee, ref=lambda *args: sum(args))
 
