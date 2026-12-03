@@ -251,7 +251,10 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             return im.as_fieldop_deref_list_get(
                 node.index.args[0].value, self.visit(node.value, **kwargs)
             )
-        return im.tuple_get(foast_utils.expr_to_index(node.index), self.visit(node.value, **kwargs))
+        assert isinstance(node.value.type, ts.COLLECTION_TYPE_SPECS)
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = foast_utils.expr_to_index(node.index) % len(node.value.type.types)
+        return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_TupleExpr(self, node: foast.TupleExpr, **kwargs: Any) -> itir.Expr:
         return im.make_tuple(*[self.visit(el, **kwargs) for el in node.elts])
