@@ -1677,10 +1677,8 @@ def _extract_column_range(
 
 def _as_column_ranges(
     column_range: common.NamedRange | eve.NothingType,
-) -> common.Domain | eve.NothingType:
-    return (
-        common.Domain(column_range) if isinstance(column_range, common.NamedRange) else eve.NOTHING
-    )
+) -> tuple[common.NamedRange] | eve.NothingType:
+    return (column_range,) if isinstance(column_range, common.NamedRange) else eve.NOTHING
 
 
 def _get_column_range() -> common.NamedRange:

@@ -54,12 +54,13 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         scan_axis = self.axis
         all_args = [*args, *kwargs.values()]
         domain_intersection = _intersect_scan_args(*all_args, self.init)
-        column_ranges = embedded_context.get_column_ranges()
-        if scan_axis not in column_ranges.dims:
+        scan_range = next(
+            (nr for nr in embedded_context.get_column_ranges() if nr.dim == scan_axis), None
+        )
+        if scan_range is None:
             raise errors.exceptions.EmbeddedExecutionError(
                 f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
             )
-        scan_range = column_ranges[scan_axis]
         if scan_axis in domain_intersection.dims:
             scan_range = common.NamedRange(
                 scan_axis, scan_range.unit_range & domain_intersection[scan_axis].unit_range
@@ -163,14 +164,16 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
         return op(*args, **kwargs)
 
 
-def _get_vertical_ranges(domain: xtyping.MaybeNestedInTuple[common.Domain]) -> common.Domain:
+def _get_vertical_ranges(
+    domain: xtyping.MaybeNestedInTuple[common.Domain],
+) -> tuple[common.NamedRange, ...]:
     ranges: dict[common.Dimension, common.NamedRange] = {}
     ambiguous: set[common.Dimension] = set()
     for d in utils.flatten_nested_tuple((domain,)):
         for nr in d:
             if nr.dim.kind == common.DimensionKind.VERTICAL and ranges.setdefault(nr.dim, nr) != nr:
                 ambiguous.add(nr.dim)
-    return common.Domain(*(nr for dim, nr in ranges.items() if dim not in ambiguous))
+    return tuple(nr for dim, nr in ranges.items() if dim not in ambiguous)
 
 
 def _tuple_assign_field(
