@@ -49,7 +49,6 @@ class TestLazyImportModule:
 
         yield make
 
-        lazy_imports._unresolved_proxies.clear()
         for name in set(sys.modules) - set(saved_modules):
             del sys.modules[name]
         sys.modules.update(saved_modules)
@@ -456,18 +455,20 @@ class TestLazyImportModule:
         import lzrel.a
         import lzrel.sub.b
 
-        # Different names of the same module share the proxy
-        proxy = eve.utils.lazy_import_module(".target", "lzrel")
-        assert eve.utils.is_lazy_module(proxy) and proxy.__name__ == "lzrel.target"
-        assert lzabs.lib is lzrel.a.lib is lzrel.sub.b.lib is proxy
+        proxies = [
+            eve.utils.lazy_import_module(".target", "lzrel"),
+            lzabs.lib,
+            lzrel.a.lib,
+            lzrel.sub.b.lib,
+        ]
+        assert all(eve.utils.is_lazy_module(proxy) for proxy in proxies)
+        assert {proxy.__name__ for proxy in proxies} == {"lzrel.target"}
         assert eve.utils.lazy_import_module(".missing", "lzrel", raise_if_missing=False) is None
         assert eve.utils.lazy_import_module(".", "lzrel") is lzrel
         assert self.trace() == []
 
-        assert lzrel.sub.b.lib.X == 1
-
-        real = sys.modules["lzrel.target"]
-        assert lzabs.lib is lzrel.a.lib is lzrel.sub.b.lib is real
+        assert [proxy.X for proxy in proxies] == [1] * 4
+        assert lzabs.lib is lzrel.a.lib is lzrel.sub.b.lib is sys.modules["lzrel.target"]
 
     def test_unresolvable_relative_names(self, make_modules):
         make_modules(
@@ -645,37 +646,21 @@ class TestLazyImportModule:
         assert eve.utils.is_lazy_module(lzuser.not_rebound)
         assert eve.utils.is_lazy_module(lzuser.from_function)
 
-    def test_global_rebind_shared_by_calls(self, make_modules):
+    def test_global_rebind_per_caller(self, make_modules):
         user = 'from gt4py import eve\nlib = eve.utils.lazy_import_module("lzpkg")\n'
         make_modules({"lzpkg.py": "X = 1\n", "lzuser1.py": user, "lzuser2.py": user})
         import lzuser1
         import lzuser2
 
-        namespace: dict = {}
-        namespace["lib"] = eve.utils.lazy_import_module("lzpkg", global_rebind=namespace)
-        unbound = eve.utils.lazy_import_module("lzpkg", global_rebind=False)
-
-        assert eve.utils.is_lazy_module(unbound)
-        assert lzuser1.lib is lzuser2.lib is namespace["lib"] is unbound
+        assert lzuser1.lib is not lzuser2.lib
 
         assert lzuser2.lib.X == 1
 
-        real = sys.modules["lzpkg"]
-        assert lzuser1.lib is lzuser2.lib is namespace["lib"] is real
-        assert eve.utils.lazy_import_module("lzpkg") is real
-        assert eve.utils.resolve_lazy_module(unbound) is real
-        assert "lzpkg" not in lazy_imports._unresolved_proxies
-
-    def test_new_proxy_after_module_removal(self, make_modules):
-        make_modules({"lzpkg.py": "X = 1\n"})
-        proxy = eve.utils.lazy_import_module("lzpkg")
-        first = eve.utils.resolve_lazy_module(proxy)
-        del sys.modules["lzpkg"]
-
-        new_proxy = eve.utils.lazy_import_module("lzpkg")
-
-        assert new_proxy is not proxy and eve.utils.is_lazy_module(new_proxy)
-        assert eve.utils.resolve_lazy_module(new_proxy) is not first
+        # Each caller is rebound on the first use of its own proxy
+        assert lzuser2.lib is sys.modules["lzpkg"]
+        assert eve.utils.is_lazy_module(lzuser1.lib)
+        assert lzuser1.lib.X == 1
+        assert lzuser1.lib is sys.modules["lzpkg"]
 
     def test_global_rebind_before_publishing_module(self, make_modules):
         # Other threads must not find the proxy in a name after using it successfully.
