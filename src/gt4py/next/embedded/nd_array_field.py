@@ -37,7 +37,7 @@ from gt4py.next.ffront import experimental, fbuiltins
 def _ops_of(*values: Any) -> array_ops.ArrayOps:
     # TODO(havogt): the first field's array library decides, so mixing libraries depends on the
     #   order of the operands; reject mixed libraries or define a priority instead.
-    for v in values:
+    for v in utils.flatten_nested_tuple(values):
         if isinstance(v, NdArrayField):
             return array_ops.of(v._ndarray)
     raise AssertionError("No 'NdArrayField' found in the arguments.")
@@ -804,7 +804,9 @@ def _register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., An
     """Register `impl` for `builtin`, unless the `ArrayOps` of the first field argument replaces it."""
 
     def dispatch(*args: Any, **kwargs: Any) -> Any:
-        return _ops_of(*args).builtin_overrides.get(builtin, impl)(*args, **kwargs)
+        return _ops_of(*args, *kwargs.values()).builtin_overrides.get(builtin, impl)(
+            *args, **kwargs
+        )
 
     dispatch.__name__ = getattr(impl, "__name__", builtin.name)
     assert builtin not in _builtin_implementations

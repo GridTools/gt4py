@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import inspect
 import textwrap
 from typing import Any, Optional, Sequence, TypeAlias, TypeVar, cast
 
@@ -163,6 +164,92 @@ def _no_implicit_conversion_diagnostic(left: foast.Expr, right: foast.Expr) -> d
     }
 
 
+def _is_scan_builtin(expr: foast.Expr) -> bool:
+    return isinstance(expr, foast.Name) and expr.id == "scan"
+
+
+def _check_scan_args(
+    location: eve.SourceLocation,
+    name: str,
+    pass_type: ts.FunctionType,
+    *,
+    axis: foast.Expr,
+    forward: Optional[foast.Expr],
+    init: Optional[foast.Expr],
+) -> None:
+    """Check the arguments of a scan operator. An absent `forward` or `init` is checked by its default."""
+    if not isinstance(axis.type, ts.DimensionType):
+        raise errors.DSLError(
+            axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
+        )
+    if axis.type.dim.kind != DimensionKind.VERTICAL:
+        raise errors.DSLError(
+            axis.location,
+            f"Argument 'axis' to scan operator '{name}' must be a vertical dimension.",
+        )
+    if forward is not None and not foast_utils.is_literal(forward):
+        raise errors.DSLError(
+            forward.location,
+            f"Argument 'forward' to scan operator '{name}' must be a compile-time constant.",
+        )
+    # TODO(havogt): We will relax init to be run-time in a follow-up commit.
+    if init is not None and not foast_utils.is_literal(init):
+        raise errors.DSLError(
+            init.location,
+            f"Argument 'init' to scan operator '{name}' must be a compile-time constant.",
+        )
+    forward_type = (
+        forward.type
+        if forward is not None
+        else type_translation.from_value(fbuiltins.SCAN_DEFAULTS["forward"])
+    )
+    init_type = (
+        init.type
+        if init is not None
+        else type_translation.from_value(fbuiltins.SCAN_DEFAULTS["init"])
+    )
+    if not (isinstance(forward_type, ts.ScalarType) and forward_type.kind == ts.ScalarKind.BOOL):
+        raise errors.DSLError(
+            location, f"Argument 'forward' to scan operator '{name}' must be a boolean."
+        )
+    if not all(
+        type_info.is_arithmetic(type_) or type_info.is_logical(type_)
+        for type_ in type_info.primitive_constituents(init_type)
+    ):
+        raise errors.DSLError(
+            location,
+            f"Argument 'init' to scan operator '{name}' must "
+            "be an arithmetic type or a logical type or a composite of arithmetic and logical types.",
+        )
+    if not pass_type.pos_or_kw_args:
+        raise errors.DSLError(
+            location,
+            f"Scan operator '{name}' must have at least one argument (the carry).",
+        )
+    carry_arg_name = next(iter(pass_type.pos_or_kw_args.keys()))
+    carry_type = pass_type.pos_or_kw_args[carry_arg_name]
+    if carry_type != pass_type.returns:
+        raise errors.DSLError(
+            location,
+            f"Argument '{carry_arg_name}' to scan operator '{name}' must have same type as its return: "
+            f"expected '{pass_type.returns}', got '{carry_type}'.",
+        )
+    elif init_type != carry_type:
+        raise errors.DSLError(
+            location,
+            f"Argument 'init' to scan operator '{name}' must have same type as '{carry_arg_name}' argument: "
+            f"expected '{carry_type}', got '{init_type}'.",
+        )
+    if not all(
+        isinstance(t, ts.ScalarType)
+        for param in [*pass_type.pos_or_kw_args.values(), pass_type.returns]
+        for t in type_info.primitive_constituents(param)
+    ):
+        raise errors.DSLError(
+            location, f"Scan operator '{name}' must take and return scalars or tuples of scalars."
+        )
+
+
 class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
     """
     Deduce and check types of FOAST expressions and symbols.
@@ -240,53 +327,21 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
 
     def visit_ScanOperator(self, node: foast.ScanOperator, **kwargs: Any) -> foast.ScanOperator:
         new_axis = self.visit(node.axis, **kwargs)
-        if not isinstance(new_axis.type, ts.DimensionType):
-            raise errors.DSLError(
-                node.location, f"Argument 'axis' to scan operator '{node.id}' must be a dimension."
-            )
-        if not new_axis.type.dim.kind == DimensionKind.VERTICAL:
-            raise errors.DSLError(
-                node.location,
-                f"Argument 'axis' to scan operator '{node.id}' must be a vertical dimension.",
-            )
         new_forward = self.visit(node.forward, **kwargs)
-        if not new_forward.type.kind == ts.ScalarKind.BOOL:
-            raise errors.DSLError(
-                node.location, f"Argument 'forward' to scan operator '{node.id}' must be a boolean."
-            )
         new_init = self.visit(node.init, **kwargs)
-        if not all(
-            type_info.is_arithmetic(type_) or type_info.is_logical(type_)
-            for type_ in type_info.primitive_constituents(new_init.type)
-        ):
-            raise errors.DSLError(
-                node.location,
-                f"Argument 'init' to scan operator '{node.id}' must "
-                "be an arithmetic type or a logical type or a composite of arithmetic and logical types.",
-            )
         new_definition = self.visit(node.definition, **kwargs)
-        new_def_type = new_definition.type
-        if not new_def_type.pos_or_kw_args:
-            raise errors.DSLError(
-                node.location,
-                f"Scan operator '{node.id}' must have at least one argument (the carry).",
-            )
-        carry_arg_name = next(iter(new_def_type.pos_or_kw_args.keys()))
-        carry_type = new_def_type.pos_or_kw_args[carry_arg_name]
-        if carry_type != new_def_type.returns:
-            raise errors.DSLError(
-                node.location,
-                f"Argument '{carry_arg_name}' to scan operator '{node.id}' must have same type as its return: "
-                f"expected '{new_def_type.returns}', got '{carry_type}'.",
-            )
-        elif new_init.type != carry_type:
-            raise errors.DSLError(
-                node.location,
-                f"Argument 'init' to scan operator '{node.id}' must have same type as '{carry_arg_name}' argument: "
-                f"expected '{carry_type}', got '{new_init.type}'.",
-            )
+        _check_scan_args(
+            node.location,
+            node.id,
+            new_definition.type,
+            axis=new_axis,
+            forward=new_forward,
+            init=new_init,
+        )
 
-        new_type = ts_ffront.ScanOperatorType(axis=new_axis.type.dim, definition=new_def_type)
+        new_type = ts_ffront.ScanOperatorType(
+            axis=new_axis.type.dim, definition=new_definition.type
+        )
         return foast.ScanOperator(
             id=node.id,
             axis=new_axis,
@@ -295,6 +350,39 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             definition=new_definition,
             type=new_type,
             location=node.location,
+        )
+
+    def _visit_scan_call(self, node: foast.Call, **kwargs: Any) -> foast.Call:
+        """Type `scan(pass, axis=..., forward=..., init=...)`, the callee of a call-site scan."""
+        new_func = self.visit(node.func, **kwargs)
+        try:
+            inspect.signature(fbuiltins.scan.function).bind(*node.args, **node.kwargs)
+        except TypeError as err:
+            raise errors.DSLError(node.location, f"Invalid arguments to 'scan': {err}.") from err
+        new_pass = self.visit(node.args[0], **kwargs)
+        if not isinstance(new_pass.type, ts_ffront.FieldOperatorType):
+            raise errors.DSLError(
+                new_pass.location,
+                f"The scan pass must be a field operator, got '{new_pass.type}'.",
+            )
+        pass_type = new_pass.type.definition
+
+        new_kwargs = {name: self.visit(arg, **kwargs) for name, arg in node.kwargs.items()}
+        _check_scan_args(
+            node.location,
+            str(new_pass),
+            pass_type,
+            axis=new_kwargs["axis"],
+            forward=new_kwargs.get("forward"),
+            init=new_kwargs.get("init"),
+        )
+
+        return foast.Call(
+            func=new_func,
+            args=[new_pass],
+            kwargs=new_kwargs,
+            location=node.location,
+            type=ts_ffront.ScanOperatorType(axis=new_kwargs["axis"].type.dim, definition=pass_type),
         )
 
     def visit_Name(self, node: foast.Name, **kwargs: Any) -> foast.Name:
@@ -757,9 +845,19 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         return foast.TupleExpr(elts=new_elts, type=new_type, location=node.location)
 
     def visit_Call(self, node: foast.Call, **kwargs: Any) -> foast.Call:
-        new_func = self.visit(node.func, **kwargs)
+        # TODO(havogt): This limitation will be removed with general higher-order function support.
+        if _is_scan_builtin(node.func):
+            raise errors.DSLError(
+                node.location,
+                "'scan' creates a scan operator which must be called directly: "
+                "'scan(scan_pass, ...)(args)'.",
+            )
         new_args = self.visit(node.args, **kwargs)
         new_kwargs = self.visit(node.kwargs, **kwargs)
+        if isinstance(node.func, foast.Call) and _is_scan_builtin(node.func.func):
+            new_func = self._visit_scan_call(node.func, **kwargs)
+        else:
+            new_func = self.visit(node.func, **kwargs)
 
         func_type = new_func.type
         arg_types = [arg.type for arg in new_args]
@@ -779,6 +877,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             if not isinstance(
                 new_func,
                 (foast.FunctionDefinition, foast.FieldOperator, foast.ScanOperator, foast.Name),
+            ) and not (
+                # `scan(pass, ...)` is the only higher-order builtin, so its result is the only
+                # callable call result.
+                isinstance(new_func, foast.Call)
+                and isinstance(new_func.type, ts_ffront.ScanOperatorType)
             ):
                 raise errors.DSLError(node.location, "Functions can only be called directly.")
         elif isinstance(new_func.type, ts.FieldType):
@@ -811,6 +914,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 f"Expression of type '{new_func.type}' is not callable, must be a 'Function', 'FieldOperator', 'ScanOperator' or 'Field'.",
             )
 
+        assert isinstance(func_type, ts.CallableType)
         # ensure signature is valid
         try:
             type_info.accepts_args(

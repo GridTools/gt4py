@@ -29,6 +29,8 @@ from gt4py.next import (
     max_over,
     min_over,
     neighbor_sum,
+    scan,
+    scan_operator,
     where,
 )
 from gt4py.next.ffront import type_specifications as ts_ffront
@@ -55,6 +57,7 @@ TOff = gtx.FieldOffset("TDim", source=TDim, target=(TDim,))
 RenamedV2EDim = gtx.Dimension("RenamedLocal", gtx.DimensionKind.LOCAL)
 renamed_v2e = gtx.FieldOffset("RenamedTag", source=Edge, target=(Vertex, RenamedV2EDim))
 UDim = gtx.Dimension("UDim")
+KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
 
 def test_return():
@@ -1002,3 +1005,48 @@ def test_named_collections():
     lowered = FieldOperatorLowering.apply(parsed)
 
     # assert False  # TODO
+
+
+@gtx.field_operator
+def _scan_pass(carry: float64, inp: float64, scalar: float64) -> float64:
+    return carry + inp * scalar
+
+
+def _scan_definition(scan_pass: itir.Expr) -> itir.Lambda:
+    return im.lambda_("carry", "inp", "scalar")(
+        im.call(scan_pass)("carry", im.deref("inp"), im.deref("scalar"))
+    )
+
+
+def test_scan_call():
+    def foo(a: gtx.Field[[TDim, KDim], float64], s: float64) -> gtx.Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, forward=False, init=1.0)(a, s)
+
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    lowered = FieldOperatorLowering.apply(parsed)
+
+    scan_op = im.lambda_("inp", "scalar")(
+        im.as_fieldop(
+            im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim)
+        )("inp", "scalar")
+    )
+    reference = im.call(scan_op)("a", "s")
+
+    assert lowered.expr == reference
+
+
+def test_scan_operator():
+    @scan_operator(axis=KDim, forward=False, init=1.0)
+    def foo(carry: float64, inp: float64, scalar: float64) -> float64:
+        return carry + inp * scalar
+
+    lowered = FieldOperatorLowering.apply(foo.foast_stage.foast_node)
+
+    scan_pass = im.lambda_("carry", "inp", "scalar")(
+        im.plus("carry", im.multiplies_("inp", "scalar"))
+    )
+    reference = im.as_fieldop(
+        im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim)
+    )("inp", "scalar")
+
+    assert lowered.expr == reference
