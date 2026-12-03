@@ -106,7 +106,7 @@ test_cscs_gh200:
     - if: $SUBPACKAGE == 'next' && $VARIANT == 'internal' && $SUBVARIANT == 'cuda13'
       variables:
         # 32 workers run the node out of host memory
-        PYTEST_XDIST_AUTO_NUM_WORKERS: 16
+        PYTEST_XDIST_AUTO_NUM_WORKERS: 12
         SLURM_TIMELIMIT: "00:15:00"
     - if: $SUBPACKAGE == 'next' && $VARIANT == 'internal' && $DETAIL == 'nomesh'
       variables:
