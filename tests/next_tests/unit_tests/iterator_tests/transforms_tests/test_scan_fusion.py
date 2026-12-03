@@ -26,6 +26,7 @@ def make_shadowed_program(scope):
         im.lambda_("carry", "a", "b")(im.plus("carry", im.plus(im.deref("a"), im.deref("b")))),
         True,
         0.0,
+        k,
     )
     wrapper = ir.FunctionDefinition(
         id="scan_wrapper",

@@ -215,23 +215,18 @@ class RoundtripArtifact:
 
     source_code: str
     entry_point_name: str
-    column_axis: common.Dimension | None
     dispatch_backend: next_backend.Backend | None
     debug: bool
 
     def load(self) -> artifacts.ExecutableProgram:
         mod = _load_module(self.source_code, self.debug)
         fencil = getattr(mod, self.entry_point_name)
-        captured_column_axis = self.column_axis
         dispatch_backend = self.dispatch_backend
 
         def decorated_fencil(
             *args: Any,
             offset_provider: dict[str, common.Connectivity | common.Dimension],
             out: Any = None,
-            column_axis: Optional[
-                common.Dimension
-            ] = None,  # TODO(tehrengruber): unused, kept for signature compat
             **kwargs: Any,
         ) -> None:
             if out is not None:
@@ -240,7 +235,6 @@ class RoundtripArtifact:
                 *args,
                 offset_provider=offset_provider,
                 backend=dispatch_backend,
-                column_axis=captured_column_axis,
                 **kwargs,
             )
 
@@ -268,7 +262,6 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
         return RoundtripArtifact(
             source_code=source_code,
             entry_point_name=entry_point_name,
-            column_axis=inp.args.column_axis,
             dispatch_backend=self.dispatch_backend,
             debug=debug,
         )

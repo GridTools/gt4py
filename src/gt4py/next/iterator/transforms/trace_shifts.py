@@ -186,7 +186,7 @@ def _neighbors(o, x):
     return _deref(_shift(o, Sentinel.ALL_NEIGHBORS)(x))
 
 
-def _scan(f, forward, init):
+def _scan(f, forward, init, axis):
     def apply(*args):
         return f(init, *args)
 

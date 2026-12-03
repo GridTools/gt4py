@@ -92,7 +92,6 @@ def test_basic_column_stencils(program_processor, basic_stencils):
         inp,
         out=out,
         offset_provider={},
-        column_axis=KDim,
     )
 
     if validate:
@@ -162,7 +161,6 @@ def test_k_level_condition(program_processor, fun, k_level, inp_function, ref_fu
         k_level(inp),
         out=out,
         offset_provider={},
-        column_axis=KDim,
     )
 
     if validate:
@@ -174,10 +172,10 @@ def ksum(state, inp):
     return state + deref(inp)
 
 
-@fendef(column_axis=KDim)
+@fendef
 def ksum_fencil(i_size, k_start, k_end, inp, out):
     domain = cartesian_domain(named_range(IDim, 0, i_size), named_range(KDim, k_start, k_end))
-    set_at(as_fieldop(scan(ksum, True, 0.0), domain)(inp), domain, out)
+    set_at(as_fieldop(scan(ksum, True, 0.0, KDim), domain)(inp), domain, out)
 
 
 @pytest.mark.parametrize(
@@ -206,10 +204,10 @@ def test_ksum_scan(program_processor, kstart, reference):
         assert np.allclose(reference, out.asnumpy())
 
 
-@fendef(column_axis=KDim)
+@fendef
 def ksum_back_fencil(i_size, k_size, inp, out):
     domain = cartesian_domain(named_range(IDim, 0, i_size), named_range(KDim, 0, k_size))
-    set_at(as_fieldop(scan(ksum, False, 0.0), domain)(inp), domain, out)
+    set_at(as_fieldop(scan(ksum, False, 0.0, KDim), domain)(inp), domain, out)
 
 
 @pytest.mark.uses_scan
@@ -247,10 +245,10 @@ def ksum_even_odd(state, inp):
     )
 
 
-@fendef(column_axis=KDim)
+@fendef
 def ksum_even_odd_fencil(i_size, k_size, inp, out):
     domain = cartesian_domain(named_range(IDim, 0, i_size), named_range(KDim, 0, k_size))
-    scanop = as_fieldop(scan(ksum_even_odd, True, (0.0, True, 0.0)), domain)(inp)
+    scanop = as_fieldop(scan(ksum_even_odd, True, (0.0, True, 0.0), KDim), domain)(inp)
     expr = make_tuple(tuple_get(0, scanop), tuple_get(2, scanop))  # we remove the middle element
     set_at(expr, domain, out)
 
@@ -296,10 +294,10 @@ def ksum_even_odd_nested(state, inp):
     )
 
 
-@fendef(column_axis=KDim)
+@fendef
 def ksum_even_odd_nested_fencil(i_size, k_size, inp, out):
     domain = cartesian_domain(named_range(IDim, 0, i_size), named_range(KDim, 0, k_size))
-    scanop = as_fieldop(scan(ksum_even_odd_nested, True, (True, (0.0, 0.0))), domain)(inp)
+    scanop = as_fieldop(scan(ksum_even_odd_nested, True, (True, (0.0, 0.0)), KDim), domain)(inp)
     expr = tuple_get(1, scanop)
     set_at(expr, domain, out)
 
@@ -333,10 +331,10 @@ def test_ksum_even_odd_nested_scan(program_processor):
         assert np.allclose(odd_ref, out[1].asnumpy())
 
 
-@fendef(column_axis=KDim)
+@fendef
 def ksum_even_odd_nested_only_odd_fencil(i_size, k_size, inp, out):
     domain = cartesian_domain(named_range(IDim, 0, i_size), named_range(KDim, 0, k_size))
-    scanop = as_fieldop(scan(ksum_even_odd_nested, True, (True, (0.0, 0.0))), domain)(inp)
+    scanop = as_fieldop(scan(ksum_even_odd_nested, True, (True, (0.0, 0.0)), KDim), domain)(inp)
     expr = tuple_get(0, tuple_get(1, scanop))
     set_at(expr, domain, out)
 
@@ -369,10 +367,14 @@ def kdoublesum(state, inp0, inp1):
     return make_tuple(tuple_get(0, state) + deref(inp0), tuple_get(1, state) + deref(inp1))
 
 
-@fendef(column_axis=KDim)
+@fendef
 def kdoublesum_fencil(i_size, k_start, k_end, inp0, inp1, out):
     domain = cartesian_domain(named_range(IDim, 0, i_size), named_range(KDim, k_start, k_end))
-    set_at(as_fieldop(scan(kdoublesum, True, make_tuple(0.0, 0)), domain)(inp0, inp1), domain, out)
+    set_at(
+        as_fieldop(scan(kdoublesum, True, make_tuple(0.0, 0), KDim), domain)(inp0, inp1),
+        domain,
+        out,
+    )
 
 
 @pytest.mark.parametrize(
@@ -427,7 +429,7 @@ def sum_shifted(inp0, inp1):
     return deref(inp0) + deref(shift(K, 1)(inp1))
 
 
-@fendef(column_axis=KDim)
+@fendef
 def sum_shifted_fencil(out, inp0, inp1, k_size):
     domain = cartesian_domain(named_range(KDim, 1, k_size))
     set_at(as_fieldop(sum_shifted, domain)(inp0, inp1), domain, out)
@@ -455,7 +457,7 @@ def sum(inp0, inp1):
     return deref(inp0) + deref(shift(K, -1)(inp1))
 
 
-@fendef(column_axis=KDim)
+@fendef
 def sum_fencil(out, inp0, inp1, k_size):
     domain = cartesian_domain(named_range(KDim, 0, k_size))
     set_at(as_fieldop(sum, domain)(inp0, inp1), domain, out)

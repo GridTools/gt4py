@@ -121,14 +121,17 @@ def unwrap_scan(
     identity function. This function allows treating a scan stencil like a regular stencil during
     a transformation avoiding the complexity introduced by the different IR format.
 
-    >>> scan = im.call("scan")(
-    ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))), True, 0.0
+    >>> scan = im.scan(
+    ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))),
+    ...     True,
+    ...     0.0,
+    ...     common.Dimension("K", common.DimensionKind.VERTICAL),
     ... )
     >>> stencil, back_trafo = unwrap_scan(scan)
     >>> str(stencil)
     'λ(arg) → state + ·arg'
     >>> str(back_trafo(stencil))
-    'scan(λ(state, arg) → state + ·arg, True, 0.0)'
+    'scan(λ(state, arg) → state + ·arg, True, 0.0, Kᵥ)'
 
     In case a regular stencil is given it is returned as-is:
 
@@ -137,8 +140,8 @@ def unwrap_scan(
     >>> assert stencil == deref_stencil
     """
     if cpm.is_call_to(stencil, "scan"):
-        scan_pass, direction, init = stencil.args
-        assert isinstance(scan_pass, itir.Lambda)
+        scan_pass, direction, init, axis = stencil.args
+        assert isinstance(scan_pass, itir.Lambda) and isinstance(axis, itir.AxisLiteral)
         # remove scan pass state to be used by caller
         state_param = scan_pass.params[0]
         stencil_like = im.lambda_(*scan_pass.params[1:])(scan_pass.expr)
@@ -151,7 +154,7 @@ def unwrap_scan(
                     )
                 )
             )
-            return im.call("scan")(new_scan_pass, direction, init)
+            return im.scan(new_scan_pass, direction, init, axis)
 
         return stencil_like, restore_scan
 

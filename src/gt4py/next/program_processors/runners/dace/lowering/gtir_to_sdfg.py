@@ -16,19 +16,7 @@ from __future__ import annotations
 
 import abc
 import dataclasses
-from typing import (
-    Any,
-    Dict,
-    Final,
-    Iterable,
-    List,
-    Mapping,
-    Optional,
-    Protocol,
-    Sequence,
-    Tuple,
-    Union,
-)
+from typing import Any, Dict, Final, Iterable, List, Mapping, Protocol, Sequence, Tuple, Union
 
 import dace
 from dace import nodes as dace_nodes, subsets as dace_subsets
@@ -385,11 +373,6 @@ class SDFGBuilder(DataflowBuilder, Protocol):
         ...
 
     @abc.abstractmethod
-    def is_column_axis(self, dim: gtx_common.Dimension) -> bool:
-        """Check if the given dimension is the column axis."""
-        ...
-
-    @abc.abstractmethod
     def setup_nested_context(
         self,
         expr: gtir.Lambda,
@@ -564,7 +547,6 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
     """
 
     offset_provider_type: gtx_common.OffsetProviderType
-    column_axis: Optional[gtx_common.Dimension]
     uids: gtx_utils.IDGeneratorPool = dataclasses.field(
         init=False, repr=False, default_factory=lambda: gtx_utils.IDGeneratorPool()
     )
@@ -602,10 +584,6 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
             gtx_dace_args.range_start_symbol(data_node.data, dim) for dim in field_type.dims
         )
         return gtir_to_sdfg_types.FieldopData(data_node, field_type, field_origin)
-
-    def is_column_axis(self, dim: gtx_common.Dimension) -> bool:
-        assert self.column_axis
-        return dim == self.column_axis
 
     def setup_nested_context(
         self,
@@ -1411,7 +1389,6 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
 def lower_program_to_sdfg(
     ir: gtir.Program,
     offset_provider_type: gtx_common.OffsetProviderType,
-    column_axis: Optional[gtx_common.Dimension] = None,
 ) -> dace.SDFG:
     """
     Receives a GTIR program and lowers it to a DaCe SDFG.
@@ -1422,7 +1399,6 @@ def lower_program_to_sdfg(
     Args:
         ir: The GTIR program node to be lowered to SDFG
         offset_provider_type: The definitions of offset providers used by the program node
-        column_axis: Vertical dimension used for column scan expressions.
 
     Returns:
         An SDFG in the DaCe canonical form (simplified)
@@ -1442,7 +1418,7 @@ def lower_program_to_sdfg(
     # Here we find new names for invalid symbols present in the IR.
     ir = gtir_to_sdfg_utils.replace_invalid_symbols(ir)
 
-    sdfg_genenerator = GTIRToSDFG(offset_provider_type, column_axis)
+    sdfg_genenerator = GTIRToSDFG(offset_provider_type)
     sdfg = sdfg_genenerator.visit(ir)
     assert isinstance(sdfg, dace.SDFG)
 
