@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import ast
 import builtins
 import functools
 import inspect
@@ -94,16 +95,30 @@ def _namespace_annotations(namespace: Mapping[str, Any]) -> Mapping[str, Any]:
     return {}
 
 
+def _resolve_dotted_name(expr: ast.expr, namespace: Mapping[str, Any]) -> Any:
+    if isinstance(expr, ast.Name):
+        return namespace.get(expr.id)
+    if isinstance(expr, ast.Attribute):
+        return getattr(_resolve_dotted_name(expr.value, namespace), expr.attr, None)
+    return None
+
+
 def is_final(namespace: Mapping[str, Any], name: str) -> bool:
     """Whether `name` is annotated as `typing.Final` in the module namespace `namespace`."""
     annotation = _namespace_annotations(namespace).get(name)
     if isinstance(annotation, typing.ForwardRef):
         annotation = annotation.__forward_arg__
     if isinstance(annotation, str):
+        # only the outer `Final` is resolved: its type argument may name something that only
+        # exists for type checkers, e.g. an import under `TYPE_CHECKING`
         try:
-            annotation = eval(annotation, dict(namespace))
-        except Exception:
+            expr = ast.parse(annotation, mode="eval").body
+        except SyntaxError:
             return False
+        return (
+            _resolve_dotted_name(expr.value if isinstance(expr, ast.Subscript) else expr, namespace)
+            is typing.Final
+        )
     return annotation is typing.Final or typing.get_origin(annotation) is typing.Final
 
 

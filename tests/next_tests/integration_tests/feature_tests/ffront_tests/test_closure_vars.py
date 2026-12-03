@@ -113,6 +113,70 @@ def test_captured_scalar(cartesian_case):
     cases.verify_with_default_data(cartesian_case, scale_by_three, ref=lambda a: a * 3.0)
 
 
+def test_captured_scalars_of_two_factory_instances_in_one_program(cartesian_case):
+    scale_by_two, scale_by_three = _make_scale(2.0), _make_scale(3.0)
+
+    @gtx.program
+    def prog(a: cases.IFloatField, out2: cases.IFloatField, out3: cases.IFloatField):
+        scale_by_two(a, out=out2)
+        scale_by_three(a, out=out3)
+
+    a = cases.allocate(cartesian_case, prog, "a")()
+    out2 = cases.allocate(cartesian_case, prog, "out2")()
+    out3 = cases.allocate(cartesian_case, prog, "out3")()
+    cases.verify(
+        cartesian_case,
+        prog,
+        a,
+        out2,
+        out3,
+        inout=(out2, out3),
+        ref=(a.asnumpy() * 2.0, a.asnumpy() * 3.0),
+    )
+
+
+def _make_wrapper(op):
+    @gtx.field_operator
+    def wrapper(a: cases.IFloatField) -> cases.IFloatField:
+        return op(a)
+
+    return wrapper
+
+
+def test_captured_operators_of_two_factory_instances_in_one_program_error():
+    wrap_increment, wrap_double = _make_wrapper(_increment), _make_wrapper(_double)
+
+    @gtx.program
+    def prog(a: cases.IFloatField, out1: cases.IFloatField, out2: cases.IFloatField):
+        wrap_increment(a, out=out1)
+        wrap_double(a, out=out2)
+
+    with pytest.raises(NotImplementedError, match="Collisions: 'op'"):
+        prog.gtir
+
+
+def test_module_prefixed_operators_of_two_factory_instances_in_one_program_error():
+    factory_module = types.ModuleType("factory_module")
+    factory_module.scale_by_two = _make_scale(2.0)
+    factory_module.scale_by_three = _make_scale(3.0)
+
+    @gtx.field_operator
+    def use_two(a: cases.IFloatField) -> cases.IFloatField:
+        return factory_module.scale_by_two(a)
+
+    @gtx.field_operator
+    def use_three(a: cases.IFloatField) -> cases.IFloatField:
+        return factory_module.scale_by_three(a)
+
+    @gtx.program
+    def prog(a: cases.IFloatField, out1: cases.IFloatField, out2: cases.IFloatField):
+        use_two(a, out=out1)
+        use_three(a, out=out2)
+
+    with pytest.raises(NotImplementedError, match="Collisions: 'scale_"):
+        prog.gtir
+
+
 def test_non_final_module_attribute_scalar_error():
     with pytest.raises(errors.NonConstantClosureVariableError, match="'numpy.pi'"):
 
@@ -124,6 +188,11 @@ def test_non_final_module_attribute_scalar_error():
 @gtx.field_operator
 def _increment(a: cases.IFloatField) -> cases.IFloatField:
     return a + 1.0
+
+
+@gtx.field_operator
+def _double(a: cases.IFloatField) -> cases.IFloatField:
+    return a * 2.0
 
 
 #: stand-in for a real helper module ('import helpers')

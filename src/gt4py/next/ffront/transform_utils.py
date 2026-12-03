@@ -6,7 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-import collections
 from typing import Any, Iterable, Optional
 
 from gt4py.next import common
@@ -15,30 +14,27 @@ from gt4py.next.ffront.gtcallable import GTCallable
 
 
 def _get_closure_vars_recursively(closure_vars: dict[str, Any]) -> dict[str, Any]:
-    all_closure_vars = collections.ChainMap(closure_vars)
-
+    all_closure_vars = dict(closure_vars)
+    collisions: set[str] = set()
     for closure_var in closure_vars.values():
-        if isinstance(closure_var, GTCallable):
-            # if the closure ref has closure refs by itself, also add them
-            if child_closure_vars := closure_var.__gt_closure_vars__():
-                all_child_closure_vars = _get_closure_vars_recursively(child_closure_vars)
-
-                collisions: list[str] = []
-                for potential_collision in set(closure_vars) & set(all_child_closure_vars):
-                    if (
-                        closure_vars[potential_collision]
-                        != all_child_closure_vars[potential_collision]
-                    ):
-                        collisions.append(potential_collision)
-                if collisions:
-                    raise NotImplementedError(
-                        f"Using closure vars with same name but different value "
-                        f"across functions is not implemented yet. \n"
-                        f"Collisions: '{',  '.join(collisions)}'."
-                    )
-
-                all_closure_vars = collections.ChainMap(all_closure_vars, all_child_closure_vars)
-    return dict(all_closure_vars)
+        if isinstance(closure_var, GTCallable) and (
+            child_closure_vars := closure_var.__gt_closure_vars__()
+        ):
+            for name, value in _get_closure_vars_recursively(child_closure_vars).items():
+                if name not in all_closure_vars:
+                    all_closure_vars[name] = value
+                # callables are lowered into one namespace and referenced by name, so a name
+                # must not stand for two of them anywhere in the call tree
+                elif (
+                    isinstance(value, GTCallable) or isinstance(all_closure_vars[name], GTCallable)
+                ) and all_closure_vars[name] != value:
+                    collisions.add(name)
+    if collisions:
+        raise NotImplementedError(
+            "Using closure vars with same name but different value across functions is not "
+            f"implemented yet.\nCollisions: '{', '.join(sorted(collisions))}'."
+        )
+    return all_closure_vars
 
 
 def _filter_closure_vars_by_type(closure_vars: dict[str, Any], *types: type) -> dict[str, Any]:
