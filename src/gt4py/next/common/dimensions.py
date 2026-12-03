@@ -112,9 +112,9 @@ class DimensionCategory(StrEnum):
 
     #: Either cell class of a Cartesian axis: a `CartesianAxisIndex` or a `Staggered[...]`.
     CARTESIAN_AXIS = "cartesian_axis"
+    # TODO(egparedes): derived from `kind is LOCAL` in this version; a `LocalDimensionIndex` level
+    #   in the class hierarchy (later in another PR) will decide it instead.
     #: A local (neighbor) dimension, including `iterator.builtins.ConstList`.
-    #: TODO: derived from `kind is LOCAL` in this version; a `LocalDimensionIndex` level in the
-    #: class hierarchy (later in another PR) will decide it instead.
     LOCAL = "local"
     #: Any other direct `DimensionIndex` subclass: mesh locations and index spaces without
     #: geometry.
@@ -301,6 +301,12 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
 
 
 def _check_ref_class_comparison(ref: DimensionRef, cls: DimensionMeta) -> None:
+    """
+    Raise on a comparison of a ref with a class, if `config.STRICT_DIMENSION_REF_COMPARISON` is on.
+
+    They are never equal, so such a comparison is always a bug: one side was not converted with
+    `dimension_ref`. Without the flag it is silently `False`.
+    """
     # Imported lazily: `config` must stay importable without `common`, and the flag is read at
     # call time so that tests can toggle it.
     # tach-ignore(`config` imports nothing from `gt4py.next.common`; the flag is read at call time)
