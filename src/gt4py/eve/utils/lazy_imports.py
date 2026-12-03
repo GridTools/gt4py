@@ -70,6 +70,7 @@ _INTROSPECTION_PROBES: Final = frozenset(
         "__isabstractmethod__",
         "__test__",
         "__wrapped__",
+        "_mock_name",  # pytest >= 9.2
         "_pytestfixturefunction",  # pytest < 8.4
     }
 )
@@ -104,7 +105,7 @@ class _LazyModuleProxy(types.ModuleType):
 
     If the import fails, an `ImportError` is turned into an `AttributeError`
     for dunder attributes, and an `AttributeError` into an `ImportError` for
-    the rest, so `hasattr()` neither crashes nor hides the failure.
+    the rest: `hasattr()` gives `False` for the former and raises for the latter.
     """
 
     def __init__(self, fullname: str) -> None:
@@ -121,13 +122,14 @@ class _LazyModuleProxy(types.ModuleType):
             # Do not cache a module still being initialized (proxy used during its own
             # import): if that import fails, the next access has to retry it.
             if sys.modules.get(name) is module and not _is_initializing(module):
+                # Rebind before publishing the module, so other threads using a rebound
+                # name do not find the proxy in it afterwards. Not under the lock, since
+                # user mappings can run arbitrary code.
+                for target in list(namespace[_LAZY_MODULE_REBIND_SLOT]):
+                    for key, value in list(target.items()):
+                        if value is self and target.get(key) is self:
+                            target[key] = module
                 with _unresolved_proxies_lock:
-                    # Rebind before publishing the module, so other threads using a
-                    # rebound name do not find the proxy in it afterwards.
-                    for target in namespace[_LAZY_MODULE_REBIND_SLOT]:
-                        for key, value in list(target.items()):
-                            if value is self and target.get(key) is self:
-                                target[key] = module
                     namespace[_LAZY_MODULE_REBIND_SLOT] = []
                     namespace[_LAZY_MODULE_SLOT] = module
                     if _unresolved_proxies.get(name) is self:
@@ -300,9 +302,9 @@ def lazy_import_module(
             importing an installed module are raised on first access.
         global_rebind: Namespace whose names bound to the proxy are rebound
             to the real module on first use. `True` uses the globals of the
-            caller, only for calls at module level; `False` disables it; a
-            mutable mapping is used as given. The namespaces of all the calls
-            sharing the proxy are rebound.
+            caller, only for calls at module level; `False` adds no namespace;
+            a mutable mapping is used as given. The names bound at that time
+            are rebound in the namespaces of all the calls sharing the proxy.
 
     Returns:
         A proxy module, the real module if it is already imported, or `None`
@@ -323,7 +325,6 @@ def lazy_import_module(
         >>> lazy_import_module("not_installed_library", raise_if_missing=False) is None
         True
 
-
         For type checkers, call it in the `else` branch of an
         `if TYPE_CHECKING:` block containing the regular `import`.
     """
@@ -331,8 +332,8 @@ def lazy_import_module(
     is_module_level_call = False
     if (frame := inspect.currentframe()) is not None and (caller := frame.f_back) is not None:
         caller_globals = caller.f_globals
-        # At module level, the local namespace is the global one
-        is_module_level_call = caller.f_locals is caller_globals
+        # Functions get new locals (reading `f_locals` would have side effects on them)
+        is_module_level_call = not caller.f_code.co_flags & inspect.CO_NEWLOCALS
         del caller
     del frame
 

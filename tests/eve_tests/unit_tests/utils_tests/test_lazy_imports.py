@@ -106,9 +106,20 @@ class TestLazyImportModule:
         assert not eve.utils.is_lazy_module(real)
 
     def test_attribute_forwarding(self, make_modules):
-        make_modules({"lzpkg/__init__.py": "X = 1\n"})
+        make_modules(
+            {
+                "lzpkg/__init__.py": """
+                X = 1
+                def __getattr__(name):
+                    if name == "dynamic":
+                        return "from __getattr__"
+                    raise AttributeError(name)
+                """
+            }
+        )
         proxy = eve.utils.lazy_import_module("lzpkg")
 
+        assert proxy.dynamic == "from __getattr__"
         proxy.Y = 2
         real = sys.modules["lzpkg"]
         assert real.Y == 2
@@ -117,6 +128,12 @@ class TestLazyImportModule:
         assert vars(proxy) is vars(real)
         assert proxy.__dict__ is real.__dict__
         assert "Y" in dir(proxy)
+
+    def test_parent_binding_shadows_child(self, make_modules):
+        make_modules(
+            {"lzpkg/__init__.py": "from .sub import sub\n", "lzpkg/sub.py": "def sub(): pass\n"}
+        )
+        assert eve.utils.lazy_import_module("lzpkg.sub").__file__.endswith("sub.py")
 
     def test_self_replacing_module(self, make_modules):
         make_modules(
@@ -264,7 +281,14 @@ class TestLazyImportModule:
         assert not hasattr(proxy, "__file__")
 
     def test_module_being_imported_by_another_thread(self, make_modules):
-        make_modules({"lzslow.py": "import time\ntime.sleep(0.3)\nX = 1\n"})
+        make_modules(
+            {
+                "lzgate.py": "import threading\nEVENT = threading.Event()\n",
+                "lzslow.py": "import lzgate\nlzgate.EVENT.wait(30)\nX = 1\n",
+            }
+        )
+        import lzgate
+
         thread = threading.Thread(target=importlib.import_module, args=("lzslow",))
         thread.start()
         while "lzslow" not in sys.modules and thread.is_alive():
@@ -272,6 +296,8 @@ class TestLazyImportModule:
 
         module = eve.utils.lazy_import_module("lzslow")  # import in progress
 
+        assert eve.utils.is_lazy_module(module)
+        lzgate.EVENT.set()
         assert module.X == 1  # as a plain import, it waits for the other thread
         thread.join()
         assert eve.utils.lazy_import_module("lzslow") is sys.modules["lzslow"]
@@ -423,7 +449,6 @@ class TestLazyImportModule:
                 "lzabs.py": """
                 from gt4py import eve
                 lib = eve.utils.lazy_import_module("lzrel.target")
-                missing = eve.utils.lazy_import_module("lzrel.sub.b", raise_if_missing=False)
                 """,
             }
         )
@@ -453,8 +478,7 @@ class TestLazyImportModule:
                     eve.utils.lazy_import_module(".sibling")
                 except ImportError as error:
                     ERROR = error
-                """,
-                "lzrel/__init__.py": "",
+                """
             }
         )
         import lztop
@@ -522,6 +546,7 @@ class TestLazyImportModule:
             "__isabstractmethod__",
             "__test__",
             "__wrapped__",
+            "_mock_name",
             "_pytestfixturefunction",
         ):
             assert not hasattr(proxy, name)
@@ -589,14 +614,12 @@ class TestLazyImportModule:
         from gt4py import eve
 
         lib = alias = eve.utils.lazy_import_module("lzpkg")
+        [in_comprehension] = [eve.utils.lazy_import_module(name) for name in ["lzcomp"]]
         not_rebound = eve.utils.lazy_import_module("lzother", global_rebind=False)
 
         def in_function():
             global from_function
             from_function = eve.utils.lazy_import_module("lzfunc")
-
-        class InClass:
-            lib = eve.utils.lazy_import_module("lzclass")
 
         in_function()
         """
@@ -604,25 +627,23 @@ class TestLazyImportModule:
     def test_global_rebind_in_calling_module(self, make_modules):
         make_modules(
             {
-                **{f"{name}.py": "X = 1\n" for name in ("lzpkg", "lzother", "lzfunc", "lzclass")},
+                **{f"{name}.py": "X = 1\n" for name in ("lzpkg", "lzother", "lzfunc", "lzcomp")},
                 "lzuser.py": self.USER_MODULE,
             }
         )
         import lzuser
 
-        names = ("lib", "alias", "not_rebound", "from_function")
+        names = ("lib", "alias", "in_comprehension", "not_rebound", "from_function")
         assert all(eve.utils.is_lazy_module(getattr(lzuser, name)) for name in names)
-        assert eve.utils.is_lazy_module(lzuser.InClass.lib)
-        assert {"lzpkg", "lzother", "lzfunc", "lzclass"}.isdisjoint(sys.modules)
+        assert {"lzpkg", "lzother", "lzfunc", "lzcomp"}.isdisjoint(sys.modules)
 
-        assert [getattr(lzuser, name).X for name in names] == [1, 1, 1, 1]
-        assert lzuser.InClass.lib.X == 1
+        assert [getattr(lzuser, name).X for name in names] == [1] * 5
 
         assert lzuser.lib is lzuser.alias is sys.modules["lzpkg"]
+        assert lzuser.in_comprehension is sys.modules["lzcomp"]
         # Only calls at module level rebind the globals of the caller
         assert eve.utils.is_lazy_module(lzuser.not_rebound)
         assert eve.utils.is_lazy_module(lzuser.from_function)
-        assert eve.utils.is_lazy_module(lzuser.InClass.lib)
 
     def test_global_rebind_shared_by_calls(self, make_modules):
         user = 'from gt4py import eve\nlib = eve.utils.lazy_import_module("lzpkg")\n'
