@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import pathlib
+import importlib.resources
 import warnings
 from collections.abc import Callable
 from typing import Any, ClassVar, Final, TypeAlias
 
-import gt4py  # tach-ignore(only used to get the path of the package)
 from gt4py.next import backend as next_backend, config
 from gt4py.next.otf import artifacts, recipes, stages, workflow
 from gt4py.next.otf.compilation import cache
@@ -29,7 +28,7 @@ from gt4py.next.program_processors.runners.dace.workflow.translation import DaCe
 
 
 #: Warnings about the builder arguments point at the first caller outside GT4Py.
-_GT4PY_SOURCE_PREFIX: Final[str] = str(pathlib.Path(gt4py.__file__).parent)
+_GT4PY_SOURCE_PREFIX: Final[str] = str(importlib.resources.files("gt4py"))
 
 
 @dataclasses.dataclass(frozen=True)
