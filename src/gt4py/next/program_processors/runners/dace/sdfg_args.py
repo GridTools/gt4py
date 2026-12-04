@@ -118,6 +118,28 @@ def field_stride_symbol(
     return _field_symbol(field_name, dim, "stride", offset_provider_type)
 
 
+def local_dimension_size(
+    field_name: str,
+    dim: gtx_common.DimensionLike,
+    neighbor_table_types: dict[str, gtx_common.NeighborTableType],
+) -> int:
+    """
+    Number of neighbors along the local dimension `dim` of the field or connectivity table.
+
+    A connectivity table has its own neighbor count. Any other field finds it in a table over
+    `dim`: normally the one keyed by `dim`'s tag, but a connectivity sharing `dim` with another
+    one (see `NeighborConnectivity`) is keyed by its own tag, and may be the only one bound.
+    """
+    dim = gtx_common.dimension_ref(dim)  # a class or a ref
+    if (offset := _connectivity_offset(field_name, neighbor_table_types)) is not None:
+        own_type = neighbor_table_types[offset]
+        if own_type.domain[1] == dim:
+            return own_type.max_neighbors
+    return neighbor_table_types[
+        gtx_common.connectivity_key_over(neighbor_table_types, dim)
+    ].max_neighbors
+
+
 def _range_symbol_name(field_name: str, dim: gtx_common.DimensionLike) -> str:
     """Common part of the name for the range start/stop symbols."""
     field_range = im.call("get_domain_range")(field_name, dim)

@@ -11,7 +11,7 @@ import pytest
 from gt4py.next import common, utils
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next.iterator.transforms.unroll_reduce import UnrollReduce, _get_partial_offset_tags
+from gt4py.next.iterator.transforms.unroll_reduce import UnrollReduce, _get_partial_local_dims
 from gt4py.next.type_system import type_specifications as ts
 
 
@@ -25,8 +25,8 @@ class dummy_neighbor(common.DimensionIndex): ...
 
 
 #: The local dimensions of the neighbor lists under test. Each one's `tag` is also its IR offset
-#: string and its offset-provider key: `UnrollReduce` looks a connectivity up by the local
-#: dimension of the list it reduces, so those three names must be a single string (ADR 0030).
+#: string and its offset-provider key, as for a connectivity owning its local dimension
+#: (ADR 0031); `UnrollReduce` finds the table over the local dimension of the list it reduces.
 class Dim(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
 
 
@@ -103,10 +103,10 @@ def reduction_if():
         "reduction_if",
     ],
 )
-def test_get_partial_offsets(reduction, request):
-    partial_offsets = _get_partial_offset_tags(request.getfixturevalue(reduction).args)
+def test_get_partial_local_dims(reduction, request):
+    partial_local_dims = _get_partial_local_dims(request.getfixturevalue(reduction).args)
 
-    assert set(partial_offsets) == {Dim.tag}
+    assert set(partial_local_dims) == {common.dimension_ref(Dim)}
 
 
 def _expected(red, max_neighbors, has_skip_values, shifted_arg=0):
