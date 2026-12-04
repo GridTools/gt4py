@@ -1174,6 +1174,28 @@ class TestDimensionRef:
         with pytest.raises(TypeError, match="must be declared with a 'class' statement"):
             make()
 
+    @pytest.mark.parametrize(
+        "body, match",
+        [
+            ("def helper(self): ...", "declares 'helper'"),
+            ("size = 3", "declares 'size'"),
+            ("x: int", "declares '__annotations__'"),
+            ("__slots__ = ('x',)", "cannot declare '__slots__'"),
+        ],
+    )
+    def test_body_must_be_empty(self, body, match):
+        with pytest.raises(TypeError, match=match):
+            _redeclare(f"class Redeclared(CartesianAxisIndex):\n    {body}")
+
+    def test_body_may_have_a_docstring_and_the_kind(self):
+        dim = _redeclare(
+            "class Redeclared(CartesianAxisIndex):\n"
+            "    'A documented dimension.'\n"
+            "    kind = DimensionKind.VERTICAL\n"
+            "    __slots__ = ()"
+        )
+        assert dim.kind is common.DimensionKind.VERTICAL
+
 
 def _redeclare(source: str = "class Redeclared(CartesianAxisIndex): ...") -> common.Dimension:
     """Declare `Redeclared` as a re-run notebook cell would: a new class each time, same tag."""

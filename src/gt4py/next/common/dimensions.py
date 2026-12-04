@@ -300,6 +300,23 @@ def dimension_refs(dims: Iterable[Dimension | DimensionRef]) -> list[DimensionRe
     return [dimension_ref(dim) for dim in dims]
 
 
+#: The names a dimension declaration may have in its class body, besides those Python sets.
+_DECLARATION_NAMES: Final = frozenset(
+    {
+        "kind",
+        "__module__",
+        "__qualname__",
+        "__doc__",
+        "__slots__",
+        "__firstlineno__",
+        "__static_attributes__",
+        "__classcell__",
+        "__orig_bases__",
+        "__type_params__",
+    }
+)
+
+
 class DimensionMeta(type):
     """
     Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I < 5`.
@@ -320,6 +337,17 @@ class DimensionMeta(type):
                 f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
                 " tag is its qualified name, which has to name one declaration."
             )
+        # NOTE: a dimension is what its ref holds, and a class rebuilt from the ref (after
+        # pickling, or by the toolchain) has nothing else. `tag` and `at` have their own errors.
+        if namespace.get("__module__") != __name__ and (
+            extra := namespace.keys() - _DECLARATION_NAMES - {"tag", "at"}
+        ):
+            raise TypeError(
+                f"Dimension '{name}' declares {', '.join(sorted(map(repr, extra)))}: the body of"
+                " a dimension class must be empty, apart from a docstring and 'kind'."
+            )
+        if namespace.get("__module__") != __name__ and namespace.get("__slots__", ()) != ():
+            raise TypeError(f"Dimension '{name}' cannot declare '__slots__' other than '()'.")
         return super().__new__(mcs, name, bases, namespace, **kwargs)
 
     def __hash__(cls) -> int:

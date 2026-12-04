@@ -79,6 +79,10 @@ factory function) is rejected: two such classes could share a tag while being me
 different dimensions. This guards against accidents only: a caller that sets `__qualname__`
 itself passes, as the toolchain's stand-ins do.
 
+The body of a dimension class is empty, apart from a docstring and `kind`: methods,
+attributes and annotations are rejected. A dimension is what its ref holds, and a class
+rebuilt from the ref has nothing else.
+
 Two alternatives were considered and rejected:
 
 - **Class identity** (`==` is `is`). The toolchain compares refs, so compiled backends
