@@ -8,23 +8,24 @@
 
 """Test the translation stage of the dace backend workflow."""
 
-import dace
-import pytest
-
 import re
 import uuid
 from typing import Callable
 from unittest import mock
+
+import dace
+import pytest
+from dace import nodes as dace_nodes
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import common as gtx_common, fingerprinting
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.otf import arguments as otf_arguments, workflow as otf_workflow
-from gt4py.next.program_processors.runners.dace import lowering as gtx_dace_lowering
+from gt4py.next.program_processors.runners.dace import sdfg_args as gtx_dace_args
 from gt4py.next.program_processors.runners.dace.workflow import (
-    translation as dace_wf_translation,
     common as dace_wf_common,
+    translation as dace_wf_translation,
 )
 from gt4py.next.type_system import type_specifications as ts
 
@@ -34,11 +35,10 @@ from next_tests.integration_tests.cases_utils import (
     IDim,
     JDim,
     KDim,
+    V2EDim,
     Vertex,
     skip_value_mesh,
 )
-
-from dace import nodes as dace_nodes
 
 
 FLOAT_TYPE = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
@@ -131,16 +131,16 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
     if has_unit_stride:
         # The vertical dimension stride symbols must not be set to 1.
         expected |= {
-            "__x_Edge_stride": 1,
-            "__y_Vertex_stride": 1,
-            "__gt_conn_V2E_source_stride": 1,
+            gtx_dace_args.field_stride_symbol("x", Edge).name: 1,
+            gtx_dace_args.field_stride_symbol("y", Vertex).name: 1,
+            f"__{gtx_dace_args.connectivity_identifier(V2EDim.tag)}_source_stride": 1,
         }
     if disable_field_origin:
         expected |= {
-            "__x_Edge_range_0": 0,
-            "__x_KDim_range_0": 0,
-            "__y_Vertex_range_0": 0,
-            "__y_KDim_range_0": 0,
+            gtx_dace_args.range_start_symbol("x", Edge).name: 0,
+            gtx_dace_args.range_start_symbol("x", KDim).name: 0,
+            gtx_dace_args.range_start_symbol("y", Vertex).name: 0,
+            gtx_dace_args.range_start_symbol("y", KDim).name: 0,
         }
     assert constant_symbols == expected
 
@@ -173,19 +173,20 @@ def test_translation_grid_type(grid_type):
     if grid_type == gtx_common.GridType.UNSTRUCTURED:
         ir = _make_unstructured_program("translation_grid_type_unstructured")
         offset_provider = skip_value_mesh(None).offset_provider
+        v2e_conn = gtx_dace_args.connectivity_identifier(V2EDim.tag)
         expected_strides = {
-            "x": ("1", "__x_KDim_stride"),
-            "y": ("1", "__y_KDim_stride"),
-            "gt_conn_V2E": ("1", "__gt_conn_V2E_neighbor_stride"),
+            "x": ("1", gtx_dace_args.field_stride_symbol("x", KDim).name),
+            "y": ("1", gtx_dace_args.field_stride_symbol("y", KDim).name),
+            v2e_conn: ("1", f"__{v2e_conn}_neighbor_stride"),
         }
         # the mesh provides more offsets, but the program only takes the 'V2E' table
-        expected_connectivity_keys = ("V2E",)
+        expected_connectivity_keys = (V2EDim.tag,)
     else:
         ir = _make_cartesian_program("translation_grid_type_cartesian")
         offset_provider = {}
         expected_strides = {
-            "x": ("__x_IDim_stride", "__x_JDim_stride"),
-            "y": ("__y_IDim_stride", "__y_JDim_stride"),
+            name: tuple(gtx_dace_args.field_stride_symbol(name, dim).name for dim in (IDim, JDim))
+            for name in ("x", "y")
         }
         expected_connectivity_keys = ()
 
@@ -271,14 +272,18 @@ def test_find_constant_symbols_tuple_args(has_unit_stride, disable_field_origin)
     field_names = ["x_0", "y_0", "y_1_0", "y_1_1"]
     expected = {}
     if has_unit_stride:
-        expected |= {f"__{name}_Vertex_stride": 1 for name in field_names}
+        expected |= {
+            gtx_dace_args.field_stride_symbol(name, Vertex).name: 1 for name in field_names
+        }
     if disable_field_origin:
-        expected |= {f"__{name}_Vertex_range_0": 0 for name in field_names}
+        expected |= {gtx_dace_args.range_start_symbol(name, Vertex).name: 0 for name in field_names}
     assert constant_symbols == expected
 
     # check that the symbols have been replaced in the translated SDFG
     for name in field_names:
-        expected_stride = "1" if has_unit_stride else f"__{name}_Vertex_stride"
+        expected_stride = (
+            "1" if has_unit_stride else gtx_dace_args.field_stride_symbol(name, Vertex).name
+        )
         assert [str(stride) for stride in sdfg.arrays[name].strides] == [expected_stride]
 
 

@@ -60,11 +60,20 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
                 return f"np.{dtype}(np.nan)"
         return node.value
 
-    OffsetLiteral = as_fmt("{value}")
-    AxisLiteral = as_fmt("{value}")
+    # NOTE: a tag is a qualified Python name, which is not a valid Python *identifier*, so the
+    # emitted program refers to each axis and offset through its mangled name, which the lines
+    # after the header bind.
+    def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
+        # an integer offset literal is a shift amount, not a name
+        return common.codegen_name(node.value) if isinstance(node.value, str) else str(node.value)
+
+    def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> str:
+        return common.codegen_name(node.value)
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> str:
-        return f"gtx.CartesianConnectivity({node.domain.value}, codomain={node.codomain.value})"
+        domain = common.codegen_name(node.domain.value)
+        codomain = common.codegen_name(node.codomain.value)
+        return f"gtx.CartesianConnectivity({domain}, codomain={codomain})"
 
     FunCall = as_fmt("{fun}({','.join(args)})")
     Lambda = as_mako("(lambda ${','.join(params)}: ${expr})")
@@ -161,15 +170,24 @@ def _generate_source(
         f"""
         import numpy as np
         import gt4py.next as gtx
+        from gt4py.next import common
         {builtins_import}
         from gt4py.next.iterator.runtime import *
         """
     )
 
-    offset_literals_src = "\n".join(f'{o} = offset("{o}")' for o in offset_literals)
+    offset_literals_src = "\n".join(
+        f'{common.codegen_name(o)} = offset("{o}")' for o in offset_literals
+    )
+    # NOTE: the program runs embedded on classes, and a class made from a ref is equal to the one
+    # the fields of the call are built on.
     axis_literals_src = "\n".join(
-        f'{o.value} = gtx.Dimension("{o.value}", kind=gtx.DimensionKind("{o.kind}"))'
-        for o in axis_literals_set
+        sorted(
+            f"{common.codegen_name(o.value)} = common.synthesize_dimension("
+            f"common.DimensionRef.from_tag({o.value!r}, common.DimensionKind({o.dim.kind.value!r}),"
+            f" is_cartesian_axis={o.dim.is_cartesian_axis}))"
+            for o in axis_literals_set
+        )
     )
     source_code = f"{header}{offset_literals_src}\n{axis_literals_src}\n{program}"
 
@@ -181,9 +199,9 @@ def _generate_source(
 
 
 def _load_module(source_code: str, debug: bool) -> types.ModuleType:
-    cache_key = (source_code, debug)
-    if cache_key in _MODULE_CACHE:
-        return _MODULE_CACHE[cache_key]
+    key = (source_code, debug)
+    if (cached := _MODULE_CACHE.get(key)) is not None:
+        return cached
 
     if debug:
         # Write to a real .py so debuggers/tracebacks have file/line info.
@@ -200,8 +218,7 @@ def _load_module(source_code: str, debug: bool) -> types.ModuleType:
         mod = types.ModuleType("roundtrip_module")
         exec(compile(source_code, "<roundtrip>", "exec"), mod.__dict__)
 
-    _MODULE_CACHE[cache_key] = mod
-    return mod
+    return _MODULE_CACHE.setdefault(key, mod)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -219,10 +236,6 @@ class RoundtripArtifact:
     debug: bool
 
     def load(self) -> artifacts.ExecutableProgram:
-        mod = _load_module(self.source_code, self.debug)
-        fencil = getattr(mod, self.entry_point_name)
-        dispatch_backend = self.dispatch_backend
-
         def decorated_fencil(
             *args: Any,
             offset_provider: dict[str, common.Connectivity | common.Dimension],
@@ -231,10 +244,11 @@ class RoundtripArtifact:
         ) -> None:
             if out is not None:
                 args = (*args, out)
-            fencil(
+            mod = _load_module(self.source_code, self.debug)
+            getattr(mod, self.entry_point_name)(
                 *args,
                 offset_provider=offset_provider,
-                backend=dispatch_backend,
+                backend=self.dispatch_backend,
                 **kwargs,
             )
 

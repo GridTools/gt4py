@@ -17,7 +17,7 @@ from gt4py.next import common
 from gt4py.next.iterator import embedded, ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.transforms import inline_lambdas
-from gt4py.next.type_system import type_specifications as ts
+from gt4py.next.type_system import type_info, type_specifications as ts
 
 
 @dataclasses.dataclass(frozen=True)
@@ -121,11 +121,12 @@ def unwrap_scan(
     identity function. This function allows treating a scan stencil like a regular stencil during
     a transformation avoiding the complexity introduced by the different IR format.
 
+    >>> class K(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
     >>> scan = im.scan(
     ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))),
     ...     True,
     ...     0.0,
-    ...     common.Dimension("K", common.DimensionKind.VERTICAL),
+    ...     K,
     ... )
     >>> stencil, back_trafo = unwrap_scan(scan)
     >>> str(stencil)
@@ -234,8 +235,8 @@ def grid_type_from_domain(domain: itir.FunCall) -> common.GridType:
         return common.GridType.UNSTRUCTURED
 
 
-def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.Dimension:
-    return common.Dimension(value=axis_literal.value, kind=axis_literal.kind)
+def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.DimensionRef:
+    return axis_literal.dim
 
 
 def _flatten_tuple_expr(expr: itir.Expr) -> tuple[itir.Expr]:
@@ -282,3 +283,43 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
         assert literal.value in ["True", "False"]
         return literal.value == "True"
     return getattr(embedded, str(literal.type))(literal.value)
+
+
+def check_consistent_dimension_refs(refs: Iterable[common.DimensionRef]) -> None:
+    """
+    Reject two different refs spelled with the same tag.
+
+    They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
+    offset-provider keys). The base of a staggered dimension is checked as well.
+    """
+    seen: dict[common.Tag, common.DimensionRef] = {}
+    for ref in (r for top in refs for r in (top, top.base) if r is not None):
+        if (other := seen.setdefault(ref.tag, ref)) != ref:
+            raise ValueError(
+                f"Two different dimensions share the tag '{ref.tag}': {other!r} and {ref!r}."
+                " Was a dimension redefined (e.g. a notebook cell re-run with another 'kind')?"
+            )
+
+
+def check_program_dimension_refs(
+    program: itir.Program,
+    offset_provider_type: common.OffsetProviderType,
+) -> None:
+    """
+    Reject a program in which two different `DimensionRef`s share a tag.
+
+    Collects the refs of the parameter types, the axis literals and the offset-provider types;
+    see `check_consistent_dimension_refs`.
+    """
+    refs: list[common.DimensionRef] = [
+        axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
+    ]
+    for param in program.params:
+        if param.type is not None:
+            for type_ in type_info.primitive_constituents(param.type):
+                if isinstance(type_, ts.FieldType):
+                    refs.extend(type_.dims)
+    for conn_type in offset_provider_type.values():
+        if isinstance(conn_type, common.ConnectivityType):
+            refs.extend((*conn_type.domain, conn_type.codomain))
+    check_consistent_dimension_refs(refs)

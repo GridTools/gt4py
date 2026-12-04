@@ -12,6 +12,12 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common, constructors, field_utils
 
 
+class X(common.CartesianAxisIndex): ...
+
+
+class Y(common.CartesianAxisIndex): ...
+
+
 @pytest.mark.parametrize(
     "device_type",
     [
@@ -23,7 +29,7 @@ from gt4py.next import common, constructors, field_utils
 def test_verify_device_field_type(nd_array_implementation_and_device_type, device_type):
     nd_array_implementation, compatible_device_type = nd_array_implementation_and_device_type
 
-    testee = constructors.as_field([common.Dimension("X")], nd_array_implementation.asarray([42.0]))
+    testee = constructors.as_field([X], nd_array_implementation.asarray([42.0]))
 
     is_correct_device = compatible_device_type == device_type
     assert field_utils.verify_device_field_type(testee, device_type) == is_correct_device
@@ -34,8 +40,7 @@ def test_first_buffer_skips_fields_without_a_buffer():
 
     from gt4py.next.iterator import embedded as iterator_embedded
 
-    I = common.Dimension("I")
-    J = common.Dimension("J")
+    I, J = X, Y
     field = common._field(np.arange(3.0), domain=common.domain({I: 3}))
     args = (
         iterator_embedded.IndexField(I),
@@ -50,6 +55,4 @@ def test_first_buffer_skips_fields_without_a_buffer():
 def test_first_buffer_without_a_buffer():
     from gt4py.next.iterator import embedded as iterator_embedded
 
-    assert (
-        field_utils.first_buffer(iterator_embedded.IndexField(common.Dimension("I")), 1.0) is None
-    )
+    assert field_utils.first_buffer(iterator_embedded.IndexField(X), 1.0) is None

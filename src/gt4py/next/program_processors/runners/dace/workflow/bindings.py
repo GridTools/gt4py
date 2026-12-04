@@ -14,6 +14,7 @@ from typing import Final
 import dace
 
 from gt4py.eve import codegen
+from gt4py.next import common as gtx_common
 from gt4py.next.otf import artifacts
 from gt4py.next.program_processors.runners.dace import (
     sdfg_args as gtx_dace_args,
@@ -213,7 +214,7 @@ def _parse_gt_connectivities(
             origin_size_arg = arg_desc.shape[0]
             assert len(origin_size_arg.free_symbols) == 1
             origin_size_param = next(iter(origin_size_arg.free_symbols))
-            conn_arg = f"{_cb_neighbor_table}_{offset}"
+            conn_arg = f"{_cb_neighbor_table}_{gtx_common.codegen_name(offset)}"
             code.append(f'{conn_arg} = {_cb_offset_provider}["{offset}"]')
             _update_sdfg_array_ptr(code, conn_arg, sdfg_arg_index)
             _parse_gt_param(  # set the size in the horizontal dimension

@@ -6,10 +6,11 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-from gt4py.next import common
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.transforms.inline_into_scan import InlineIntoScan
 from gt4py.next.iterator.ir_utils import ir_makers as im
+
+from next_tests.integration_tests.cases_utils import KDim
 
 
 def _make_scan(*args: list[str], scanpass_body: ir.Expr) -> ir.Expr:
@@ -22,7 +23,7 @@ def _make_scan(*args: list[str], scanpass_body: ir.Expr) -> ir.Expr:
             ),
             im.literal("0.0", "float64"),
             im.literal("True", "bool"),
-            im.axis_literal(common.Dimension("KDim", common.DimensionKind.VERTICAL)),
+            im.axis_literal(KDim),
         ],
     )
 

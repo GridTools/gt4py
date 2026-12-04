@@ -122,8 +122,8 @@ class StridedConnectivityField(common.Connectivity):
 
     def __gt_type__(self) -> common.NeighborConnectivityType:
         return common.NeighborConnectivityType(
-            domain=self.domain_dims,
-            codomain=self.codomain_dim,
+            domain=tuple(common.dimension_refs(self.domain_dims)),
+            codomain=common.dimension_ref(self.codomain_dim),
             max_neighbors=self._max_neighbors,
             skip_value=self.skip_value,
             dtype=self.dtype,
@@ -496,13 +496,13 @@ def execute_shift(
         for i, p in reversed(list(enumerate(new_entry))):
             # first shift applies to the last sparse dimensions of that axis type
             if p is None:
-                if tag == builtins.CONST_LIST_DIM.value:
+                if tag == builtins.ConstList.tag:
                     new_entry[i] = 0
                 else:
                     offset_implementation = common.get_offset(offset_provider, tag)
                     assert common.is_neighbor_table(offset_implementation)
                     source_dim = offset_implementation.__gt_type__().source_dim
-                    cur_index = pos[source_dim.value]
+                    cur_index = pos[source_dim.tag]
                     assert common.is_int_index(cur_index)
                     if offset_implementation[cur_index, index].as_scalar() in [
                         None,
@@ -517,17 +517,17 @@ def execute_shift(
 
     if isinstance(tag, common.CartesianConnectivity):
         new_pos = copy.copy(pos)
-        value = new_pos.pop(tag.domain_dim.value)
+        value = new_pos.pop(tag.domain_dim.tag)
         assert common.is_int_index(value)
-        new_pos[tag.codomain.value] = value + index + tag.offset
+        new_pos[tag.codomain.tag] = value + index + tag.offset
         return new_pos
     offset_implementation = common.get_offset(offset_provider, tag)
     if common.is_neighbor_table(offset_implementation):
         source_dim = offset_implementation.__gt_type__().source_dim
-        assert source_dim.value in pos
+        assert source_dim.tag in pos
         new_pos = pos.copy()
-        new_pos.pop(source_dim.value)
-        cur_index = pos[source_dim.value]
+        new_pos.pop(source_dim.tag)
+        cur_index = pos[source_dim.tag]
         assert common.is_int_index(cur_index)
         if offset_implementation[cur_index, index].as_scalar() in [
             None,
@@ -537,7 +537,7 @@ def execute_shift(
         else:
             new_index = offset_implementation[cur_index, index].as_scalar()
             assert new_index is not None
-            new_pos[offset_implementation.codomain.value] = int(new_index)
+            new_pos[offset_implementation.codomain.tag] = int(new_index)
 
         return new_pos
 
@@ -660,15 +660,15 @@ def _get_axes(
     In case all arguments are zero-dimensional return an empty sequence.
 
     >>> from gt4py import next as gtx
-    >>> IDim = gtx.Dimension("I")
+    >>> class IDim(gtx.CartesianAxisIndex): ...
     >>> i_field: LocatedField = _wrap_field(
     ...     gtx.empty({IDim: range(3, 10)}, allocator=gtx.itir_python)
     ... )
 
-    >>> _get_axes((i_field, i_field))
-    (Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>),)
+    >>> _get_axes((i_field, i_field)) == (IDim,)
+    True
 
-    >>> JDim = gtx.Dimension("J")
+    >>> class JDim(gtx.CartesianAxisIndex): ...
     >>> j_field: LocatedField = _wrap_field(
     ...     gtx.empty({JDim: range(3, 10)}, allocator=gtx.itir_python)
     ... )
@@ -683,8 +683,8 @@ def _get_axes(
       ...
     ValueError: Fields are defined on different axes.
 
-    >>> _get_axes((i_field, zero_dim_field), ignore_zero_dims=True)
-    (Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>),)
+    >>> _get_axes((i_field, zero_dim_field), ignore_zero_dims=True) == (IDim,)
+    True
     """
     if isinstance(field_or_tuple, tuple):
         els_axes = []
@@ -826,7 +826,7 @@ class MDIterator:
         axes = _get_axes(self.field, ignore_zero_dims=True)
 
         if __debug__:
-            if not all(axis.value in shifted_pos.keys() for axis in axes if axis is not None):
+            if not all(axis.tag in shifted_pos.keys() for axis in axes if axis is not None):
                 raise IndexError("Iterator position doesn't point to valid location for its field.")
         slice_column = dict[Tag, range]()
         if self.column_axis is not None:
@@ -847,7 +847,7 @@ def _get_sparse_dimensions(axes: Sequence[common.Dimension]) -> list[common.Dime
     return [
         axis
         for axis in axes
-        if isinstance(axis, common.Dimension) and axis.kind == common.DimensionKind.LOCAL
+        if isinstance(axis, common.DimensionMeta) and axis.kind == common.DimensionKind.LOCAL
     ]
 
 
@@ -868,18 +868,18 @@ def make_in_iterator(
     new_pos: Position = pos.copy()
     for sparse_dim in set(sparse_dimensions):
         init = [None] * sparse_dimensions.count(sparse_dim)
-        new_pos[sparse_dim.value] = init  # type: ignore[assignment] # looks like mypy is confused
+        new_pos[sparse_dim.tag] = init  # type: ignore[assignment] # looks like mypy is confused
     if column_dimension is not None:
         column_range = _get_column_range().value
         # if we deal with column stencil the column position is just an offset by which the whole column needs to be shifted
         assert column_range is not None
-        new_pos[column_dimension.value] = column_range.start
+        new_pos[column_dimension.tag] = column_range.start
     it = MDIterator(
-        inp, new_pos, column_axis=column_dimension.value if column_dimension is not None else None
+        inp, new_pos, column_axis=column_dimension.tag if column_dimension is not None else None
     )
     if len(sparse_dimensions) >= 1:
         if len(sparse_dimensions) == 1:
-            return SparseListIterator(it, sparse_dimensions[0].value)
+            return SparseListIterator(it, sparse_dimensions[0].tag)
         else:
             raise NotImplementedError(
                 f"More than one local dimension is currently not supported, got {sparse_dimensions}."
@@ -903,11 +903,11 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
 
     def _translate_named_indices(
         self, _named_indices: NamedFieldIndices
-    ) -> common.AbsoluteIndexSequence:
+    ) -> common.CanonicalAbsoluteIndexSequence:
         named_indices: Mapping[common.Dimension, FieldIndex | SparsePositionEntry] = {
-            d: _named_indices[d.value] for d in self._ndarrayfield.__gt_domain__.dims
+            d: _named_indices[d.tag] for d in self._ndarrayfield.__gt_domain__.dims
         }
-        domain_slice: list[common.DimensionRange | common.NamedIndex] = []
+        domain_slice: list[common.DimensionRange | common.DimensionIndex] = []
         for d, v in named_indices.items():
             if isinstance(v, range):
                 domain_slice.append(common.DimensionRange(d, common.UnitRange(v.start, v.stop)))
@@ -916,10 +916,10 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
                 assert common.is_int_index(
                     v[0]
                 )  # derefing a concrete element in a sparse field, not a slice
-                domain_slice.append(common.NamedIndex(d, v[0]))
+                domain_slice.append(d(v[0]))
             else:
                 assert common.is_int_index(v)
-                domain_slice.append(common.NamedIndex(d, v))
+                domain_slice.append(d(v))
         return tuple(domain_slice)
 
     def field_getitem(self, named_indices: NamedFieldIndices) -> Any:
@@ -934,9 +934,7 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
                     ] = v
             elif isinstance(value, _ConstList):
                 self._ndarrayfield[
-                    self._translate_named_indices(
-                        {**named_indices, builtins.CONST_LIST_DIM.value: 0}
-                    )
+                    self._translate_named_indices({**named_indices, builtins.ConstList.tag: 0})
                 ] = value.value
             else:
                 self._ndarrayfield[self._translate_named_indices(named_indices)] = value
@@ -949,7 +947,7 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
 
 
 def _is_field_axis(axis: Axis) -> TypeGuard[FieldAxis]:
-    return isinstance(axis, FieldAxis)
+    return isinstance(axis, common.DimensionMeta)
 
 
 def _is_tuple_axis(axis: Axis) -> TypeGuard[TupleAxis]:
@@ -970,13 +968,13 @@ def get_ordered_indices(axes: Iterable[Axis], pos: NamedFieldIndices) -> tuple[F
             res.append(slice(None))
         else:
             assert _is_field_axis(axis)
-            assert axis.value in pos
-            assert isinstance(axis.value, str)
-            elem = pos[axis.value]
+            assert axis.tag in pos
+            assert isinstance(axis.tag, str)
+            elem = pos[axis.tag]
             if _is_sparse_position_entry(elem):
-                sparse_position_tracker.setdefault(axis.value, 0)
-                res.append(elem[sparse_position_tracker[axis.value]])
-                sparse_position_tracker[axis.value] += 1
+                sparse_position_tracker.setdefault(axis.tag, 0)
+                res.append(elem[sparse_position_tracker[axis.tag]])
+                sparse_position_tracker[axis.tag] += 1
             else:
                 assert isinstance(elem, (int, np.integer, slice, range))
                 res.append(elem)
@@ -1089,10 +1087,12 @@ class IndexField(common.Field):
         raise NotImplementedError()
 
     def restrict(self, item: common.AnyIndexSpec) -> Self:
-        if isinstance(item, Sequence) and all(isinstance(e, common.NamedIndex) for e in item):
+        if isinstance(item, Sequence) and all(isinstance(e, common.DimensionIndex) for e in item):
             assert len(item) == 1
-            assert isinstance(item[0], common.NamedIndex)  # for mypy errors on multiple lines below
-            d, r = item[0]
+            assert isinstance(
+                item[0], common.DimensionIndex
+            )  # for mypy errors on multiple lines below
+            d, r = item[0].dim, item[0].value
             assert d == self._dimension
             assert isinstance(r, core_defs.INTEGRAL_TYPES)
             # TODO(tehrengruber): Use a regular zero dimensional field instead.
@@ -1360,7 +1360,7 @@ class _ConstList(Generic[DT]):
         assert isinstance(element_type, ts.DataType)
         return ts.ListType(
             element_type=element_type,
-            offset_type=builtins.CONST_LIST_DIM,
+            offset_type=builtins.ConstList,
         )
 
 
@@ -1442,7 +1442,7 @@ class SparseListIterator:
     offsets: Sequence[OffsetPart] = dataclasses.field(default_factory=list, kw_only=True)
 
     def deref(self) -> Any:
-        if self.list_offset == builtins.CONST_LIST_DIM.value:
+        if self.list_offset == builtins.ConstList.tag:
             return _ConstList(
                 value=self.it.shift(*self.offsets, SparseTag(self.list_offset), 0).deref()
             )
@@ -1591,7 +1591,7 @@ def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.Dimensio
 def _dimension_to_tag(
     domain: runtime.CartesianDomain | runtime.UnstructuredDomain,
 ) -> dict[Tag, range]:
-    return {k.value: v for k, v in domain.items()}
+    return {k.tag: v for k, v in domain.items()}
 
 
 def _validate_domain(domain: Domain, offset_provider_type: common.OffsetProviderType) -> None:
@@ -1665,10 +1665,10 @@ def _compute_at_position(
 def _extract_column_range(
     domain: dict[Tag, range], sten: Callable
 ) -> common.DimensionRange | eve.NothingType:
-    if isinstance(sten, _Scan) and (column_axis := sten.axis).value in domain:
+    if isinstance(sten, _Scan) and (column_axis := sten.axis).tag in domain:
         return common.DimensionRange(
             column_axis,
-            common.UnitRange(domain[column_axis.value].start, domain[column_axis.value].stop),
+            common.UnitRange(domain[column_axis.tag].start, domain[column_axis.tag].stop),
         )
     return eve.NOTHING
 
@@ -1695,7 +1695,7 @@ def _get_output_type(
     col_dim: Optional[common.Dimension] = None
     if isinstance(col_range, common.DimensionRange):
         col_dim = col_range.dim
-        del domain[col_range.dim.value]
+        del domain[col_range.dim.tag]
 
     # determine dtype by computing result at one point
     pos_in_domain = next(iter(_domain_iterator(domain)))
@@ -1710,19 +1710,23 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type == builtins.CONST_LIST_DIM:
+        if type_.offset_type == common.dimension_ref(builtins.ConstList):
             return domain.insert(
-                len(domain), common.dimension_range((builtins.CONST_LIST_DIM, 1))
+                len(domain), common.dimension_range((builtins.ConstList, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
             offset_type = type_.offset_type
-            assert isinstance(offset_type, common.Dimension)
-            connectivity = common.get_offset(offset_provider, offset_type.value)
+            assert isinstance(offset_type, common.DimensionRef)
+            connectivity = common.get_offset(offset_provider, offset_type.tag)
             assert common.is_neighbor_table(connectivity)
+            # NOTE: the type carries a ref; the embedded field needs the class, which the
+            # connectivity (a runtime object) has.
+            local_dim = connectivity.domain.dims[1]
+            assert common.dimension_ref(local_dim) == offset_type
             return domain.insert(
                 len(domain),
-                common.dimension_range((offset_type, connectivity.__gt_type__().max_neighbors)),
+                common.dimension_range((local_dim, connectivity.__gt_type__().max_neighbors)),
             ), type_.element_type
     return domain, type_
 
@@ -1773,7 +1777,7 @@ def closure(
     column_dim = None
     if isinstance(column_range, common.DimensionRange):
         column_dim = column_range.dim
-        del domain[column_range.dim.value]
+        del domain[column_range.dim.tag]
 
     out = as_tuple_field(out) if is_tuple_of_field(out) else _wrap_field(out)
     promoted_ins = [promote_scalars(inp) for inp in ins]
@@ -1789,7 +1793,7 @@ def closure(
                 column_range = cast(common.DimensionRange, column_range)
                 col_pos = pos.copy()
                 for k in column_range.value:
-                    col_pos[column_range.dim.value] = k
+                    col_pos[column_range.dim.tag] = k
                     assert _is_concrete_position(col_pos)
                     out.field_setitem(col_pos, res[k])  # type: ignore[index]
 

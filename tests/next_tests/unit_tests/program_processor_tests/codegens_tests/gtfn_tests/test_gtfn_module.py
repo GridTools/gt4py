@@ -8,7 +8,8 @@
 
 import copy
 
-from gt4py._core import filecache
+from gt4py._core import definitions as gtx_definitions, filecache
+import numpy as np
 import pytest
 
 import gt4py.next as gtx
@@ -33,10 +34,13 @@ from next_tests.integration_tests.cases_utils import (
 )
 
 
+class IDim(gtx.CartesianAxisIndex): ...
+
+
 def _make_cartesian_program() -> itir.Program:
     """Point-wise operation on a 1D cartesian field."""
     float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT32)
-    param_types = [ts.FieldType(dims=[gtx.Dimension("I")], dtype=float_type), float_type]
+    param_types = [ts.FieldType(dims=[IDim], dtype=float_type), float_type]
 
     domain = itir.FunCall(
         fun=itir.SymRef(id="cartesian_domain"),
@@ -44,7 +48,7 @@ def _make_cartesian_program() -> itir.Program:
             itir.FunCall(
                 fun=itir.SymRef(id="named_range"),
                 args=[
-                    itir.AxisLiteral(value="I"),
+                    itir.AxisLiteral(dim=IDim),
                     im.literal("0", builtins.INTEGER_INDEX_BUILTIN),
                     im.literal("10", builtins.INTEGER_INDEX_BUILTIN),
                 ],
@@ -187,3 +191,23 @@ def test_gtfn_file_cache():
         bare_gtfn_translation_step(compilable_program)
         == cached_gtfn_translation_step.cache[cache_key]
     )
+
+
+def test_connectivity_parameters_differing_in_case_are_distinct():
+    vertex = common.DimensionRef("mesh", "Vertex", "horizontal")
+    edge = common.DimensionRef("mesh", "Edge", "horizontal")
+    offset_provider_type = {
+        f"{module}:V2EDim": common.NeighborConnectivityType(
+            domain=(vertex, common.DimensionRef(module, "V2EDim", "local")),
+            codomain=edge,
+            skip_value=None,
+            dtype=gtx_definitions.dtype(np.int32),
+            max_neighbors=2,
+        )
+        for module in ("meshA", "mesha")
+    }
+
+    translation = gtfn_module.GTFNTranslationStep(device_type=gtx_definitions.DeviceType.CPU)
+    parameters, _ = translation._process_connectivity_args(offset_provider_type)
+
+    assert len({parameter.name for parameter in parameters}) == 2

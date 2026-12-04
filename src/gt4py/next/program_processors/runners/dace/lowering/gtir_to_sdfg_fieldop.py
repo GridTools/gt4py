@@ -96,7 +96,7 @@ def _create_field_operator_impl(
     output_domain: infer_domain.NonTupleDomainAccess,
     output_type: ts.FieldType,
     map_exit: dace_nodes.MapExit | None,
-    inner_dims: Sequence[gtx_common.Dimension],
+    inner_dims: Sequence[gtx_common.DimensionRef],
     is_zero_dim: bool,
 ) -> gtir_to_sdfg_types.FieldopData | None:
     """
@@ -228,7 +228,7 @@ def create_field_operator(
     input_edges: Iterable[gtir_to_sdfg_lambda.DataflowInputEdge],
     output: MaybeNestedInTuple[gtir_to_sdfg_lambda.DataflowOutputEdge | None],
     output_domain: infer_domain.DomainAccess,
-    inner_dims: Sequence[gtx_common.Dimension] = (),
+    inner_dims: Sequence[gtx_common.DimensionRef] = (),
 ) -> gtir_to_sdfg_types.FieldopResult:
     """
     Helper method to build the output of a field operator, which can consist of

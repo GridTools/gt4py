@@ -15,8 +15,9 @@ enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
 and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
-2. `dimensions`: `Dimension` and its kinds, ordering and promotion of dimensions,
-   staggered dimensions, dimension ranges and indices.
+2. `dimensions`: dimension classes (`DimensionIndex`, `Dimension`) and their refs, kinds
+   and tags, ordering and promotion of dimensions, staggered dimensions, dimension ranges
+   and indices.
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
 5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.
@@ -44,15 +45,22 @@ from gt4py.next.common.connectivities import (
     is_neighbor_table as is_neighbor_table,
 )
 from gt4py.next.common.dimensions import (
-    _STAGGERED_PREFIX as _STAGGERED_PREFIX,
     AbsoluteIndexElement as AbsoluteIndexElement,
     AbsoluteIndexSequence as AbsoluteIndexSequence,
+    AnyCartesianAxisIndex as AnyCartesianAxisIndex,
     AnyIndexElement as AnyIndexElement,
     AnyIndexSequence as AnyIndexSequence,
     AnyIndexSpec as AnyIndexSpec,
+    CanonicalAbsoluteIndexSequence as CanonicalAbsoluteIndexSequence,
+    CartesianAxisIndex as CartesianAxisIndex,
     Dimension as Dimension,
+    DimensionIndex as DimensionIndex,
     DimensionKind as DimensionKind,
+    DimensionLike as DimensionLike,
+    DimensionMeta as DimensionMeta,
     DimensionRange as DimensionRange,
+    DimensionRef as DimensionRef,
+    DimensionSelection as DimensionSelection,
     DimensionSlice as DimensionSlice,
     Dims as Dims,
     DimsT as DimsT,
@@ -61,19 +69,24 @@ from gt4py.next.common.dimensions import (
     DomainDimT as DomainDimT,
     FiniteDimensionRange as FiniteDimensionRange,
     IntIndex as IntIndex,
-    NamedIndex as NamedIndex,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
+    Staggered as Staggered,
+    StaggeredMeta as StaggeredMeta,
     Tag as Tag,
     as_any_index_sequence as as_any_index_sequence,
     as_non_staggered as as_non_staggered,
     cartesian_shift as cartesian_shift,
     check_dims as check_dims,
+    codegen_name as codegen_name,
     dimension_range as dimension_range,
+    dimension_ref as dimension_ref,
+    dimension_refs as dimension_refs,
     flip_staggered as flip_staggered,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
+    is_cartesian_axis as is_cartesian_axis,
     is_dimension_slice as is_dimension_slice,
     is_finite_dimension_range as is_finite_dimension_range,
     is_int_index as is_int_index,
@@ -81,6 +94,8 @@ from gt4py.next.common.dimensions import (
     is_staggered as is_staggered,
     order_dimensions as order_dimensions,
     promote_dims as promote_dims,
+    split_parametrized_tag as split_parametrized_tag,
+    synthesize_dimension as synthesize_dimension,
 )
 from gt4py.next.common.domains import (
     Domain as Domain,
@@ -110,6 +125,7 @@ from gt4py.next.common.offset_providers import (
     hash_offset_provider_items_by_id as hash_offset_provider_items_by_id,
     is_offset_provider as is_offset_provider,
     is_offset_provider_type as is_offset_provider_type,
+    normalize_symbolic_domain_sizes as normalize_symbolic_domain_sizes,
     offset_provider_to_type as offset_provider_to_type,
 )
 from gt4py.next.common.ranges import (

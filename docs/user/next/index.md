@@ -30,8 +30,8 @@ tags: [remove-stderr]
 ---
 import gt4py.next as gtx
 
-I = gtx.Dimension("I")
-J = gtx.Dimension("J")
+class I(gtx.CartesianAxisIndex): ...
+class J(gtx.CartesianAxisIndex): ...
 
 IJField = gtx.Field[gtx.Dims[I, J], gtx.float64]
 
@@ -56,8 +56,9 @@ if __name__ == "__main__":
 
 Three ideas are behind this code:
 
-- **Fields have named dimensions.** A field is an array defined over a domain
-  of the grid, and its axes are identified by name instead of by position.
+- **Fields have dimensions.** A field is an array defined over a domain
+  of the grid, and its axes are identified by dimensions, which are classes
+  such as `I` and `J` above, instead of by position.
   Neighbors are accessed by calling a field with an offset, `phi(I + 1)`, or
   through the connectivities of an unstructured mesh.
 - **Computations are operators on whole fields.** There are no loops and no

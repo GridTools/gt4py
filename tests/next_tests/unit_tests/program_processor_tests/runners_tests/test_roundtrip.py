@@ -10,15 +10,20 @@ import os
 
 import pytest
 
+from gt4py import next as gtx
+from gt4py.next import common
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.runners import roundtrip
 
 
+class D(gtx.CartesianAxisIndex): ...
+
+
 @pytest.mark.parametrize("debug_order", [(False, True), (True, False)])
 def test_generate_source_ignores_debug_flag(debug_order, monkeypatch):
     monkeypatch.setattr(roundtrip, "_SOURCE_CACHE", {})
-    domain = im.call("cartesian_domain")(im.named_range(itir.AxisLiteral(value="D"), 0, 1))
+    domain = im.call("cartesian_domain")(im.named_range(itir.AxisLiteral(dim=D), 0, 1))
     program = itir.Program(
         id="testee",
         function_definitions=[],
@@ -70,3 +75,43 @@ def test_load_module_caches_by_debug_flag(debug_order, monkeypatch):
             assert roundtrip._load_module(source_code, debug) is modules[debug]
     finally:
         os.remove(modules[True].__file__)
+
+
+def _declare(module: str, kind=common.DimensionKind.HORIZONTAL) -> common.Dimension:
+    """Declare a dimension `K` whose module does not need to exist."""
+    namespace = {"__name__": module, "gtx": gtx}
+    exec(f"class K(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.{kind.name}): ...", namespace)
+    return namespace["K"]
+
+
+def test_program_on_dimensions_that_cannot_be_imported():
+    k = _declare("not.importable")
+    domain = im.domain(common.GridType.CARTESIAN, {k: (0, 2)})
+    program = itir.Program(
+        id="testee",
+        function_definitions=[],
+        params=[itir.Sym(id="out")],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.as_fieldop("deref", domain)(im.call("index")(itir.AxisLiteral(dim=k))),
+                domain=domain,
+                target=itir.SymRef(id="out"),
+            )
+        ],
+    )
+    source_code, entry_point_name = roundtrip._generate_source(
+        program,
+        debug=False,
+        use_embedded=True,
+        offset_provider={},
+        transforms=lambda ir, *, offset_provider: ir,
+    )
+    artifact = roundtrip.RoundtripArtifact(
+        source_code, entry_point_name, dispatch_backend=None, debug=False
+    )
+    out = gtx.zeros({k: (0, 2)}, dtype=gtx.int32)
+
+    artifact.load()(out, offset_provider={})
+
+    assert out.asnumpy().tolist() == [0, 1]

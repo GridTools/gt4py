@@ -44,7 +44,7 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
                 )
 
             assert dims is not None and ranges is not None  # for mypy
-            if not all(isinstance(dim, dimensions.Dimension) for dim in dims):
+            if not all(isinstance(dim, dimensions.DimensionMeta) for dim in dims):
                 raise ValueError(
                     f"'dims' argument needs to be a 'tuple[Dimension, ...]', got '{dims}'."
                 )
@@ -100,16 +100,19 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
     def __getitem__(self, index: slice) -> Self: ...
 
     @overload
-    def __getitem__(self, index: dimensions.Dimension) -> dimensions.DimensionRange: ...
+    def __getitem__(
+        self, index: dimensions.Dimension | dimensions.DimensionRef
+    ) -> dimensions.DimensionRange: ...
 
     def __getitem__(
-        self, index: int | slice | dimensions.Dimension
+        self, index: int | slice | dimensions.Dimension | dimensions.DimensionRef
     ) -> dimensions.DimensionRange | Domain:
-        if isinstance(index, dimensions.Dimension):
-            try:
-                index = self.dims.index(index)
-            except ValueError as ex:
-                raise KeyError(f"No Dimension of type '{index}' is present in the Domain.") from ex
+        if isinstance(index, (dimensions.DimensionMeta, dimensions.DimensionRef)):
+            # a ref (from a type specification) matches the class it describes
+            found = self.dim_index(index)
+            if found is None:
+                raise KeyError(f"No Dimension of type '{index}' is present in the Domain.")
+            index = found
         if isinstance(index, int):
             return dimensions.DimensionRange(dim=self.dims[index], value=self.ranges[index])
         if isinstance(index, slice):
@@ -124,19 +127,21 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
         Intersect `Domain`s, missing `Dimension`s are considered infinite.
 
         Examples:
-            >>> from gt4py.next.common import Dimension, DimensionRange, UnitRange
-            >>> I = Dimension("I")
-            >>> J = Dimension("J")
+            >>> from gt4py.next.common import CartesianAxisIndex, DimensionRange, UnitRange
+            >>> class I(CartesianAxisIndex): ...
+            >>> class J(CartesianAxisIndex): ...
 
-            >>> Domain(DimensionRange(I, UnitRange(-1, 3))) & Domain(
-            ...     DimensionRange(I, UnitRange(1, 6))
+            >>> print(
+            ...     Domain(DimensionRange(I, UnitRange(-1, 3)))
+            ...     & Domain(DimensionRange(I, UnitRange(1, 6)))
             ... )
-            Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>),), ranges=(UnitRange(1, 3),))
+            Domain(I=(1:3))
 
-            >>> Domain(
-            ...     DimensionRange(I, UnitRange(-1, 3)), DimensionRange(J, UnitRange(2, 4))
-            ... ) & Domain(DimensionRange(I, UnitRange(1, 6)))
-            Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(1, 3), UnitRange(2, 4)))
+            >>> print(
+            ...     Domain(DimensionRange(I, UnitRange(-1, 3)), DimensionRange(J, UnitRange(2, 4)))
+            ...     & Domain(DimensionRange(I, UnitRange(1, 6)))
+            ... )
+            Domain(I=(1:3), J=(2:4))
         """
         broadcast_dims = tuple(dimensions.promote_dims(self.dims, other.dims))
         intersected_ranges = tuple(
@@ -184,13 +189,14 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
         Create a new domain by slicing the domain ranges at the provided relative slices.
 
         Examples:
-            >>> from gt4py.next.common import Dimension, DimensionRange, UnitRange
-            >>> I, J = Dimension("I"), Dimension("J")
+            >>> from gt4py.next.common import CartesianAxisIndex, DimensionRange, UnitRange
+            >>> class I(CartesianAxisIndex): ...
+            >>> class J(CartesianAxisIndex): ...
             >>> domain = Domain(
             ...     DimensionRange(I, UnitRange(0, 10)), DimensionRange(J, UnitRange(5, 15))
             ... )
-            >>> domain.slice_at[2:3, 2:5]
-            Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(2, 3), UnitRange(7, 10)))
+            >>> print(domain.slice_at[2:3, 2:5])
+            Domain(I=(2:3), J=(7:10))
         """
 
         def _domain_slicer(*args: slice) -> Domain:
@@ -213,17 +219,28 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
         return any(rng.is_empty() for rng in self.ranges)
 
     @overload
-    def dim_index(self, dim: dimensions.Dimension, *, allow_missing: Literal[False]) -> int: ...
+    def dim_index(
+        self, dim: dimensions.Dimension | dimensions.DimensionRef, *, allow_missing: Literal[False]
+    ) -> int: ...
 
     @overload
     def dim_index(
-        self, dim: dimensions.Dimension, *, allow_missing: Literal[True] = True
+        self,
+        dim: dimensions.Dimension | dimensions.DimensionRef,
+        *,
+        allow_missing: Literal[True] = True,
     ) -> Optional[int]: ...
 
-    def dim_index(self, dim: dimensions.Dimension, *, allow_missing: bool = True) -> Optional[int]:
-        if dim in self.dims:
+    def dim_index(
+        self, dim: dimensions.Dimension | dimensions.DimensionRef, *, allow_missing: bool = True
+    ) -> Optional[int]:
+        if isinstance(dim, dimensions.DimensionRef):
+            for i, d in enumerate(self.dims):
+                if dimensions.dimension_ref(d) == dim:
+                    return i
+        elif dim in self.dims:
             return self.dims.index(dim)
-        elif allow_missing:
+        if allow_missing:
             return None
         else:
             raise ValueError(f"Dimension '{dim}' not found in Domain.")
@@ -244,7 +261,7 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
         self, index: int | dimensions.Dimension, *dimension_ranges: dimensions.DimensionRange
     ) -> Domain:
         assert all(isinstance(nr, dimensions.DimensionRange) for nr in dimension_ranges)
-        if isinstance(index, dimensions.Dimension):
+        if isinstance(index, dimensions.DimensionMeta):
             dim_index = self.dim_index(index)
             if dim_index is None:
                 raise ValueError(f"Dimension '{index}' not found in Domain.")
@@ -283,21 +300,21 @@ def domain(domain_like: DomainLike) -> Domain:
     Construct `Domain` from `DomainLike` object.
 
     Examples:
-        >>> from gt4py.next.common import Dimension
-        >>> I = Dimension("I")
-        >>> J = Dimension("J")
+        >>> from gt4py.next.common import CartesianAxisIndex
+        >>> class I(CartesianAxisIndex): ...
+        >>> class J(CartesianAxisIndex): ...
 
-        >>> domain(((I, (2, 4)), (J, (3, 5))))
-        Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(2, 4), UnitRange(3, 5)))
+        >>> print(domain(((I, (2, 4)), (J, (3, 5)))))
+        Domain(I=(2:4), J=(3:5))
 
-        >>> domain({I: (2, 4), J: (3, 5)})
-        Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(2, 4), UnitRange(3, 5)))
+        >>> print(domain({I: (2, 4), J: (3, 5)}))
+        Domain(I=(2:4), J=(3:5))
 
-        >>> domain(((I, 2), (J, 4)))
-        Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(0, 2), UnitRange(0, 4)))
+        >>> print(domain(((I, 2), (J, 4))))
+        Domain(I=(0:2), J=(0:4))
 
-        >>> domain({I: 2, J: 4})
-        Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(0, 2), UnitRange(0, 4)))
+        >>> print(domain({I: 2, J: 4}))
+        Domain(I=(0:2), J=(0:4))
     """
     if isinstance(domain_like, Domain):
         return domain_like

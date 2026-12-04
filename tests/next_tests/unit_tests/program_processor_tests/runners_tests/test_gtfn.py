@@ -26,7 +26,6 @@ import unittest.mock
 import pytest
 
 import gt4py._core.definitions as core_defs
-import gt4py.next as gtx
 from gt4py.next import common, config, custom_layout_allocators
 from gt4py.next.otf import artifacts, workflow
 from gt4py.next.otf.binding import interface
@@ -34,6 +33,8 @@ from gt4py.next.otf.compilation import build_data, cache, compiler, importer
 from gt4py.next.program_processors.codegens.gtfn import gtfn_module
 from gt4py.next.program_processors.runners import gtfn
 from gt4py.next.type_system import type_specifications as ts
+
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim, Vertex
 
 
 def test_make_gtfn_toolchain_device():
@@ -218,20 +219,20 @@ _DYN = "gridtools::nanobind::dynamic_size"
         # unstructured: unit stride on the horizontal dimension only, not on the vertical one
         (
             common.GridType.UNSTRUCTURED,
-            [gtx.Dimension("Vertex"), gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)],
+            [Vertex, KDim],
             True,
             f"1, {_DYN}",
         ),
         (
             common.GridType.UNSTRUCTURED,
-            [gtx.Dimension("Vertex"), gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)],
+            [Vertex, KDim],
             False,
             f"{_DYN}, {_DYN}",
         ),
         # cartesian: never unit stride, although both dimensions are horizontal
         (
             common.GridType.CARTESIAN,
-            [gtx.Dimension("I"), gtx.Dimension("J")],
+            [IDim, JDim],
             True,
             f"{_DYN}, {_DYN}",
         ),

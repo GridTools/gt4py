@@ -7,7 +7,13 @@ tags: []
 - **Status**: valid
 - **Authors**: Till Ehrengruber (@tehrengruber)
 - **Created**: 2026-07-08
-- **Updated**: 2026-07-09
+- **Updated**: 2026-12-02
+
+> The *encoding* of this record is superseded by
+> [ADR 0030](0030-Dimensions_As_Nominal_Types.md): a staggered dimension is the
+> real, interned class `Staggered[D]`, not a name prefix. The semantics below --
+> half-integer positions, the shift convention, and the gtfn treatment -- are
+> unchanged.
 
 A **staggered dimension** is a dimension sitting at the **half-integer**
 positions of a base dimension. For example, in a cell-centered 2D Cartesian grid
@@ -58,22 +64,26 @@ index arithmetic is encoded in `common.connectivity_for_cartesian_shift`.
 
 ## Encoding
 
-A staggered dimension is encoded as its base dimension's name with the internal
-`_Staggered` prefix (`common._STAGGERED_PREFIX`), rather than as a new attribute
-on `Dimension`. The helpers `is_staggered`, `flip_staggered` and
-`as_non_staggered` operate purely on that prefix.
+A staggered dimension was encoded as its base dimension's name with the internal
+`_Staggered` prefix, rather than as a new attribute on `Dimension`. Since
+[ADR 0030](0030-Dimensions_As_Nominal_Types.md) it is the class
+`common.Staggered[D]`; the helpers
+`is_staggered`, `flip_staggered` and `as_non_staggered` are unchanged in meaning
+and now read the class's `base`. Only a declared
+`CartesianAxisIndex` can be staggered, which makes a doubly staggered dimension
+and a staggered mesh location type errors.
 
-Dimensions are identified by their **name** and appear throughout the toolchain
-in more than one form: as a `common.Dimension` instance, but also as an
-`itir.AxisLiteral` (and as plain strings in generated backend code). Adding a
-"staggered" flag to `Dimension` would have required threading it through every one
-of these representations and every place that constructs, compares, or lowers a
-dimension — a large, invasive change touching the frontend, the IR, and all
-backends. Carrying the marker in the name instead means the frontend and IR pass
-it through unchanged, without any of those formats having to learn about
-staggering. The leading underscore marks the prefix as internal — user code goes
-through the `is_staggered` / `flip_staggered` / `as_non_staggered` helpers
-(exported from `gt4py.next`) rather than manipulating the name directly.
+The rationale of the superseded encoding: dimensions were identified by their **name**
+and appeared throughout the toolchain in more than one form: as a `common.Dimension`
+instance, but also as an `itir.AxisLiteral` (and as plain strings in generated backend
+code). Adding a "staggered" flag to `Dimension` would have required threading it through
+every one of these representations and every place that constructs, compares, or lowers
+a dimension — a large, invasive change touching the frontend, the IR, and all backends.
+Carrying the marker in the name instead meant the frontend and IR passed it through
+unchanged, without any of those formats having to learn about staggering. The leading
+underscore marked the prefix as internal — user code went through the `is_staggered` /
+`flip_staggered` / `as_non_staggered` helpers (exported from `gt4py.next`) rather than
+manipulating the name directly.
 
 ## Dimension Constraints
 
@@ -87,8 +97,9 @@ by the `as_non_staggered` name.
 
 In gtfn a staggered dimension is emitted as a C++ `using` alias of its base
 dimension's tag (`_add_staggered_aliases` in `itir_to_gtfn_ir.py`): e.g.
-`_StaggeredIDim_t` becomes an alias of `IDim_t`, and `visit_AxisLiteral`
-correspondingly emits the base dimension name.
+the staggered tag's mangled name becomes an alias of the base tag's mangled type
+(`<mangled base tag>_t`). Axis literals keep the staggered name, which the alias makes the
+same type.
 
 The reason is that gtfn lowers a shift to an integer offset along a SID axis, and
 a half-integer shift produces exactly such an offset (see

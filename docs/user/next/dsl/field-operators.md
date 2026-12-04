@@ -23,8 +23,8 @@ import numpy as np
 
 import gt4py.next as gtx
 
-I = gtx.Dimension("I")
-J = gtx.Dimension("J")
+class I(gtx.CartesianAxisIndex): ...
+class J(gtx.CartesianAxisIndex): ...
 ```
 
 The examples use these fields:

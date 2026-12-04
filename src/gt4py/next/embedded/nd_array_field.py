@@ -144,7 +144,7 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         domain = common.domain(domain)
         array = _asarray(data, dtype)
 
-        assert all(isinstance(d, common.Dimension) for d in domain.dims), domain
+        assert all(isinstance(d, common.DimensionMeta) for d in domain.dims), domain
         assert len(domain) == array.ndim
         assert all(s == 1 or len(r) == s for r, s in zip(domain.ranges, array.shape))
 
@@ -504,11 +504,11 @@ class NdArrayConnectivityField(
 
         assert issubclass(array_ops.of(array).scalar_type(array.dtype), core_defs.INTEGRAL_TYPES)
 
-        assert all(isinstance(d, common.Dimension) for d in domain.dims), domain
+        assert all(isinstance(d, common.DimensionMeta) for d in domain.dims), domain
         assert len(domain) == array.ndim
         assert all(len(r) == s or s == 1 for r, s in zip(domain.ranges, array.shape))
 
-        assert isinstance(codomain, common.Dimension)
+        assert isinstance(codomain, common.DimensionMeta)
 
         return cls(domain, array, codomain, _skip_value=skip_value)
 
@@ -991,11 +991,11 @@ _register_builtin(experimental.concat_where, _concat_where)
 
 def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> common.Connectivity:
     if not fbuiltins.is_cartesian_offset(offset):
-        target_dims = ", ".join(d.value for d in offset.target)
+        target_dims = ", ".join(d.__qualname__ for d in offset.target)  # for the diagnostic
         raise ValueError(
             f"'as_offset' is only supported for Cartesian offsets "
             f"(single target dimension equal to source dimension); "
-            f"got source '{offset.source.value}' and target ({target_dims})."
+            f"got source '{offset.source.__qualname__}' and target ({target_dims})."
         )
     source_dim = offset.source
     coords = _identity_index_array(
@@ -1034,7 +1034,7 @@ def _make_reduction(
         current_offset_provider = embedded_context.get_offset_provider(None)
         assert current_offset_provider is not None
         offset_definition = common.get_offset(
-            current_offset_provider, axis.value
+            current_offset_provider, axis.tag
         )  # assumes offset and local dimension have same name
         assert common.is_neighbor_table(offset_definition)
 
@@ -1157,7 +1157,7 @@ def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) 
             domain_slice.append(slice(None))
             dimension_ranges.append(common.DimensionRange(dim, field.domain[pos].value))
         else:
-            domain_slice.append(None)
+            domain_slice.append(None)  # np.newaxis
             dimension_ranges.append(common.DimensionRange(dim, common.UnitRange.infinite()))
     return common._field(
         field.ndarray[tuple(domain_slice)], domain=common.Domain(*dimension_ranges)
@@ -1189,7 +1189,7 @@ _register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # becaus
 
 def _get_slices_from_domain_slice(
     domain: common.Domain,
-    domain_slice: common.Domain | Sequence[common.DimensionRange | common.NamedIndex],
+    domain_slice: common.Domain | Sequence[common.DimensionRange | common.DimensionIndex],
 ) -> common.RelativeIndexSequence:
     """Generate slices for sub-array extraction based on dimension ranges or named indices within a Domain.
 
@@ -1209,8 +1209,7 @@ def _get_slices_from_domain_slice(
 
     for pos_old, (dim, _) in enumerate(domain):
         if (pos := embedded_common._find_index_of_dim(dim, domain_slice)) is not None:
-            _, index_or_range = domain_slice[pos]
-            slice_indices.append(_compute_slice(index_or_range, domain, pos_old))
+            slice_indices.append(_compute_slice(domain_slice[pos].value, domain, pos_old))
         else:
             slice_indices.append(slice(None))
     return tuple(slice_indices)

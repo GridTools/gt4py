@@ -16,6 +16,8 @@ union of the terms those two files use, plus the ones that exposed a gap.
 
 import pytest
 
+import gt4py.next as gtx
+from gt4py.next import common
 from gt4py.next.iterator import builtins, ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.pretty_parser import pparse
@@ -23,7 +25,41 @@ from gt4py.next.iterator.pretty_printer import pformat
 from gt4py.next.type_system import type_specifications as ts
 
 
+class I(gtx.CartesianAxisIndex): ...
+
+
+class J(gtx.CartesianAxisIndex): ...
+
+
+class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class Vertex(gtx.DimensionIndex): ...
+
+
+class V2EDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+
+
 _SET_AT = ir.SetAt(expr=im.ref("x"), domain=im.call("cartesian_domain")(), target=im.ref("y"))
+
+
+def _ref(
+    module: str,
+    qualname: str,
+    kind: common.DimensionKind = common.DimensionKind.VERTICAL,
+    is_cartesian_axis: bool = True,
+) -> common.DimensionRef:
+    return common.DimensionRef(module, qualname, kind, is_cartesian_axis)
+
+
+def _axes(*dims: common.DimensionRef | type) -> ir.FunCall:
+    return im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in dims))
+
+
+def _staggered(base: common.DimensionRef) -> common.DimensionRef:
+    return common.DimensionRef.from_tag(
+        f"gt4py.next.common.dimensions:Staggered[{base.tag}]", base.kind, is_cartesian_axis=True
+    )
 
 
 _LONG_NAME = (
@@ -65,47 +101,66 @@ ROUNDTRIP_CASES = [
         id="shift",
     ),
     pytest.param(
-        ir.CartesianOffset(domain=ir.AxisLiteral(value="I"), codomain=ir.AxisLiteral(value="J")),
+        ir.CartesianOffset(domain=ir.AxisLiteral(dim=I), codomain=ir.AxisLiteral(dim=J)),
         id="cartesian_offset",
     ),
     pytest.param(
         im.tuple_get(im.literal("42", builtins.INTEGER_INDEX_BUILTIN), "x"), id="tuple_get"
     ),
     pytest.param(im.make_tuple("x", "y"), id="make_tuple"),
+    pytest.param(ir.AxisLiteral(dim=I), id="axis_literal"),
+    pytest.param(ir.AxisLiteral(dim=Vertex), id="axis_literal_location"),
+    pytest.param(ir.AxisLiteral(dim=common.Staggered[KDim]), id="axis_literal_staggered"),
     pytest.param(
-        ir.AxisLiteral(value="I", kind=ir.DimensionKind.HORIZONTAL), id="axis_literal_horizontal"
+        ir.AxisLiteral(
+            dim=common.DimensionRef(
+                module="not.imported",
+                qualname="Outer.Local",
+                kind=common.DimensionKind.LOCAL,
+            )
+        ),
+        id="axis_literal_not_importable",
+    ),
+    pytest.param(_axes(_ref("a.dims", "K"), _ref("b.dims", "K"), KDim), id="colliding_qualnames"),
+    pytest.param(
+        _axes(*(_staggered(_ref(module, "K")) for module in ("a.dims", "b.dims"))),
+        id="colliding_staggered_qualnames",
     ),
     pytest.param(
-        ir.AxisLiteral(value="I", kind=ir.DimensionKind.VERTICAL), id="axis_literal_vertical"
+        _axes(_ref("a", "K"), _ref("a", "K", common.DimensionKind.HORIZONTAL)),
+        id="dimensions_sharing_their_tag",
     ),
-    pytest.param(ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL), id="axis_literal_local"),
+    pytest.param(ir.AxisLiteral(dim=V2EDim), id="axis_literal_local"),
     pytest.param(
         im.call("broadcast")(
-            "a",
-            im.make_tuple(
-                ir.AxisLiteral(value="Vertex"),
-                ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL),
-            ),
+            "a", im.make_tuple(ir.AxisLiteral(dim=Vertex), ir.AxisLiteral(dim=V2EDim))
         ),
         id="broadcast_to_local_dimension",
     ),
     pytest.param(
         im.call("shift")(
             im.ensure_offset("Δx"),
-            im.call("named_range")(
-                ir.AxisLiteral(value="Ωz", kind=ir.DimensionKind.VERTICAL), "x", "y"
+            im.call("named_range")(ir.AxisLiteral(dim=_ref("maillage.géo", "Ωz")), "x", "y"),
+            ir.AxisLiteral(
+                dim=_ref("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL, is_cartesian_axis=False)
             ),
-            ir.AxisLiteral(value="_Ñ1", kind=ir.DimensionKind.LOCAL),
         ),
         id="non_ascii_names",
     ),
     pytest.param(
-        im.named_range(ir.AxisLiteral(value="IDim"), "x", "y"), id="named_range_horizontal"
+        _axes(
+            _ref("maillage.géo", "Δx"),
+            _ref("other.géo", "Δx"),  # collides: told apart by non-ASCII module parts
+            _staggered(_ref("maillage.géo", "Ωz")),
+            _ref("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL, is_cartesian_axis=False),
+        ),
+        id="non_ascii_identifiers",
     ),
     pytest.param(
-        im.named_range(ir.AxisLiteral(value="IDim", kind=ir.DimensionKind.VERTICAL), "x", "y"),
-        id="named_range_vertical",
+        im.domain(common.GridType.CARTESIAN, {I: (0, 1), common.Staggered[KDim]: ("x", "y")}),
+        id="cartesian_domain_with_dimensions",
     ),
+    pytest.param(im.named_range(ir.AxisLiteral(dim=I), "x", "y"), id="named_range"),
     pytest.param(im.call("cartesian_domain")("x"), id="cartesian_domain"),
     pytest.param(im.call("unstructured_domain")("x"), id="unstructured_domain"),
     pytest.param(im.if_("x", "y", "z"), id="if_short"),
@@ -152,6 +207,22 @@ ROUNDTRIP_CASES = [
         ),
         id="program",
     ),
+    pytest.param(
+        ir.Program(
+            id="f",
+            function_definitions=[],
+            params=[im.sym("x"), im.sym("y")],
+            declarations=[],
+            body=[
+                ir.SetAt(
+                    expr=im.ref("x"),
+                    domain=im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 1), KDim: (0, 2)}),
+                    target=im.ref("y"),
+                )
+            ],
+        ),
+        id="program_with_dimensions",
+    ),
     pytest.param(im.literal("1.0", "float32"), id="literal_float32"),
     pytest.param(im.literal("1", "int64"), id="literal_int64"),
     pytest.param(im.literal("1", "int8"), id="literal_int8"),
@@ -182,7 +253,7 @@ ROUNDTRIP_CASES = [
     pytest.param(ir.InfinityLiteral.NEGATIVE, id="infinity_negative"),
     pytest.param(
         im.named_range(
-            ir.AxisLiteral(value="KDim", kind=ir.DimensionKind.VERTICAL),
+            ir.AxisLiteral(dim=KDim),
             ir.InfinityLiteral.NEGATIVE,
             im.literal("5", "int32"),
         ),

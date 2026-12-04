@@ -13,13 +13,30 @@ import pytest
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionKind, DimensionRange, UnitRange
+from gt4py.next.common import CartesianAxisIndex, DimensionIndex, DimensionKind
 from gt4py.next.ffront import fbuiltins
 
 
-D0 = Dimension("D0")
-D1 = Dimension("D1")
-D2 = Dimension("D2")
+class I(CartesianAxisIndex): ...
+
+
+class J(CartesianAxisIndex): ...
+
+
+class V(DimensionIndex): ...
+
+
+class E(DimensionIndex): ...
+
+
+class E2V(DimensionIndex, kind=DimensionKind.LOCAL): ...
+
+
+class K(CartesianAxisIndex): ...
+
+
+class KV(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
+
 
 _TORCH_DEVICES = [
     "cpu",
@@ -31,7 +48,7 @@ def _torch_field(values, device, dtype=None):
     import torch
 
     tensor = torch.asarray(values, dtype=dtype or torch.float64, device=device)
-    return common._field(tensor, domain=common.domain({D0: tensor.shape[0]}))
+    return common._field(tensor, domain=common.domain({I: tensor.shape[0]}))
 
 
 @pytest.mark.requires_torch
@@ -115,15 +132,12 @@ def test_torch_scan_result_on_device_of_inputs(device):
 
     from gt4py.next.embedded import context as embedded_context, operators
 
-    K = Dimension("K", kind=DimensionKind.VERTICAL)
-    scan = operators.ScanOperator(lambda state, x: state + x, forward=True, init=0.0, axis=K)
+    scan = operators.ScanOperator(lambda state, x: state + x, forward=True, init=0.0, axis=KV)
     x = common._field(
-        torch.ones(4, dtype=torch.float64, device=device), domain=common.domain({K: 4})
+        torch.ones(4, dtype=torch.float64, device=device), domain=common.domain({KV: 4})
     )
 
-    with embedded_context.update(
-        column_ranges=(DimensionRange(K, UnitRange(0, 4)),), offset_provider={}
-    ):
+    with embedded_context.update(column_ranges=(KV.at(0, 4),), offset_provider={}):
         result = scan(x)
 
     assert result.ndarray.device.type == device
@@ -136,7 +150,7 @@ def test_torch_asnumpy_of_tensor_requiring_grad(device):
     import torch
 
     tensor = torch.asarray([1.0, 2.0], dtype=torch.float64, device=device).requires_grad_()
-    field = common._field(tensor, domain=common.domain({D0: 2}))
+    field = common._field(tensor, domain=common.domain({I: 2}))
 
     np.testing.assert_array_equal(field.asnumpy(), [1.0, 2.0])
 
@@ -148,13 +162,10 @@ def test_torch_grad_through_premap_with_skip_values(device):
 
     from gt4py.next.embedded import context as embedded_context
 
-    V = Dimension("V")
-    E = Dimension("E")
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
     e2v = common._connectivity(
         torch.asarray([[0, 1], [2, -1]], dtype=torch.int32, device=device),
         codomain=V,
-        domain=common.domain({E: (0, 2), E2VDim: (0, 2)}),
+        domain=common.domain({E: (0, 2), E2V: (0, 2)}),
         skip_value=-1,
     )
     # the skip entry gathers some element before it is masked, and the gradient is NaN where
@@ -162,8 +173,8 @@ def test_torch_grad_through_premap_with_skip_values(device):
     x = torch.tensor([4.0, 9.0, 16.0, 1.0], dtype=torch.float64, device=device, requires_grad=True)
     field = common._field(x, domain=common.domain({V: (0, 4)}))
 
-    with embedded_context.update(offset_provider={"E2V": e2v}):
-        result = fbuiltins.neighbor_sum(fbuiltins.sqrt(field.premap(e2v)), axis=E2VDim)
+    with embedded_context.update(offset_provider={E2V.tag: e2v}):
+        result = fbuiltins.neighbor_sum(fbuiltins.sqrt(field.premap(e2v)), axis=E2V)
     loss = torch.sum(result.ndarray)
     loss.backward()
 
@@ -177,7 +188,7 @@ def test_torch_buffer_info(device):
     import torch
 
     data = torch.arange(24.0, dtype=torch.float64, device=device).reshape(2, 3, 4)[:, 1:, ::2]
-    field = common._field(data, domain=common.domain({D0: 2, D1: 2, D2: 2}))
+    field = common._field(data, domain=common.domain({I: 2, J: 2, K: 2}))
 
     buffer_info = field.__gt_buffer_info__
 

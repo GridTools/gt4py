@@ -14,6 +14,7 @@ import multiprocessing
 import os
 import pickle
 import sys
+import types
 import unittest.mock as mock
 
 import numpy as np
@@ -25,6 +26,24 @@ from gt4py.next import backend as next_backend, common, config, fingerprinting
 from gt4py.next.otf import arguments, compilation_tasks, compiled_program, runners
 
 from next_tests.fixtures import compilation as fixtures_compilation
+
+
+class Vertex(gtx.DimensionIndex): ...
+
+
+class Edge(gtx.DimensionIndex): ...
+
+
+class V2EDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+
+
+class V2VDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+
+
+class Cell(gtx.DimensionIndex): ...
+
+
+class IDim(gtx.CartesianAxisIndex): ...
 
 
 @pytest.fixture
@@ -156,9 +175,6 @@ _xp_params = pytest.mark.parametrize(
 
 
 def _v2e_tables(xp):
-    Vertex = gtx.Dimension("Vertex")
-    Edge = gtx.Dimension("Edge")
-    V2EDim = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
     table = np.array([[0, 1], [1, 2], [2, 0]], dtype=np.int32)
     c_order = gtx.as_connectivity([Vertex, V2EDim], Edge, xp.asarray(table))
     f_order = type(c_order).from_array(
@@ -219,7 +235,7 @@ def test_compile_time_connectivity_fingerprint_depends_only_on_content():
             conn.domain, Vertex, np.array([[0, 1], [1, 2], [2, 0]], dtype=np.int32)
         ),
         "domain": gtx.as_connectivity(
-            [gtx.Dimension("Cell"), conn.domain.dims[1]],
+            [Cell, conn.domain.dims[1]],
             Edge,
             np.array([[0, 1], [1, 2], [2, 0]], dtype=np.int32),
         ),
@@ -239,8 +255,6 @@ def test_compile_time_connectivity_fingerprint_depends_only_on_content():
 
 
 def test_compile_time_connectivity_pickles_as_file_reference():
-    Vertex = gtx.Dimension("Vertex")
-    V2VDim = gtx.Dimension("V2V", kind=gtx.DimensionKind.LOCAL)
     table = np.arange(4000, dtype=np.int32).reshape(1000, 4) % 1000
     table[::7, 3] = -1
     conn = compilation_tasks.compile_time_offset_provider(
@@ -277,8 +291,6 @@ def test_compile_time_connectivity_copies_are_valid():
 
 def test_compile_time_table_files_are_content_addressed_and_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(compilation_tasks._cache, "_session_cache_dir_path", tmp_path)
-    Vertex = gtx.Dimension("Vertex")
-    V2VDim = gtx.Dimension("V2V", kind=gtx.DimensionKind.LOCAL)
     table = np.array([[0, 1], [1, 0]], dtype=np.int32)
     sources = [gtx.as_connectivity([Vertex, V2VDim], Vertex, table) for _ in range(8)]
 
@@ -334,6 +346,31 @@ def test_make_compilation_task_compiles_against_compile_time_view():
     assert type(compiled_against["V2E"]) is compilation_tasks._CompileTimeConnectivity
     assert type(compiled_against["V2EF"]) is compilation_tasks._CompileTimeConnectivity
     assert compiled_against["Vertex"] is offset_provider["Vertex"]
+
+
+def test_offloaded_task_ships_cartesian_connectivities_as_they_are(process_runner):
+    # an affine connectivity has no table to write (its `asnumpy` raises): it is not converted
+    cartesian = common.CartesianConnectivity(IDim, 1)
+    compile_time_args = dataclasses.replace(
+        arguments.CompileTimeArgs.empty(), offset_provider={"Ioff": cartesian, "I": IDim}
+    )
+    backend = next_backend.Backend(
+        name="test_backend",
+        executor=_RecursingExecutor(depth=0),
+        allocator=None,
+        transforms=lambda inp: inp,
+    )
+    task = compilation_tasks.make_compilation_task(
+        backend, definition_stage=None, compile_time_args=compile_time_args
+    )
+
+    shipped = task.compilable
+    assert shipped.args.offset_provider["Ioff"] is cartesian
+    assert shipped.args.offset_provider["I"] is IDim
+    restored = pickle.loads(pickle.dumps(shipped)).args.offset_provider["Ioff"]
+    assert (restored.domain_dim, restored.codomain, restored.offset) == (IDim, IDim, 1)
+    future = process_runner.submit(task)  # offloaded to a worker, not compiled in the caller
+    assert callable(future.result(timeout=120).load())
 
 
 def test_compile_time_connectivity_registry_prunes_on_gc():
@@ -609,3 +646,56 @@ def test_default_runner_is_serial_in_worker_process():
         runners.reset_default_runner()
         assert isinstance(runners.get_default_runner(), runners.SerialRunner)
         runners.reset_default_runner()
+
+
+class TestWorkerPickling:
+    """
+    A spawn worker cannot import what an interactive `__main__` (a notebook, the REPL) declares.
+
+    Dimension classes go as their refs, so they never keep a task in the calling thread; any other
+    class from an interactive `__main__` does.
+    """
+
+    @staticmethod
+    def _main_class(name: str) -> type:
+        cls = type(name, (), {})
+        cls.__module__ = "__main__"
+        return cls
+
+    @staticmethod
+    def _interactive_main(monkeypatch) -> types.ModuleType:
+        main = types.ModuleType("__main__")  # a notebook / REPL `__main__`: no `__file__`
+        monkeypatch.setitem(sys.modules, "__main__", main)
+        return main
+
+    def test_other_classes_found_when_main_is_interactive(self, monkeypatch):
+        main = self._interactive_main(monkeypatch)
+        main.NotebookClass = cls = self._main_class("NotebookClass")
+        assert runners._dumps_for_worker({"nested": [cls]})[1] == "NotebookClass"
+
+    def test_ignored_when_main_is_a_script(self, monkeypatch):
+        # a spawn worker re-imports a script's `__main__`, so its classes do resolve there
+        script_main = types.ModuleType("__main__")
+        script_main.__file__ = "/some/script.py"
+        script_main.ScriptClass = cls = self._main_class("ScriptClass")
+        monkeypatch.setitem(sys.modules, "__main__", script_main)
+        assert runners._dumps_for_worker(cls)[1] is None
+
+    def test_ignored_for_classes_from_ordinary_modules(self, monkeypatch):
+        self._interactive_main(monkeypatch)
+        assert runners._dumps_for_worker([dataclasses.dataclass, int])[1] is None
+
+    def test_dimension_classes_go_as_refs(self, monkeypatch):
+        main = self._interactive_main(monkeypatch)
+        dim = common.DimensionMeta(
+            "NotebookDim",
+            (gtx.CartesianAxisIndex,),
+            {"__module__": "__main__", "__qualname__": "NotebookDim", "__slots__": ()},
+        )
+        blob, main_class = runners._dumps_for_worker([dim, common.Staggered[dim]])
+        assert main_class is None
+
+        # where `__main__` does not have the class, as in a worker: an equal stand-in
+        stand_in, staggered = pickle.loads(blob)
+        assert stand_in is not dim and stand_in == dim
+        assert staggered is common.Staggered[stand_in]

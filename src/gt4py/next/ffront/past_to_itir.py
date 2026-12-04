@@ -27,7 +27,7 @@ from gt4py.next.ffront import (
 )
 from gt4py.next.ffront.stages import ConcretePASTProgramDef
 from gt4py.next.iterator import ir as itir
-from gt4py.next.iterator.ir_utils import ir_makers as im
+from gt4py.next.iterator.ir_utils import ir_makers as im, misc as ir_misc
 from gt4py.next.iterator.transforms import remap_symbols, replace_get_domain_range_with_constants
 from gt4py.next.otf import arguments, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
@@ -40,7 +40,7 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     Example:
         >>> from gt4py import next as gtx
         >>> from gt4py.next.otf import arguments, workflow
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianAxisIndex): ...
 
         >>> @gtx.field_operator
         ... def copy(a: gtx.Field[[IDim], gtx.float32]) -> gtx.Field[[IDim], gtx.float32]:
@@ -71,7 +71,7 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     """
     all_closure_vars = transform_utils._get_closure_vars_recursively(inp.data.closure_vars)
     offsets_and_dimensions = transform_utils._filter_closure_vars_by_type(
-        all_closure_vars, fbuiltins.FieldOffset, common.Dimension
+        all_closure_vars, fbuiltins.FieldOffset, common.DimensionMeta
     )
     grid_type = transform_utils._deduce_grid_type(
         inp.data.grid_type, offsets_and_dimensions.values()
@@ -135,6 +135,9 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
         k: ffront_ti.named_collections_to_tuple_types(v) for k, v in inp.args.kwargs.items()
     }
     compile_time_args = dataclasses.replace(inp.args, args=args, kwargs=kwargs)
+
+    # Two different dimensions spelled with one tag would collide on every generated name.
+    ir_misc.check_program_dimension_refs(itir_program, compile_time_args.offset_provider_type)
 
     if config.DEBUG or inp.data.debug:
         devtools.debug(itir_program)
@@ -214,7 +217,8 @@ class ProgramLowering(
     >>> from gt4py.next import Dimension, Field
     >>>
     >>> float64 = float
-    >>> IDim = Dimension("IDim")
+    >>> from gt4py.next.common import CartesianAxisIndex, DimensionIndex
+    >>> class IDim(CartesianAxisIndex): ...
     >>>
     >>> def fieldop(inp: Field[[IDim], "float64"]) -> Field[[IDim], "float64"]: ...
     >>> def program(inp: Field[[IDim], "float64"], out: Field[[IDim], "float64"]):
@@ -349,9 +353,7 @@ class ProgramLowering(
         domain_args = []
         for dim_i, dim in enumerate(out_type.dims):
             # an expression for the range of a dimension
-            dim_range = im.call("get_domain_range")(
-                out_expr, itir.AxisLiteral(value=dim.value, kind=dim.kind)
-            )
+            dim_range = im.call("get_domain_range")(out_expr, itir.AxisLiteral(dim=dim))
 
             dim_start, dim_stop = im.tuple_get(0, dim_range), im.tuple_get(1, dim_range)
             # bounds
@@ -375,11 +377,11 @@ class ProgramLowering(
                 )
 
             if dim.kind == common.DimensionKind.LOCAL:
-                raise ValueError(f"common.Dimension '{dim.value}' must not be local.")
+                raise ValueError(f"common.DimensionRef '{dim.qualname}' must not be local.")
             domain_args.append(
                 itir.FunCall(
                     fun=itir.SymRef(id="named_range"),
-                    args=[itir.AxisLiteral(value=dim.value, kind=dim.kind), lower, upper],
+                    args=[itir.AxisLiteral(dim=dim), lower, upper],
                 )
             )
 
@@ -397,7 +399,7 @@ class ProgramLowering(
         )
 
     def _construct_itir_initialized_domain_arg(
-        self, dim_i: int, dim: common.Dimension, node_domain: past.Dict
+        self, dim_i: int, dim: common.DimensionRef, node_domain: past.Dict
     ) -> list[itir.FunCall]:
         assert len(node_domain.values_[dim_i].elts) == 2
         keys_dims_types = cast(ts.DimensionType, node_domain.keys_[dim_i].type).dim

@@ -1947,7 +1947,7 @@ def test_loop_blocking_sdfg_with_everything(
     )
 
 
-_KDim = gtx_common.Dimension("K", kind=gtx_common.DimensionKind.VERTICAL)
+class _KDim(gtx_common.CartesianAxisIndex, kind=gtx_common.DimensionKind.VERTICAL): ...
 
 
 @pytest.mark.parametrize(

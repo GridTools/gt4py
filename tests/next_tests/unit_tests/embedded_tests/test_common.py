@@ -13,7 +13,7 @@ from typing import Sequence
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import UnitRange, NamedIndex, DimensionRange
+from gt4py.next.common import UnitRange, DimensionIndex
 from gt4py.next.embedded import exceptions as embedded_exceptions
 from gt4py.next.embedded.common import (
     _slice_range,
@@ -39,9 +39,16 @@ def test_slice_range(rng, slce, expected):
     assert result == expected
 
 
-I = common.Dimension("I")
-J = common.Dimension("J")
-K = common.Dimension("K")
+class I(common.CartesianAxisIndex): ...
+
+
+class J(common.CartesianAxisIndex): ...
+
+
+class K(common.CartesianAxisIndex): ...
+
+
+class KV(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
 
 
 @pytest.mark.parametrize(
@@ -49,12 +56,12 @@ K = common.Dimension("K")
     [
         ([(I, (2, 5))], 1, []),
         ([(I, (2, 5))], slice(1, 2), [(I, (3, 4))]),
-        ([(I, (2, 5))], NamedIndex(I, 2), []),
-        ([(I, (2, 5))], DimensionRange(I, UnitRange(2, 3)), [(I, (2, 3))]),
+        ([(I, (2, 5))], I(2), []),
+        ([(I, (2, 5))], I.at(2, 3), [(I, (2, 3))]),
         ([(I, (-2, 3))], 1, []),
         ([(I, (-2, 3))], slice(1, 2), [(I, (-1, 0))]),
-        ([(I, (-2, 3))], NamedIndex(I, 1), []),
-        ([(I, (-2, 3))], DimensionRange(I, UnitRange(2, 3)), [(I, (2, 3))]),
+        ([(I, (-2, 3))], I(1), []),
+        ([(I, (-2, 3))], I.at(2, 3), [(I, (2, 3))]),
         ([(I, (-2, 3))], -5, []),
         ([(I, (-2, 3))], -6, IndexError),
         ([(I, (-2, 3))], slice(-7, -6), IndexError),
@@ -63,45 +70,45 @@ K = common.Dimension("K")
         ([(I, (-2, 3))], 5, IndexError),
         ([(I, (-2, 3))], slice(4, 5), [(I, (2, 3))]),
         ([(I, (-2, 3))], slice(5, 6), IndexError),
-        ([(I, (-2, 3))], NamedIndex(I, -3), IndexError),
-        ([(I, (-2, 3))], DimensionRange(I, UnitRange(-3, -2)), IndexError),
-        ([(I, (-2, 3))], NamedIndex(I, 3), IndexError),
-        ([(I, (-2, 3))], DimensionRange(I, UnitRange(3, 4)), IndexError),
-        # an open (infinite) bound extends to the domain's own bound
-        ([(I, (2, 5))], DimensionRange(I, common.unit_range((3, None))), [(I, (3, 5))]),
-        ([(I, (2, 5))], DimensionRange(I, common.unit_range((None, 4))), [(I, (2, 4))]),
-        ([(I, (2, 5))], DimensionRange(I, UnitRange.infinite()), [(I, (2, 5))]),
-        ([(I, (2, 5))], DimensionRange(I, common.unit_range((5, None))), [(I, (5, 5))]),
-        ([(I, (2, 5))], DimensionRange(I, common.unit_range((6, None))), IndexError),
-        ([(I, (2, 5))], DimensionRange(I, common.unit_range((1, None))), IndexError),
-        ([(I, (2, 5))], DimensionRange(I, common.unit_range((None, 6))), IndexError),
-        ([(I, (2, 5))], DimensionRange(I, common.unit_range((None, 1))), IndexError),
+        ([(I, (-2, 3))], I(-3), IndexError),
+        ([(I, (-2, 3))], I.at(-3, -2), IndexError),
+        ([(I, (-2, 3))], I(3), IndexError),
+        ([(I, (-2, 3))], I.at(3, 4), IndexError),
+        # an open bound extends to the domain's own bound
+        ([(I, (2, 5))], I.at(3, None), [(I, (3, 5))]),
+        ([(I, (2, 5))], I.at(None, 4), [(I, (2, 4))]),
+        ([(I, (2, 5))], I.at(None, None), [(I, (2, 5))]),
+        ([(I, (2, 5))], I.at(5, None), [(I, (5, 5))]),
+        ([(I, (2, 5))], I.at(6, None), IndexError),
+        ([(I, (2, 5))], I.at(1, None), IndexError),
+        ([(I, (2, 5))], I.at(None, 6), IndexError),
+        ([(I, (2, 5))], I.at(None, 1), IndexError),
         ([(I, (2, 5)), (J, (3, 6)), (K, (4, 7))], 2, [(J, (3, 6)), (K, (4, 7))]),
         (
             [(I, (2, 5)), (J, (3, 6)), (K, (4, 7))],
             slice(2, 3),
             [(I, (4, 5)), (J, (3, 6)), (K, (4, 7))],
         ),
-        ([(I, (2, 5)), (J, (3, 6)), (K, (4, 7))], NamedIndex(I, 2), [(J, (3, 6)), (K, (4, 7))]),
+        ([(I, (2, 5)), (J, (3, 6)), (K, (4, 7))], I(2), [(J, (3, 6)), (K, (4, 7))]),
         (
             [(I, (2, 5)), (J, (3, 6)), (K, (4, 7))],
-            DimensionRange(I, UnitRange(2, 3)),
+            I.at(2, 3),
             [(I, (2, 3)), (J, (3, 6)), (K, (4, 7))],
         ),
-        ([(I, (2, 5)), (J, (3, 6)), (K, (4, 7))], NamedIndex(J, 3), [(I, (2, 5)), (K, (4, 7))]),
+        ([(I, (2, 5)), (J, (3, 6)), (K, (4, 7))], J(3), [(I, (2, 5)), (K, (4, 7))]),
         (
             [(I, (2, 5)), (J, (3, 6)), (K, (4, 7))],
-            DimensionRange(J, UnitRange(4, 5)),
+            J.at(4, 5),
             [(I, (2, 5)), (J, (4, 5)), (K, (4, 7))],
         ),
         (
             [(I, (2, 5)), (J, (3, 6)), (K, (4, 7))],
-            (NamedIndex(J, 3), NamedIndex(I, 2)),
+            (J(3), I(2)),
             [(K, (4, 7))],
         ),
         (
             [(I, (2, 5)), (J, (3, 6)), (K, (4, 7))],
-            (DimensionRange(J, UnitRange(4, 5)), NamedIndex(I, 2)),
+            (J.at(4, 5), I(2)),
             [(J, (4, 5)), (K, (4, 7))],
         ),
         (
@@ -142,7 +149,7 @@ def test_iterate_domain():
     ref = []
     for i in domain[I].value:
         for j in domain[J].value:
-            ref.append(((I, i), (J, j)))
+            ref.append((I(i), J(j)))
 
     testee = list(iterate_domain(domain))
 
@@ -152,18 +159,15 @@ def test_iterate_domain():
 @pytest.mark.parametrize(
     "slices, expected",
     [
-        [slice(I(3), I(4)), (DimensionRange(I, common.UnitRange(3, 4)),)],
+        [slice(I(3), I(4)), (I.at(3, 4),)],
         [
             (slice(J(3), J(6)), slice(I(3), I(5))),
-            (DimensionRange(J, common.UnitRange(3, 6)), DimensionRange(I, common.UnitRange(3, 5))),
+            (J.at(3, 6), I.at(3, 5)),
         ],
-        [slice(I(1), None), (DimensionRange(I, common.unit_range((1, None))),)],
-        [slice(None, K(8)), (DimensionRange(K, common.unit_range((None, 8))),)],
-        [slice(I(1), I(3), 1), (DimensionRange(I, common.UnitRange(1, 3)),)],
-        [
-            (NamedIndex(I, 2), slice(J(3), J(6))),
-            (NamedIndex(I, 2), DimensionRange(J, common.UnitRange(3, 6))),
-        ],
+        [slice(I(1), None), (I.at(1, None),)],
+        [slice(None, K(8)), (K.at(None, 8),)],
+        [slice(I(1), I(3), 1), (I.at(1, 3),)],
+        [(I(2), slice(J(3), J(6))), (I(2), J.at(3, 6))],
         [(slice(1, 2), slice(2, 3)), (slice(1, 2), slice(2, 3))],  # relative: unchanged
         [slice(I(1), J(7)), (IndexError, "mismatch between 'I' and 'J'")],
         [slice(I(1), I(7), 2), (IndexError, "step")],
@@ -216,8 +220,7 @@ def test_domain_intersection_matches_pairwise_and(testee):
 
 
 def test_domain_intersection_equal_domains_unordered_dims():
-    K_vertical = common.Dimension("K", kind=common.DimensionKind.VERTICAL)
-    unordered = common.Domain(dims=(K_vertical, I), ranges=(UnitRange(0, 2), UnitRange(0, 3)))
+    unordered = common.Domain(dims=(KV, I), ranges=(UnitRange(0, 2), UnitRange(0, 3)))
 
     with pytest.raises(ValueError, match="not ordered correctly"):
         domain_intersection(unordered, unordered)
