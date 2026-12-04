@@ -68,9 +68,11 @@ class and the stand-in the toolchain makes from its ref (consequence 1). One rul
 from user code to the backends, in embedded and compiled execution alike: a field built
 before a dimension was redefined works with a program declared after.
 
-`==` and `hash` between dimension classes follow this rule, and so do dict and set lookups.
-`is`, `isinstance`, `issubclass` and `match` keep Python's meaning: for a redefined `I`,
-`isinstance(I_new(0), I_old)` is false. After a redefinition a result may carry either of
+Python compares classes by identity, so this rule needs the metaclass: `==`, `!=` and `hash`
+between dimension classes follow it, and so do dict and set lookups. `is`, `isinstance`,
+`issubclass` and `match` keep Python's meaning: for a redefined `I`, `I_new is I_old` and
+`isinstance(I_new(0), I_old)` are false. Code that asks whether two dimensions are the same
+uses `==`. After a redefinition a result may carry either of
 the two equal classes, also when all its inputs use the new one, since some helpers cache
 their results.
 
@@ -81,7 +83,8 @@ itself passes, as the toolchain's stand-ins do.
 
 The body of a dimension class is empty, apart from a docstring and `kind`: methods,
 attributes and annotations are rejected. A dimension is what its ref holds, and a class
-rebuilt from the ref has nothing else.
+rebuilt from the ref has nothing else. For the same reason, anything a later keyword of the
+class statement adds to a dimension has to go into the ref.
 
 Two alternatives were considered and rejected:
 
@@ -205,7 +208,9 @@ User-facing diagnostics use `cls.__qualname__` by default, so a field reads like
 ### `==` between dimensions
 
 `I == J` is `True` for classes with equal refs (see Decision). With an integer, `I == 5`
-builds a `Domain` instead, for `concat_where`.
+builds a `Domain` instead, for `concat_where`. A class and a `DimensionRef` are never
+equal: comparing them is a missed conversion and raises `TypeError`, and a class hashes
+differently from its ref.
 
 ## Alternatives considered
 

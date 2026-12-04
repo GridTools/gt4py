@@ -320,6 +320,12 @@ _DECLARATION_NAMES: Final = frozenset(
 class DimensionMeta(type):
     """
     Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I < 5`.
+
+    Python compares classes by identity. Dimension classes compare by ref instead (ADR 0030):
+    `==`, `!=` and `hash` say whether two classes are the same dimension, which also holds for
+    a class and its redefinition. `is`, `isinstance`, `issubclass` and `match` keep Python's
+    meaning, so compare dimensions with `==`. With an integer, `==` and `!=` build a `Domain`,
+    like the ordering operators.
     """
 
     kind: DimensionKind
@@ -547,10 +553,17 @@ class DimensionIndex(metaclass=DimensionMeta):
         >>> I(0).dim is I, I(0).value
         (True, 0)
 
-        Two dimension classes are the same dimension if their tag and kind are equal:
+        Two dimension classes are the same dimension if their refs are equal (the qualified
+        name, the kind, whether it is a Cartesian axis and the staggered base). Unlike other
+        Python classes, which compare by identity, a redefined dimension is equal to the
+        class it replaces:
 
         >>> class I2(CartesianAxisIndex): ...
         >>> I == I, I == I2
+        (True, False)
+        >>> old_I = I
+        >>> class I(CartesianAxisIndex): ...
+        >>> old_I == I, old_I is I
         (True, False)
     """
 
