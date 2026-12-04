@@ -326,10 +326,10 @@ def test_range_comparison(op, rng1, rng2, expected):
 
 
 @pytest.mark.parametrize(
-    "named_rng_like", [(IDim, (2, 4)), (IDim, range(2, 4)), (IDim, UnitRange(2, 4))]
+    "dimension_range_like", [(IDim, (2, 4)), (IDim, range(2, 4)), (IDim, UnitRange(2, 4))]
 )
-def test_dimension_range_like(named_rng_like):
-    assert dimension_range(named_rng_like) == (IDim, UnitRange(2, 4))
+def test_dimension_range_like(dimension_range_like):
+    assert dimension_range(dimension_range_like) == (IDim, UnitRange(2, 4))
 
 
 @pytest.mark.parametrize(
@@ -463,7 +463,7 @@ def test_domain_iteration(a_domain):
     assert iterated_values == list(zip(a_domain.dims, a_domain.ranges))
 
 
-def test_domain_contains_named_range(a_domain):
+def test_domain_contains_dimension_range(a_domain):
     assert (IDim, UnitRange(0, 10)) in a_domain
     assert (IDim, UnitRange(-5, 5)) not in a_domain
 
@@ -625,9 +625,9 @@ def test_domain_pop():
 
 
 @pytest.mark.parametrize(
-    "index, named_ranges, domain, expected",
+    "index, dimension_ranges, domain, expected",
     [
-        # Valid index and named ranges
+        # Valid index and dimension ranges
         (
             0,
             [DimensionRange(X, UnitRange(100, 110))],
@@ -721,15 +721,15 @@ def test_domain_pop():
         ),
     ],
 )
-def test_domain_replace(index, named_ranges, domain, expected):
+def test_domain_replace(index, dimension_ranges, domain, expected):
     if expected is ValueError:
         with pytest.raises(ValueError):
-            domain.replace(index, *named_ranges)
+            domain.replace(index, *dimension_ranges)
     elif expected is IndexError:
         with pytest.raises(IndexError):
-            domain.replace(index, *named_ranges)
+            domain.replace(index, *dimension_ranges)
     else:
-        new_domain = domain.replace(index, *named_ranges)
+        new_domain = domain.replace(index, *dimension_ranges)
         assert new_domain == expected
 
 

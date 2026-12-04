@@ -1191,10 +1191,10 @@ def _get_slices_from_domain_slice(
     domain: common.Domain,
     domain_slice: common.Domain | Sequence[common.DimensionRange | common.DimensionIndex],
 ) -> common.RelativeIndexSequence:
-    """Generate slices for sub-array extraction based on named ranges or named indices within a Domain.
+    """Generate slices for sub-array extraction based on dimension ranges or named indices within a Domain.
 
     This function generates a tuple of slices that can be used to extract sub-arrays from a field. The provided
-    named ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
+    dimension ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
 
     Args:
         domain (common.Domain): The Domain object representing the original field.
@@ -1232,7 +1232,7 @@ def _compute_slice(
         ValueError: If `new_rng` is not an integer or a UnitRange.
     """
     if isinstance(rng, common.UnitRange):
-        # an open side of `rng` selects up to the field's own bound, i.e. the buffer's end
+        # an open side of `rng` selects up to the field's own bound on that side (`None`)
         start = (
             rng.start - domain.ranges[pos].start
             if common.UnitRange.is_left_finite(domain.ranges[pos])

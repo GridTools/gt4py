@@ -30,9 +30,9 @@ _AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer.AXIS_KIND_SUFFIX.items
 # `module:qualname` (ADR 0030), and -- for a parametrized dimension such as `Staggered[pkg:K]` --
 # with one bracketed tag. A short dimension name and an offset tag are the same without the
 # module part. Its parts are Python identifiers, Unicode included (a letter or `_`, then word
-# characters). Unambiguous here: a tag starts with a letter (a float does not), and the literal's
-# suffix terminates it: the suffixes are word characters too, but cannot occur in an identifier,
-# which Python NFKC-normalizes (e.g. `ₕ` to `h`).
+# characters). Unambiguous here: a tag starts with a letter (a float does not). The suffixes are
+# word characters too, but each literal is a single terminal, so its regular expression backtracks
+# and leaves the last character to the suffix.
 GRAMMAR = r"""
     start: dim_decl* _root
     _root: fencil_definition
