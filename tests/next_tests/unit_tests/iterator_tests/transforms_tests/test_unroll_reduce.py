@@ -209,3 +209,17 @@ def test_reduction_with_incompatible_shifts(
         UnrollReduce.apply(
             reduction_with_incompatible_shifts, offset_provider_type=offset_provider_type, uids=uids
         )
+
+
+def test_neighbors_take_the_table_their_offset_names(uids: utils.IDGeneratorPool):
+    # The list runs along `Dim`, but its table is the one under "Sharer", as for a connectivity
+    # sharing `Dim`. The table under `Dim.tag`, without skip values, must not be used instead.
+    neighbors = im.neighbors("Sharer", "x")
+    neighbors.type = _list_type(Dim)
+    reduction = im.reduce("foo", 0.0)(neighbors)
+    offset_provider_type = {
+        Dim.tag: dummy_connectivity_type(max_neighbors=3, has_skip_values=False),
+        "Sharer": dummy_connectivity_type(max_neighbors=3, has_skip_values=True),
+    }
+    actual = UnrollReduce.apply(reduction, offset_provider_type=offset_provider_type, uids=uids)
+    assert actual == _expected(reduction, 3, has_skip_values=True)

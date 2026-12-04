@@ -94,9 +94,12 @@ def offset_provider_to_type(
     that knows the declarations -- the frontend, for those a program references -- can bind
     them.
 
+    Tables over one local dimension are checked to have the same neighbor structure, with or
+    without declarations (see `check_shared_local_dimensions`).
+
     Raises:
-        ValueError: If a table does not match its declaration, or if the declarations disagree
-            (see `_declarations_by_offset_tag`).
+        ValueError: If a table does not match its declaration, if the declarations disagree
+            (see `_declarations_by_offset_tag`), or if tables over one local dimension do.
     """
     declared = _declarations_by_offset_tag(declarations)
     result: dict[dimensions.Tag, Any] = {}
@@ -113,7 +116,75 @@ def offset_provider_to_type(
         if (ref := declared.get(key)) is not None:
             table_type = connectivities.check_neighbor_table(ref, table_type)
         result[key] = table_type
+    check_shared_local_dimensions(result)
     return cast(TableTypes, result)
+
+
+def _neighbor_structure(
+    value: Any,
+) -> Optional[tuple[dimensions.DimensionRef, dimensions.DimensionRef, int, bool]]:
+    """The local dimension, domain, neighbor count and skip flag of a table or its type."""
+    if isinstance(value, connectivities.NeighborTableType):
+        return value.domain[1], value.domain[0], value.max_neighbors, value.has_skip_values
+    if connectivities.is_neighbor_table(value):
+        domain, local = value.domain.dims
+        return (
+            dimensions.dimension_ref(local),
+            dimensions.dimension_ref(domain),
+            len(value.domain.ranges[1]),
+            value.skip_value is not None,
+        )
+    return None
+
+
+def check_shared_local_dimensions(
+    offset_provider: OffsetProvider | TableTypes, local_dim: Optional[dimensions.Tag] = None
+) -> None:
+    """
+    Check that the tables over one local dimension have the same neighbor structure.
+
+    Neighbor reductions and sparse fields know only their local dimension, and take the neighbor
+    count and the skip values from any table over it (see `connectivity_key_over`). So all tables
+    over a local dimension -- those of a connectivity and of the connectivities sharing its local
+    dimension -- must have the same domain, the same number of neighbors per element and, all or
+    none of them, skip values. Where the skip values are is not checked: that needs the tables'
+    data.
+
+    Args:
+        offset_provider: The tables, or their types.
+        local_dim: The tag of the only local dimension to check, or `None` for all of them.
+
+    Raises:
+        ValueError: On the first two tables over one local dimension that disagree.
+    """
+    seen: dict[dimensions.DimensionRef, tuple[str, tuple[Any, ...]]] = {}
+    for key, value in offset_provider.items():
+        if (structure := _neighbor_structure(value)) is None:
+            continue
+        local, *rest = structure
+        if local_dim is not None and local.tag != local_dim:
+            continue
+        if (first := seen.setdefault(local, (key, tuple(rest)))) == (key, tuple(rest)):
+            continue
+        other_key, (other_domain, other_count, other_skips) = first
+        domain, count, skips = rest
+        if domain != other_domain:
+            reason = f"have the domains '{other_domain}' and '{domain}'"
+        elif count != other_count:
+            reason = f"have {other_count} and {count} neighbors per element"
+        elif skips != other_skips:
+            with_skips, without = (other_key, key) if other_skips else (key, other_key)
+            reason = (
+                f"only the one under '{with_skips}' has skip values, not the one under '{without}'"
+            )
+        else:
+            continue
+        raise ValueError(
+            f"The tables bound under '{other_key}' and '{key}' are both over the local dimension"
+            f" '{local}', but {reason}. Connectivities sharing a local dimension must have the"
+            " same neighbor structure: reductions and sparse fields over it take the neighbor"
+            " count and skip values from any of them."
+        )
 
 
 def _declarations_by_offset_tag(
@@ -193,13 +264,18 @@ def connectivity_key_over(
     so which one does not matter.
 
     The search is structural, on the local dimension of each table, and needs no declaration.
+    It checks that the tables over `local_dim` agree (see `check_shared_local_dimensions`), which
+    is also how embedded execution, which never types its offset provider, notices tables that
+    do not.
 
     Raises:
         KeyError: If no bound table has `local_dim` as its local dimension.
+        ValueError: If the tables over `local_dim` disagree.
     """
     local_ref = None if isinstance(local_dim, str) else dimensions.dimension_ref(local_dim)
     local_tag = local_dim if local_ref is None else local_ref.tag
     assert isinstance(local_tag, str)
+    check_shared_local_dimensions(offset_provider, local_tag)
     if local_tag in offset_provider:
         return local_tag
     candidates = [
