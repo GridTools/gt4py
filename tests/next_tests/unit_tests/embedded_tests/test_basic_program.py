@@ -11,7 +11,6 @@ import pytest
 
 import gt4py.next as gtx
 from gt4py.next import errors
-
 from next_tests.integration_tests.cases_utils import IDim, KDim
 
 

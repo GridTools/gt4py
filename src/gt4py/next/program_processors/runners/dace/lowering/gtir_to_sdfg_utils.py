@@ -50,7 +50,11 @@ def debug_info(
 
 
 def as_map_variable(param: gtx_common.DimensionLike | str) -> str:
-    """A map-parameter option (DaCe transformations): a dimension becomes its map variable."""
+    """
+    Turn a map-parameter option of a DaCe transformation into a map variable name.
+
+    A dimension becomes its map variable (see `get_map_variable`), a string is already one.
+    """
     if isinstance(param, (gtx_common.DimensionMeta, gtx_common.DimensionRef)):
         return get_map_variable(param)
     return param

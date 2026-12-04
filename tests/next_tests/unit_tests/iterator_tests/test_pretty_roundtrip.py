@@ -37,6 +37,9 @@ class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
 class Vertex(gtx.DimensionIndex): ...
 
 
+class V2EDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+
+
 _SET_AT = ir.SetAt(expr=im.ref("x"), domain=im.call("cartesian_domain")(), target=im.ref("y"))
 
 
@@ -126,6 +129,23 @@ ROUNDTRIP_CASES = [
     pytest.param(
         _axes(_ref("a", "K"), _ref("a", "K", common.DimensionKind.HORIZONTAL)),
         id="dimensions_sharing_their_tag",
+    ),
+    pytest.param(ir.AxisLiteral(dim=V2EDim), id="axis_literal_local"),
+    pytest.param(
+        im.call("broadcast")(
+            "a", im.make_tuple(ir.AxisLiteral(dim=Vertex), ir.AxisLiteral(dim=V2EDim))
+        ),
+        id="broadcast_to_local_dimension",
+    ),
+    pytest.param(
+        im.call("shift")(
+            im.ensure_offset("Δx"),
+            im.call("named_range")(ir.AxisLiteral(dim=_ref("maillage.géo", "Ωz")), "x", "y"),
+            ir.AxisLiteral(
+                dim=_ref("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL, is_cartesian_axis=False)
+            ),
+        ),
+        id="non_ascii_names",
     ),
     pytest.param(
         _axes(

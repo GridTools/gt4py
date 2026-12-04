@@ -287,6 +287,29 @@ def test_axis_literal_spec_from_suffixes_without_import():
     assert actual == expected
 
 
+@pytest.mark.parametrize(
+    "testee, expected",
+    [
+        (
+            "maillage.géo:Δxₕ",
+            ir.AxisLiteral(
+                dim=common.DimensionRef("maillage.géo", "Δx", common.DimensionKind.HORIZONTAL)
+            ),
+        ),
+        (
+            "maillage.géo:_Ñ1ₗ",
+            ir.AxisLiteral(
+                dim=common.DimensionRef("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL)
+            ),
+        ),
+        ("Ωzₒ", ir.OffsetLiteral(value="Ωz")),
+    ],
+)
+def test_non_ascii_names(testee, expected):
+    actual = pparse(testee)
+    assert actual == expected
+
+
 def test_staggered_axis_literal():
     testee = f"{common.Staggered[KDim].tag}ᵥᵃ"
     assert pparse(testee) == ir.AxisLiteral(dim=common.Staggered[KDim])

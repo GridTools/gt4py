@@ -22,9 +22,17 @@ from gt4py.next.iterator import ir, pretty_printer
 from gt4py.next.type_system import type_specifications as ts
 
 
-_AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer._AXIS_KIND_SUFFIX.items()}
+_AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer.AXIS_KIND_SUFFIX.items()}
 
 
+# `dim_decl` is a header entry giving a short dimension name its full spelling (see
+# `pretty_printer`). `TAG`, the name in an axis or offset literal, is a dimension tag
+# `module:qualname` (ADR 0030), and -- for a parametrized dimension such as `Staggered[pkg:K]` --
+# with one bracketed tag. A short dimension name and an offset tag are the same without the
+# module part. Its parts are Python identifiers, Unicode included (a letter or `_`, then word
+# characters). Unambiguous here: a tag starts with a letter (a float does not), and the literal's
+# suffix terminates it: the suffixes are word characters too, but cannot occur in an identifier,
+# which Python NFKC-normalizes (e.g. `ₕ` to `h`).
 GRAMMAR = r"""
     start: dim_decl* _root
     _root: fencil_definition
@@ -36,7 +44,6 @@ GRAMMAR = r"""
         | program
         | prec0
 
-    // Header entry giving a short dimension name its full spelling (see `pretty_printer`).
     dim_decl: "dim" TAG "=" AXIS_LITERAL ";"
 
     SYM: CNAME
@@ -44,13 +51,6 @@ GRAMMAR = r"""
     TYPE_LITERAL: CNAME
     INT_LITERAL: SIGNED_INT
     FLOAT_LITERAL: SIGNED_FLOAT
-    // A dimension tag is `module:qualname` (ADR 0030), and -- for a parametrized dimension
-    // such as `Staggered[pkg:K]` -- with one bracketed tag. A short dimension name (declared
-    // in the header) and an offset tag are the same without the module part.
-    // Its parts are Python identifiers, Unicode included (`[^\W\d]\w*`: a letter or `_`, then
-    // word characters). Unambiguous here: a tag starts with a letter (a float does not), and
-    // the literal's suffix terminates it. The suffixes are word characters too, but cannot
-    // occur in an identifier: Python NFKC-normalizes them (e.g. `ₕ` to `h`).
     TAG: /[^\W\d]\w*(?:\.[^\W\d]\w*)*(?::[^\W\d]\w*(?:\.[^\W\d]\w*)*)?(?:\[[^\W\d]\w*(?:\.[^\W\d]\w*)*(?::[^\W\d]\w*(?:\.[^\W\d]\w*)*)?\])?/
     OFFSET_LITERAL: ( INT_LITERAL | TAG ) "ₒ"
     AXIS_LITERAL: TAG ("ᵥ" | "ₕ" | "ₗ") "ᵃ"?
@@ -65,7 +65,7 @@ GRAMMAR = r"""
         | "if" prec1 "then" prec1 "else" prec1 -> ifthenelse
 
     ?prec2: prec3
-        | prec2 "∨" prec3 -> bool_or  
+        | prec2 "∨" prec3 -> bool_or
 
     ?prec3: prec4
         | prec3 "∧" prec4 -> bool_and

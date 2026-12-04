@@ -57,8 +57,6 @@ def _as_int(v: core_defs.IntegralScalar | Infinity) -> int | Infinity:
 
 
 _Left = TypeVar("_Left", int, Infinity)
-
-
 _Right = TypeVar("_Right", int, Infinity)
 
 
@@ -184,7 +182,6 @@ class UnitRange(Sequence[int], Generic[_Left, _Right]):
 
 FiniteUnitRange: TypeAlias = UnitRange[int, int]
 
-
 _Rng = TypeVar(
     "_Rng",
     FiniteUnitRange,
@@ -192,7 +189,6 @@ _Rng = TypeVar(
     UnitRange[int, Infinity],
     UnitRange[Infinity, Infinity],
 )
-
 
 RangeLike: TypeAlias = (
     _Rng

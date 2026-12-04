@@ -100,8 +100,8 @@ def _clip_open_bounds(
     Replace the open (infinite) sides of `selection` by the corresponding sides of `bounds`.
 
     Indexing a field with an open bound selects up to the field's own bound on that side. Every
-    infinite side is an open bound, also that of an infinite `Domain` or `DimensionRange` used
-    as an index.
+    infinite side is an open bound, also that of an infinite `Domain` or `DimensionRange` used as an
+    index.
 
     Returns:
         The clipped range, or `None` if a closed bound of `selection` lies outside `bounds`.
@@ -218,7 +218,18 @@ def _find_index_of_dim(
 
 
 def canonicalize_any_index_sequence(index: common.AnyIndexSpec) -> common.AnyIndexSpec:
-    # A `DimensionRange` is the canonical absolute form; a dimension slice is only input syntax.
+    """
+    Replace each dimension slice in `index` by the equivalent `DimensionRange`.
+
+    A dimension slice (e.g. `I(1):I(3)`, `I(1):` or `:I(3)`) is only input syntax for an absolute
+    index: a missing bound is open and becomes an infinite side of the `DimensionRange`, which
+    indexing then clips to the field's own bound. An index without dimension slices is returned
+    unchanged.
+
+    Raises:
+        IndexError: If a dimension slice is malformed (bounds on different dimensions, a bound
+            that is not a `DimensionIndex`, a step other than 1) or is mixed with relative indices.
+    """
     elements = index if isinstance(index, tuple) else (index,)
     if not any(_is_slice_with_dimension_bound(e) for e in elements):
         return index

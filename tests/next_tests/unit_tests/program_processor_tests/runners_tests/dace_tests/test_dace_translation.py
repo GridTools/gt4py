@@ -179,6 +179,8 @@ def test_translation_grid_type(grid_type):
             "y": ("1", gtx_dace_args.field_stride_symbol("y", KDim).name),
             v2e_conn: ("1", f"__{v2e_conn}_neighbor_stride"),
         }
+        # the mesh provides more offsets, but the program only takes the 'V2E' table
+        expected_connectivity_keys = (V2EDim.tag,)
     else:
         ir = _make_cartesian_program("translation_grid_type_cartesian")
         offset_provider = {}
@@ -186,6 +188,7 @@ def test_translation_grid_type(grid_type):
             name: tuple(gtx_dace_args.field_stride_symbol(name, dim).name for dim in (IDim, JDim))
             for name in ("x", "y")
         }
+        expected_connectivity_keys = ()
 
     compilable_program = otf_workflow.ConcreteArtifact(
         data=ir,
@@ -214,6 +217,7 @@ def test_translation_grid_type(grid_type):
         if not desc.transient
     }
     assert strides == expected_strides
+    assert program_source.code_spec.connectivity_keys == expected_connectivity_keys
 
 
 @pytest.mark.parametrize("has_unit_stride", [False, True])

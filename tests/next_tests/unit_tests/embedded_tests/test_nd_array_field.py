@@ -1920,6 +1920,7 @@ def test_absolute_indexing_wrong_dim_sliced():
         (I.at(None, 7), I.at(5, 7)),
         (I.at(None, None), I.at(5, 10)),
         ((slice(I(7), None), slice(None, J(8))), (I.at(7, 10), J.at(5, 8))),
+        ((J(6), slice(I(7), None)), (J(6), I.at(7, 10))),
     ],
 )
 def test_absolute_indexing_open_bound(index, expected):
@@ -1939,6 +1940,29 @@ def test_absolute_indexing_infinite_domain():
     assert are_equal_fields(field[infinite], field)
     half_open = common.Domain(dims=(J,), ranges=(UnitRange(7, common.Infinity.POSITIVE),))
     assert are_equal_fields(field[half_open], field[J.at(7, 15)])
+
+
+def test_absolute_indexing_open_bound_on_infinite_field():
+    # on an infinite (broadcast) dimension an open bound stays open
+    domain = common.Domain(dims=(I, J), ranges=(UnitRange(5, 10), UnitRange.infinite()))
+    field = common._field(np.arange(5).reshape((5, 1)), domain=domain)
+
+    result = field[I(7) :]
+    assert result.domain == common.Domain(
+        dims=(I, J), ranges=(UnitRange(7, 10), UnitRange.infinite())
+    )
+    assert np.array_equal(result.ndarray, np.arange(2, 5).reshape((3, 1)))
+
+
+def test_absolute_indexing_open_bound_assignment():
+    domain = common.Domain(dims=(I, J), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
+    field = common._field(np.zeros((5, 10)), domain=domain)
+
+    field[I(8) :] = 1.0
+
+    expected = np.zeros((5, 10))
+    expected[3:] = 1.0
+    assert np.array_equal(field.ndarray, expected)
 
 
 @pytest.mark.parametrize(

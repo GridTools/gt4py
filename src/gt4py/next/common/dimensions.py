@@ -955,8 +955,24 @@ def cartesian_shift(
     """
     Return the integral index offset and the codomain of shifting `dim` by `offset`.
 
-    Works on a class or a ref alike (answered in kind), so the frontend can type a Cartesian shift
-    without building an embedded `CartesianConnectivity`. See `connectivity_for_cartesian_shift`.
+    An integer `offset` shifts within `dim` (the codomain stays `dim`). A half-integer `offset`
+    (fractional part `0.5`) shifts to the staggered counterpart of `dim` (the codomain becomes
+    `flip_staggered(dim)`). Works on a class or a ref alike (answered in kind).
+
+    The half-integer case encodes the convention that a staggered index sits half a cell *below*
+    its base index (see ADR 0026): `IHalf(0)` is the edge below `I(0)`. Because of this asymmetry,
+    shifting out of a non-staggered dimension needs a `+1` index correction that shifting out of a
+    staggered dimension does not, e.g. `I + 0.5` maps `I(i)` to `IHalf(i+1)` (position `i+½`) while
+    `IHalf + 0.5` maps `IHalf(i)` to `I(i)`.
+
+    Examples:
+        >>> class I(CartesianAxisIndex): ...
+        >>> cartesian_shift(I, 2) == (2, I)
+        True
+        >>> cartesian_shift(I, 0.5) == (1, flip_staggered(I))
+        True
+        >>> cartesian_shift(flip_staggered(I), 0.5) == (0, I)
+        True
     """
     integral_offset, staggered_offset = divmod(offset, 1)
     if staggered_offset == 0.5:

@@ -154,11 +154,11 @@ def implied_literal_type(value: str) -> ts.ScalarType:
 DEFAULT_INDENT: Final = 2
 DEFAULT_WIDTH: Final = 100
 
-
-_AXIS_KIND_SUFFIX: Final = {
-    common.DimensionKind.HORIZONTAL: "ₕ",
-    common.DimensionKind.VERTICAL: "ᵥ",
-    common.DimensionKind.LOCAL: "ₗ",
+#: Suffix of an axis literal giving the kind of its dimension.
+AXIS_KIND_SUFFIX: Final = {
+    ir.DimensionKind.HORIZONTAL: "ₕ",
+    ir.DimensionKind.VERTICAL: "ᵥ",
+    ir.DimensionKind.LOCAL: "ₗ",
 }
 #: Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
 #: enough to rebuild the `DimensionRef` without importing anything.
@@ -171,7 +171,7 @@ DIMENSION_HEADER_KEYWORD: Final = "dim"
 def format_full_axis_literal(dim: common.DimensionRef) -> str:
     """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
     axis_suffix = _CARTESIAN_AXIS_SUFFIX if dim.is_cartesian_axis else ""
-    return dim.tag + _AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
+    return dim.tag + AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
 
 
 def _module_depth(dim: common.DimensionRef) -> int:
@@ -314,7 +314,7 @@ class PrettyPrinter(NodeTranslator):
         # name stands for the full spelling given in the header (see `apply`).
         dim = node.dim
         if (short_name := self.short_names.get(dim)) is not None:
-            return [short_name + _AXIS_KIND_SUFFIX[dim.kind]]
+            return [short_name + AXIS_KIND_SUFFIX[dim.kind]]
         return [format_full_axis_literal(dim)]
 
     def visit_SymRef(self, node: ir.SymRef, *, prec: int) -> list[str]:

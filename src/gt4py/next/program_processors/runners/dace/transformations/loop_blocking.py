@@ -59,6 +59,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
     Args:
         blocking_size: The size of the block, denoted as `B` above.
         blocking_parameters: On which parameter should we block. Priority based on the order of the passed dimensions.
+            A single dimension or map variable name is accepted as well.
         require_independent_nodes: If `True` only apply loop blocking if the Map
             actually contains independent nodes. Defaults to `True`.
         promote_independent_memlets: If `True` then memlets with independent data are promoted to the outer map.

@@ -18,8 +18,6 @@ from gt4py.next.iterator.type_system import type_specifications as it_ts
 from next_tests.integration_tests.cases_utils import IDim
 
 int_type = ts.ScalarType(kind=ts.ScalarKind.INT32)
-
-
 field_type = ts.FieldType(dims=[IDim], dtype=int_type)
 
 
