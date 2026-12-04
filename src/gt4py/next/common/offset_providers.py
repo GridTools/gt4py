@@ -57,13 +57,6 @@ def _dimension_tag_key(key: str | dimensions.Dimension | dimensions.DimensionRef
 _V = TypeVar("_V")
 
 
-def normalize_offset_provider(offset_provider: Mapping[Any, _V]) -> dict[str, _V]:
-    """Key an offset provider by strings: a dimension key (a local dimension) becomes its tag."""
-    if all(isinstance(k, str) for k in offset_provider):
-        return offset_provider  # type: ignore[return-value] # the common case, no copy
-    return {_dimension_tag_key(k): v for k, v in offset_provider.items()}
-
-
 def normalize_symbolic_domain_sizes(
     sizes: Optional[Mapping[Any, _V]],
 ) -> Optional[dict[str, _V]]:

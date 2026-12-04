@@ -87,9 +87,6 @@ def runner(
     )
 
     def call(*args: Any, **kwargs: Any) -> None:
-        if "offset_provider" in kwargs:
-            # before `wrap`: tracing compilers need string keys (a pytree's keys are sorted)
-            kwargs["offset_provider"] = common.normalize_offset_provider(kwargs["offset_provider"])
         if not is_program:
             if "out" not in kwargs:
                 raise errors.MissingArgumentError(None, "out", True)

@@ -125,7 +125,6 @@ from gt4py.next.common.offset_providers import (
     hash_offset_provider_items_by_id as hash_offset_provider_items_by_id,
     is_offset_provider as is_offset_provider,
     is_offset_provider_type as is_offset_provider_type,
-    normalize_offset_provider as normalize_offset_provider,
     normalize_symbolic_domain_sizes as normalize_symbolic_domain_sizes,
     offset_provider_to_type as offset_provider_to_type,
 )

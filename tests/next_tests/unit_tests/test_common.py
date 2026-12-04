@@ -1451,7 +1451,7 @@ class TestCodegenName:
 
 
 class TestDimensionKeyedConfiguration:
-    """String-keyed configuration naming dimensions: `symbolic_domain_sizes`, offset providers."""
+    """String-keyed configuration naming dimensions: `symbolic_domain_sizes`."""
 
     def test_symbolic_domain_sizes_accept_dimensions(self):
         sizes = common.normalize_symbolic_domain_sizes(
@@ -1463,15 +1463,6 @@ class TestDimensionKeyedConfiguration:
     def test_symbolic_domain_sizes_reject_keys_that_never_match(self, key):
         with pytest.raises(ValueError, match="symbolic_domain_sizes"):
             common.normalize_symbolic_domain_sizes({key: "n"})
-
-    def test_offset_provider_keys(self):
-        conn = object()
-        assert common.normalize_offset_provider({V2E: conn, "E2V": conn}) == {
-            V2E.tag: conn,
-            "E2V": conn,
-        }
-        provider = {"E2V": conn, "pkg.V2E": conn}  # plain offset names, dots included, are kept
-        assert common.normalize_offset_provider(provider) is provider  # no copy in the common case
 
     def test_gtfn_symbolic_domain_sizes_are_normalized(self):
         from gt4py._core import definitions as core_defs

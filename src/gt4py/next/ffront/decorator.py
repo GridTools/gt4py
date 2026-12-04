@@ -389,9 +389,6 @@ class Program(_CompilableGTEntryPointMixin[ffront_stages.DSLProgramDef]):
                     self._embedded_runner(*args, offset_provider=offset_provider, **kwargs)
             else:
                 # Embedded execution.
-                # NOTE: the compiled path normalizes in `CompiledProgramsPool`, the embedded
-                # backends in their runner
-                offset_provider = common.normalize_offset_provider(offset_provider)
                 with embedded_context.update(offset_provider=offset_provider):
                     with embedded_program_call_context(self, args, offset_provider, kwargs):
                         self.definition_stage.definition(*args, **kwargs)
@@ -577,9 +574,7 @@ class FieldOperator(_CompilableGTEntryPointMixin[ffront_stages.DSLFieldOperatorD
         else:
             if not embedded_context.within_valid_context():
                 # field_operator as program
-                kwargs["offset_provider"] = {
-                    **common.normalize_offset_provider(kwargs.pop("offset_provider", {}))
-                }
+                kwargs["offset_provider"] = {**kwargs.pop("offset_provider", {})}
                 if isinstance(self.backend, next_backend.EmbeddedBackend):
                     return self._embedded_runner(*args, **kwargs)
             attributes = (
