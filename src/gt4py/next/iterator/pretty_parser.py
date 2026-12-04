@@ -20,7 +20,14 @@ from gt4py.next.iterator import ir, pretty_printer
 from gt4py.next.type_system import type_specifications as ts
 
 
-GRAMMAR = """
+_AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer.AXIS_KIND_SUFFIX.items()}
+
+
+# `_UNICODE_NAME`, the name in an axis or offset literal, is that of a dimension or offset: a
+# Python identifier, Unicode included (a letter or `_`, then word characters). The literal's
+# suffix terminates it: the suffixes are word characters too, but cannot occur in an identifier,
+# which Python NFKC-normalizes (e.g. `ₕ` to `h`).
+GRAMMAR = r"""
     start: fencil_definition
         | function_definition
         | declaration
@@ -35,8 +42,9 @@ GRAMMAR = """
     TYPE_LITERAL: CNAME
     INT_LITERAL: SIGNED_INT
     FLOAT_LITERAL: SIGNED_FLOAT
-    OFFSET_LITERAL: ( INT_LITERAL | CNAME ) "ₒ"
-    AXIS_LITERAL: CNAME ("ᵥ" | "ₕ")
+    _UNICODE_NAME: /[^\W\d]\w*/
+    OFFSET_LITERAL: ( INT_LITERAL | _UNICODE_NAME ) "ₒ"
+    AXIS_LITERAL: _UNICODE_NAME ("ᵥ" | "ₕ" | "ₗ")
     INFINITY_LITERAL: "∞" | "-∞"
     _literal: INT_LITERAL | FLOAT_LITERAL | OFFSET_LITERAL | AXIS_LITERAL | INFINITY_LITERAL
     ID_NAME: CNAME
@@ -172,9 +180,8 @@ class ToIrTransformer(lark_visitors.Transformer):
         return ir.InfinityLiteral.POSITIVE
 
     def AXIS_LITERAL(self, value: lark_lexer.Token) -> ir.AxisLiteral:
-        name = value.value[:-1]
-        kind = ir.DimensionKind.HORIZONTAL if value.value[-1] == "ₕ" else ir.DimensionKind.VERTICAL
-        return ir.AxisLiteral(value=name, kind=kind)
+        name, suffix = value.value[:-1], value.value[-1]
+        return ir.AxisLiteral(value=name, kind=_AXIS_KIND_FROM_SUFFIX[suffix])
 
     def lam(self, *args: ir.Node) -> ir.Lambda:
         *params, expr = args
