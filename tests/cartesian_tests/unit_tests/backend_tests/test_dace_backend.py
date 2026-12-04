@@ -7,14 +7,16 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import os
+import re
+
 import pytest
 
-from dace import nodes
+from dace import config as dace_config, nodes
 from dace.sdfg.state import LoopRegion
 import dace.sdfg.analysis.schedule_tree.treenodes as tn
 
 from gt4py.cartesian import backend
-from gt4py.cartesian.backend.dace_backend import SDFGManager
+from gt4py.cartesian.backend.dace_backend import DaCeExtGenerator, SDFGManager
 from gt4py.cartesian.gtscript import computation, PARALLEL, interval, Field
 from gt4py.cartesian.stencil_builder import StencilBuilder
 from gt4py.cartesian.gtc.dace.treeir import Axis
@@ -221,3 +223,25 @@ def test_dace_cpu_KJI_loop_structure_parallel():
         loop_region = for_nested_nodes[0]
         assert isinstance(loop_region, LoopRegion)
         assert loop_region.loop_variable == Axis.K.iteration_symbol()
+
+
+def test_dace_gpu_codegen_initializes_gpu_context():
+    # Code generation only: no GPU needed.
+    builder = StencilBuilder(copy_stencil, backend="dace:gpu")
+    with dace_config.temporary_config():
+        # The backend must select the experimental codegen regardless of the user's DaCe config.
+        dace_config.Config.set("compiler", "cuda", "implementation", value="legacy")
+        sources = DaCeExtGenerator("Copy", "m_copy", builder.backend)()
+    code = sources["computation"]["computation.hpp"]
+
+    assert "__dace_init_experimental_cuda" in code
+
+    # The generated program reads its streams from `__state->gpu_context`, which the wrapper
+    # must set up because it never calls `__dace_init_<name>()`.
+    match = re.search(r"new\s+dace::cuda::Context\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", code)
+    assert match is not None
+    context_init = f"dace::cuda::Context gpu_context({match.group(1)}, {match.group(2)});"
+    context_attach = "dace_handle.gpu_context = &gpu_context;"
+    program_call = code.rindex("__program_copy_stencil(")
+    assert code.index(context_init) < code.index(context_attach) < program_call
+    assert "gpu_context.lasterror" in code[program_call:]
