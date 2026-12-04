@@ -1953,7 +1953,7 @@ _KDim = gtx_common.Dimension("K", kind=gtx_common.DimensionKind.VERTICAL)
 @pytest.mark.parametrize(
     "blocking_parameters, expected",
     [
-        ("j", ["j"]),  # a single name, not its characters
+        ("i_j", ["i_j"]),  # a single name, not its characters
         (_KDim, [gtx_dace_lowering.get_map_variable(_KDim)]),
         (["j", _KDim], ["j", gtx_dace_lowering.get_map_variable(_KDim)]),
     ],
