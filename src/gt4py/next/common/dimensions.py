@@ -93,10 +93,6 @@ class DimensionKind(StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
-#: The module in every staggered tag, where `Staggered` is declared.
-_STAGGERED_MODULE: Final = __name__
-
-
 #: Interned refs: equal refs are the identical object. `pickle` memoizes objects by identity, so
 #: two equal but distinct refs would give different `pickle`-based content hashes
 #: (`eve.utils.content_hash`) for equal IR.
@@ -171,7 +167,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
                     f"'{base}' is not a declared Cartesian axis and cannot be staggered."
                 )
             if (
-                self.module != _STAGGERED_MODULE
+                self.module != Staggered.__module__
                 or self.qualname != f"Staggered[{base.qualname}]"
                 or self.kind is not base.kind
                 or not self.is_cartesian_axis
@@ -244,7 +240,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         """
         if (parts := split_parametrized_tag(tag)) is not None:
             owner_tag, base_tag = parts
-            if owner_tag != f"{_STAGGERED_MODULE}:Staggered":
+            if owner_tag != f"{Staggered.__module__}:Staggered":
                 raise ValueError(
                     f"'{tag}' is not a dimension tag: only 'Staggered' is parametrized."
                 )
@@ -258,7 +254,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
 
 def _staggered_ref(base: DimensionRef) -> DimensionRef:
     return DimensionRef(
-        module=_STAGGERED_MODULE,
+        module=Staggered.__module__,
         qualname=f"Staggered[{base.qualname}]",
         kind=base.kind,
         is_cartesian_axis=True,
