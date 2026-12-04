@@ -198,18 +198,6 @@ def _generate_source(
     return source_code, entry_point_name, axis_dims
 
 
-@functools.cache
-def _synthesize_dimension(ref: common.DimensionRef) -> common.Dimension:
-    """Make a dimension class with the given ref, without importing the one it was made from."""
-    assert ref.base is None
-    return types.new_class(
-        ref.qualname.rpartition(".")[2],
-        (common.CartesianAxisIndex if ref.is_cartesian_axis else common.DimensionIndex,),
-        {"kind": ref.kind},
-        lambda ns: ns.update(__module__=ref.module, __qualname__=ref.qualname),
-    )
-
-
 def _bind_dimensions(
     axis_dims: Mapping[str, common.DimensionRef],
     args: tuple[Any, ...],
@@ -241,7 +229,7 @@ def _bind_dimensions(
             return cls
         if ref.base is not None:
             return common.flip_staggered(bind(ref.base))
-        return _synthesize_dimension(ref)
+        return common.synthesize_dimension(ref)
 
     return {name: bind(ref) for name, ref in axis_dims.items()}
 

@@ -7,13 +7,11 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-Which user dimension classes does a shipped compilation task still reference?
+Compilation tasks over dimensions that a worker cannot import.
 
 The `ProcessRunner` compiles in a spawn worker, which cannot import classes declared in an
-interactive `__main__` (a notebook). Below the frontend, dimensions are `DimensionRef` values,
-so the compile task should not need the classes at all. These tests pickle exactly what
-`ProcessRunner.submit` ships -- `(task.executor, task.compilable)` -- and record
-every dimension class referenced from an interactive-like `__main__`.
+interactive `__main__` (a notebook). Below the frontend, dimensions are `DimensionRef` values;
+only the runtime offset provider still holds classes, and the runner ships those as their refs.
 """
 
 import io
@@ -115,23 +113,26 @@ def test_cartesian_task_references_no_dimension_class(interactive_main):
     shipped = _shipped(cartesian_program, a, a, offset_provider={})
 
     assert _main_dimensions_referenced(shipped) == []
-    # ...which is exactly the condition under which `ProcessRunner` falls back to compiling in
-    # the calling thread
-    assert runners._interactive_main_reference(shipped) is None
+    assert runners._dumps_for_worker(shipped)[1] is None
 
 
-def test_unstructured_task_still_references_connectivity_dimensions(interactive_main):
-    """
-    The runtime offset provider is still shipped (`CompileTimeArgs.offset_provider`, needed by
-    the worker-side ITIR passes for domain sizes and `prune_empty_concat_where`), and a
-    connectivity's `domain` and `codomain` are dimension classes.
-    """
+def _unstructured_args():
     e = gtx.zeros({NbEdge: 3})
     v = gtx.zeros({NbVertex: 2})
     v2e = gtx.as_connectivity(
         domain={NbVertex: 2, NbV2EDim: 1}, codomain=NbEdge, data=np.array([[0], [2]], np.int32)
     )
-    executor, compilable = _shipped(unstructured_program, e, v, offset_provider={"NbV2E": v2e})
+    return (e, v), {"NbV2E": v2e}
+
+
+def test_unstructured_task_ships_connectivity_dimensions_as_refs(interactive_main):
+    """
+    The runtime offset provider is still shipped (`CompileTimeArgs.offset_provider`, needed by
+    the worker-side ITIR passes for domain sizes and `prune_empty_concat_where`), and a
+    connectivity's `domain` and `codomain` are dimension classes: they go as their refs.
+    """
+    args, offset_provider = _unstructured_args()
+    executor, compilable = _shipped(unstructured_program, *args, offset_provider=offset_provider)
 
     assert _main_dimensions_referenced(compilable.data) == []  # the IR is self-contained
     assert _main_dimensions_referenced(compilable.args.args) == []  # so are the arg types
@@ -139,6 +140,22 @@ def test_unstructured_task_still_references_connectivity_dimensions(interactive_
         "NbEdge",
         "NbV2EDim",
         "NbVertex",
+    ]
+    blob, main_class = runners._dumps_for_worker((executor, compilable))
+    assert main_class is None
+
+    # unpickled where `__main__` does not have them, as in a worker: stand-ins, same refs
+    monkeypatch_main = types.ModuleType("__main__")
+    sys.modules["__main__"], saved = monkeypatch_main, sys.modules["__main__"]
+    try:
+        _, shipped_compilable = pickle.loads(blob)
+    finally:
+        sys.modules["__main__"] = saved
+    connectivity = shipped_compilable.args.offset_provider["NbV2E"]
+    assert connectivity.domain.dims[0] is not NbVertex
+    assert [common.dimension_ref(d) for d in connectivity.domain.dims] == [
+        common.dimension_ref(NbVertex),
+        common.dimension_ref(NbV2EDim),
     ]
 
 
@@ -159,6 +176,25 @@ def test_cartesian_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
     finally:
         runner.shutdown(wait=True)
     assert artifact is not None
+    assert callable(gtx.gtfn_cpu.load_artifact(artifact))
+
+
+def test_unstructured_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
+    """A connectivity over notebook dimensions no longer keeps the task in the calling thread."""
+    args, offset_provider = _unstructured_args()
+    task = compilation_tasks.make_compilation_task(
+        gtx.gtfn_cpu,
+        unstructured_program.definition_stage,
+        arguments.CompileTimeArgs.from_concrete(*args, offset_provider=offset_provider),
+    )
+    runner = runners.ProcessRunner(max_workers=1, shared_session_cache_dir=str(tmp_path))
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=".*in the calling thread.*")
+            future = runner.submit(task)  # no fallback to the calling thread
+        artifact = future.result(timeout=600)
+    finally:
+        runner.shutdown(wait=True)
     assert callable(gtx.gtfn_cpu.load_artifact(artifact))
 
 

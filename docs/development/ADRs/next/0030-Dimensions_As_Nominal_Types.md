@@ -89,8 +89,8 @@ of annotations and arguments, offset providers, scan axes).
 
 Below the frontend, two refs are equal if all their fields are: the same qualified
 name, `kind`, Cartesian axis flag and staggered base is the same dimension. The IR is therefore
-self-contained and a compile task ships no user classes, except, for now, the
-connectivities of the offset provider, which still hold dimension classes.
+self-contained. Only the connectivities of the offset provider still hold dimension
+classes, and a compile task ships those as refs (consequence 1).
 
 Because a re-run notebook cell gives an *equal* ref for a *new* class, program calls
 still compare by class, in the same `__debug__`-only argument check as the type
@@ -101,20 +101,17 @@ is rejected, embedded or compiled.
 
 ### Consequences of the tag being a qualified name
 
-1. **Nothing is imported from a tag.** The roundtrip backend, which runs the generated
-   program embedded, on classes, takes them from the fields and connectivities of each
-   call. It synthesizes a class from the ref only for a dimension that none of them
-   has: such a dimension exists only inside the program.
+1. **Nothing is imported from a tag.** Where the toolchain needs a class for a ref and
+   has none at hand, it synthesizes one with that ref. The roundtrip backend, which runs
+   the generated program embedded, on classes, takes them from the fields and
+   connectivities of each call, and synthesizes only a dimension that none of them has.
+   A compile task ships every dimension class as its ref, and the worker synthesizes
+   it: a worker may not be able to import the class, e.g. one declared in an
+   **interactive `__main__`** (a notebook, the REPL, `python -c`). Fingerprints use only
+   the ref, so the stand-in and the class agree.
 
-2. **Dimensions must be importable to be pickled**, i.e. declared at module level.
-   `__init_subclass__` rejects a `<locals>` qualname as an early heuristic; it is
-   neither necessary nor sufficient (`type("Dyn", ...)` inside a function passes,
-   a class deleted after creation passes), so the authoritative check remains
-   pickle's own `save_global`.
-
-   A spawn worker cannot re-import an **interactive `__main__`** (a notebook, the
-   REPL, `python -c`), so a compile job that holds a class declared there is compiled
-   in the calling thread, with a warning. Scripts keep parallel compilation.
+2. **Dimensions are declared at module level.** `__init_subclass__` rejects a `<locals>`
+   qualname, so that tags stay unique and user code can pickle the classes.
 
 3. **No registry.** Module-level classes pickle by reference.
 

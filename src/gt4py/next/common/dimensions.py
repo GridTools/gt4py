@@ -549,6 +549,8 @@ class DimensionIndex(metaclass=DimensionMeta):
                 f"'{cls.__qualname__}' defines 'at', which would shadow 'Dimension.at', the"
                 " selection of a point or a range on the dimension."
             )
+        # TODO(egparedes): reconsider this rule. Compile workers no longer need importable classes
+        # (see `reduce_dimension_by_ref`): only unique tags and pickling in user code rely on it.
         if "<locals>" in cls.__qualname__:
             raise TypeError(
                 f"'{cls.__qualname__}' must be declared at module level: a dimension's tag is"
@@ -835,6 +837,37 @@ def _make_staggered(base: Dimension) -> Dimension:
 
 # `pickle` stores a class by its `__qualname__`, which it cannot look up for `Staggered[K]`.
 copyreg.pickle(StaggeredMeta, _reduce_staggered)
+
+
+@functools.cache
+def synthesize_dimension(ref: DimensionRef) -> Dimension:
+    """
+    Make a dimension class with the ref `ref`, without importing the class it was made from.
+
+    The same ref always gives the same class, as dimensions compare by identity.
+    """
+    if ref.base is not None:
+        return flip_staggered(synthesize_dimension(ref.base))
+    return types.new_class(
+        ref.qualname.rpartition(".")[2],
+        (CartesianAxisIndex if ref.is_cartesian_axis else DimensionIndex,),
+        {"kind": ref.kind},
+        lambda ns: ns.update(__module__=ref.module, __qualname__=ref.qualname),
+    )
+
+
+def reduce_dimension_by_ref(cls: DimensionMeta) -> Any:
+    """
+    Reduce a dimension class to its ref for pickling, to be rebuilt by `synthesize_dimension`.
+
+    For a `pickle.Pickler.reducer_override` shipping work to another process, which may not be
+    able to import the class. `NotImplemented` (the default reduction) for the classes declared
+    here, and for `Staggered[K]`, which goes through its base.
+    """
+    dim = cast(Dimension, cls)
+    if dim.__module__ == __name__ or is_staggered(dim):
+        return NotImplemented
+    return (synthesize_dimension, (dimension_ref(dim),))
 
 
 _AnyDimT = TypeVar("_AnyDimT", bound="Dimension | DimensionRef")

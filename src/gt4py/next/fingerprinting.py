@@ -222,13 +222,10 @@ _COMMON_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
         *((member.name, member.value) for member in obj),
         state=b"enum_class\0" + eve_utils.get_fully_qualified_name(obj).encode(),
     ),
-    # A parametrized dimension such as `Staggered[K]` has no importable qualified name (its
-    # `__qualname__` contains brackets), so the by-reference `type` deconstruction rejects it.
-    # It is fully determined by its base dimension, which *is* importable -- the same reduction
-    # its `copyreg` registration in `common.dimensions` uses. The bare `Staggered` base is an
-    # ordinary class.
+    # `Staggered[K]` is a dimension like any other (its ref holds its base); the bare `Staggered`
+    # base is an ordinary class.
     common.StaggeredMeta: lambda obj: (
-        Deconstruction.from_pieces(obj.base, state=b"staggered_dimension")
+        _dimension_deconstruction(obj)
         if "base" in obj.__dict__
         else EmptyDeconstruction.from_reference(obj)
     ),
@@ -336,15 +333,15 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
     )
 
 
-def _dimension_deconstruction(obj: common.DimensionMeta, *, strict: bool = True) -> Deconstruction:
-    # NOTE: by reference, like any class, plus its ref, which has the declared `kind` and whether
-    # it is a Cartesian axis. They decide a field's layout order (`order_dimensions`), the scan axis and whether there is
-    # index arithmetic, so a dimension redefined under the same name with another one (a re-run
-    # notebook cell) must not reuse cached stages or artifacts. A staggered dimension goes through
-    # its base (see above), so it inherits this. See ADR 0030.
-    reference = Deconstruction.from_reference(obj, strict=strict).state
+def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
+    # NOTE: by its ref -- the qualified name, `kind`, whether it is a Cartesian axis and the base
+    # of a staggered one -- without resolving the name: a compile worker may only have a stand-in
+    # with the same ref (`common.synthesize_dimension`). `kind` and the axis flag decide a field's
+    # layout order (`order_dimensions`), the scan axis and whether there is index arithmetic, so a
+    # dimension redefined with other ones (a re-run notebook cell) must not reuse cached stages or
+    # artifacts. See ADR 0030.
     return Deconstruction.from_pieces(
-        common.dimension_ref(cast(common.Dimension, obj)), state=b"dimension\0" + reference
+        common.dimension_ref(cast(common.Dimension, obj)), state=b"dimension"
     )
 
 
@@ -410,7 +407,7 @@ _lenient_reference = functools.partial(Deconstruction.from_reference, strict=Fal
 
 #: Tolerant deconstructors map used by `lenient_fingerprinter`
 LENIENT_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
-    common.DimensionMeta: functools.partial(_dimension_deconstruction, strict=False),
+    common.DimensionMeta: _dimension_deconstruction,
     types.FunctionType: _lenient_function_deconstruction,
     types.BuiltinFunctionType: _lenient_reference,
     types.ModuleType: _lenient_reference,

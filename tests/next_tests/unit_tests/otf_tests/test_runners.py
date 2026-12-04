@@ -14,6 +14,7 @@ import multiprocessing
 import os
 import pickle
 import sys
+import types
 import unittest.mock as mock
 
 import numpy as np
@@ -647,12 +648,12 @@ def test_default_runner_is_serial_in_worker_process():
         runners.reset_default_runner()
 
 
-class TestInteractiveMainReference:
+class TestWorkerPickling:
     """
-    A class declared in an interactive `__main__` pickles in the parent but not in a worker.
+    A spawn worker cannot import what an interactive `__main__` (a notebook, the REPL) declares.
 
-    Dimensions are classes identified by their qualified name (ADR 0030), so a notebook that
-    declares one would otherwise break the default process-pool compilation.
+    Dimension classes go as their refs, so they never keep a task in the calling thread; any other
+    class from an interactive `__main__` does.
     """
 
     @staticmethod
@@ -661,22 +662,40 @@ class TestInteractiveMainReference:
         cls.__module__ = "__main__"
         return cls
 
-    def test_found_when_main_is_interactive(self, monkeypatch):
-        interactive_main = type(sys)("__main__")  # a notebook / REPL `__main__`: no `__file__`
-        cls = self._main_class("NotebookDim")
-        interactive_main.NotebookDim = cls
-        monkeypatch.setitem(sys.modules, "__main__", interactive_main)
-        assert runners._interactive_main_reference({"nested": [cls]}) == "NotebookDim"
+    @staticmethod
+    def _interactive_main(monkeypatch) -> types.ModuleType:
+        main = types.ModuleType("__main__")  # a notebook / REPL `__main__`: no `__file__`
+        monkeypatch.setitem(sys.modules, "__main__", main)
+        return main
+
+    def test_other_classes_found_when_main_is_interactive(self, monkeypatch):
+        main = self._interactive_main(monkeypatch)
+        main.NotebookClass = cls = self._main_class("NotebookClass")
+        assert runners._dumps_for_worker({"nested": [cls]})[1] == "NotebookClass"
 
     def test_ignored_when_main_is_a_script(self, monkeypatch):
         # a spawn worker re-imports a script's `__main__`, so its classes do resolve there
-        script_main = type(sys)("__main__")
+        script_main = types.ModuleType("__main__")
         script_main.__file__ = "/some/script.py"
-        cls = self._main_class("ScriptDim")
-        script_main.ScriptDim = cls
+        script_main.ScriptClass = cls = self._main_class("ScriptClass")
         monkeypatch.setitem(sys.modules, "__main__", script_main)
-        assert runners._interactive_main_reference(cls) is None
+        assert runners._dumps_for_worker(cls)[1] is None
 
     def test_ignored_for_classes_from_ordinary_modules(self, monkeypatch):
-        monkeypatch.setitem(sys.modules, "__main__", type(sys)("__main__"))
-        assert runners._interactive_main_reference([dataclasses.dataclass, int]) is None
+        self._interactive_main(monkeypatch)
+        assert runners._dumps_for_worker([dataclasses.dataclass, int])[1] is None
+
+    def test_dimension_classes_go_as_refs(self, monkeypatch):
+        main = self._interactive_main(monkeypatch)
+        dim = common.DimensionMeta(
+            "NotebookDim", (gtx.CartesianAxisIndex,), {"__module__": "__main__", "__slots__": ()}
+        )
+        main.NotebookDim = dim
+        blob, main_class = runners._dumps_for_worker([dim, common.Staggered[dim]])
+        assert main_class is None
+
+        # nothing is imported from a tag: a stand-in with the same ref, even where `dim` resolves
+        stand_in, staggered = pickle.loads(blob)
+        assert stand_in is not dim
+        assert common.dimension_ref(stand_in) == common.dimension_ref(dim)
+        assert staggered is common.Staggered[stand_in]
