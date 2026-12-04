@@ -1927,13 +1927,97 @@ def test_absolute_indexing_wrong_dim_sliced():
         field[D1(8) : D0(10)]
 
 
-def test_absolute_indexing_empty_dim_sliced():
-    domain = common.Domain(
-        dims=(D0, D1, D2), ranges=(UnitRange(5, 10), UnitRange(5, 15), UnitRange(10, 25))
+def _open_named_range(dim: Dimension, start: Optional[int], stop: Optional[int]) -> NamedRange:
+    return NamedRange(dim, common.unit_range((start, stop)))
+
+
+@pytest.mark.parametrize(
+    "index, expected",
+    [
+        (slice(D0(7), None), NamedRange(D0, UnitRange(7, 10))),
+        (_open_named_range(D0, 7, None), NamedRange(D0, UnitRange(7, 10))),
+        (slice(None, D0(7)), NamedRange(D0, UnitRange(5, 7))),
+        (_open_named_range(D0, None, 7), NamedRange(D0, UnitRange(5, 7))),
+        (_open_named_range(D0, None, None), NamedRange(D0, UnitRange(5, 10))),
+        (
+            (slice(D0(7), None), slice(None, D1(8))),
+            (NamedRange(D0, UnitRange(7, 10)), NamedRange(D1, UnitRange(5, 8))),
+        ),
+        (
+            (NamedIndex(D1, 6), slice(D0(7), None)),
+            (NamedIndex(D1, 6), NamedRange(D0, UnitRange(7, 10))),
+        ),
+    ],
+)
+def test_absolute_indexing_open_bound(index, expected):
+    # an open bound extends to the field's own bound, whether spelled as a slice or as an
+    # infinite side of a `NamedRange`
+    domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
+    field = common._field(np.arange(50).reshape((5, 10)), domain=domain)
+
+    assert are_equal_fields(field[index], field[expected])
+
+
+def test_absolute_indexing_infinite_domain():
+    # every infinite side is an open bound, also when indexing with a `Domain`
+    domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
+    field = common._field(np.arange(50).reshape((5, 10)), domain=domain)
+
+    infinite = common.Domain(dims=(D0,), ranges=(UnitRange.infinite(),))
+    assert are_equal_fields(field[infinite], field)
+    half_open = common.Domain(dims=(D1,), ranges=(UnitRange(7, common.Infinity.POSITIVE),))
+    assert are_equal_fields(field[half_open], field[NamedRange(D1, UnitRange(7, 15))])
+
+
+def test_absolute_indexing_open_bound_on_infinite_field():
+    # on an infinite (broadcast) dimension an open bound stays open
+    domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange.infinite()))
+    field = common._field(np.arange(5).reshape((5, 1)), domain=domain)
+
+    result = field[D0(7) :]
+    assert result.domain == common.Domain(
+        dims=(D0, D1), ranges=(UnitRange(7, 10), UnitRange.infinite())
     )
-    field = common._field(np.ones((5, 10, 15)), domain=domain)
-    with pytest.raises(IndexError, match="Lower bound needs to be specified"):
-        field[: D0(10)]
+    assert np.array_equal(result.ndarray, np.arange(2, 5).reshape((3, 1)))
+
+
+def test_absolute_indexing_open_bound_assignment():
+    domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
+    field = common._field(np.zeros((5, 10)), domain=domain)
+
+    field[D0(8) :] = 1.0
+
+    expected = np.zeros((5, 10))
+    expected[3:] = 1.0
+    assert np.array_equal(field.ndarray, expected)
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        slice(D0(3), None),
+        _open_named_range(D0, 11, None),
+        slice(None, D0(11)),
+        _open_named_range(D0, None, 4),
+        slice(D0(6), D0(11)),
+        NamedRange(D0, UnitRange(4, 7)),
+    ],
+)
+def test_absolute_indexing_closed_bound_out_of_bounds(index):
+    domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
+    field = common._field(np.ones((5, 10)), domain=domain)
+
+    with pytest.raises(embedded_exceptions.IndexOutOfBounds):
+        field[index]
+
+
+def test_absolute_indexing_slice_step():
+    domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
+    field = common._field(np.ones((5, 10)), domain=domain)
+
+    assert are_equal_fields(field[D0(6) : D0(8) : 1], field[NamedRange(D0, UnitRange(6, 8))])
+    with pytest.raises(IndexError, match="step"):
+        field[D0(6) : D0(8) : 2]
 
 
 def test_absolute_indexing_value_return():

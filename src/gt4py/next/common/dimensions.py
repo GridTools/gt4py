@@ -286,7 +286,7 @@ class NamedIndex(NamedTuple):
 
 FiniteNamedRange: TypeAlias = NamedRange[ranges.FiniteUnitRange]
 RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
-NamedSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex, NamedIndex, Literal[1]], see https://peps.python.org/pep-0696/
+NamedSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex | None, NamedIndex | None, Literal[1] | None], see https://peps.python.org/pep-0696/
 AbsoluteIndexElement: TypeAlias = NamedIndex | NamedRange | NamedSlice
 AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
 AbsoluteIndexSequence: TypeAlias = Sequence[NamedRange | NamedIndex]
@@ -307,9 +307,18 @@ def is_finite_named_range(v: NamedRange) -> TypeGuard[FiniteNamedRange]:
     return ranges.UnitRange.is_finite(v.unit_range)
 
 
-def is_named_slice(obj: AnyIndexSpec) -> TypeGuard[slice]:
-    return isinstance(obj, slice) and (
-        isinstance(obj.start, NamedIndex) and isinstance(obj.stop, NamedIndex)
+def is_named_slice(obj: object) -> TypeGuard[NamedSlice]:
+    """
+    Check whether `obj` is a `NamedSlice`.
+
+    That is a slice whose bounds are named indices (or `None` for an open bound, but not
+    both) and whose step is `None` or 1.
+    """
+    if not isinstance(obj, slice) or obj.step not in (None, 1):
+        return False
+    bounds = (obj.start, obj.stop)
+    return any(isinstance(b, NamedIndex) for b in bounds) and all(
+        b is None or isinstance(b, NamedIndex) for b in bounds
     )
 
 
