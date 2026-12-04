@@ -41,15 +41,7 @@ from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms import inline_lambdas
 from gt4py.next.type_system import type_specifications as ts, type_translation
 from gt4py.next.iterator import ir as itir
-
-
-class Edge(gtx.DimensionIndex): ...
-
-
-class Vertex(gtx.DimensionIndex): ...
-
-
-class V2EDim(gtx.LocalDimensionIndex): ...
+from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
 
 V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
@@ -63,7 +55,7 @@ TOff = gtx.FieldOffset("TDim", source=TDim, target=(TDim,))
 
 #: An offset whose tag differs from the name of the Python variable it is bound to, and
 #: from the name of its local dimension. Lowering must emit the *tag*.
-class RenamedV2EDim(gtx.LocalDimensionIndex): ...
+class RenamedV2EDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
 
 
 renamed_v2e = gtx.FieldOffset("RenamedTag", source=Edge, target=(Vertex, RenamedV2EDim))
@@ -985,7 +977,7 @@ def test_broadcast():
     assert lowered.id == "foo"
     assert lowered.expr == im.call("broadcast")(
         im.ref("inp"),
-        im.make_tuple(*(itir.AxisLiteral(value=dim.tag) for dim in (TDim, UDim))),
+        im.make_tuple(*(itir.AxisLiteral(dim=dim) for dim in (TDim, UDim))),
     )
 
 
@@ -999,7 +991,7 @@ def test_scalar_broadcast():
     assert lowered.id == "foo"
     assert lowered.expr == im.call("broadcast")(
         1,
-        im.make_tuple(*(itir.AxisLiteral(value=dim.tag) for dim in (TDim, UDim))),
+        im.make_tuple(*(itir.AxisLiteral(dim=dim) for dim in (TDim, UDim))),
     )
 
 

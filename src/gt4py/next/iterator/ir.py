@@ -40,7 +40,8 @@ class Node(eve.Node):
     def __str__(self) -> str:
         from gt4py.next.iterator.pretty_printer import pformat
 
-        return pformat(self)
+        # For display (e.g. embedded in messages): short dimension names, no header.
+        return pformat(self, dimension_header=False)
 
     def __hash__(self) -> int:
         return hash(
@@ -90,19 +91,18 @@ class OffsetLiteral(Expr):
 
 
 class AxisLiteral(Expr):
-    #: The dimension's tag, its qualified Python name (ADR 0029).
-    value: str
+    #: The dimension, as a self-contained value: all its properties (e.g. the kind) are in the
+    #: IR, so nothing below the frontend imports the module that declared it. A dimension class
+    #: passed to the constructor is converted.
+    dim: common.DimensionRef = eve.field(converter=common.dimension_ref, kw_only=True)
 
     @property
-    def dim(self) -> common.Dimension:
-        """The dimension the literal names, resolved from its tag."""
-        return common.resolve(self.value)
+    def value(self) -> common.Tag:
+        """The dimension's tag, its IR spelling."""
+        return self.dim.tag
 
     @property
-    def kind(self) -> Optional[common.DimensionKind]:
-        # NOTE: derived, not stored: the dimension class carries its kind, so a stored copy could
-        # only disagree with it (it used to, for local dimensions printed as vertical). `None` for a
-        # local dimension, see `common.is_local_dimension`.
+    def kind(self) -> common.DimensionKind:
         return self.dim.kind
 
 

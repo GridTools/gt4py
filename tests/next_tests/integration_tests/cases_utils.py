@@ -31,10 +31,6 @@ from gt4py.next.ffront import decorator
 
 import next_tests
 
-# NOTE: the unstructured dimensions are declared once, in `toy_connectivity`, and imported here.
-# Both modules used to declare their own `Dimension("Vertex")` etc., which compared equal; under
-# nominal identity (ADR 0029) that would be two different dimensions, and tests that mix a
-# `toy_connectivity` connectivity with a `cases_utils` mesh would silently stop matching.
 from next_tests.toy_connectivity import C2EDim, Cell, E2VDim, Edge, V2EDim, Vertex
 
 
@@ -109,6 +105,34 @@ no_backend = NoBackend(
             next_tests.definitions.EmbeddedIds.JAX_NUMPY_EXECUTION,
             marks=pytest.mark.requires_jax,
         ),
+        next_tests.definitions.EmbeddedIds.ARRAY_API_STRICT_EXECUTION,
+        pytest.param(
+            next_tests.definitions.EmbeddedIds.TORCH_EXECUTION, marks=pytest.mark.requires_torch
+        ),
+        pytest.param(
+            next_tests.definitions.EmbeddedIds.TORCH_CUDA_EXECUTION,
+            marks=(
+                pytest.mark.requires_torch,
+                pytest.mark.requires_torch_cuda,
+                pytest.mark.requires_gpu,
+            ),
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.JAX_JIT,
+            marks=pytest.mark.requires_jax,
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.TORCH_COMPILE,
+            marks=pytest.mark.requires_torch,
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.TORCH_COMPILE_CUDA,
+            marks=(
+                pytest.mark.requires_torch,
+                pytest.mark.requires_torch_cuda,
+                pytest.mark.requires_gpu,
+            ),
+        ),
         pytest.param(
             next_tests.definitions.OptionalProgramBackendId.DACE_CPU,
             marks=pytest.mark.uses_dace,
@@ -150,10 +174,10 @@ def debug_itir(tree):
     """Compare tree snippets while debugging."""
     from devtools import debug
 
-    from gt4py.eve.codegen import format_python_source
+    from gt4py.eve import formatting
     from gt4py.next.program_processors import EmbeddedDSL
 
-    debug(format_python_source(EmbeddedDSL.apply(tree)))
+    debug(formatting.format_python_source(EmbeddedDSL.apply(tree)))
 
 
 DimsType = TypeVar("DimsType")
@@ -184,7 +208,7 @@ Koff = gtx.FieldOffset("Koff", source=KDim, target=(KDim,))
 EdgeOffset = gtx.FieldOffset("EdgeOffset", source=Edge, target=(Edge,))
 
 
-class C2VDim(gtx.LocalDimensionIndex): ...
+class C2VDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
 
 
 V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
@@ -206,7 +230,7 @@ class CartesianGridDescriptor(Protocol):
     def offset_provider(self) -> common.OffsetProvider: ...
 
     @property
-    def offset_provider_type(self) -> common.TableTypes: ...
+    def offset_provider_type(self) -> common.OffsetProviderType: ...
 
 
 def simple_cartesian_grid(
@@ -248,7 +272,7 @@ class MeshDescriptor(Protocol):
     def offset_provider(self) -> common.OffsetProvider: ...
 
     @property
-    def offset_provider_type(self) -> common.TableTypes: ...
+    def offset_provider_type(self) -> common.OffsetProviderType: ...
 
 
 def simple_mesh(allocator) -> MeshDescriptor:

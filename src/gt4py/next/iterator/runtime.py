@@ -57,7 +57,6 @@ fendef_embedded: Optional[Callable[[types.FunctionType], None]] = None
 class FendefDispatcher:
     definition: types.FunctionType
     offset_provider: Optional[common.OffsetProvider]
-    column_axis: Optional[common.Dimension]
 
     def itir(self, *args):
         # TODO(ricoh): refactor so that `tracing` does not import this module
@@ -76,10 +75,8 @@ class FendefDispatcher:
         *args,
         backend: Optional[next_backend.Backend | program_formatter.ProgramFormatter] = None,
         offset_provider=None,
-        column_axis=None,
     ):
         offset_provider = offset_provider or self.offset_provider
-        column_axis = column_axis or self.column_axis
 
         if backend is not None:
             itir_node = self.itir(*args)
@@ -91,15 +88,11 @@ class FendefDispatcher:
                 assert isinstance(backend, next_backend.Backend)
                 compiled_program = backend.compile(
                     itir_node,
-                    arguments.CompileTimeArgs.from_concrete(
-                        *args, offset_provider=offset_provider, column_axis=column_axis
-                    ),
+                    arguments.CompileTimeArgs.from_concrete(*args, offset_provider=offset_provider),
                 )
                 compiled_program(*args, offset_provider=offset_provider)
             elif isinstance(backend, program_formatter.ProgramFormatter):
-                return backend(
-                    itir_node, *args, offset_provider=offset_provider, column_axis=column_axis
-                )
+                return backend(itir_node, *args, offset_provider=offset_provider)
             else:
                 raise ValueError(
                     "Backend must be a 'gt4py.next.backend.Backend' or "
@@ -108,16 +101,13 @@ class FendefDispatcher:
         else:
             if fendef_embedded is None:
                 raise RuntimeError("Embedded execution is not registered.")
-            fendef_embedded(
-                self.definition, *args, offset_provider=offset_provider, column_axis=column_axis
-            )
+            fendef_embedded(self.definition, *args, offset_provider=offset_provider)
 
 
 def fendef(
     definition: Optional[types.FunctionType] = None,
     *,
     offset_provider: Optional[common.OffsetProvider] = None,
-    column_axis: Optional[common.Dimension] = None,
 ):
     """
     Dispatches to embedded execution or execution with code generation.
@@ -126,14 +116,14 @@ def fendef(
     else `fendef_codegen` will be called.
     """
     if not definition:
-        return functools.partial(fendef, offset_provider=offset_provider, column_axis=column_axis)
+        return functools.partial(fendef, offset_provider=offset_provider)
 
-    return FendefDispatcher(
-        definition=definition, offset_provider=offset_provider or {}, column_axis=column_axis
-    )
+    return FendefDispatcher(definition=definition, offset_provider=offset_provider or {})
 
 
-def _deduce_domain(domain: dict[common.Dimension, range], offset_provider_type: common.TableTypes):
+def _deduce_domain(
+    domain: dict[common.Dimension, range], offset_provider_type: common.OffsetProviderType
+):
     if isinstance(domain, UnstructuredDomain):
         domain_builtin = builtins.unstructured_domain
     elif isinstance(domain, CartesianDomain):
@@ -141,7 +131,7 @@ def _deduce_domain(domain: dict[common.Dimension, range], offset_provider_type: 
     else:
         domain_builtin = (
             builtins.unstructured_domain
-            if any(isinstance(o, common.NeighborTableType) for o in offset_provider_type.values())
+            if any(isinstance(o, common.ConnectivityType) for o in offset_provider_type.values())
             else builtins.cartesian_domain
         )
 

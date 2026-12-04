@@ -24,7 +24,7 @@ from typing import Any, Generic, TypeAlias, TypeVar
 
 from gt4py._core import definitions as core_defs
 from gt4py.eve import utils as eve_utils, xtyping
-from gt4py.next import backend as gtx_backend, common, errors, utils as gtx_utils
+from gt4py.next import backend as gtx_backend, common, config, errors, utils as gtx_utils
 from gt4py.next.ffront import (
     stages as ffront_stages,
     type_info as ffront_type_info,
@@ -91,7 +91,7 @@ def compile_variant_hook(
     key: CompiledProgramsKey,
     backend: gtx_backend.Backend,
     argument_descriptors: ArgStaticDescriptorsByType,
-    offset_provider: common.TableTypes | common.OffsetProvider,
+    offset_provider: common.OffsetProviderType | common.OffsetProvider,
 ) -> None:
     """Callback hook invoked before compiling a program variant."""
 
@@ -114,7 +114,7 @@ def compile_variant_hook(
             },
         )
 
-    if __debug__:
+    if __debug__ and config.WARN_PYTHON_DEBUG_MODE:
         # Note: We set the stack level to point to something internally as we don't want to show this warning for every program call.
         # It's an ad-hoc pragmatic choice that could be revisited in the future.
         warnings.warn(
@@ -627,7 +627,7 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
     def _compile_variant(
         self,
         argument_descriptors: ArgStaticDescriptorsByType,
-        offset_provider: common.TableTypes | common.OffsetProvider,
+        offset_provider: common.OffsetProviderType | common.OffsetProvider,
         #: tuple consisting of the types of the positional and keyword arguments.
         arg_specialization_info: tuple[tuple[ts.TypeSpec, ...], dict[str, ts.TypeSpec]]
         | None = None,
@@ -636,9 +636,9 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
         call_key: CompiledProgramsKey | None = None,
     ) -> None:
         if not common.is_offset_provider(offset_provider):
-            if common.is_table_types(offset_provider):
+            if common.is_offset_provider_type(offset_provider):
                 raise ValueError(
-                    "Variant compilation of programs with 'TableTypes' is not yet supported."
+                    "Variant compilation of programs with 'OffsetProviderType' is not yet supported."
                 )
             else:
                 raise ValueError(f"Invalid 'offset_provider': {offset_provider}")
@@ -674,7 +674,6 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
 
         compile_time_args = arguments.CompileTimeArgs(
             offset_provider=offset_provider,
-            column_axis=None,  # TODO(havogt): column_axis seems to a unused, even for programs with scans
             args=arg_types,
             kwargs=kwarg_types,
             argument_descriptor_contexts=argument_descriptor_contexts,
@@ -709,11 +708,11 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
     #  domains and of scans.
     def compile(
         self,
-        offset_providers: list[common.OffsetProvider | common.TableTypes],
+        offset_providers: list[common.OffsetProvider | common.OffsetProviderType],
         **static_args: list[ScalarOrTupleOfScalars],
     ) -> None:
         """
-        Compiles the program for all combinations of static arguments and the given 'TableTypes'.
+        Compiles the program for all combinations of static arguments and the given 'OffsetProviderType'.
 
         Note: In case you want to compile for specific combinations of static arguments (instead
         of the combinatoral), you can call compile multiples times.

@@ -14,10 +14,10 @@ from typing import Any, Final, Optional
 import numpy as np
 
 from gt4py._core import definitions as core_defs
-from gt4py.eve import codegen
 from gt4py.next import common
 from gt4py.next.ffront import fbuiltins
 from gt4py.next.iterator import ir as itir
+from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import pass_manager
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import cpp_interface, interface
@@ -31,6 +31,22 @@ GENERATED_CONNECTIVITY_PARAM_PREFIX = "gt_conn_"
 
 def get_param_description(name: str, type_: Any) -> interface.Parameter:
     return interface.Parameter(name, type_)
+
+
+@dataclasses.dataclass(frozen=True)
+class GTFNProgramSource(artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec]):
+    """
+    Program source emitted by the GTFN translation step.
+
+    It extends the generic `ProgramSource` with properties of the translated program
+    that only the GTFN toolchain needs, e.g. the grid type, which the GTFN bindings
+    step uses to decide whether the horizontal dimensions have unit stride.
+
+    TODO(edopao): This subclass should be removed once the unit-stride dimensions
+    are derived from the backend allocator layout, which is the long-term solution.
+    """
+
+    grid_type: common.GridType
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,8 +66,16 @@ class GTFNTranslationStep(
     # No default: the device must agree with the other steps of the pipeline, so
     # forgetting to pass it must fail instead of silently targeting the CPU.
     device_type: core_defs.DeviceType = dataclasses.field(kw_only=True)
+    #: Keyed by dimension (class, ref or tag); normalized to tags.
     symbolic_domain_sizes: dict[str, itir.Expr] | None = None
     use_max_domain_range_on_unstructured_shift: bool | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "symbolic_domain_sizes",
+            common.normalize_symbolic_domain_sizes(self.symbolic_domain_sizes),
+        )
 
     def _default_code_spec(self) -> artifacts.HeaderAndSourceCodeSpec:
         match self.device_type:
@@ -68,7 +92,7 @@ class GTFNTranslationStep(
         self,
         program: itir.Program,
         arg_types: tuple[ts.TypeSpec, ...],
-        offset_provider_type: common.TableTypes,
+        offset_provider_type: common.OffsetProviderType,
     ) -> tuple[list[interface.Parameter], list[str]]:
         parameters: list[interface.Parameter] = []
         arg_exprs: list[str] = []
@@ -86,32 +110,27 @@ class GTFNTranslationStep(
                         isinstance(
                             dim, fbuiltins.FieldOffset
                         )  # TODO(havogt): remove support for FieldOffset as Dimension
-                        or common.is_local_dimension(dim)
+                        or dim.kind is common.DimensionKind.LOCAL
                     ):
                         # translate sparse dimensions to tuple dtype
                         # NOTE: the tag is the offset-provider key, and its mangled form names the
                         # `generated::<name>_t` tag type. A legacy `FieldOffset` carries it as `value`.
                         dim_name = dim.value if isinstance(dim, fbuiltins.FieldOffset) else dim.tag
-                        connectivity = common.get_offset_type(
-                            offset_provider_type,
-                            dim_name
-                            if isinstance(dim, fbuiltins.FieldOffset)
-                            else common.connectivity_key_over(offset_provider_type, dim),
-                        )
-                        assert isinstance(connectivity, common.NeighborTableType)
+                        connectivity = common.get_offset_type(offset_provider_type, dim_name)
+                        assert isinstance(connectivity, common.NeighborConnectivityType)
                         size = connectivity.max_neighbors
                         arg = f"gridtools::sid::dimension_to_tuple_like<generated::{common.codegen_name(dim_name)}_t, {size}>({arg})"
             arg_exprs.append(arg)
         return parameters, arg_exprs
 
     def _process_connectivity_args(
-        self, offset_provider_type: common.TableTypes
+        self, offset_provider_type: common.OffsetProviderType
     ) -> tuple[list[interface.Parameter], list[str]]:
         parameters: list[interface.Parameter] = []
         arg_exprs: list[str] = []
 
         for name, connectivity_type in offset_provider_type.items():
-            if isinstance(connectivity_type, common.NeighborTableType):
+            if isinstance(connectivity_type, common.NeighborConnectivityType):
                 if connectivity_type.dtype.scalar_type not in [np.int32, np.int64]:
                     raise ValueError(
                         "Neighbor table indices must be of type 'np.int32' or 'np.int64'."
@@ -121,7 +140,7 @@ class GTFNTranslationStep(
                 # derived from it is mangled -- and identically, since the parameter name is
                 # referenced below and the `generated::<name>_t` tag type is declared elsewhere.
                 cname = common.codegen_name(name)
-                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + cname.lower()
+                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + cname
 
                 # parameter
                 parameters.append(
@@ -147,7 +166,7 @@ class GTFNTranslationStep(
                 )
             else:
                 raise AssertionError(
-                    f"Expected offset provider type '{name}' to be a 'NeighborTableType', "
+                    f"Expected offset provider type '{name}' to be a 'NeighborConnectivityType', "
                     f"got '{type(connectivity_type).__name__}'."
                 )
 
@@ -156,7 +175,7 @@ class GTFNTranslationStep(
     def _preprocess_program(
         self,
         program: itir.Program,
-        offset_provider: common.OffsetProvider | common.TableTypes,
+        offset_provider: common.OffsetProvider | common.OffsetProviderType,
     ) -> itir.Program:
         return pass_manager.apply_common_transforms(
             program,
@@ -170,8 +189,7 @@ class GTFNTranslationStep(
     def generate_stencil_source(
         self,
         program: itir.Program,
-        offset_provider: common.OffsetProvider | common.TableTypes,
-        column_axis: Optional[common.Dimension],
+        offset_provider: common.OffsetProvider | common.OffsetProviderType,
     ) -> str:
         if self.enable_itir_transforms:
             new_program = self._preprocess_program(program, offset_provider)
@@ -182,15 +200,11 @@ class GTFNTranslationStep(
         gtfn_ir = GTFN_lowering.apply(
             new_program,
             offset_provider_type=common.offset_provider_to_type(offset_provider),
-            column_axis=column_axis,
         )
 
-        generated_code = GTFNCodegen.apply(gtfn_ir)
-        return codegen.format_source("cpp", generated_code, style="LLVM")
+        return GTFNCodegen.apply(gtfn_ir)
 
-    def __call__(
-        self, inp: stages.CompilableProgramDef
-    ) -> artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec]:
+    def __call__(self, inp: stages.CompilableProgramDef) -> GTFNProgramSource:
         """Generate GTFN C++ code from the ITIR definition."""
         program: itir.Program = inp.data
 
@@ -218,30 +232,23 @@ class GTFNTranslationStep(
             f"{', '.join(connectivity_args_expr)})({', '.join(args_expr)});"
         )
         decl_src = cpp_interface.render_function_declaration(function, body=decl_body)
-        stencil_src = self.generate_stencil_source(
-            program,
-            inp.args.offset_provider,
-            inp.args.column_axis,
-        )
-        source_code = artifacts.format_source(
-            self._code_spec(),
-            f"""
-                    #include <{self._backend_header()}>
-                    #include <gridtools/sid/dimension_to_tuple_like.hpp>
-                    {stencil_src}
-                    {decl_src}
-                    """.strip(),
+        stencil_src = self.generate_stencil_source(program, inp.args.offset_provider)
+        source_code = "\n".join(
+            [
+                f"#include <{self._backend_header()}>",
+                "#include <gridtools/sid/dimension_to_tuple_like.hpp>",
+                stencil_src,
+                decl_src,
+            ]
         )
 
-        module: artifacts.ProgramSource[artifacts.HeaderAndSourceCodeSpec] = (
-            artifacts.ProgramSource(
-                entry_point=function,
-                library_deps=(interface.LibraryDependency(self._library_name(), "master"),),
-                source_code=source_code,
-                code_spec=self._code_spec(),
-            )
+        return GTFNProgramSource(
+            entry_point=function,
+            library_deps=(interface.LibraryDependency(self._library_name(), "master"),),
+            source_code=source_code,
+            code_spec=self._code_spec(),
+            grid_type=ir_misc.grid_type_from_program(program),
         )
-        return module
 
     def _backend_header(self) -> str:
         match self.device_type:

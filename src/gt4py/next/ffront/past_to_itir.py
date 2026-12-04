@@ -27,14 +27,12 @@ from gt4py.next.ffront import (
 )
 from gt4py.next.ffront.stages import ConcretePASTProgramDef
 from gt4py.next.iterator import ir as itir
-from gt4py.next.iterator.ir_utils import ir_makers as im
+from gt4py.next.iterator.ir_utils import ir_makers as im, misc as ir_misc
 from gt4py.next.iterator.transforms import remap_symbols, replace_get_domain_range_with_constants
 from gt4py.next.otf import arguments, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
 
 
-# FIXME[#1582](tehrengruber): This should only depend on the program not the arguments. Remove
-#  dependency as soon as column axis can be deduced from ITIR in consumers of the CompilableProgram.
 def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     """
     Lower a PAST program definition to Iterator IR.
@@ -58,7 +56,6 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
         ...     args=tuple(param.type for param in copy_program.past_stage.past_node.params),
         ...     kwargs={},
         ...     offset_provider={},
-        ...     column_axis=None,
         ...     argument_descriptor_contexts={},
         ... )
 
@@ -74,7 +71,7 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     """
     all_closure_vars = transform_utils._get_closure_vars_recursively(inp.data.closure_vars)
     offsets_and_dimensions = transform_utils._filter_closure_vars_by_type(
-        all_closure_vars, fbuiltins.FieldOffset, common.ConnectivityMeta, common.DimensionMeta
+        all_closure_vars, fbuiltins.FieldOffset, common.DimensionMeta
     )
     grid_type = transform_utils._deduce_grid_type(
         inp.data.grid_type, offsets_and_dimensions.values()
@@ -137,9 +134,10 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     kwargs: dict[str, ts.TypeSpec] = {
         k: ffront_ti.named_collections_to_tuple_types(v) for k, v in inp.args.kwargs.items()
     }
-    compile_time_args = dataclasses.replace(
-        inp.args, args=args, kwargs=kwargs, column_axis=_column_axis(all_closure_vars)
-    )
+    compile_time_args = dataclasses.replace(inp.args, args=args, kwargs=kwargs)
+
+    # Two different dimensions spelled with one tag would collide on every generated name.
+    ir_misc.check_program_dimension_refs(itir_program, compile_time_args.offset_provider_type)
 
     if config.DEBUG or inp.data.debug:
         devtools.debug(itir_program)
@@ -158,36 +156,8 @@ def past_to_gtir_factory(
     return wf
 
 
-def _column_axis(all_closure_vars: dict[str, Any]) -> Optional[common.Dimension]:
-    # construct mapping from column axis to scan operators defined on
-    #  that dimension. only one column axis is allowed, but we can use
-    #  this mapping to provide good error messages.
-    scanops_per_axis: dict[common.Dimension, list[str]] = {}
-    for name, gt_callable in transform_utils._filter_closure_vars_by_type(
-        all_closure_vars, gtcallable.GTCallable
-    ).items():
-        if isinstance((type_ := gt_callable.__gt_type__()), ts_ffront.ScanOperatorType):
-            scanops_per_axis.setdefault(type_.axis, []).append(name)
-
-    if len(scanops_per_axis.values()) == 0:
-        return None
-
-    if len(scanops_per_axis.values()) != 1:
-        scanops_per_axis_str = "\n".join(
-            f"- {dim.__qualname__}: {', '.join(scanops)}"
-            for dim, scanops in scanops_per_axis.items()
-        )
-
-        raise TypeError(
-            "Only 'ScanOperator's defined on the same axis "
-            f"can be used in a 'Program', found:\n{scanops_per_axis_str}\n"
-        )
-
-    return iter(scanops_per_axis.keys()).__next__()
-
-
 def _compute_field_slice(node: past.Subscript) -> list[past.Slice]:
-    out_field_name: past.Name = node.value
+    out_field_name = node.value
     out_field_slice_: list[past.Slice]
     if isinstance(node.slice_, past.TupleExpr) and all(
         isinstance(el, past.Slice) for el in node.slice_.elts
@@ -383,7 +353,7 @@ class ProgramLowering(
         domain_args = []
         for dim_i, dim in enumerate(out_type.dims):
             # an expression for the range of a dimension
-            dim_range = im.call("get_domain_range")(out_expr, itir.AxisLiteral(value=dim.tag))
+            dim_range = im.call("get_domain_range")(out_expr, itir.AxisLiteral(dim=dim))
 
             dim_start, dim_stop = im.tuple_get(0, dim_range), im.tuple_get(1, dim_range)
             # bounds
@@ -406,12 +376,12 @@ class ProgramLowering(
                     dim_stop,
                 )
 
-            if common.is_local_dimension(dim):
-                raise ValueError(f"common.Dimension '{dim.__qualname__}' must not be local.")
+            if dim.kind == common.DimensionKind.LOCAL:
+                raise ValueError(f"common.DimensionRef '{dim.qualname}' must not be local.")
             domain_args.append(
                 itir.FunCall(
                     fun=itir.SymRef(id="named_range"),
-                    args=[itir.AxisLiteral(value=dim.tag), lower, upper],
+                    args=[itir.AxisLiteral(dim=dim), lower, upper],
                 )
             )
 
@@ -429,7 +399,7 @@ class ProgramLowering(
         )
 
     def _construct_itir_initialized_domain_arg(
-        self, dim_i: int, dim: common.Dimension, node_domain: past.Dict
+        self, dim_i: int, dim: common.DimensionRef, node_domain: past.Dict
     ) -> list[itir.FunCall]:
         assert len(node_domain.values_[dim_i].elts) == 2
         keys_dims_types = cast(ts.DimensionType, node_domain.keys_[dim_i].type).dim
@@ -445,6 +415,7 @@ class ProgramLowering(
         self, field: past.Name | past.Subscript
     ) -> tuple[past.Name, list[past.Slice] | None]:
         if isinstance(field, past.Subscript):
+            assert isinstance(field.value, past.Name)
             return field.value, _compute_field_slice(field)
         else:
             assert isinstance(field, past.Name)
@@ -509,6 +480,22 @@ class ProgramLowering(
         else:
             new_symbol_type = node.type
         return itir.Sym(id=node.id, type=new_symbol_type)
+
+    def visit_Attribute(self, node: past.Attribute, **kwargs: Any) -> itir.FunCall:
+        named_tup_type = node.value.type
+        if not isinstance(named_tup_type, ts.NamedCollectionType):
+            raise errors.DSLError(
+                node.location,
+                "Only attributes of named collections are supported in compiled programs.",
+            )
+        return im.tuple_get(named_tup_type.keys.index(node.attr), self.visit(node.value, **kwargs))
+
+    def visit_Subscript(self, node: past.Subscript, **kwargs: Any) -> itir.FunCall:
+        assert isinstance(node.value.type, ts.TupleType)
+        assert isinstance(node.slice_, past.Constant)
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = node.slice_.value % len(node.value.type.types)
+        return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_BinOp(self, node: past.BinOp, **kwargs: Any) -> itir.FunCall:
         return itir.FunCall(

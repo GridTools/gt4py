@@ -12,7 +12,7 @@ import abc
 import dataclasses
 import enum
 from collections.abc import Callable, Mapping
-from typing import Any, Generic, Hashable, Optional, Self, TypeAlias, TypeVar, cast, final
+from typing import Any, Generic, Hashable, Self, TypeAlias, TypeVar, cast, final
 
 from typing_extensions import TypeIs
 
@@ -135,8 +135,7 @@ class CompileTimeArgs:
 
     args: tuple[ts.TypeSpec, ...]
     kwargs: dict[str, ts.TypeSpec]
-    offset_provider: common.OffsetProvider  # TODO(havogt): replace with common.TableTypes once the temporary pass doesn't require the runtime information
-    column_axis: Optional[common.Dimension]
+    offset_provider: common.OffsetProvider  # TODO(havogt): replace with common.OffsetProviderType once the temporary pass doesn't require the runtime information
     #: A mapping from an argument descriptor type to a context containing the actual descriptors.
     #: If an argument or element of an argument has no descriptor, the respective value is `None`.
     #: E.g., for a tuple argument `a` with type `ts.TupleTupe(types=[field_t, int32_t])` a possible
@@ -144,7 +143,7 @@ class CompileTimeArgs:
     argument_descriptor_contexts: ArgStaticDescriptorsContextsByType
 
     @property
-    def offset_provider_type(self) -> common.TableTypes:
+    def offset_provider_type(self) -> common.OffsetProviderType:
         return common.offset_provider_to_type(self.offset_provider)
 
     @classmethod
@@ -154,7 +153,6 @@ class CompileTimeArgs:
         return cls(
             args=tuple(type_translation.from_value(arg) for arg in args),
             offset_provider=kwargs_copy.pop("offset_provider", {}),
-            column_axis=kwargs_copy.pop("column_axis", None),
             kwargs={
                 k: type_translation.from_value(v) for k, v in kwargs_copy.items() if v is not None
             },
@@ -163,7 +161,7 @@ class CompileTimeArgs:
 
     @classmethod
     def empty(cls) -> Self:
-        return cls(tuple(), {}, {}, None, {})
+        return cls(tuple(), {}, {}, {})
 
 
 # This is not really accurate, just an approximation

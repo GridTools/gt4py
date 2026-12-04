@@ -49,7 +49,7 @@ import struct
 import sys
 import types
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import Any, Final, Optional, TypeAlias, TypeVar
+from typing import Any, Final, Optional, TypeAlias, TypeVar, cast
 from unittest import mock
 
 import xxhash
@@ -222,31 +222,11 @@ _COMMON_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
         *((member.name, member.value) for member in obj),
         state=b"enum_class\0" + eve_utils.get_fully_qualified_name(obj).encode(),
     ),
-    # A parametrized dimension such as `Staggered[K]` has no importable qualified name (its
-    # `__qualname__` contains brackets), so the by-reference `type` deconstruction rejects it.
-    # It is fully determined by its base dimension, which *is* importable -- the same reduction
-    # its `copyreg` registration uses. The bare `Staggered` base is an ordinary class. See ADR 0029.
+    # `Staggered[K]` is a dimension like any other (its ref holds its base); the bare `Staggered`
+    # base is an ordinary class.
     common.StaggeredMeta: lambda obj: (
-        Deconstruction.from_pieces(obj.base, state=b"staggered_dimension")
+        _dimension_deconstruction(obj)
         if "base" in obj.__dict__
-        else EmptyDeconstruction.from_reference(obj)
-    ),
-    # A connectivity declaration is a class, fingerprinted by reference like a dimension, *and*
-    # by what it declares: redefining `V2E` under the same name with other dimensions or counts
-    # (e.g. re-running a notebook cell) must not reuse artifacts built for the old declaration.
-    common.ConnectivityMeta: lambda obj: (
-        # NOTE: the name goes into the state unverified; the local dimension is fingerprinted as a
-        # class, so the strict fingerprinter still checks *its* importability (which is the
-        # connectivity's own, for a nested `Local`, and another module's for a shared one).
-        Deconstruction.from_pieces(
-            obj.domain,
-            obj.codomain,
-            common.local_dimension_of(obj),
-            common.local_dimension_of(obj).max_neighbors,
-            common.local_dimension_of(obj).min_neighbors,
-            state=b"neighbor_connectivity\0" + obj.tag.encode(),
-        )
-        if "Local" in obj.__dict__
         else EmptyDeconstruction.from_reference(obj)
     ),
     type(None): lambda obj: EmptyDeconstruction.from_typed_value(type(None)),
@@ -353,13 +333,16 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
     )
 
 
-def _dimension_deconstruction(obj: common.DimensionMeta, *, strict: bool = True) -> Deconstruction:
-    # NOTE: by reference, like any class, plus the declaration-time `kind`. It decides a field's
-    # layout order (`order_dimensions`) and the scan axis, so a dimension redefined under the same
-    # name with another `kind` (a re-run notebook cell) must not reuse compiled artifacts. A
-    # staggered dimension goes through its base (see above), so it inherits this. See ADR 0029.
-    reference = Deconstruction.from_reference(obj, strict=strict).state
-    return Deconstruction.from_pieces(obj.kind, state=b"dimension\0" + reference)
+def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
+    # NOTE: by its ref -- the qualified name, `kind`, whether it is a Cartesian axis and the base
+    # of a staggered one -- without resolving the name: a compile worker may only have a stand-in
+    # with the same ref (`common.synthesize_dimension`). `kind` and the axis flag decide a field's
+    # layout order (`order_dimensions`), the scan axis and whether there is index arithmetic, so a
+    # dimension redefined with other ones (a re-run notebook cell) must not reuse cached stages or
+    # artifacts. See ADR 0030.
+    return Deconstruction.from_pieces(
+        common.dimension_ref(cast(common.Dimension, obj)), state=b"dimension"
+    )
 
 
 #: Strict deconstructors map used by `strict_fingerprinter`
@@ -424,7 +407,7 @@ _lenient_reference = functools.partial(Deconstruction.from_reference, strict=Fal
 
 #: Tolerant deconstructors map used by `lenient_fingerprinter`
 LENIENT_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
-    common.DimensionMeta: functools.partial(_dimension_deconstruction, strict=False),
+    common.DimensionMeta: _dimension_deconstruction,
     types.FunctionType: _lenient_function_deconstruction,
     types.BuiltinFunctionType: _lenient_reference,
     types.ModuleType: _lenient_reference,

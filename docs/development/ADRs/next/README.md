@@ -22,8 +22,7 @@ Writing a new ADR is simple:
 - [0021 - Argument Descriptors](0021-Argument-Descriptors.md)
 - [0023 - Fingerprinting](0023-Fingerprinting.md)
 - [0026 - Staggered Dimensions](0026-Staggered_Dimensions.md)
-- [0029 - Dimensions as Nominal Types](0029-Dimensions_As_Nominal_Types.md)
-- [0030 - Connectivities as Types](0030-Connectivities_As_Types.md)
+- [0030 - Dimensions as Nominal Types](0030-Dimensions_As_Nominal_Types.md)
 
 ### Frontend and Parsing #frontend
 
@@ -40,6 +39,7 @@ Writing a new ADR is simple:
 ### Embedded Execution
 
 - [0022 - Limitations of embedded concat_where](0022-Limitations-of-embedded-concat_where.md)
+- [0029 - Connectivities in Tracing Embedded Backends](0029-Connectivities_in_Tracing_Embedded_Backends.md)
 
 ### Transformations
 

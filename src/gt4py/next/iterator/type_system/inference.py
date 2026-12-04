@@ -182,7 +182,7 @@ class ObservableTypeSynthesizer(type_synthesizer.TypeSynthesizer):
     def __call__(
         self,
         *args: type_synthesizer.TypeOrTypeSynthesizer,
-        offset_provider_type: common.TableTypes,
+        offset_provider_type: common.OffsetProviderType,
         **kwargs,
     ) -> Union[ts.TypeSpec, ObservableTypeSynthesizer]:
         assert all(isinstance(arg, (ts.TypeSpec, ObservableTypeSynthesizer)) for arg in args), (
@@ -256,7 +256,7 @@ class ITIRTypeInference(eve.NodeTranslator):
 
     PRESERVED_ANNEX_ATTRS = ("domain",)
 
-    offset_provider_type: Optional[common.TableTypes]
+    offset_provider_type: Optional[common.OffsetProviderType]
     #: Allow sym refs to symbols that have not been declared. Mostly used in testing.
     allow_undeclared_symbols: bool
     #: Reinference-mode skipping already typed nodes.
@@ -267,7 +267,7 @@ class ITIRTypeInference(eve.NodeTranslator):
         cls,
         node: T,
         *,
-        offset_provider_type: common.TableTypes,
+        offset_provider_type: common.OffsetProviderType,
         inplace: bool = False,
         allow_undeclared_symbols: bool = False,
     ) -> T:
@@ -352,7 +352,7 @@ class ITIRTypeInference(eve.NodeTranslator):
 
     @classmethod
     def apply_reinfer(
-        cls, node: T, *, offset_provider_type: Optional[common.TableTypes] = None
+        cls, node: T, *, offset_provider_type: Optional[common.OffsetProviderType] = None
     ) -> T:
         """
         Given a partially typed node infer the type of ``node`` and its sub-nodes.
@@ -462,7 +462,7 @@ class ITIRTypeInference(eve.NodeTranslator):
                 assert target_type.dtype == expr_type.dtype
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs) -> ts.DimensionType:
-        return ts.DimensionType(dim=common.resolve(node.value))
+        return ts.DimensionType(dim=node.dim)
 
     # TODO: revisit what we want to do with OffsetLiterals as we already have an Offset type in
     #  the frontend.
@@ -549,7 +549,7 @@ class ITIRTypeInference(eve.NodeTranslator):
             return tuple_.type.types[index]
 
         # Additional information beyond what is given by the argument types
-        syntactic_info = {}
+        syntactic_info: dict[str, Any] = {}
         if is_applied_as_fieldop(node):
             # Collect shifts and pass them as a kwarg to :func:`type_synthesizer.applied_as_fieldop`.
             # The node is available here, but not within the `TypeSynthesizer`, so we handle it here.
@@ -560,6 +560,10 @@ class ITIRTypeInference(eve.NodeTranslator):
                 if not referenced_fun_names
                 else None
             )
+            if is_call_to(stencil, "scan"):
+                axis = stencil.args[3]
+                assert isinstance(axis, itir.AxisLiteral)
+                syntactic_info["scan_axis"] = axis.dim
 
         fun = self.visit(node.fun, ctx=ctx)
         args = self.visit(node.args, ctx=ctx)

@@ -123,8 +123,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     def visit_ScanOperator(
         self, node: foast.ScanOperator, **kwargs: Any
     ) -> itir.FunctionDefinition:
-        # note: we don't need the axis here as this is handled by the program
-        #  decorator
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
 
         # We are lowering node.forward and node.init to iterators, but here we expect values -> `deref`.
@@ -145,7 +143,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
 
         definition = itir.Lambda(params=func_definition.params, expr=new_body)
 
-        body = im.as_fieldop(im.scan(definition, forward, init))(*stencil_args)
+        body = im.as_fieldop(im.scan(definition, forward, init, node.type.axis))(*stencil_args)
 
         return itir.FunctionDefinition(id=node.id, params=definition.params[1:], expr=body)
 
@@ -233,12 +231,12 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
 
     def visit_Name(self, node: foast.Name, **kwargs: Any) -> itir.SymRef | itir.AxisLiteral:
         if isinstance(node.type, ts.DimensionType):
-            return itir.AxisLiteral(value=node.type.dim.tag)
+            return itir.AxisLiteral(dim=node.type.dim)
         return im.ref(node.id)
 
     def visit_Attribute(self, node: foast.Attribute, **kwargs: Any) -> itir.AxisLiteral:
         if isinstance(node.type, ts.DimensionType):
-            return itir.AxisLiteral(value=node.type.dim.tag)
+            return itir.AxisLiteral(dim=node.type.dim)
 
         if isinstance(named_tup_type := node.value.type, ts.NamedCollectionType):
             ind = named_tup_type.keys.index(node.attr)
@@ -254,7 +252,10 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             return im.as_fieldop_deref_list_get(
                 node.index.args[0].value, self.visit(node.value, **kwargs)
             )
-        return im.tuple_get(foast_utils.expr_to_index(node.index), self.visit(node.value, **kwargs))
+        assert isinstance(node.value.type, ts.COLLECTION_TYPE_SPECS)
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = foast_utils.expr_to_index(node.index) % len(node.value.type.types)
+        return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_TupleExpr(self, node: foast.TupleExpr, **kwargs: Any) -> itir.Expr:
         return im.make_tuple(*[self.visit(el, **kwargs) for el in node.elts])
@@ -297,7 +298,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 # `field(Off[idx])`
                 # (matched on the type, not the node, to also accept `mod.Off[idx]`)
                 case foast.Subscript(
-                    value=foast.LocatedNode(type=ts.ShiftType(tag=str() as offset_tag)),
+                    value=foast.LocatedNode(type=ts.OffsetType(tag=str() as offset_tag)),
                     index=index,
                 ):
                     # Constant folding to a `Literal` ensures that `index` becomes an `OffsetLiteral`,
@@ -310,20 +311,16 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 # `field(Dim + idx)` (where `idx` is integer or half integer)
                 case foast.BinOp(
                     op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
-                    left=foast.LocatedNode(
-                        type=ts.DimensionType(dim=common.DimensionMeta() as dim)
-                    ),
+                    left=foast.LocatedNode(type=ts.DimensionType(dim=common.DimensionRef() as dim)),
                     right=foast.Constant(value=offset_index),
                 ):
                     if arg.op == dialect_ast_enums.BinaryOperator.SUB:
                         offset_index *= -1
-                    conn = common.connectivity_for_cartesian_shift(dim, offset_index)
+                    shift_offset, codomain = common.cartesian_shift(dim, offset_index)
                     current_expr = im.as_fieldop(
                         im.lambda_("__it")(
                             im.deref(
-                                im.shift(
-                                    im.cartesian_offset(conn.domain_dim, conn.codomain), conn.offset
-                                )("__it")
+                                im.shift(im.cartesian_offset(dim, codomain), shift_offset)("__it")
                             )
                         )
                     )(current_expr)
@@ -331,8 +328,8 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 case foast.Call(func=foast.Name(id="as_offset")):
                     func_args = arg
                     offset_type = func_args.args[0].type
-                    assert isinstance(offset_type, ts.ShiftType)
-                    dim = offset_type.codomain
+                    assert isinstance(offset_type, ts.OffsetType)
+                    dim = offset_type.source
                     offset_field = self.visit(func_args.args[1], **kwargs)
                     current_expr = im.as_fieldop(
                         im.lambda_("__it", "__offset")(
@@ -342,7 +339,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                         )
                     )(current_expr, offset_field)
                 # `field(Off)`
-                case foast.LocatedNode(type=ts.ShiftType(tag=str() as offset_tag, domain=(_, _))):
+                case foast.LocatedNode(type=ts.OffsetType(tag=str() as offset_tag, target=(_, _))):
                     # only a single unstructured shift is supported so returning here is fine even though we
                     # are in a loop.
                     assert len(node.args) == 1

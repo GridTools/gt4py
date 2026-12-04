@@ -1,6 +1,0 @@
-{
-  "typeCheckingMode": "standard",
-  "reportMissingImports": "error",
-  "reportMissingTypeStubs": "none",
-  "reportUnnecessaryTypeIgnoreComment": "error"
-}

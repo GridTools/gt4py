@@ -24,7 +24,7 @@ from gt4py.next.type_system import type_info, type_specifications as ts
 PRG = TypeVar("PRG", bound=itir.Program | itir.Expr)
 
 
-def _broadcast_to(expr: itir.Expr, target_dims: list[common.Dimension]) -> itir.Expr:
+def _broadcast_to(expr: itir.Expr, target_dims: list[common.DimensionRef]) -> itir.Expr:
     """Broadcast `expr` to `target_dims` if it does not have these dimensions already."""
     assert isinstance(expr.type, (ts.FieldType, ts.ScalarType))
     if type_info.extract_dims(expr.type) != target_dims:
@@ -35,7 +35,7 @@ def _broadcast_to(expr: itir.Expr, target_dims: list[common.Dimension]) -> itir.
 def _concat_where_with_explicit_broadcast(
     node: itir.FunCall,
     *,
-    offset_provider: common.OffsetProvider | common.TableTypes,
+    offset_provider: common.OffsetProvider | common.OffsetProviderType,
     symbolic_domain_sizes: Optional[dict[str, itir.Expr]] = None,
 ) -> itir.FunCall:
     """
@@ -85,10 +85,6 @@ class _PruneEmptyConcatWhere(PreserveLocationVisitor, NodeTranslator):
 
     >>> from gt4py.next import common
     >>> class IDim(common.CartesianAxisIndex): ...
-    >>> # IR passes rebuild a dimension from its tag by importing it (ADR 0029), and a
-    >>> # class declared in a doctest is not an attribute of the real module:
-    >>> import sys
-    >>> sys.modules[__name__].IDim = IDim
     >>> field_t = ts.FieldType(dims=[IDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64))
     >>> expr = im.concat_where(
     ...     im.domain(common.GridType.CARTESIAN, {IDim: (10, itir.InfinityLiteral.POSITIVE)}),
@@ -107,7 +103,7 @@ class _PruneEmptyConcatWhere(PreserveLocationVisitor, NodeTranslator):
 
     PRESERVED_ANNEX_ATTRS = ("domain",)
 
-    offset_provider: common.OffsetProvider | common.TableTypes
+    offset_provider: common.OffsetProvider | common.OffsetProviderType
     symbolic_domain_sizes: Optional[dict[str, itir.Expr]] = None
 
     @classmethod
@@ -115,7 +111,7 @@ class _PruneEmptyConcatWhere(PreserveLocationVisitor, NodeTranslator):
         cls: type[Self],
         node: PRG,
         *,
-        offset_provider: common.OffsetProvider | common.TableTypes,
+        offset_provider: common.OffsetProvider | common.OffsetProviderType,
         symbolic_domain_sizes: Optional[dict[str, itir.Expr]] = None,
     ) -> PRG:
         return cls(

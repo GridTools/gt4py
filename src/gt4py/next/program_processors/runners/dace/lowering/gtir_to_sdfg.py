@@ -16,19 +16,7 @@ from __future__ import annotations
 
 import abc
 import dataclasses
-from typing import (
-    Any,
-    Dict,
-    Final,
-    Iterable,
-    List,
-    Mapping,
-    Optional,
-    Protocol,
-    Sequence,
-    Tuple,
-    Union,
-)
+from typing import Any, Dict, Final, Iterable, List, Mapping, Protocol, Sequence, Tuple, Union
 
 import dace
 from dace import nodes as dace_nodes, subsets as dace_subsets
@@ -50,6 +38,7 @@ from gt4py.next.program_processors.runners.dace.lowering import (
     gtir_domain,
     gtir_to_sdfg_concat_where,
     gtir_to_sdfg_primitives,
+    gtir_to_sdfg_scan,
     gtir_to_sdfg_types,
     gtir_to_sdfg_utils,
 )
@@ -87,12 +76,7 @@ class DataflowBuilder(Protocol):
     """Visitor interface to build a dataflow subgraph."""
 
     @abc.abstractmethod
-    def get_offset_provider_type(self, offset: str) -> gtx_common.NeighborTableType: ...
-
-    @abc.abstractmethod
-    def connectivity_key_over(self, local_dim: gtx_common.Dimension) -> str:
-        """The offset of a connectivity over `local_dim`, see `common.connectivity_key_over`."""
-        ...
+    def get_offset_provider_type(self, offset: str) -> gtx_common.OffsetProviderTypeElem: ...
 
     @abc.abstractmethod
     def unique_nsdfg_name(self, prefix: str) -> str: ...
@@ -111,14 +95,14 @@ class DataflowBuilder(Protocol):
 
     def add_temp_array(
         self, sdfg: dace.SDFG, shape: Sequence[Any], dtype: dace.dtypes.typeclass
-    ) -> tuple[str, dace.data.Scalar]:
+    ) -> tuple[str, dace.data.Array]:
         """Add a temporary array to the SDFG."""
         temp_name = self.unique_temp_name()
         return sdfg.add_transient(temp_name, shape, dtype)
 
     def add_temp_array_like(
         self, sdfg: dace.SDFG, datadesc: dace.data.Array
-    ) -> tuple[str, dace.data.Scalar]:
+    ) -> tuple[str, dace.data.Array]:
         """Add a temporary array to the SDFG."""
         temp_name = self.unique_temp_name()
         return sdfg.add_temp_transient_like(datadesc, name=temp_name)
@@ -389,11 +373,6 @@ class SDFGBuilder(DataflowBuilder, Protocol):
         ...
 
     @abc.abstractmethod
-    def is_column_axis(self, dim: gtx_common.Dimension) -> bool:
-        """Check if the given dimension is the column axis."""
-        ...
-
-    @abc.abstractmethod
     def setup_nested_context(
         self,
         expr: gtir.Lambda,
@@ -437,7 +416,11 @@ class SDFGBuilder(DataflowBuilder, Protocol):
         data_args: Mapping[str, gtir_to_sdfg_types.FieldopData | None],
         inner_result: gtir_to_sdfg_types.FieldopResult,
         capture_outer_data: bool,
-    ) -> tuple[dace_nodes.NestedSDFG, Mapping[str, dace.Memlet]]:
+    ) -> tuple[
+        dace_nodes.NestedSDFG,
+        Mapping[str, dace.Memlet],
+        dict[str, dace.symbolic.SymbolicType],
+    ]:
         """
         Helper function that prepares the input connections and symbol mapping before
         calling `SDFG.add_nestd_sdfg()` to add the given SDFG as a nested SDFG node
@@ -454,9 +437,12 @@ class SDFGBuilder(DataflowBuilder, Protocol):
             capture_outer_data: Allow capturing scalars and arrays defined in the parent SDFG.
 
         Returns:
-            A tuple of two elements:
+            A tuple of three elements:
             - The nested SDFG graph node.
             - The mapping from input connectors to data memlets.
+            - The full symbol mapping from the nested SDFG to this context. Note that
+              this is not the same as `NestedSDFG.symbol_mapping`, which only retains
+              the entries that dace did not already apply inside the nested SDFG.
         """
         ...
 
@@ -560,24 +546,20 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
     from where to continue building the SDFG.
     """
 
-    offset_provider_type: gtx_common.TableTypes
-    column_axis: Optional[gtx_common.Dimension]
+    offset_provider_type: gtx_common.OffsetProviderType
     uids: gtx_utils.IDGeneratorPool = dataclasses.field(
         init=False, repr=False, default_factory=lambda: gtx_utils.IDGeneratorPool()
     )
 
-    def get_offset_provider_type(self, offset: str) -> gtx_common.NeighborTableType:
+    def get_offset_provider_type(self, offset: str) -> gtx_common.OffsetProviderTypeElem:
         return gtx_common.get_offset_type(self.offset_provider_type, offset)
-
-    def connectivity_key_over(self, local_dim: gtx_common.Dimension) -> str:
-        return gtx_common.connectivity_key_over(self.offset_provider_type, local_dim)
 
     def make_field(
         self,
         data_node: dace_nodes.AccessNode,
         data_type: ts.FieldType,
     ) -> gtir_to_sdfg_types.FieldopData:
-        local_dims = [dim for dim in data_type.dims if gtx_common.is_local_dimension(dim)]
+        local_dims = [dim for dim in data_type.dims if dim.kind == gtx_common.DimensionKind.LOCAL]
         if len(local_dims) == 0:
             # do nothing: the field domain consists of all global dimensions
             field_type = data_type
@@ -586,12 +568,10 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
             # the local dimension is converted into `ListType` data element
             if not isinstance(data_type.dtype, ts.ScalarType):
                 raise ValueError(f"Invalid field type {data_type}.")
-            try:
-                self.connectivity_key_over(local_dim)
-            except KeyError as ex:
+            if not gtx_common.has_offset(self.offset_provider_type, local_dim.tag):
                 raise ValueError(
                     f"The provided local dimension {local_dim} does not match any offset provider type."
-                ) from ex
+                )
             local_type = ts.ListType(element_type=data_type.dtype, offset_type=local_dim)
             field_type = ts.FieldType(
                 dims=[dim for dim in data_type.dims if dim != local_dim], dtype=local_type
@@ -604,10 +584,6 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
             gtx_dace_args.range_start_symbol(data_node.data, dim) for dim in field_type.dims
         )
         return gtir_to_sdfg_types.FieldopData(data_node, field_type, field_origin)
-
-    def is_column_axis(self, dim: gtx_common.Dimension) -> bool:
-        assert self.column_axis
-        return dim == self.column_axis
 
     def setup_nested_context(
         self,
@@ -711,7 +687,11 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         data_args: Mapping[str, gtir_to_sdfg_types.FieldopData | None],
         inner_result: gtir_to_sdfg_types.FieldopResult,
         capture_outer_data: bool,
-    ) -> tuple[dace_nodes.NestedSDFG, Mapping[str, dace.Memlet]]:
+    ) -> tuple[
+        dace_nodes.NestedSDFG,
+        Mapping[str, dace.Memlet],
+        dict[str, dace.symbolic.SymbolicType],
+    ]:
         assert data_args.keys().isdisjoint(symbolic_args.keys())
 
         # Collect the names of all output data, by flattening any tuple structure.
@@ -810,7 +790,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
             debuginfo=gtir_to_sdfg_utils.debug_info(node, default=outer_ctx.sdfg.debuginfo),
         )
 
-        return nsdfg_node, input_memlets
+        return nsdfg_node, input_memlets, nsdfg_symbols_mapping
 
     def unique_nsdfg_name(self, prefix: str) -> str:
         return next(self.uids[prefix])
@@ -828,7 +808,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         return f"{next(self.uids[lib_node_type])}"
 
     def _make_array_shape_and_strides(
-        self, name: str, dims: Sequence[gtx_common.Dimension]
+        self, name: str, dims: Sequence[gtx_common.DimensionRef]
     ) -> tuple[list[dace.symbolic.SymbolicType], list[dace.symbolic.SymbolicType]]:
         """
         Parse field dimensions and allocate symbols for array shape and strides.
@@ -847,9 +827,9 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         neighbor_table_types = gtx_dace_args.filter_connectivity_types(self.offset_provider_type)
         shape = []
         for dim in dims:
-            if gtx_common.is_local_dimension(dim):
+            if dim.kind == gtx_common.DimensionKind.LOCAL:
                 # for local dimension, the size is taken from the associated connectivity type
-                shape.append(gtx_dace_args.local_dimension_size(name, dim, neighbor_table_types))
+                shape.append(neighbor_table_types[dim.tag].max_neighbors)
             elif gtx_dace_args.is_connectivity_identifier(name, self.offset_provider_type):
                 # we use symbolic size for the global dimension of a connectivity
                 shape.append(gtx_dace_args.field_size_symbol(name, dim, neighbor_table_types))
@@ -935,7 +915,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
                 all_dims = gt_type.dims
             else:  # for 'ts.ListType' use 'offset_type' as local dimension
                 assert gt_type.dtype.offset_type is not None
-                assert gtx_common.is_local_dimension(gt_type.dtype.offset_type)
+                assert gt_type.dtype.offset_type.kind == gtx_common.DimensionKind.LOCAL
                 assert isinstance(gt_type.dtype.element_type, ts.ScalarType)
                 dc_dtype = gtx_dace_args.as_dace_type(gt_type.dtype.element_type)
                 all_dims = gtx_common.order_dimensions([*gt_type.dims, gt_type.dtype.offset_type])
@@ -1040,7 +1020,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
             self.offset_provider_type
         ).items():
             gt_type = ts.FieldType(
-                dims=[connectivity_type.domain[0], connectivity_type.domain[1]],
+                dims=[connectivity_type.source_dim, connectivity_type.neighbor_dim],
                 dtype=tt.from_dtype(connectivity_type.dtype),
             )
             # We store all connectivity tables as transient arrays here; later, while building
@@ -1242,7 +1222,11 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         if cpm.is_let(node):
             return self._visit_let(node, ctx)
         if cpm.is_applied_as_fieldop(node):
-            return gtir_to_sdfg_primitives.translate_as_fieldop(node, ctx, self)
+            return (
+                gtir_to_sdfg_scan.translate_scan_fieldop(node, ctx, self)
+                if cpm.is_call_to(node.fun.args[0], "scan")
+                else gtir_to_sdfg_primitives.translate_as_fieldop(node, ctx, self)
+            )
         # Name-matched builtins
         if isinstance(node.fun, gtir.SymRef):
             name = str(node.fun.id)
@@ -1294,7 +1278,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
 
         # A let-lambda is allowed to capture GTIR-symbols from the outer scope,
         # therefore we call `add_nested_sdfg()` with `capture_outer_data=True`.
-        nsdfg_node, input_memlets = self.add_nested_sdfg(
+        nsdfg_node, input_memlets, nsdfg_symbols_mapping = self.add_nested_sdfg(
             node=node,
             inner_ctx=lambda_ctx,
             outer_ctx=ctx,
@@ -1361,11 +1345,17 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
             # the corresponding data container inside the nested SDFG has to be changed to non-transient,
             # that is externally allocated, as required by the SDFG IR. An output edge will write the result
             # from the nested-SDFG to a new intermediate data container allocated in the parent SDFG.
+            # NOTE: We use the symbol mapping returned by `add_nested_sdfg()` rather than
+            #   `nsdfg_node.symbol_mapping`: the mapping of the symbols that the nested
+            #   SDFG uses is applied inside it, when it is integrated below, and only the
+            #   remaining entries are kept on the node. The field origin is not visible to
+            #   dace, because it is not part of any data descriptor, so it has to be
+            #   translated here with the full mapping.
             outer_data = ctx.map_nsdfg_field(
                 sdfg_builder=self,
                 nsdfg_field=inner_data,
                 nsdfg=lambda_ctx.sdfg,
-                symbol_mapping=nsdfg_node.symbol_mapping,
+                symbol_mapping=nsdfg_symbols_mapping,
             )
             ctx.state.add_edge(
                 nsdfg_node,
@@ -1377,7 +1367,9 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
 
             return outer_data
 
-        return gtx_utils.tree_map(construct_output_for_nested_sdfg)(lambda_result)
+        result = gtx_utils.tree_map(construct_output_for_nested_sdfg)(lambda_result)
+
+        return result
 
     def visit_Literal(
         self,
@@ -1396,8 +1388,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
 
 def lower_program_to_sdfg(
     ir: gtir.Program,
-    offset_provider_type: gtx_common.TableTypes,
-    column_axis: Optional[gtx_common.Dimension] = None,
+    offset_provider_type: gtx_common.OffsetProviderType,
 ) -> dace.SDFG:
     """
     Receives a GTIR program and lowers it to a DaCe SDFG.
@@ -1408,7 +1399,6 @@ def lower_program_to_sdfg(
     Args:
         ir: The GTIR program node to be lowered to SDFG
         offset_provider_type: The definitions of offset providers used by the program node
-        column_axis: Vertical dimension used for column scan expressions.
 
     Returns:
         An SDFG in the DaCe canonical form (simplified)
@@ -1428,7 +1418,7 @@ def lower_program_to_sdfg(
     # Here we find new names for invalid symbols present in the IR.
     ir = gtir_to_sdfg_utils.replace_invalid_symbols(ir)
 
-    sdfg_genenerator = GTIRToSDFG(offset_provider_type, column_axis)
+    sdfg_genenerator = GTIRToSDFG(offset_provider_type)
     sdfg = sdfg_genenerator.visit(ir)
     assert isinstance(sdfg, dace.SDFG)
 

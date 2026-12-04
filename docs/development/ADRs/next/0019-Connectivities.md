@@ -7,7 +7,7 @@ tags: []
 - **Status**: valid
 - **Authors**: Hannes Vogt (@havogt)
 - **Created**: 2024-11-08
-- **Updated**: 2026-05-27
+- **Updated**: 2026-10-27
 
 The representation of Connectivities (neighbor tables, `NeighborTableOffsetProvider`) and their identifier (offset tag, `FieldOffset`, etc.) was extended and modified based on the needs of different parts of the toolchain. Here we outline the ideas for consolidating the different closely-related concepts.
 
@@ -31,7 +31,7 @@ We update and introduce the following concepts
 
 **NeighborTable** is a _GatherConnectivity_ that is a 2D mapping of the N neighbors of a Location A to a Location B, backed by a buffer.
 
-**ConnectivityType**, **NeighborTableType** contain all information that is needed for compilation. A `NeighborTableType` is the type of a table bound to a `NeighborConnectivity` declaration (ADR 0030).
+**ConnectivityType**, **NeighborConnectivityType** contains all information that is needed for compilation.
 
 ### Full definitions
 
@@ -48,9 +48,14 @@ Embedded execution of iterator (local) view supports only `NeighborTable`s.
 
 ### IR transformations and compiled backends
 
-All transformations and code-generation should use `ConnectivityType` / `NeighborTableType`, not the `Connectivity` which contains the runtime mapping.
+All transformations and code-generation should use `ConnectivityType`, not the `Connectivity` which contains the runtime mapping.
 
 Note, currently the `global_tmps` pass uses runtime information, therefore this is not strictly enforced.
+Since 2026-10, compilation through `make_compilation_task`
+sees the tables only as read-only host copies identified by a
+digest of their content, independent of the device and memory layout of the
+runtime connectivities (see ADR 0024, amendment). Domain inference still reads
+their contents, so this rule remains not strictly enforced.
 
 The only supported `Connectivity`s in compiled backends (currently) are `NeighborTable`s.
 
@@ -60,7 +65,3 @@ The only supported `Connectivity`s in compiled backends (currently) are `Neighbo
 
 - Removed the abstract `NeighborConnectivity` concept; `NeighborTable` is now the single neighbor-connectivity concept (there is no non-buffer-backed neighbor connectivity in use).
 - Added `GatherConnectivity` (a `Connectivity` whose `premap` rearranges data via a gather), which the embedded field-view `premap` dispatches on. It replaces the former `ConnectivityKind` flag and unifies the previous reshuffling/remapping `premap` implementations into a single advanced-index gather.
-
-### 2026-09-24
-
-- `NeighborConnectivityType` is renamed `NeighborTableType` and typed by the `NeighborConnectivity` declaration its table is bound to; a `NeighborTable`'s own `__gt_type__()` is the structural `ConnectivityType` (ADR 0030).
