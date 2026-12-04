@@ -327,7 +327,14 @@ def from_value(value: Any) -> ts.TypeSpec:
     #  instead of importing from the embedded implementation
     # TODO(tehrengruber): What we expect here currently is a GTCallable. Maybe
     #  we should check for the protocol in the future?
-    if hasattr(value, "__gt_type__"):
+    if isinstance(value, common.ConnectivityMeta):
+        # NOTE: before the `__gt_type__` branch, since a declaration is a class, like a
+        # dimension: typed like the `FieldOffset` it replaces, a shift to all its neighbors.
+        ref = common.connectivity_ref(cast(type[common.NeighborConnectivity], value))
+        symbol_type: Optional[ts.TypeSpec] = ts.ShiftType(
+            codomain=ref.codomain, domain=(ref.domain, ref.local), tag=ref.offset_tag
+        )
+    elif hasattr(value, "__gt_type__"):
         symbol_type = value.__gt_type__()
     elif isinstance(value, int) and not isinstance(value, bool):
         symbol_type = None

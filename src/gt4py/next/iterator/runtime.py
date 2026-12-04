@@ -129,7 +129,10 @@ def _deduce_domain(domain: dict[common.Dimension, range], offset_provider_type: 
     else:
         domain_builtin = (
             builtins.unstructured_domain
-            if any(isinstance(o, common.ConnectivityType) for o in offset_provider_type.values())
+            if any(
+                isinstance(o, (common.ConnectivityType, common.NeighborTableType))
+                for o in offset_provider_type.values()
+            )
             else builtins.cartesian_domain
         )
 

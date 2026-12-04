@@ -469,6 +469,15 @@ class FieldOffset(runtime.Offset):
     def __gt_type__(self) -> ts.ShiftType:
         return ts.ShiftType(codomain=self.source, domain=self.target, tag=self.value)
 
+    @property
+    def Local(self) -> common.Dimension:
+        """The local dimension, as `V2E.Local` names it on a `NeighborConnectivity`."""
+        if len(self.target) != 2:
+            raise AttributeError(
+                f"'{self.value}' is a Cartesian offset and has no local dimension."
+            )
+        return self.target[1]
+
     def __getitem__(self, offset: int) -> common.Connectivity:
         """Serve as a connectivity factory."""
         assert isinstance(self.value, str)
@@ -493,6 +502,21 @@ class FieldOffset(runtime.Offset):
             raise NotImplementedError()
 
         return offset_definition
+
+
+def field_offset_of(connectivity: type[common.NeighborConnectivity]) -> FieldOffset:
+    """The `FieldOffset` equivalent to a connectivity declaration, tagged with its `offset_tag`."""
+    return FieldOffset(
+        connectivity.offset_tag,
+        source=connectivity.codomain,
+        target=(connectivity.domain, common.local_dimension_of(connectivity)),
+    )
+
+
+# `V2E[i]` outside DSL code, as `FieldOffset[i]`; see `common.connectivities._neighbor_selector`.
+common.connectivities.register_neighbor_selector(
+    lambda connectivity, index: field_offset_of(connectivity)[index]
+)
 
 
 def is_cartesian_offset(offset: FieldOffset | ts.ShiftType) -> bool:

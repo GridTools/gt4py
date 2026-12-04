@@ -435,11 +435,24 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
 
     def visit_Attribute(self, node: foast.Attribute, **kwargs: Any) -> foast.Attribute:
         new_value = self.visit(node.value, **kwargs)
+        attr_type: ts.TypeSpec
+        match new_value.type:
+            # `V2E.Local`: the local dimension of a connectivity declaration, which is the last
+            # dimension of the domain of the shift it is typed as.
+            case ts.ShiftType(domain=(_, local)) if node.attr == "Local":
+                attr_type = ts.DimensionType(dim=local)
+            case _:
+                # NOTE: only attributes that are types themselves: a type's other fields (the
+                # dimensions of a `ShiftType`, say) are not values in DSL code.
+                if not isinstance(
+                    type_attr := getattr(new_value.type, node.attr, None), ts.TypeSpec
+                ):
+                    raise errors.DSLError(
+                        node.location, f"'{new_value.type}' has no attribute '{node.attr}'."
+                    )
+                attr_type = type_attr
         return foast.Attribute(
-            value=new_value,
-            attr=node.attr,
-            location=node.location,
-            type=getattr(new_value.type, node.attr),
+            value=new_value, attr=node.attr, location=node.location, type=attr_type
         )
 
     def visit_Subscript(self, node: foast.Subscript, **kwargs: Any) -> foast.Subscript:

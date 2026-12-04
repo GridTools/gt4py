@@ -20,7 +20,8 @@ and the lazy imports used by the `Dimension` operators (see `dimensions`).
    and indices.
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
-5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.
+5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`, and the
+   `NeighborConnectivity` declarations with their refs.
 6. `offset_providers`: offset provider types and helpers.
 
 The names of the submodules are re-exported here, so `common.X` keeps working.
@@ -35,14 +36,21 @@ from gt4py.next.common.connectivities import (
     _DEFAULT_SKIP_VALUE as _DEFAULT_SKIP_VALUE,
     CartesianConnectivity as CartesianConnectivity,
     Connectivity as Connectivity,
+    ConnectivityMeta as ConnectivityMeta,
+    ConnectivityRef as ConnectivityRef,
     ConnectivityType as ConnectivityType,
     GatherConnectivity as GatherConnectivity,
+    NeighborConnectivity as NeighborConnectivity,
     NeighborTable as NeighborTable,
     NeighborTableType as NeighborTableType,
     _connectivity as _connectivity,
     _field as _field,
+    check_neighbor_table as check_neighbor_table,
     connectivity_for_cartesian_shift as connectivity_for_cartesian_shift,
+    connectivity_ref as connectivity_ref,
     is_neighbor_table as is_neighbor_table,
+    local_dimension_of as local_dimension_of,
+    neighbor_table_type as neighbor_table_type,
 )
 from gt4py.next.common.dimensions import (
     AbsoluteIndexElement as AbsoluteIndexElement,
@@ -69,6 +77,7 @@ from gt4py.next.common.dimensions import (
     DomainDimT as DomainDimT,
     FiniteDimensionRange as FiniteDimensionRange,
     IntIndex as IntIndex,
+    LocalDimensionIndex as LocalDimensionIndex,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
@@ -118,6 +127,7 @@ from gt4py.next.common.offset_providers import (
     OffsetProvider as OffsetProvider,
     OffsetProviderElem as OffsetProviderElem,
     TableTypes as TableTypes,
+    connectivity_key_over as connectivity_key_over,
     get_offset as get_offset,
     get_offset_type as get_offset_type,
     has_offset as has_offset,

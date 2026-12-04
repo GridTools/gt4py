@@ -491,15 +491,17 @@ def _resolve_dimensions(
         ... )
         >>> offset_provider_type = {
         ...     "C2V": common.NeighborTableType(
-        ...         domain=(Cell, C2V),
-        ...         codomain=Vertex,
+        ...         connectivity=common.ConnectivityType(
+        ...             domain=(Cell, C2V), codomain=Vertex, skip_value=None, dtype=None
+        ...         ),
         ...         skip_value=None,
         ...         dtype=None,
         ...         max_neighbors=3,
         ...     ),
         ...     "V2E": common.NeighborTableType(
-        ...         domain=(Vertex, V2E),
-        ...         codomain=Edge,
+        ...         connectivity=common.ConnectivityType(
+        ...             domain=(Vertex, V2E), codomain=Edge, skip_value=None, dtype=None
+        ...         ),
         ...         skip_value=None,
         ...         dtype=None,
         ...         max_neighbors=4,

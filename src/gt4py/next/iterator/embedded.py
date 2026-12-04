@@ -120,15 +120,6 @@ class StridedConnectivityField(common.Connectivity):
     def __gt_origin__(self) -> typing.Never:
         raise NotImplementedError
 
-    def __gt_type__(self) -> common.NeighborTableType:
-        return common.NeighborTableType(
-            domain=tuple(common.dimension_refs(self.domain_dims)),
-            codomain=common.dimension_ref(self.codomain_dim),
-            max_neighbors=self._max_neighbors,
-            skip_value=self.skip_value,
-            dtype=self.dtype,
-        )
-
     @property
     def domain(self) -> common.Domain:
         return common.Domain(
@@ -151,7 +142,12 @@ class StridedConnectivityField(common.Connectivity):
     def asnumpy(self) -> np.ndarray:
         raise NotImplementedError
 
-    def premap(self, index_field: common.Connectivity | fbuiltins.FieldOffset) -> common.Field:
+    def premap(
+        self,
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+    ) -> common.Field:
         raise NotImplementedError
 
     def restrict(  # type: ignore[override]
@@ -168,8 +164,10 @@ class StridedConnectivityField(common.Connectivity):
 
     def __call__(
         self,
-        index_field: common.Connectivity | fbuiltins.FieldOffset,
-        *args: common.Connectivity | fbuiltins.FieldOffset,
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
     ) -> common.Field:
         raise NotImplementedError()
 
@@ -1080,8 +1078,10 @@ class IndexField(common.Field):
 
     def premap(
         self,
-        index_field: common.Connectivity | fbuiltins.FieldOffset,
-        *args: common.Connectivity | fbuiltins.FieldOffset,
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
     ) -> common.Field:
         # TODO can be implemented by constructing and ndarray (but do we know of which kind?)
         raise NotImplementedError()
@@ -1220,8 +1220,10 @@ class ConstantField(common.Field[Any, core_defs.ScalarT]):
 
     def premap(
         self,
-        index_field: common.Connectivity | fbuiltins.FieldOffset,
-        *args: common.Connectivity | fbuiltins.FieldOffset,
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
     ) -> common.Field:
         # TODO can be implemented by constructing and ndarray (but do we know of which kind?)
         raise NotImplementedError()
@@ -1375,7 +1377,7 @@ def neighbors(offset: runtime.Offset, it: ItIterator) -> _List:
     return _List(
         values=tuple(
             shifted.deref()
-            for i in range(connectivity.__gt_type__().max_neighbors)
+            for i in range(common.neighbor_table_type(connectivity).max_neighbors)
             if (shifted := it.shift(offset_str, i)).can_deref()
         ),
         offset=offset,
@@ -1453,7 +1455,7 @@ class SparseListIterator:
         return _List(
             values=tuple(
                 shifted.deref()
-                for i in range(connectivity.__gt_type__().max_neighbors)
+                for i in range(common.neighbor_table_type(connectivity).max_neighbors)
                 if (
                     shifted := self.it.shift(*self.offsets, SparseTag(self.list_offset), i)
                 ).can_deref()
@@ -1596,7 +1598,10 @@ def _dimension_to_tag(
 
 def _validate_domain(domain: Domain, offset_provider_type: common.TableTypes) -> None:
     if isinstance(domain, runtime.CartesianDomain):
-        if any(isinstance(o, common.ConnectivityType) for o in offset_provider_type.values()):
+        if any(
+            isinstance(o, (common.ConnectivityType, common.NeighborTableType))
+            for o in offset_provider_type.values()
+        ):
             raise RuntimeError(
                 "Got a 'CartesianDomain', but found a 'Connectivity' in 'offset_provider', expected 'UnstructuredDomain'."
             )
@@ -1726,7 +1731,9 @@ def _fieldspec_list_to_value(
             assert common.dimension_ref(local_dim) == offset_type
             return domain.insert(
                 len(domain),
-                common.dimension_range((local_dim, connectivity.__gt_type__().max_neighbors)),
+                common.dimension_range(
+                    (local_dim, common.neighbor_table_type(connectivity).max_neighbors)
+                ),
             ), type_.element_type
     return domain, type_
 
