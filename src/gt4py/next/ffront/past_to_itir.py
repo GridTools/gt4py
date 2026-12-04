@@ -139,13 +139,7 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     # The tables bound under the offset tag of a connectivity the program references are checked
     # against its declaration (ADR 0031). The toolchain below types tables by their structure:
     # it does not know the declarations.
-    declarations = [
-        declaration
-        for declaration in transform_utils._filter_closure_vars_by_type(
-            all_closure_vars, common.ConnectivityMeta
-        ).values()
-        if declaration is not common.NeighborConnectivity
-    ]
+    declarations = transform_utils._connectivity_declarations(all_closure_vars, gt_callables)
     table_types = common.offset_provider_to_type(compile_time_args.offset_provider, declarations)
     # Two different dimensions spelled with one tag would collide on every generated name.
     ir_misc.check_program_dimension_refs(itir_program, table_types)
