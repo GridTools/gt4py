@@ -54,6 +54,6 @@ def test_let_constant_foldable_if(
 ):
     input_program = program_factory(input)
     inlined = dead_code_elimination.dead_code_elimination(
-        input_program, offset_provider_type={}, uids=uids
+        input_program, table_types={}, uids=uids
     )
     assert inlined == program_factory(expected)

@@ -170,7 +170,7 @@ def test_unsupported_horizontal_shift_is_unchanged():
         make_program(shift_axis=IDim), offset_provider={}
     )
     before = copy.deepcopy(program)
-    assert scan_fusion.fuse_scan_inputs(program, offset_provider_type={}) == before
+    assert scan_fusion.fuse_scan_inputs(program, table_types={}) == before
     assert program == before
 
 
@@ -272,13 +272,13 @@ def test_unrelated_vertical_axes_are_not_fused():
     program = pass_manager.apply_fieldview_transforms(
         make_staggered_program(OtherK, K), offset_provider={}
     )
-    assert scan_fusion.fuse_scan_inputs(program, offset_provider_type={}) == program
+    assert scan_fusion.fuse_scan_inputs(program, table_types={}) == program
 
 
 def test_scan_body_has_no_shifts_after_fusion():
     program = pass_manager.apply_fieldview_transforms(make_program(), offset_provider={})
     before = copy.deepcopy(program)
-    result = scan_fusion.fuse_scan_inputs(program, offset_provider_type={})
+    result = scan_fusion.fuse_scan_inputs(program, table_types={})
     scans = [node for node in result.pre_walk_values() if cpm.is_call_to(node, "scan")]
     assert scans
     assert not any(
@@ -292,7 +292,7 @@ def test_input_output_overlap_is_unchanged():
     program.body[0].target = im.make_tuple("x", "z")
     program = pass_manager.apply_fieldview_transforms(program, offset_provider={})
     before = copy.deepcopy(program)
-    assert scan_fusion.fuse_scan_inputs(program, offset_provider_type={}) == before
+    assert scan_fusion.fuse_scan_inputs(program, table_types={}) == before
     assert program == before
 
 
@@ -328,7 +328,7 @@ def test_let_alias_does_not_hide_input_output_overlap():
     statement.expr = im.let("alias", "x")(RenameInput().visit(statement.expr))
     program = pass_manager.apply_fieldview_transforms(program, offset_provider={})
     before = copy.deepcopy(program)
-    assert scan_fusion.fuse_scan_inputs(program, offset_provider_type={}) == before
+    assert scan_fusion.fuse_scan_inputs(program, table_types={}) == before
     assert program == before
 
 
@@ -374,7 +374,7 @@ def test_fuses_immediate_inputs_without_recursively_fusing_upstream():
     program = make_chained_program()
     before = copy.deepcopy(program)
     upstream = copy.deepcopy(program.body[0].expr.args[0].args[0])
-    result = scan_fusion.fuse_scan_inputs(program, offset_provider_type={})
+    result = scan_fusion.fuse_scan_inputs(program, table_types={})
     call = next(
         node
         for node in result.pre_walk_values()
@@ -436,9 +436,9 @@ def make_scoped_program():
 def test_field_operator_scope_preserves_upstream_boundary():
     program = make_scoped_program()
     before = copy.deepcopy(program)
-    prepared = scan_fusion.normalize_scan_producers(program, offset_provider_type={})
+    prepared = scan_fusion.normalize_scan_producers(program, table_types={})
     normalized = pass_manager.apply_fieldview_transforms(prepared, offset_provider={})
-    result = scan_fusion.fuse_scan_inputs(normalized, offset_provider_type={})
+    result = scan_fusion.fuse_scan_inputs(normalized, table_types={})
     scans = [
         n
         for n in result.pre_walk_values()
@@ -463,7 +463,7 @@ def test_scoped_preparation_does_not_duplicate_other_scans():
         )
     )
     # A scan result used twice is a boundary, not an arithmetic let to expand.
-    prepared = scan_fusion.normalize_scan_producers(program, offset_provider_type={})
+    prepared = scan_fusion.normalize_scan_producers(program, table_types={})
     calls = [
         n
         for n in prepared.function_definitions[-1].expr.pre_walk_values()
@@ -473,11 +473,11 @@ def test_scoped_preparation_does_not_duplicate_other_scans():
 
 
 def test_scoped_alias_guard():
-    prepared = scan_fusion.normalize_scan_producers(make_scoped_program(), offset_provider_type={})
+    prepared = scan_fusion.normalize_scan_producers(make_scoped_program(), table_types={})
     normalized = pass_manager.apply_fieldview_transforms(prepared, offset_provider={})
     normalized.body[0].target = im.make_tuple("x", "z")
     before = copy.deepcopy(normalized)
-    assert scan_fusion.fuse_scan_inputs(normalized, offset_provider_type={}) == before
+    assert scan_fusion.fuse_scan_inputs(normalized, table_types={}) == before
 
 
 def test_scoped_compiled_values(tmp_path):
@@ -512,9 +512,9 @@ def test_stage_normalization_accepts_identity_fieldop():
     program = make_scoped_program()
     stage = program.function_definitions[-1]
     stage.expr.fun.expr.args[0] = im.as_fieldop("deref")(stage.expr.fun.expr.args[0])
-    prepared = scan_fusion.normalize_scan_producers(program, offset_provider_type={})
+    prepared = scan_fusion.normalize_scan_producers(program, table_types={})
     normalized = pass_manager.apply_fieldview_transforms(prepared, offset_provider={})
-    result = scan_fusion.fuse_scan_inputs(normalized, offset_provider_type={})
+    result = scan_fusion.fuse_scan_inputs(normalized, table_types={})
     scan = next(
         n
         for n in result.pre_walk_values()
@@ -529,7 +529,7 @@ def test_unsupported_shift_preserves_original_types():
     )
     before = copy.deepcopy(program)
     types = [repr(node.type) for node in program.pre_walk_values() if isinstance(node, ir.Node)]
-    result = scan_fusion.fuse_scan_inputs(program, offset_provider_type={})
+    result = scan_fusion.fuse_scan_inputs(program, table_types={})
     assert result is program
     assert program == before
     assert [

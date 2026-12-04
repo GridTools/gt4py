@@ -194,8 +194,8 @@ def build_dace_sdfg(
             offset_provider=offset_provider,
             symbolic_domain_sizes=pass_manager._max_domain_range_sizes(offset_provider),
         )
-    offset_provider_type = gtx_common.offset_provider_to_type(offset_provider)
-    return dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
+    table_types = gtx_common.offset_provider_to_type(offset_provider)
+    return dace_lowering.lower_program_to_sdfg(ir, table_types)
 
 
 def apply_margin_on_field_domain(

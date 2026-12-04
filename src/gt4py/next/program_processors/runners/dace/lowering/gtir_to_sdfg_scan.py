@@ -162,11 +162,11 @@ def _lower_lambda_to_nested_sdfg(
         assert isinstance(scan_init_data.gt_type, ts.ListType)
         assert scan_init_data.gt_type.offset_type
         offset_type = scan_init_data.gt_type.offset_type
-        offset_provider_type = sdfg_builder.get_offset_provider_type(
+        table_types = sdfg_builder.get_offset_provider_type(
             sdfg_builder.connectivity_key_over(offset_type)
         )
-        assert isinstance(offset_provider_type, gtx_common.NeighborTableType)
-        list_size = offset_provider_type.max_neighbors
+        assert isinstance(table_types, gtx_common.NeighborTableType)
+        list_size = table_types.max_neighbors
         # The local (list) dimension of the scan result takes the position that
         # the scan (column) dimension has in the field layout.
         return [

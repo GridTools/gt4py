@@ -122,7 +122,7 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
     constant_symbols = dace_wf_translation.find_constant_symbols(
         ir=ir,
         sdfg=sdfg,
-        offset_provider_type=SKIP_VALUE_MESH.offset_provider_type,
+        table_types=SKIP_VALUE_MESH.table_types,
         disable_field_origin_on_program_arguments=disable_field_origin,
         unstructured_horizontal_has_unit_stride=has_unit_stride,
     )
@@ -264,7 +264,7 @@ def test_find_constant_symbols_tuple_args(has_unit_stride, disable_field_origin)
     constant_symbols = dace_wf_translation.find_constant_symbols(
         ir=ir,
         sdfg=sdfg,
-        offset_provider_type={},
+        table_types={},
         disable_field_origin_on_program_arguments=disable_field_origin,
         unstructured_horizontal_has_unit_stride=has_unit_stride,
     )
@@ -318,7 +318,7 @@ def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_name):
     kwargs = {
         "ir": ir,
         "sdfg": dace.SDFG("find_constant_symbols_multiple_horizontal_dims"),
-        "offset_provider_type": {},
+        "table_types": {},
         "disable_field_origin_on_program_arguments": False,
     }
 

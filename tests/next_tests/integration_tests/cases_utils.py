@@ -230,7 +230,7 @@ class CartesianGridDescriptor(Protocol):
     def offset_provider(self) -> common.OffsetProvider: ...
 
     @property
-    def offset_provider_type(self) -> common.TableTypes: ...
+    def table_types(self) -> common.TableTypes: ...
 
 
 def simple_cartesian_grid(
@@ -246,7 +246,7 @@ def simple_cartesian_grid(
         name="simple_cartesian_grid",
         sizes=sizes,
         offset_provider=offset_provider,
-        offset_provider_type=common.offset_provider_to_type(offset_provider),
+        table_types=common.offset_provider_to_type(offset_provider),
     )
 
 
@@ -272,7 +272,7 @@ class MeshDescriptor(Protocol):
     def offset_provider(self) -> common.OffsetProvider: ...
 
     @property
-    def offset_provider_type(self) -> common.TableTypes: ...
+    def table_types(self) -> common.TableTypes: ...
 
 
 def simple_mesh(allocator) -> MeshDescriptor:
@@ -368,7 +368,7 @@ def simple_mesh(allocator) -> MeshDescriptor:
         num_edges=np.int32(num_edges),
         num_cells=num_cells,
         offset_provider=offset_provider,
-        offset_provider_type=common.offset_provider_to_type(offset_provider),
+        table_types=common.offset_provider_to_type(offset_provider),
     )
 
 
@@ -463,7 +463,7 @@ def skip_value_mesh(allocator) -> MeshDescriptor:
         num_edges=num_edges,
         num_cells=num_cells,
         offset_provider=offset_provider,
-        offset_provider_type=common.offset_provider_to_type(offset_provider),
+        table_types=common.offset_provider_to_type(offset_provider),
     )
 
 

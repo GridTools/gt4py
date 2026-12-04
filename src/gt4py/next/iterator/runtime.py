@@ -121,7 +121,7 @@ def fendef(
     return FendefDispatcher(definition=definition, offset_provider=offset_provider or {})
 
 
-def _deduce_domain(domain: dict[common.Dimension, range], offset_provider_type: common.TableTypes):
+def _deduce_domain(domain: dict[common.Dimension, range], table_types: common.TableTypes):
     if isinstance(domain, UnstructuredDomain):
         domain_builtin = builtins.unstructured_domain
     elif isinstance(domain, CartesianDomain):
@@ -131,7 +131,7 @@ def _deduce_domain(domain: dict[common.Dimension, range], offset_provider_type: 
             builtins.unstructured_domain
             if any(
                 isinstance(o, (common.ConnectivityType, common.NeighborTableType))
-                for o in offset_provider_type.values()
+                for o in table_types.values()
             )
             else builtins.cartesian_domain
         )

@@ -196,7 +196,7 @@ def test_gtfn_file_cache():
 def test_connectivity_parameters_differing_in_case_are_distinct():
     vertex = common.DimensionRef("mesh", "Vertex", "horizontal")
     edge = common.DimensionRef("mesh", "Edge", "horizontal")
-    offset_provider_type = {
+    table_types = {
         f"{module}:V2EDim": common.NeighborTableType(
             connectivity=common.ConnectivityType(
                 domain=(vertex, common.DimensionRef(module, "V2EDim", "local")),
@@ -212,6 +212,6 @@ def test_connectivity_parameters_differing_in_case_are_distinct():
     }
 
     translation = gtfn_module.GTFNTranslationStep(device_type=gtx_definitions.DeviceType.CPU)
-    parameters, _ = translation._process_connectivity_args(offset_provider_type)
+    parameters, _ = translation._process_connectivity_args(table_types)
 
     assert len({parameter.name for parameter in parameters}) == 2

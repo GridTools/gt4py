@@ -1615,11 +1615,11 @@ def _dimension_to_tag(
     return {k.tag: v for k, v in domain.items()}
 
 
-def _validate_domain(domain: Domain, offset_provider_type: common.TableTypes) -> None:
+def _validate_domain(domain: Domain, table_types: common.TableTypes) -> None:
     if isinstance(domain, runtime.CartesianDomain):
         if any(
             isinstance(o, (common.ConnectivityType, common.NeighborTableType))
-            for o in offset_provider_type.values()
+            for o in table_types.values()
         ):
             raise RuntimeError(
                 "Got a 'CartesianDomain', but found a 'Connectivity' in 'offset_provider', expected 'UnstructuredDomain'."
