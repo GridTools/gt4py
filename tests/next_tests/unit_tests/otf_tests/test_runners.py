@@ -688,7 +688,9 @@ class TestWorkerPickling:
     def test_dimension_classes_go_as_refs(self, monkeypatch):
         main = self._interactive_main(monkeypatch)
         dim = common.DimensionMeta(
-            "NotebookDim", (gtx.CartesianAxisIndex,), {"__module__": "__main__", "__slots__": ()}
+            "NotebookDim",
+            (gtx.CartesianAxisIndex,),
+            {"__module__": "__main__", "__qualname__": "NotebookDim", "__slots__": ()},
         )
         main.NotebookDim = dim
         blob, main_class = runners._dumps_for_worker([dim, common.Staggered[dim]])

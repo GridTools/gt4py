@@ -30,9 +30,10 @@ import gt4py.next as gtx
 A dimension is a class, and an axis of a grid. Cartesian axes subclass
 `gtx.CartesianAxisIndex`, which supports index arithmetic such as `I + 1` and
 staggering; the optional `kind` argument tells horizontal (the default),
-vertical and local dimensions apart. Two dimensions are the same if and only if
-they are the same class, so declaring `I` a second time creates a *different*
-dimension.
+vertical and local dimensions apart. A dimension is identified by its qualified
+name (module and class name) and its kind, so re-running the cell that declares
+`I` gives the same dimension again, and a class named `I` in another module is a
+*different* one. Dimensions are declared with a `class` statement at module level.
 
 ```{code-cell} ipython3
 class I(gtx.CartesianAxisIndex): ...

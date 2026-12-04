@@ -7,7 +7,7 @@ tags: []
 - **Status**: accepted
 - **Authors**: Enrique González Paredes (@egparedes)
 - **Created**: 2026-09-18
-- **Updated**: 2026-12-03
+- **Updated**: 2026-12-04
 
 A concrete dimension becomes a **class**, and an index along it an **instance** of
 that class — the shape `enum.Enum` uses, where the class is the collection and
@@ -30,13 +30,13 @@ IDim(0)  # an index into it -- annotated `IDim`
 so `gtx.Field[gtx.Dims[IDim], gtx.float64]` is valid for any PEP 484 checker with
 no GT4Py mypy plugin.
 
-A dimension's **identity is the Python type** in user code, embedded execution and
-program calls, and its `tag` — the string that crosses into the
-IR and the generated code — is its **qualified Python name**, `f"{cls.__module__}:{cls.__qualname__}"` (a staggered dimension embeds its
-base's full tag). Below the frontend a dimension is a `DimensionRef` value naming that
-class (see *Two levels* below). Dimensions on a Cartesian axis, with index arithmetic
-and a staggered partner, subclass `CartesianAxisIndex`; mesh locations subclass
-`DimensionIndex` directly.
+A dimension is identified by its **qualified Python name**, the `tag`
+`f"{cls.__module__}:{cls.__qualname__}"` (a staggered dimension embeds its base's full
+tag), together with its `kind` and whether it is a Cartesian axis. The tag is also the
+string that crosses into the IR and the generated code. Below the frontend a dimension is
+a `DimensionRef` value holding these (see *Two levels* below). Dimensions on a Cartesian
+axis, with index arithmetic and a staggered partner, subclass `CartesianAxisIndex`; mesh
+locations subclass `DimensionIndex` directly.
 
 ## Context
 
@@ -54,35 +54,51 @@ string equality and are never checked against each other at declaration time: th
 `FieldOffset` tag, the Python variable it is bound to, the local `Dimension`'s
 name, and the `offset_provider` key. Whichever one reaches
 `common.get_offset` depends on the execution path and the operation. Making a
-dimension's identity its Python type is the prerequisite for collapsing those
+dimension a Python type with a qualified name is the prerequisite for collapsing those
 names into one declaration (a follow-up ADR covers the connectivity half).
 
 ## Decision
 
-### Identity is the Python type; the tag is the qualified name
+### Identity is the qualified name; classes compare by ref
 
-Two dimension classes are the same dimension if and only if they are the same
-class. The static view (checkers see nominal types) and the runtime view
-(equality is `is`) agree by construction, and the tag, unique among importable
-classes, is also a valid IR spelling.
+Two dimension classes are the same dimension if and only if their refs are equal: the same
+qualified name, `kind`, Cartesian axis flag and staggered base. Usually that is one class.
+It is also a class and its redefinition (a re-run notebook cell, `importlib.reload`), and a
+class and the stand-in the toolchain makes from its ref (consequence 1). One rule then holds
+from user code to the backends, in embedded and compiled execution alike: a field built
+before a dimension was redefined works with a program declared after.
 
-The alternative — `(name, kind)` value equality plus an interning registry, so
-that independently declared same-named dimensions stay interchangeable — was
-considered and rejected. It decouples the Python type's identity from the IR's,
-and needs a name-keyed registry. It also cannot give a dimension nested inside another
-declaration a unique name without further convention, which the connectivity
-work requires.
+`==` and `hash` between dimension classes follow this rule, and so do dict and set lookups.
+`is`, `isinstance`, `issubclass` and `match` keep Python's meaning: for a redefined `I`,
+`isinstance(I_new(0), I_old)` is false. Where two equal classes meet, a result may carry
+either one.
 
-One concrete example: take two distinct classes, both named `I`. Under `(name, kind)`
-equality they compare equal, so `typing` caches `Field[Dims[I]]` once and returns that
-same object for the other class. A type checker sees two types where the runtime sees
-one. Under type identity they are two types in both views.
+A dimension is declared with a `class` statement. Calling the metaclass (e.g. in a factory
+function) is rejected: two such classes could share a tag while being meant as different
+dimensions.
+
+Two alternatives were considered and rejected:
+
+- **Class identity** (`==` is `is`). The toolchain compares refs, so compiled backends
+  accept a field built on the old class after a re-run. Rejecting it in user code as well
+  needs a separate check at every program call, which has to find the class behind every
+  ref of the program and of its arguments. Without that check embedded execution fails
+  where compiled execution works.
+- **`(name, kind)` equality on the unqualified name, with an interning registry.**
+  Dimensions declared independently in two modules under the same name would be
+  interchangeable. It needs a name-keyed registry, and cannot give a dimension nested
+  inside another declaration a unique name without further convention, which the
+  connectivity work requires.
+
+One cost of comparing by ref: `typing` caches `Field[Dims[I]]`, so after `I` is redefined
+it returns the alias holding the old class. Type checkers never see this, and the two
+classes are the same dimension.
 
 ### Two levels: classes in user code, `DimensionRef` values in the toolchain
 
-Classes stay the identity in user code, in embedded execution and wherever a call
-enters GT4Py. Type specifications, the IR and the backends instead carry a
-`DimensionRef`: an immutable, interned value with the class's module, qualname,
+User code, embedded execution and program calls work on classes. Type specifications, the
+IR and the backends instead carry a `DimensionRef`: an immutable, interned value with the
+class's module, qualname,
 `kind`, whether it is a Cartesian axis and, for a staggered dimension, its base. The
 conversion happens once per class, where classes enter the toolchain (type translation
 of annotations and arguments, offset providers, scan axes).
@@ -92,26 +108,18 @@ name, `kind`, Cartesian axis flag and staggered base is the same dimension. The 
 self-contained. Only the connectivities of the offset provider still hold dimension
 classes, and a compile task ships those as refs (consequence 1).
 
-Because a re-run notebook cell gives an *equal* ref for a *new* class, program calls
-still compare by class, in the same `__debug__`-only argument check as the type
-check: when a program, or a field operator called as one, receives a field,
-named-collection element or connectivity built on a different class of the same
-name as a dimension its annotations, scan axis or `FieldOffset`s declare, the call
-is rejected, embedded or compiled.
-
 ### Consequences of the tag being a qualified name
 
-1. **Nothing is imported from a tag.** Where the toolchain needs a class for a ref and
-   has none at hand, it synthesizes one with that ref. The roundtrip backend, which runs
-   the generated program embedded, on classes, takes them from the fields and
-   connectivities of each call, and synthesizes only a dimension that none of them has.
-   A compile task ships every dimension class as its ref, and the worker synthesizes
-   it: a worker may not be able to import the class, e.g. one declared in an
-   **interactive `__main__`** (a notebook, the REPL, `python -c`). Fingerprints use only
-   the ref, so the stand-in and the class agree.
+1. **Nothing is imported from a tag.** Where the toolchain needs a class for a ref, it
+   synthesizes one with that ref, which is equal to the class the ref came from. The
+   roundtrip backend does so to run the generated program embedded. A compile task ships
+   every dimension class as its ref, and the worker synthesizes it: a worker may not be
+   able to import the class, e.g. one declared in an **interactive `__main__`** (a
+   notebook, the REPL, `python -c`). Fingerprints use only the ref, so the stand-in and
+   the class agree.
 
 2. **Dimensions are declared at module level.** `__init_subclass__` rejects a `<locals>`
-   qualname, so that tags stay unique and user code can pickle the classes.
+   qualname, so that a tag names one declaration and user code can pickle the classes.
 
 3. **No registry.** Module-level classes pickle by reference.
 
@@ -125,7 +133,7 @@ is rejected, embedded or compiled.
    one identifier.
 
 6. **Staggered dimensions become a real parametrized type.** ADR 0026's
-   `_Staggered` *name prefix* cannot survive type identity: `Dimension(f"_Staggered{name}")`
+   `_Staggered` *name prefix* cannot survive dimensions being types: `Dimension(f"_Staggered{name}")`
    names no importable type, and the prefix cannot recover the base dimension's
    module. `Staggered[D]` replaces it and supersedes that part of ADR 0026.
 
@@ -185,14 +193,15 @@ The `tag` is qualified, but it is *identity and IR spelling*, not a display name
 User-facing diagnostics use `cls.__qualname__` by default, so a field reads like
 `Field[[IDim], float64]`.
 
-### Equality between dimensions is identity
+### `==` between dimensions
 
-`I == J` is `True` only for the same class. With an integer, `I == 5` builds a `Domain`
-instead, for `concat_where`.
+`I == J` is `True` for classes with equal refs (see Decision). With an integer, `I == 5`
+builds a `Domain` instead, for `concat_where`.
 
 ## Alternatives considered
 
-- **`(name, kind)` value equality with an interning registry.** See Decision.
+- **Class identity**, and **`(name, kind)` equality with an interning registry.** See
+  Decision.
 
 ## References
 

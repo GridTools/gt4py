@@ -11,6 +11,7 @@ import io
 import itertools
 import operator
 import pickle
+import types
 import re
 from typing import Optional, Pattern
 
@@ -1151,14 +1152,72 @@ class TestDimensionRef:
 
     def test_a_cartesian_axis_is_not_local(self):
         with pytest.raises(TypeError, match="cannot have kind 'local'"):
-            common.DimensionMeta(
-                "LocalAxis", (CartesianAxisIndex,), {}, kind=common.DimensionKind.LOCAL
+            exec(
+                "class LocalAxis(CartesianAxisIndex, kind=DimensionKind.LOCAL): ...",
+                {"CartesianAxisIndex": CartesianAxisIndex, "DimensionKind": common.DimensionKind},
             )
 
     def test_must_be_declared_at_module_level(self):
         with pytest.raises(TypeError, match="must be declared at module level"):
 
             class _Local(CartesianAxisIndex): ...
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: common.DimensionMeta("Made", (CartesianAxisIndex,), {}),
+            lambda: type(IDim)("Made", (DimensionIndex,), {"__module__": __name__}),
+            lambda: types.new_class("Made", (DimensionIndex,)),
+        ],
+    )
+    def test_must_be_declared_with_a_class_statement(self, make):
+        with pytest.raises(TypeError, match="must be declared with a 'class' statement"):
+            make()
+
+
+def _redeclare(source: str = "class Redeclared(CartesianAxisIndex): ...") -> common.Dimension:
+    """Declare `Redeclared` as a re-run notebook cell would: a new class each time, same tag."""
+    namespace = {
+        "__name__": __name__,
+        "CartesianAxisIndex": CartesianAxisIndex,
+        "DimensionIndex": DimensionIndex,
+        "DimensionKind": common.DimensionKind,
+    }
+    exec(source, namespace)
+    return namespace["Redeclared"]
+
+
+class TestDimensionEquality:
+    def test_a_redeclared_dimension_is_the_same_dimension(self):
+        first, second = _redeclare(), _redeclare()
+        assert first is not second
+        assert first == second and not first != second
+        assert hash(first) == hash(second)
+        assert {first: 1}[second] == 1
+        assert first(3) == second(3) and hash(first(3)) == hash(second(3))
+        assert common.Staggered[first] == common.Staggered[second]
+        assert common.Staggered[first] != first
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "class Redeclared(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...",
+            "class Redeclared(DimensionIndex): ...",
+        ],
+    )
+    def test_a_different_kind_or_axis_is_a_different_dimension(self, source):
+        first, other = _redeclare(), _redeclare(source)
+        assert first != other and not first == other
+        assert first(3) != other(3)
+
+    def test_a_different_name_is_a_different_dimension(self):
+        assert IDim != JDim and not IDim == JDim
+        assert IDim != common.Staggered[IDim]
+
+    def test_a_class_does_not_hash_like_its_ref(self):
+        # a class and its ref are not interchangeable: caches keyed by both keep them apart
+        assert hash(IDim) != hash(common.dimension_ref(IDim))
+        assert common.dimension_ref(IDim) not in {IDim}
 
     def test_repr_is_distinct_from_the_class(self):
         ref = common.dimension_ref(IDim)

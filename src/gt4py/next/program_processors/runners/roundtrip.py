@@ -14,7 +14,7 @@ import importlib.util
 import tempfile
 import textwrap
 import types
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import Any, Optional
 
 from gt4py.eve import codegen
@@ -24,11 +24,9 @@ from gt4py.next import (
     common,
     config,
     custom_layout_allocators as next_allocators,
-    utils,
 )
 from gt4py.next.ffront import foast_to_gtir, foast_to_past, past_to_itir
-from gt4py.next.iterator import builtins, ir as itir, transforms as itir_transforms
-from gt4py.next.iterator.ir_utils import misc as ir_misc
+from gt4py.next.iterator import ir as itir, transforms as itir_transforms
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
 
@@ -63,8 +61,8 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
         return node.value
 
     # NOTE: a tag is a qualified Python name, which is not a valid Python *identifier*, so the
-    # emitted program refers to each axis and offset through its mangled name. The header binds
-    # the names of the offsets, `_bind_dimensions` those of the axes.
+    # emitted program refers to each axis and offset through its mangled name, which the lines
+    # after the header bind.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
         # an integer offset literal is a shift amount, not a name
         return common.codegen_name(node.value) if isinstance(node.value, str) else str(node.value)
@@ -120,12 +118,9 @@ def ${id}(${','.join(params)}):
 
 
 # Caches the generated source by IR hash so re-codegen is skipped within a process.
-_SOURCE_CACHE: dict[int, tuple[str, str, dict[str, common.DimensionRef]]] = {}
-# Caches the loaded module by source string, debug flag and the identities of the dimension
-# classes bound into it, so re-exec is skipped within a process. A dimension redefined since (a
-# re-run notebook cell) has the same tag but a new class, and gets its own module: a cached module
-# is never mutated, so a program loaded earlier keeps working with its classes.
-_MODULE_CACHE: dict[tuple[str, bool, tuple[int, ...]], types.ModuleType] = {}
+_SOURCE_CACHE: dict[int, tuple[str, str]] = {}
+# Caches the loaded module by source string and debug flag so re-exec is skipped within a process.
+_MODULE_CACHE: dict[tuple[str, bool], types.ModuleType] = {}
 
 
 def _generate_source(
@@ -134,13 +129,8 @@ def _generate_source(
     use_embedded: bool,
     offset_provider: common.OffsetProvider,
     transforms: itir_transforms.GTIRTransform,
-) -> tuple[str, str, dict[str, common.DimensionRef]]:
-    """
-    Generate the Python source for an ITIR program.
-
-    Returns ``(source_code, entry_point_name, axis_dims)``: the source refers to each dimension by
-    its mangled name, which is bound to a class when the program is called, see `_bind_dimensions`.
-    """
+) -> tuple[str, str]:
+    """Generate the Python source for an ITIR program. Returns ``(source_code, entry_point_name)``."""
     # TODO(tehrengruber): just a temporary solution until we have a proper generic
     #  caching mechanism
     cache_key = hash(
@@ -180,6 +170,7 @@ def _generate_source(
         f"""
         import numpy as np
         import gt4py.next as gtx
+        from gt4py.next import common
         {builtins_import}
         from gt4py.next.iterator.runtime import *
         """
@@ -188,56 +179,27 @@ def _generate_source(
     offset_literals_src = "\n".join(
         f'{common.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
-    axis_dims = {common.codegen_name(o.value): o.dim for o in axis_literals_set}
-    source_code = f"{header}{offset_literals_src}\n{program}"
+    # NOTE: the program runs embedded on classes, and a class made from a ref is equal to the one
+    # the fields of the call are built on.
+    axis_literals_src = "\n".join(
+        sorted(
+            f"{common.codegen_name(o.value)} = common.synthesize_dimension("
+            f"common.DimensionRef.from_tag({o.value!r}, common.DimensionKind({o.dim.kind.value!r}),"
+            f" is_cartesian_axis={o.dim.is_cartesian_axis}))"
+            for o in axis_literals_set
+        )
+    )
+    source_code = f"{header}{offset_literals_src}\n{axis_literals_src}\n{program}"
 
     assert isinstance(ir, itir.Program)
     entry_point_name = ir.id
 
-    _SOURCE_CACHE[cache_key] = (source_code, entry_point_name, axis_dims)
-    return source_code, entry_point_name, axis_dims
+    _SOURCE_CACHE[cache_key] = (source_code, entry_point_name)
+    return source_code, entry_point_name
 
 
-def _bind_dimensions(
-    axis_dims: Mapping[str, common.DimensionRef],
-    args: tuple[Any, ...],
-    offset_provider: Mapping[str, Any],
-) -> dict[str, common.Dimension]:
-    """
-    Choose the dimension class for each ref of a program, as the program runs embedded on classes.
-
-    It is the class that the fields and connectivities of the call are built on. A dimension that
-    none of them has only exists inside the program, so any class with its ref does.
-    """
-    # `iterator.embedded` uses this class itself
-    classes = {common.dimension_ref(builtins.ConstList): builtins.ConstList}
-    for value in (*utils.flatten_nested_tuple(args), *offset_provider.values()):
-        if not isinstance(value, common.Field):
-            continue
-        codomain = (value.codomain,) if isinstance(value, common.Connectivity) else ()
-        for dim in (*value.domain.dims, *codomain):
-            for cls in {dim, common.as_non_staggered(dim)}:
-                if classes.setdefault(common.dimension_ref(cls), cls) is not cls:
-                    raise ValueError(
-                        f"The arguments use two different classes for the dimension '{cls.tag}'."
-                        " Was it redefined (e.g. by re-running a notebook cell)?"
-                    )
-    ir_misc.check_consistent_dimension_refs([*axis_dims.values(), *classes])
-
-    def bind(ref: common.DimensionRef) -> common.Dimension:
-        if (cls := classes.get(ref)) is not None:
-            return cls
-        if ref.base is not None:
-            return common.flip_staggered(bind(ref.base))
-        return common.synthesize_dimension(ref)
-
-    return {name: bind(ref) for name, ref in axis_dims.items()}
-
-
-def _load_module(
-    source_code: str, debug: bool, bindings: dict[str, common.Dimension]
-) -> types.ModuleType:
-    key = (source_code, debug, tuple(id(cls) for cls in bindings.values()))
+def _load_module(source_code: str, debug: bool) -> types.ModuleType:
+    key = (source_code, debug)
     if (cached := _MODULE_CACHE.get(key)) is not None:
         return cached
 
@@ -251,11 +213,9 @@ def _load_module(
         print(source_file_name)
         spec = importlib.util.spec_from_file_location("module.name", source_file_name)
         mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-        mod.__dict__.update(bindings)
         spec.loader.exec_module(mod)  # type: ignore[union-attr]
     else:
         mod = types.ModuleType("roundtrip_module")
-        mod.__dict__.update(bindings)
         exec(compile(source_code, "<roundtrip>", "exec"), mod.__dict__)
 
     return _MODULE_CACHE.setdefault(key, mod)
@@ -272,8 +232,6 @@ class RoundtripArtifact:
 
     source_code: str
     entry_point_name: str
-    #: Mangled name in `source_code` -> dimension ref, bound to a class by each call.
-    axis_dims: dict[str, common.DimensionRef]
     dispatch_backend: next_backend.Backend | None
     debug: bool
 
@@ -286,8 +244,7 @@ class RoundtripArtifact:
         ) -> None:
             if out is not None:
                 args = (*args, out)
-            bindings = _bind_dimensions(self.axis_dims, args, offset_provider)
-            mod = _load_module(self.source_code, self.debug, bindings)
+            mod = _load_module(self.source_code, self.debug)
             getattr(mod, self.entry_point_name)(
                 *args,
                 offset_provider=offset_provider,
@@ -308,7 +265,7 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
     def __call__(self, inp: stages.CompilableProgramDef) -> RoundtripArtifact:
         debug = config.DEBUG if self.debug is None else self.debug
 
-        source_code, entry_point_name, axis_dims = _generate_source(
+        source_code, entry_point_name = _generate_source(
             inp.data,
             offset_provider=inp.args.offset_provider,
             debug=debug,
@@ -319,7 +276,6 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
         return RoundtripArtifact(
             source_code=source_code,
             entry_point_name=entry_point_name,
-            axis_dims=axis_dims,
             dispatch_backend=self.dispatch_backend,
             debug=debug,
         )

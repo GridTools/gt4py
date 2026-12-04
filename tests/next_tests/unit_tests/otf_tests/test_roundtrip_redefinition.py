@@ -7,10 +7,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-The roundtrip backend must run on the classes of the arguments after a notebook-style redefinition.
+The roundtrip backend after a notebook-style redefinition of a dimension.
 
-With a stale class, a second run after re-executing the defining module fails with a `KeyError` on
-the column axis.
+A program loaded before the re-run and one loaded after it both keep working, on fields built on
+either class.
 """
 
 import importlib
@@ -62,6 +62,7 @@ def test_rerun_module_with_roundtrip(tmp_path, monkeypatch):
     assert module.KDim is not first_kdim
     second_prog = module.prog.with_backend(roundtrip.default)
     assert np.allclose(_run(module.KDim, second_prog), [1, 2, 3, 4])
-    # the program loaded in the first run is still alive and still works on its own classes:
-    # loading the second one must not have re-bound the first one's (cached) module
+    # the program loaded in the first run is still alive, and old and new classes can be mixed
     assert np.allclose(_run(first_kdim, first_prog), [1, 2, 3, 4])
+    assert np.allclose(_run(first_kdim, second_prog), [1, 2, 3, 4])
+    assert np.allclose(_run(module.KDim, first_prog), [1, 2, 3, 4])

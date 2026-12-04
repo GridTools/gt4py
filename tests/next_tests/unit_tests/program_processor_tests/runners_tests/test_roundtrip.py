@@ -62,7 +62,7 @@ def test_load_module_caches_by_debug_flag(debug_order, monkeypatch):
     monkeypatch.setattr(roundtrip, "_MODULE_CACHE", {})
     source_code = "VALUE = 42\n"
 
-    modules = {debug: roundtrip._load_module(source_code, debug, {}) for debug in debug_order}
+    modules = {debug: roundtrip._load_module(source_code, debug) for debug in debug_order}
     try:
         assert modules[False] is not modules[True]
         assert modules[False].VALUE == modules[True].VALUE == 42
@@ -72,7 +72,7 @@ def test_load_module_caches_by_debug_flag(debug_order, monkeypatch):
         assert os.path.isfile(modules[True].__file__)
 
         for debug in debug_order:
-            assert roundtrip._load_module(source_code, debug, {}) is modules[debug]
+            assert roundtrip._load_module(source_code, debug) is modules[debug]
     finally:
         os.remove(modules[True].__file__)
 
@@ -82,42 +82,6 @@ def _declare(module: str, kind=common.DimensionKind.HORIZONTAL) -> common.Dimens
     namespace = {"__name__": module, "gtx": gtx}
     exec(f"class K(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.{kind.name}): ...", namespace)
     return namespace["K"]
-
-
-def _field(*dims: common.Dimension) -> common.Field:
-    return gtx.zeros({dim: (0, 2) for dim in dims})
-
-
-def test_bind_dimensions_uses_the_classes_of_the_arguments():
-    k = _declare("not.importable")
-    ref = common.dimension_ref(k)
-    axis_dims = {"k": ref, "k_half": common.flip_staggered(ref), "d": common.dimension_ref(D)}
-
-    for arg in (_field(k), _field(common.Staggered[k])):
-        bindings = roundtrip._bind_dimensions(axis_dims, ((arg, 1.0), _field(D)), {})
-        assert bindings == {"k": k, "k_half": common.Staggered[k], "d": D}
-
-
-def test_bind_dimensions_synthesizes_the_other_classes():
-    ref = common.dimension_ref(_declare("not.importable", common.DimensionKind.VERTICAL))
-    axis_dims = {"k": ref, "k_half": common.flip_staggered(ref)}
-
-    bindings = roundtrip._bind_dimensions(axis_dims, (_field(D),), {})
-
-    assert {name: common.dimension_ref(cls) for name, cls in bindings.items()} == axis_dims
-    assert bindings["k_half"] is common.Staggered[bindings["k"]]
-    # the same classes in every call, so that the loaded module is reused
-    assert roundtrip._bind_dimensions(axis_dims, (), {}) == bindings
-
-
-def test_bind_dimensions_rejects_a_redefined_dimension():
-    first, second = _declare("mod"), _declare("mod")
-    with pytest.raises(ValueError, match="two different classes"):
-        roundtrip._bind_dimensions({}, (_field(first), _field(second)), {})
-
-    vertical = _declare("mod", common.DimensionKind.VERTICAL)
-    with pytest.raises(ValueError, match="share the tag"):
-        roundtrip._bind_dimensions({"k": common.dimension_ref(first)}, (_field(vertical),), {})
 
 
 def test_program_on_dimensions_that_cannot_be_imported():
@@ -136,7 +100,7 @@ def test_program_on_dimensions_that_cannot_be_imported():
             )
         ],
     )
-    source_code, entry_point_name, axis_dims = roundtrip._generate_source(
+    source_code, entry_point_name = roundtrip._generate_source(
         program,
         debug=False,
         use_embedded=True,
@@ -144,7 +108,7 @@ def test_program_on_dimensions_that_cannot_be_imported():
         transforms=lambda ir, *, offset_provider: ir,
     )
     artifact = roundtrip.RoundtripArtifact(
-        source_code, entry_point_name, axis_dims, dispatch_backend=None, debug=False
+        source_code, entry_point_name, dispatch_backend=None, debug=False
     )
     out = gtx.zeros({k: (0, 2)}, dtype=gtx.int32)
 

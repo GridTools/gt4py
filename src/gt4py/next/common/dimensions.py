@@ -9,15 +9,13 @@
 
 from __future__ import annotations
 
-import contextlib
-import contextvars
 import copyreg
 import dataclasses
 import enum
 import functools
 import re
 import types
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -266,6 +264,8 @@ def _staggered_ref(base: DimensionRef) -> DimensionRef:
 
 #: Name of the class attribute holding a dimension class's ref.
 _REF_ATTR: Final = "_gt_dimension_ref_"
+#: Name of the class attribute caching a dimension class's hash.
+_HASH_ATTR: Final = "_gt_dimension_hash_"
 
 
 def dimension_ref(dim: Dimension | DimensionRef) -> DimensionRef:
@@ -291,42 +291,7 @@ def dimension_ref(dim: Dimension | DimensionRef) -> DimensionRef:
                 is_cartesian_axis=issubclass(dim, AnyCartesianAxisIndex),
             )
         type.__setattr__(dim, _REF_ATTR, ref)
-    if (sink := _DIMENSION_CLASS_CAPTURE.get()) is not None:
-        sink.append((ref, dim))
     return ref
-
-
-#: Set while `capture_dimension_classes` is active: the `(ref, class)` pairs converted so far.
-_DIMENSION_CLASS_CAPTURE: contextvars.ContextVar[Optional[list[tuple[DimensionRef, Dimension]]]] = (
-    contextvars.ContextVar("_DIMENSION_CLASS_CAPTURE", default=None)
-)
-
-
-def is_capturing_dimension_classes() -> bool:
-    """Whether `capture_dimension_classes` is active (conversion caches must then be bypassed)."""
-    return _DIMENSION_CLASS_CAPTURE.get() is not None
-
-
-def replay_dimension_classes(pairs: Iterable[tuple[DimensionRef, Dimension]]) -> None:
-    """Record `(ref, class)` pairs captured earlier (e.g. by a cached conversion), if capturing."""
-    if (sink := _DIMENSION_CLASS_CAPTURE.get()) is not None:
-        sink.extend(pairs)
-
-
-@contextlib.contextmanager
-def capture_dimension_classes() -> Iterator[list[tuple[DimensionRef, Dimension]]]:
-    """
-    Record the `(ref, class)` pair of every dimension class converted to a ref in the block.
-
-    Wrapping a type translation (of an annotation or an argument) in this yields exactly the
-    classes it used, so that a call can compare dimensions by class identity.
-    """
-    sink: list[tuple[DimensionRef, Dimension]] = []
-    token = _DIMENSION_CLASS_CAPTURE.set(sink)
-    try:
-        yield sink
-    finally:
-        _DIMENSION_CLASS_CAPTURE.reset(token)
 
 
 def dimension_refs(dims: Iterable[Dimension | DimensionRef]) -> list[DimensionRef]:
@@ -341,8 +306,28 @@ class DimensionMeta(type):
 
     kind: DimensionKind
 
-    # NOTE: mandatory, Python sets `__hash__ = None` in a class body that only defines `__eq__`.
-    __hash__ = type.__hash__
+    def __new__(
+        mcs, name: str, bases: tuple[type, ...], namespace: dict[str, Any], /, **kwargs: Any
+    ) -> DimensionMeta:
+        # NOTE: only a `class` statement puts `__qualname__` in the namespace. Classes made by
+        # calling the metaclass (e.g. in a factory function) could share a tag while being meant
+        # as different dimensions, and dimensions with the same tag and kind are the same one.
+        if "__qualname__" not in namespace:
+            raise TypeError(
+                f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
+                " tag is its qualified name, which has to name one declaration."
+            )
+        return super().__new__(mcs, name, bases, namespace, **kwargs)
+
+    def __hash__(cls) -> int:
+        # NOTE: not the hash of the ref: a class and its ref are not interchangeable, and caches
+        # keyed by both must not look one up with the other (see `DimensionRef.__eq__`).
+        try:
+            return cls.__dict__[_HASH_ATTR]
+        except KeyError:
+            hash_ = hash((DimensionMeta, dimension_ref(cast(Dimension, cls))))
+            type.__setattr__(cls, _HASH_ATTR, hash_)
+            return hash_
 
     @property
     def tag(cls) -> Tag:
@@ -478,7 +463,16 @@ class DimensionMeta(type):
         cls: Dimension, value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
         if isinstance(value, DimensionMeta):
-            return NotImplemented  # both sides decline, so Python falls back to identity
+            # Two classes with equal refs are the same dimension (ADR 0030), e.g. a dimension and
+            # its redefinition by a re-run notebook cell.
+            # TODO(egparedes): this assumes the ref holds everything that defines a dimension.
+            #   Whatever else a dimension class comes to declare must either go into the ref or
+            #   not be part of what the dimension is.
+            # the (cached) hashes are compared first: most comparisons are of different dimensions
+            return cls is value or (
+                hash(cls) == hash(value)
+                and dimension_ref(cls) == dimension_ref(cast(Dimension, value))
+            )
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             return domains.Domain(dims=(cls,), ranges=(ranges.UnitRange(value, value + 1),))
         return NotImplemented
@@ -496,6 +490,8 @@ class DimensionMeta(type):
                 "which is not supported. Use 'concat_where(dim < value, ...) "
                 "concat_where(dim > value, ...)' to express the condition, see ADR 22."
             )
+        if isinstance(value, DimensionMeta):
+            return not cls == value
         return NotImplemented
 
 
@@ -523,7 +519,7 @@ class DimensionIndex(metaclass=DimensionMeta):
         >>> I(0).dim is I, I(0).value
         (True, 0)
 
-        Two dimension classes are the same dimension only if they are the same class:
+        Dimension classes compare by tag and kind, not by name alone:
 
         >>> class I2(CartesianAxisIndex): ...
         >>> I == I2
@@ -577,8 +573,8 @@ class DimensionIndex(metaclass=DimensionMeta):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, DimensionIndex):
-            # NOTE: `is`, not `==`: a dimension's identity is its type (ADR 0030).
-            return type(self) is type(other) and self.value == other.value
+            # NOTE: `==`, not `is`: two classes with equal refs are the same dimension (ADR 0030)
+            return self.dim == other.dim and self.value == other.value
         return NotImplemented
 
     def __hash__(self) -> int:
@@ -643,7 +639,7 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
     def __init_subclass__(cls, /, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         # NOTE: built once, when the axis is declared, so that `Staggered[K]` always returns the
-        # same class (dimensions compare by identity) without a global cache.
+        # same class without a global cache.
         type.__setattr__(cls, _STAGGERED_ATTR, _new_staggered(cls))
 
 
@@ -783,8 +779,8 @@ else:
         """
         A dimension sitting at the half-integer positions of a base dimension (ADR 0026).
 
-        `Staggered[K]` is a real, interned dimension class: subscripting the same base twice
-        returns the identical object, so it round-trips through the IR by identity.
+        `Staggered[K]` is a real dimension class: subscripting the same base twice returns the
+        same object.
         """
 
         __slots__ = ()
@@ -844,7 +840,8 @@ def synthesize_dimension(ref: DimensionRef) -> Dimension:
     """
     Make a dimension class with the ref `ref`, without importing the class it was made from.
 
-    The same ref always gives the same class, as dimensions compare by identity.
+    The class is equal to the one the ref was made from, and the same ref always gives the same
+    class.
     """
     if ref.base is not None:
         return flip_staggered(synthesize_dimension(ref.base))

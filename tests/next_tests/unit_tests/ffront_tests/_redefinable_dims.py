@@ -6,7 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Dimensions that `test_dimension_identity_at_call` redefines with `importlib.reload`."""
+"""Dimensions that `test_redefined_dimensions` redefines with `importlib.reload`."""
 
 import gt4py.next as gtx
 

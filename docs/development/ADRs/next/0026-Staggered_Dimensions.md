@@ -67,7 +67,7 @@ index arithmetic is encoded in `common.connectivity_for_cartesian_shift`.
 A staggered dimension was encoded as its base dimension's name with the internal
 `_Staggered` prefix, rather than as a new attribute on `Dimension`. Since
 [ADR 0030](0030-Dimensions_As_Nominal_Types.md) it is the class
-`common.Staggered[D]`, whose identity is the class itself; the helpers
+`common.Staggered[D]`; the helpers
 `is_staggered`, `flip_staggered` and `as_non_staggered` are unchanged in meaning
 and now read the class's `base`. Only a declared
 `CartesianAxisIndex` can be staggered, which makes a doubly staggered dimension

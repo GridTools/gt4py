@@ -77,7 +77,6 @@ from gt4py.next.common.dimensions import (
     Tag as Tag,
     as_any_index_sequence as as_any_index_sequence,
     as_non_staggered as as_non_staggered,
-    capture_dimension_classes as capture_dimension_classes,
     cartesian_shift as cartesian_shift,
     check_dims as check_dims,
     codegen_name as codegen_name,
@@ -87,7 +86,6 @@ from gt4py.next.common.dimensions import (
     flip_staggered as flip_staggered,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
-    is_capturing_dimension_classes as is_capturing_dimension_classes,
     is_cartesian_axis as is_cartesian_axis,
     is_dimension_slice as is_dimension_slice,
     is_finite_dimension_range as is_finite_dimension_range,
@@ -97,7 +95,6 @@ from gt4py.next.common.dimensions import (
     order_dimensions as order_dimensions,
     promote_dims as promote_dims,
     reduce_dimension_by_ref as reduce_dimension_by_ref,
-    replay_dimension_classes as replay_dimension_classes,
     split_parametrized_tag as split_parametrized_tag,
     synthesize_dimension as synthesize_dimension,
 )
