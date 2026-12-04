@@ -45,6 +45,12 @@ class Infinity(enum.Enum):
     def __gt__(self, other: int | Infinity) -> bool:
         return self is self.POSITIVE and other is not self
 
+    def __str__(self) -> str:
+        return "inf" if self is self.POSITIVE else "-inf"
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}.{self.name}"
+
 
 def _as_int(v: core_defs.IntegralScalar | Infinity) -> int | Infinity:
     return v if isinstance(v, Infinity) else int(v)
@@ -102,7 +108,7 @@ class UnitRange(Sequence[int], Generic[_Left, _Right]):
         )  # post_init ensures that empty is represented as UnitRange(0, 0)
 
     def __repr__(self) -> str:
-        return f"UnitRange({self.start}, {self.stop})"
+        return f"UnitRange({self.start!r}, {self.stop!r})"
 
     @overload
     def __getitem__(self, index: int) -> int: ...
