@@ -232,18 +232,18 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
         return self.replace(index)
 
     def insert(
-        self, index: int | dimensions.Dimension, *named_ranges: dimensions.DimensionRange
+        self, index: int | dimensions.Dimension, *dimension_ranges: dimensions.DimensionRange
     ) -> Domain:
         if isinstance(index, int) and index == len(self.dims):
-            new_dims, new_ranges = zip(*named_ranges)
+            new_dims, new_ranges = zip(*dimension_ranges)
             return Domain(dims=self.dims + new_dims, ranges=self.ranges + new_ranges)
         else:
-            return self.replace(index, *named_ranges)
+            return self.replace(index, *dimension_ranges)
 
     def replace(
-        self, index: int | dimensions.Dimension, *named_ranges: dimensions.DimensionRange
+        self, index: int | dimensions.Dimension, *dimension_ranges: dimensions.DimensionRange
     ) -> Domain:
-        assert all(isinstance(nr, dimensions.DimensionRange) for nr in named_ranges)
+        assert all(isinstance(nr, dimensions.DimensionRange) for nr in dimension_ranges)
         if isinstance(index, dimensions.Dimension):
             dim_index = self.dim_index(index)
             if dim_index is None:
@@ -255,8 +255,8 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
             )
         if index < 0:
             index += len(self.dims)
-        new_dims = (arg.dim for arg in named_ranges) if len(named_ranges) > 0 else ()
-        new_ranges = (arg.value for arg in named_ranges) if len(named_ranges) > 0 else ()
+        new_dims = (arg.dim for arg in dimension_ranges) if len(dimension_ranges) > 0 else ()
+        new_ranges = (arg.value for arg in dimension_ranges) if len(dimension_ranges) > 0 else ()
         dims = self.dims[:index] + tuple(new_dims) + self.dims[index + 1 :]
         ranges = self.ranges[:index] + tuple(new_ranges) + self.ranges[index + 1 :]
 

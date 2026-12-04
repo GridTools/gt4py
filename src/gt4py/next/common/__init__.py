@@ -16,7 +16,7 @@ and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
 2. `dimensions`: `Dimension` and its kinds, ordering and promotion of dimensions,
-   staggered dimensions, named ranges and indices.
+   staggered dimensions, dimension ranges and indices.
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
 5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.

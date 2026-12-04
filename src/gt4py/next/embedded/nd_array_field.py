@@ -1151,15 +1151,17 @@ def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) 
     if field.domain.dims == new_dimensions:
         return field
     domain_slice: list[slice | None] = []
-    named_ranges = []
+    dimension_ranges = []
     for dim in new_dimensions:
         if (pos := embedded_common._find_index_of_dim(dim, field.domain)) is not None:
             domain_slice.append(slice(None))
-            named_ranges.append(common.DimensionRange(dim, field.domain[pos].value))
+            dimension_ranges.append(common.DimensionRange(dim, field.domain[pos].value))
         else:
             domain_slice.append(None)
-            named_ranges.append(common.DimensionRange(dim, common.UnitRange.infinite()))
-    return common._field(field.ndarray[tuple(domain_slice)], domain=common.Domain(*named_ranges))
+            dimension_ranges.append(common.DimensionRange(dim, common.UnitRange.infinite()))
+    return common._field(
+        field.ndarray[tuple(domain_slice)], domain=common.Domain(*dimension_ranges)
+    )
 
 
 def _builtins_broadcast(
@@ -1189,10 +1191,10 @@ def _get_slices_from_domain_slice(
     domain: common.Domain,
     domain_slice: common.Domain | Sequence[common.DimensionRange | common.NamedIndex],
 ) -> common.RelativeIndexSequence:
-    """Generate slices for sub-array extraction based on named ranges or named indices within a Domain.
+    """Generate slices for sub-array extraction based on dimension ranges or named indices within a Domain.
 
     This function generates a tuple of slices that can be used to extract sub-arrays from a field. The provided
-    named ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
+    dimension ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
 
     Args:
         domain (common.Domain): The Domain object representing the original field.

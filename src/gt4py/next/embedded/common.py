@@ -33,7 +33,7 @@ def sub_domain(domain: common.Domain, index: common.AnyIndexSpec) -> common.Doma
 def _relative_sub_domain(
     domain: common.Domain, index: common.RelativeIndexSequence
 ) -> common.Domain:
-    named_ranges: list[common.DimensionRange] = []
+    dimension_ranges: list[common.DimensionRange] = []
 
     expanded = _expand_ellipsis(index, len(domain))
     if len(domain) < len(expanded):
@@ -45,7 +45,7 @@ def _relative_sub_domain(
         if isinstance(idx, slice):
             try:
                 sliced = _slice_range(rng, idx)
-                named_ranges.append(common.DimensionRange(dim, sliced))
+                dimension_ranges.append(common.DimensionRange(dim, sliced))
             except IndexError as ex:
                 raise embedded_exceptions.IndexOutOfBounds(
                     domain=domain, indices=index, index=idx, dim=dim
@@ -60,13 +60,13 @@ def _relative_sub_domain(
                     domain=domain, indices=index, index=idx, dim=dim
                 )
 
-    return common.Domain(*named_ranges)
+    return common.Domain(*dimension_ranges)
 
 
 def _absolute_sub_domain(
     domain: common.Domain, index: common.AbsoluteIndexSequence
 ) -> common.Domain:
-    named_ranges: list[common.DimensionRange] = []
+    dimension_ranges: list[common.DimensionRange] = []
     for i, (dim, rng) in enumerate(domain):
         if (pos := _find_index_of_dim(dim, index)) is not None:
             named_idx = index[pos]
@@ -78,7 +78,7 @@ def _absolute_sub_domain(
                         domain=domain, indices=index, index=named_idx, dim=dim
                     )
 
-                named_ranges.append(common.DimensionRange(dim, clipped))
+                dimension_ranges.append(common.DimensionRange(dim, clipped))
             else:
                 # not in new domain
                 assert common.is_int_index(idx)
@@ -88,9 +88,9 @@ def _absolute_sub_domain(
                     )
         else:
             # dimension not mentioned in slice
-            named_ranges.append(common.DimensionRange(dim, domain.ranges[i]))
+            dimension_ranges.append(common.DimensionRange(dim, domain.ranges[i]))
 
-    return common.Domain(*named_ranges)
+    return common.Domain(*dimension_ranges)
 
 
 def _clip_open_bounds(
@@ -221,24 +221,24 @@ def _find_index_of_dim(
 
 def canonicalize_any_index_sequence(index: common.AnyIndexSpec) -> common.AnyIndexSpec:
     """
-    Replace each named slice in `index` by the equivalent `DimensionRange`.
+    Replace each dimension slice in `index` by the equivalent `DimensionRange`.
 
-    A named slice (e.g. `I(1):I(3)`, `I(1):` or `:I(3)`) is only input syntax for an absolute
+    A dimension slice (e.g. `I(1):I(3)`, `I(1):` or `:I(3)`) is only input syntax for an absolute
     index: a missing bound is open and becomes an infinite side of the `DimensionRange`, which
-    indexing then clips to the field's own bound. An index without named slices is returned
+    indexing then clips to the field's own bound. An index without dimension slices is returned
     unchanged.
 
     Raises:
-        IndexError: If a named slice is malformed (bounds on different dimensions, a bound that
-            is not a `NamedIndex`, a step other than 1) or is mixed with relative indices.
+        IndexError: If a dimension slice is malformed (bounds on different dimensions, a bound
+            that is not a `NamedIndex`, a step other than 1) or is mixed with relative indices.
     """
     elements = index if isinstance(index, tuple) else (index,)
-    if not any(_is_slice_with_named_bound(e) for e in elements):
+    if not any(_is_slice_with_dimension_bound(e) for e in elements):
         return index
     result: list[common.DimensionRange | common.NamedIndex] = []
     for e in elements:
-        if _is_slice_with_named_bound(e):
-            result.append(_named_slice_to_named_range(e))
+        if _is_slice_with_dimension_bound(e):
+            result.append(_dimension_slice_to_range(e))
         elif isinstance(e, (common.DimensionRange, common.NamedIndex)):
             result.append(e)
         else:
@@ -246,13 +246,13 @@ def canonicalize_any_index_sequence(index: common.AnyIndexSpec) -> common.AnyInd
     return tuple(result)
 
 
-def _is_slice_with_named_bound(idx: object) -> TypeGuard[slice]:
+def _is_slice_with_dimension_bound(idx: object) -> TypeGuard[slice]:
     return isinstance(idx, slice) and (
         isinstance(idx.start, common.NamedIndex) or isinstance(idx.stop, common.NamedIndex)
     )
 
 
-def _named_slice_to_named_range(idx: slice) -> common.DimensionRange:
+def _dimension_slice_to_range(idx: slice) -> common.DimensionRange:
     if idx.step not in (None, 1):
         raise IndexError(f"Invalid slice '{idx}': only a step of 1 is supported.")
     if not common.is_dimension_slice(idx):
