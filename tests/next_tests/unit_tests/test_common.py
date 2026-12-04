@@ -840,6 +840,10 @@ class TestCartesianConnectivity:
         assert conn.codomain == exp_codomain
         assert conn.offset == exp_offset
 
+        shift_offset, codomain = common.cartesian_shift(dim, offset)
+        assert codomain == exp_codomain
+        assert shift_offset == exp_offset and type(shift_offset) is int
+
 
 class TestDimensionComparisonOperators:
     """Test Dimension comparison operators return correct Domain objects."""
