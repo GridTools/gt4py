@@ -11,6 +11,7 @@ import pytest
 import gt4py.next.embedded.context as ctx
 import gt4py.next.common as common
 from gt4py.next.errors import exceptions
+from next_tests.integration_tests.cases_utils import IDim
 
 
 def test_getters():
@@ -30,9 +31,7 @@ def test_update_with_both_parameters():
     assert ctx.get_column_ranges(DEFAULT) is DEFAULT
     assert ctx.get_offset_provider(DEFAULT) is DEFAULT
 
-    initial_column_range = (
-        common.DimensionRange(common.Dimension("IDim"), common.UnitRange(0, 4)),
-    )
+    initial_column_range = (common.DimensionRange(IDim, common.UnitRange(0, 4)),)
     initial_offset_provider = {}
 
     with ctx.update(column_ranges=initial_column_range, offset_provider=initial_offset_provider):
@@ -60,9 +59,7 @@ def test_update_with_no_parameters():
     assert ctx.get_column_ranges(DEFAULT) is DEFAULT
     assert ctx.get_offset_provider(DEFAULT) is DEFAULT
 
-    initial_column_range = (
-        common.DimensionRange(common.Dimension("IDim"), common.UnitRange(0, 4)),
-    )
+    initial_column_range = (common.DimensionRange(IDim, common.UnitRange(0, 4)),)
     initial_offset_provider = {}
 
     with ctx.update(column_ranges=initial_column_range, offset_provider=initial_offset_provider):
@@ -85,9 +82,7 @@ def test_update_with_exception():
     assert ctx.get_column_ranges(DEFAULT) is DEFAULT
     assert ctx.get_offset_provider(DEFAULT) is DEFAULT
 
-    initial_column_range = (
-        common.DimensionRange(common.Dimension("IDim"), common.UnitRange(0, 4)),
-    )
+    initial_column_range = (common.DimensionRange(IDim, common.UnitRange(0, 4)),)
     initial_offset_provider = {}
 
     with pytest.raises(RuntimeError, match="Outer exception"):

@@ -36,6 +36,7 @@ from gt4py.next.ffront.func_to_foast import FieldOperatorParser
 from gt4py.next.type_system import type_specifications as ts
 
 from next_tests.artifacts import custom_named_collections as cnc
+from next_tests.integration_tests.cases_utils import IDim, JDim
 
 # Meaningless dimensions, used for tests.
 TDim = Dimension("TDim")
@@ -561,8 +562,6 @@ def test_as_offset_non_cartesian():
     with pytest.raises(errors.DSLError, match="Cartesian"):
         _ = FieldOperatorParser.apply_to_function(as_offset_neighbor)
 
-    IDim = Dimension("IDim")
-    JDim = Dimension("JDim")
     IfromJ = FieldOffset("IfromJ", source=IDim, target=(JDim,))
 
     def as_offset_cross_dim(a: Field[[IDim], float], b: Field[[IDim], int]):
