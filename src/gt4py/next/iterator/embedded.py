@@ -175,7 +175,7 @@ class StridedConnectivityField(common.Connectivity):
 
     __getitem__ = restrict  # type: ignore[assignment]
 
-    def _inverse_image(self, image_range: common.UnitRange) -> Sequence[common.NamedRange]:
+    def _inverse_image(self, image_range: common.UnitRange) -> Sequence[common.DimensionRange]:
         raise NotImplementedError
 
     @property
@@ -377,16 +377,16 @@ def lift(stencil):
     return impl
 
 
-NamedRange: TypeAlias = tuple[Tag | common.Dimension, range]
+TaggedRange: TypeAlias = tuple[Tag | common.Dimension, range]
 
 
 @builtins.cartesian_domain.register(EMBEDDED)
-def cartesian_domain(*args: NamedRange) -> runtime.CartesianDomain:
+def cartesian_domain(*args: TaggedRange) -> runtime.CartesianDomain:
     return runtime.CartesianDomain(args)
 
 
 @builtins.unstructured_domain.register(EMBEDDED)
-def unstructured_domain(*args: NamedRange) -> runtime.UnstructuredDomain:
+def unstructured_domain(*args: TaggedRange) -> runtime.UnstructuredDomain:
     return runtime.UnstructuredDomain(args)
 
 
@@ -396,7 +396,7 @@ Domain: TypeAlias = (
 
 
 @builtins.named_range.register(EMBEDDED)
-def named_range(tag: Tag | common.Dimension, start: int, end: int) -> NamedRange:
+def named_range(tag: Tag | common.Dimension, start: int, end: int) -> TaggedRange:
     # TODO revisit this pattern after the discussion of 0d-field vs scalar
     if isinstance(start, ConstantField):
         start = start.value
@@ -759,7 +759,7 @@ def _make_tuple(
             except embedded_exceptions.IndexOutOfBounds:
                 return _UNDEFINED
     else:
-        column_range = _get_column_range().unit_range
+        column_range = _get_column_range().value
         assert column_range is not None
 
         col: list[
@@ -836,7 +836,7 @@ class MDIterator:
             assert isinstance(k_pos, int)
             # the following range describes a range in the field
             # (negative values are relative to the origin, not relative to the size)
-            slice_column[self.column_axis] = range(k_pos, k_pos + len(column_range.unit_range))
+            slice_column[self.column_axis] = range(k_pos, k_pos + len(column_range.value))
 
         assert _is_concrete_position(shifted_pos)
         position = {**shifted_pos, **slice_column}
@@ -870,7 +870,7 @@ def make_in_iterator(
         init = [None] * sparse_dimensions.count(sparse_dim)
         new_pos[sparse_dim.value] = init  # type: ignore[assignment] # looks like mypy is confused
     if column_dimension is not None:
-        column_range = _get_column_range().unit_range
+        column_range = _get_column_range().value
         # if we deal with column stencil the column position is just an offset by which the whole column needs to be shifted
         assert column_range is not None
         new_pos[column_dimension.value] = column_range.start
@@ -907,10 +907,10 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
         named_indices: Mapping[common.Dimension, FieldIndex | SparsePositionEntry] = {
             d: _named_indices[d.value] for d in self._ndarrayfield.__gt_domain__.dims
         }
-        domain_slice: list[common.NamedRange | common.NamedIndex] = []
+        domain_slice: list[common.DimensionRange | common.NamedIndex] = []
         for d, v in named_indices.items():
             if isinstance(v, range):
-                domain_slice.append(common.NamedRange(d, common.UnitRange(v.start, v.stop)))
+                domain_slice.append(common.DimensionRange(d, common.UnitRange(v.start, v.stop)))
             elif isinstance(v, list):
                 assert len(v) == 1  # only 1 sparse dimension is supported
                 assert common.is_int_index(
@@ -1051,7 +1051,9 @@ class IndexField(common.Field):
     @property
     def domain(self) -> common.Domain:
         if self._cur_index is None:
-            return common.Domain(common.NamedRange(self._dimension, common.UnitRange.infinite()))
+            return common.Domain(
+                common.DimensionRange(self._dimension, common.UnitRange.infinite())
+            )
         else:
             return common.Domain()
 
@@ -1570,7 +1572,7 @@ class _Scan:
     axis: common.Dimension
 
     def __call__(self, *iters: ItIterator) -> Column:
-        column_range = _get_column_range().unit_range
+        column_range = _get_column_range().value
         sorted_column_range = column_range if self.is_forward else reversed(column_range)
         state = self.init
         col = Column(column_range.start, np.zeros(len(column_range), dtype=_elem_dtype(self.init)))
@@ -1612,7 +1614,7 @@ def set_at(
 
 @runtime.get_domain_range.register(EMBEDDED)
 def get_domain_range(field: common.Field, dim: common.Dimension) -> tuple[int, int]:
-    return (field.domain[dim].unit_range.start, field.domain[dim].unit_range.stop)
+    return (field.domain[dim].value.start, field.domain[dim].value.stop)
 
 
 @runtime.if_stmt.register(EMBEDDED)
@@ -1662,9 +1664,9 @@ def _compute_at_position(
 
 def _extract_column_range(
     domain: dict[Tag, range], sten: Callable
-) -> common.NamedRange | eve.NothingType:
+) -> common.DimensionRange | eve.NothingType:
     if isinstance(sten, _Scan) and (column_axis := sten.axis).value in domain:
-        return common.NamedRange(
+        return common.DimensionRange(
             column_axis,
             common.UnitRange(domain[column_axis.value].start, domain[column_axis.value].stop),
         )
@@ -1672,12 +1674,12 @@ def _extract_column_range(
 
 
 def _as_column_ranges(
-    column_range: common.NamedRange | eve.NothingType,
-) -> tuple[common.NamedRange] | eve.NothingType:
-    return (column_range,) if isinstance(column_range, common.NamedRange) else eve.NOTHING
+    column_range: common.DimensionRange | eve.NothingType,
+) -> tuple[common.DimensionRange] | eve.NothingType:
+    return (column_range,) if isinstance(column_range, common.DimensionRange) else eve.NOTHING
 
 
-def _get_column_range() -> common.NamedRange:
+def _get_column_range() -> common.DimensionRange:
     (column_range,) = embedded_context.get_column_ranges()
     return column_range
 
@@ -1691,7 +1693,7 @@ def _get_output_type(
     col_range = _extract_column_range(domain, fun)
 
     col_dim: Optional[common.Dimension] = None
-    if isinstance(col_range, common.NamedRange):
+    if isinstance(col_range, common.DimensionRange):
         col_dim = col_range.dim
         del domain[col_range.dim.value]
 
@@ -1710,7 +1712,7 @@ def _fieldspec_list_to_value(
     if isinstance(type_, ts.ListType):
         if type_.offset_type == builtins.CONST_LIST_DIM:
             return domain.insert(
-                len(domain), common.named_range((builtins.CONST_LIST_DIM, 1))
+                len(domain), common.dimension_range((builtins.CONST_LIST_DIM, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
@@ -1720,7 +1722,7 @@ def _fieldspec_list_to_value(
             assert common.is_neighbor_table(connectivity)
             return domain.insert(
                 len(domain),
-                common.named_range((offset_type, connectivity.__gt_type__().max_neighbors)),
+                common.dimension_range((offset_type, connectivity.__gt_type__().max_neighbors)),
             ), type_.element_type
     return domain, type_
 
@@ -1766,10 +1768,10 @@ def closure(
     if not (isinstance(out, common.Field) or is_tuple_of_field(out)):
         raise TypeError("'Out' needs to be a located field.")
 
-    column_range: common.NamedRange | eve.NothingType = _extract_column_range(domain, sten)
+    column_range: common.DimensionRange | eve.NothingType = _extract_column_range(domain, sten)
 
     column_dim = None
-    if isinstance(column_range, common.NamedRange):
+    if isinstance(column_range, common.DimensionRange):
         column_dim = column_range.dim
         del domain[column_range.dim.value]
 
@@ -1784,9 +1786,9 @@ def closure(
                 assert _is_concrete_position(pos)
                 out.field_setitem(pos, res)
             else:
-                column_range = cast(common.NamedRange, column_range)
+                column_range = cast(common.DimensionRange, column_range)
                 col_pos = pos.copy()
-                for k in column_range.unit_range:
+                for k in column_range.value:
                     col_pos[column_range.dim.value] = k
                     assert _is_concrete_position(col_pos)
                     out.field_setitem(col_pos, res[k])  # type: ignore[index]

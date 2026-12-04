@@ -678,12 +678,12 @@ def extend_domain(
         for dim, (lower, upper) in extend.items():
             domain = domain.replace(
                 dim,
-                common.named_range(
+                common.dimension_range(
                     (
                         dim,
                         (
-                            domain[dim].unit_range.start - lower,
-                            domain[dim].unit_range.stop + upper,
+                            domain[dim].value.start - lower,
+                            domain[dim].value.stop + upper,
                         ),
                     )
                 ),

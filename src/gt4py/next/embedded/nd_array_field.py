@@ -604,7 +604,7 @@ def _domain_premap(data: NdArrayField, *connectivities: common.Connectivity) -> 
                 f"but got '{data.domain}'."
             )
 
-        current_range: common.UnitRange = data.domain[dim_idx].unit_range
+        current_range: common.UnitRange = data.domain[dim_idx].value
         new_ranges = connectivity._inverse_image(current_range)
         new_domain = new_domain.replace(dim_idx, *new_ranges)
 
@@ -620,21 +620,21 @@ def _gather_output_domain(
     for conn in connectivities:
         cod = conn.codomain
         # the connectivity's domain, restricted to where it maps into the codomain's range
-        narrowed = {
-            nr.dim: nr.unit_range for nr in conn._inverse_image(field_domain[cod].unit_range)
-        }
+        narrowed = {nr.dim: nr.value for nr in conn._inverse_image(field_domain[cod].value)}
         # dimensions the connectivity adds that are not in the field yet
         introduced = [
-            common.NamedRange(dim, rng) for dim, rng in narrowed.items() if dim not in domain.dims
+            common.DimensionRange(dim, rng)
+            for dim, rng in narrowed.items()
+            if dim not in domain.dims
         ]
-        result: list[common.NamedRange] = []
+        result: list[common.DimensionRange] = []
         for nr in domain:
             if nr.dim == cod:  # the codomain expands into the connectivity's domain dimensions
                 if cod in narrowed:  # keep the codomain itself when it maps to itself
-                    result.append(common.NamedRange(cod, nr.unit_range & narrowed[cod]))
+                    result.append(common.DimensionRange(cod, nr.value & narrowed[cod]))
                 result.extend(introduced)
             elif nr.dim in narrowed:  # a dimension shared with the connectivity: narrow it
-                result.append(common.NamedRange(nr.dim, nr.unit_range & narrowed[nr.dim]))
+                result.append(common.DimensionRange(nr.dim, nr.value & narrowed[nr.dim]))
             else:
                 result.append(nr)
         domain = common.Domain(*result)
@@ -676,7 +676,7 @@ def _gather_premap(data: NdArrayField, *connectivities: common.GatherConnectivit
             conn = conn if sub_domain == conn.domain else conn.restrict(sub_domain)
             index, index_dims = ops.asarray(conn.ndarray), conn.domain.dims
         else:
-            unit_range = new_domain[dim].unit_range
+            unit_range = new_domain[dim].value
             index = xp.arange(unit_range.start, unit_range.stop, device=ops.device(buffer))
             index_dims = (dim,)
         if index_dims != gathered:
@@ -684,7 +684,7 @@ def _gather_premap(data: NdArrayField, *connectivities: common.GatherConnectivit
         if stride != 1:  # in int64, so that the linear index cannot overflow
             index = xp.astype(index, xp.int64) * stride
         indices.append(index)
-        offset += data.domain[axis].unit_range.start * stride
+        offset += data.domain[axis].value.start * stride
         stride *= buffer.shape[axis]
 
     if hi - lo > 1:
@@ -711,7 +711,7 @@ def _lay_out(
     order = sorted(range(len(dims)), key=lambda i: target_dims.index(dims[i]))
     if order != list(range(len(dims))):
         array = xp.permute_dims(array, tuple(order))
-    shape = tuple(len(domain[d].unit_range) if d in dims else 1 for d in target_dims)
+    shape = tuple(len(domain[d].value) if d in dims else 1 for d in target_dims)
     return xp.reshape(array, shape)
 
 
@@ -742,7 +742,7 @@ def _identity_index_array(
     """Index array selecting `dim` unchanged over `domain`, in the field's index space, on the device of `like`."""
     xp = ops.xp
     d_idx = domain.dim_index(dim, allow_missing=False)
-    unit_range = domain[d_idx].unit_range
+    unit_range = domain[d_idx].value
     indices = xp.arange(
         unit_range.start,
         unit_range.stop,
@@ -884,19 +884,21 @@ def _intersect_fields(
 def _stack_domains(*domains: common.Domain, dim: common.Dimension) -> common.Domain:
     if not domains:
         return common.Domain()
-    dim_start = domains[0][dim].unit_range.start
-    dim_stop = domains[-1][dim].unit_range.stop
-    return domains[0].replace(dim, common.NamedRange(dim, common.UnitRange(dim_start, dim_stop)))
+    dim_start = domains[0][dim].value.start
+    dim_stop = domains[-1][dim].value.stop
+    return domains[0].replace(
+        dim, common.DimensionRange(dim, common.UnitRange(dim_start, dim_stop))
+    )
 
 
 def _concat(*fields: common.Field, dim: common.Dimension) -> common.Field:
     # TODO(havogt): this function could be extended to a general concat
     # currently only concatenate along the given dimension
-    sorted_fields = sorted(fields, key=lambda f: f.domain[dim].unit_range.start)
+    sorted_fields = sorted(fields, key=lambda f: f.domain[dim].value.start)
 
     for prev, curr in itertools.pairwise(sorted_fields):
-        left = prev.domain[dim].unit_range.stop
-        right = curr.domain[dim].unit_range.start
+        left = prev.domain[dim].value.stop
+        right = curr.domain[dim].value.start
         if left > right:
             raise ValueError("Fields to concatenate must not overlap.")
         if left < right:
@@ -1040,7 +1042,7 @@ def _make_reduction(
         # unlike the other dimensions, the neighbor dimension is not intersected: a reduction
         # needs the field at every neighbor of the table
         neighbors, table_neighbors = field.domain[axis], offset_definition.domain[axis]
-        if not neighbors.unit_range >= table_neighbors.unit_range:
+        if not neighbors.value >= table_neighbors.value:
             raise ValueError(
                 f"Field has neighbors '{neighbors}', which do not cover the neighbors "
                 f"'{table_neighbors}' of the connectivity."
@@ -1050,8 +1052,7 @@ def _make_reduction(
         new_domain = common.Domain(*[nr for nr in domain if nr.dim != axis])
         if new_domain.is_empty():
             shape = tuple(
-                len(nr.unit_range) if common.UnitRange.is_finite(nr.unit_range) else 1
-                for nr in new_domain
+                len(nr.value) if common.UnitRange.is_finite(nr.value) else 1 for nr in new_domain
             )
             empty = ops.xp.empty(
                 shape, dtype=ops.dtype(field.dtype.scalar_type), device=ops.device(field.ndarray)
@@ -1064,8 +1065,7 @@ def _make_reduction(
         if offset_definition.skip_value is None:
             # a field broadcast (size 1) along a dimension of the table is expanded to its extent
             table_shape = tuple(
-                len(nr.unit_range) if nr.dim in offset_definition.domain.dims else 1
-                for nr in domain
+                len(nr.value) if nr.dim in offset_definition.domain.dims else 1 for nr in domain
             )
             neighbor_values = ops.xp.broadcast_to(
                 field.ndarray, np.broadcast_shapes(field.ndarray.shape, table_shape)
@@ -1151,15 +1151,17 @@ def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) 
     if field.domain.dims == new_dimensions:
         return field
     domain_slice: list[slice | None] = []
-    named_ranges = []
+    dimension_ranges = []
     for dim in new_dimensions:
         if (pos := embedded_common._find_index_of_dim(dim, field.domain)) is not None:
             domain_slice.append(slice(None))
-            named_ranges.append(common.NamedRange(dim, field.domain[pos].unit_range))
+            dimension_ranges.append(common.DimensionRange(dim, field.domain[pos].value))
         else:
             domain_slice.append(None)
-            named_ranges.append(common.NamedRange(dim, common.UnitRange.infinite()))
-    return common._field(field.ndarray[tuple(domain_slice)], domain=common.Domain(*named_ranges))
+            dimension_ranges.append(common.DimensionRange(dim, common.UnitRange.infinite()))
+    return common._field(
+        field.ndarray[tuple(domain_slice)], domain=common.Domain(*dimension_ranges)
+    )
 
 
 def _builtins_broadcast(
@@ -1187,12 +1189,12 @@ _register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # becaus
 
 def _get_slices_from_domain_slice(
     domain: common.Domain,
-    domain_slice: common.Domain | Sequence[common.NamedRange | common.NamedIndex],
+    domain_slice: common.Domain | Sequence[common.DimensionRange | common.NamedIndex],
 ) -> common.RelativeIndexSequence:
-    """Generate slices for sub-array extraction based on named ranges or named indices within a Domain.
+    """Generate slices for sub-array extraction based on dimension ranges or named indices within a Domain.
 
     This function generates a tuple of slices that can be used to extract sub-arrays from a field. The provided
-    named ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
+    dimension ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
 
     Args:
         domain (common.Domain): The Domain object representing the original field.
