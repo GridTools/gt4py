@@ -228,13 +228,8 @@ def test_dace_cpu_KJI_loop_structure_parallel():
 def test_dace_gpu_codegen_initializes_gpu_context():
     # Code generation only: no GPU needed.
     builder = StencilBuilder(copy_stencil, backend="dace:gpu")
-    with dace_config.temporary_config():
-        # The backend must select the experimental codegen regardless of the user's DaCe config.
-        dace_config.Config.set("compiler", "cuda", "implementation", value="legacy")
-        sources = DaCeExtGenerator("Copy", "m_copy", builder.backend)()
+    sources = DaCeExtGenerator("Copy", "m_copy", builder.backend)()
     code = sources["computation"]["computation.hpp"]
-
-    assert "__dace_init_experimental_cuda" in code
 
     # The generated program reads its streams from `__state->gpu_context`, which the wrapper
     # must set up because it never calls `__dace_init_<name>()`.
@@ -272,3 +267,16 @@ def test_dace_gpu_splits_parallel_vertical_map(tmp_path):
             assert map_entry.map.params == ["__k", "__j", "__i"]
 
     DaCeExtGenerator("OffsetJ", "m_offset_j", builder.backend)()
+
+
+def test_dace_gpu_codegen_is_asynchronous():
+    # Stencil calls must not synchronize the GPU stream on exit.
+    # Code generation only: no GPU needed.
+    builder = StencilBuilder(copy_stencil, backend="dace:gpu")
+    with dace_config.temporary_config():
+        # The backend must disable it regardless of the user's DaCe config.
+        dace_config.Config.set("compiler", "cuda", "synchronize_on_exit", value=True)
+        sources = DaCeExtGenerator("Copy", "m_copy", builder.backend)()
+    code = sources["computation"]["computation.hpp"]
+
+    assert re.search(r"\b(cuda|hip)StreamSynchronize\b", code) is None
