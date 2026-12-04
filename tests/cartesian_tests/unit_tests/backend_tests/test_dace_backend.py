@@ -7,15 +7,17 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import os
+import re
+
 import pytest
 
-from dace import nodes
+from dace import config as dace_config, nodes
 from dace.sdfg.state import LoopRegion
 import dace.sdfg.analysis.schedule_tree.treenodes as tn
 
 from gt4py.cartesian import backend
-from gt4py.cartesian.backend.dace_backend import SDFGManager
-from gt4py.cartesian.gtscript import computation, PARALLEL, interval, Field
+from gt4py.cartesian.backend.dace_backend import DaCeExtGenerator, SDFGManager
+from gt4py.cartesian.gtscript import computation, PARALLEL, interval, Field, tan
 from gt4py.cartesian.stencil_builder import StencilBuilder
 from gt4py.cartesian.gtc.dace.treeir import Axis
 
@@ -221,3 +223,60 @@ def test_dace_cpu_KJI_loop_structure_parallel():
         loop_region = for_nested_nodes[0]
         assert isinstance(loop_region, LoopRegion)
         assert loop_region.loop_variable == Axis.K.iteration_symbol()
+
+
+def test_dace_gpu_codegen_initializes_gpu_context():
+    # Code generation only: no GPU needed.
+    builder = StencilBuilder(copy_stencil, backend="dace:gpu")
+    sources = DaCeExtGenerator("Copy", "m_copy", builder.backend)()
+    code = sources["computation"]["computation.hpp"]
+
+    # The generated program reads its streams from `__state->gpu_context`, which the wrapper
+    # must set up because it never calls `__dace_init_<name>()`.
+    match = re.search(r"new\s+dace::cuda::Context\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", code)
+    assert match is not None
+    context_init = f"dace::cuda::Context gpu_context({match.group(1)}, {match.group(2)});"
+    context_attach = "dace_handle.gpu_context = &gpu_context;"
+    program_call = code.rindex("__program_copy_stencil(")
+    assert code.index(context_init) < code.index(context_attach) < program_call
+    assert "gpu_context.lasterror" in code[program_call:]
+
+
+def offset_j_in_temporary_stencil(
+    in_field: Field[float],  # type: ignore
+    out_field: Field[float],  # type: ignore
+):
+    with computation(PARALLEL), interval(...):
+        # `tan` prevents the temporary from being inlined.
+        tmp = tan(in_field)
+        out_field = tmp[0, 1, 0]
+
+
+def test_dace_gpu_splits_parallel_vertical_map(tmp_path):
+    # A J-offset read of a temporary needs a sync between the two horizontal maps. Each must be
+    # its own kernel, since the GPU codegen does not support device maps nested in a kernel.
+    # Code generation only: no GPU needed.
+    builder = StencilBuilder(offset_j_in_temporary_stencil, backend="dace:gpu").with_caching(
+        "nocaching", output_path=tmp_path
+    )
+    sdfg = SDFGManager(builder).sdfg_via_schedule_tree()
+
+    for map_entry, state in sdfg.all_nodes_recursive():
+        if isinstance(map_entry, nodes.MapEntry):
+            assert state.entry_node(map_entry) is None
+            assert map_entry.map.params == ["__k", "__j", "__i"]
+
+    DaCeExtGenerator("OffsetJ", "m_offset_j", builder.backend)()
+
+
+def test_dace_gpu_codegen_is_asynchronous():
+    # Stencil calls must not synchronize the GPU stream on exit.
+    # Code generation only: no GPU needed.
+    builder = StencilBuilder(copy_stencil, backend="dace:gpu")
+    with dace_config.temporary_config():
+        # The backend must disable it regardless of the user's DaCe config.
+        dace_config.Config.set("compiler", "cuda", "synchronize_on_exit", value=True)
+        sources = DaCeExtGenerator("Copy", "m_copy", builder.backend)()
+    code = sources["computation"]["computation.hpp"]
+
+    assert re.search(r"\b(cuda|hip)StreamSynchronize\b", code) is None
