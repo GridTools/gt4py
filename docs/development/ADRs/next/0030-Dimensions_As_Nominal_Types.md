@@ -132,12 +132,11 @@ is rejected, embedded or compiled.
    names no importable type, and the prefix cannot recover the base dimension's
    module. `Staggered[D]` replaces it and supersedes that part of ADR 0026.
 
-   `Staggered[KDim]` is a **real class**, built and interned on first use (a PEP 695
-   generic would give a `typing` alias, not a class). It is a *different* dimension, so
-   it does not subclass `KDim` and only inherits its `kind`. It keeps its base, and its
-   tag is `<owner tag>[<base tag>]`, so its ref is rebuilt from the tag without importing
-   anything. The intern table is keyed by the base class, like `typing`'s subscription
-   cache, not by a user-authored name.
+   `Staggered[KDim]` is a **real class**, built once when `KDim` is declared and kept on
+   it (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
+   dimension, so it does not subclass `KDim` and only inherits its `kind`. It keeps its
+   base, and its tag is `<owner tag>[<base tag>]`, so its ref is rebuilt from the tag
+   without importing anything.
 
 ### Cartesian axes are a level of the hierarchy
 

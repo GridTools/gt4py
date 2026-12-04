@@ -636,6 +636,12 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
 
     __slots__ = ()
 
+    def __init_subclass__(cls, /, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # NOTE: built once, when the axis is declared, so that `Staggered[K]` always returns the
+        # same class (dimensions compare by identity) without a global cache.
+        type.__setattr__(cls, _STAGGERED_ATTR, _new_staggered(cls))
+
 
 _STAGGERED_TAG_RE: Final = re.compile(r"^(?P<owner>[^\[\]]+)\[(?P<base>.+)\]$")
 
@@ -729,20 +735,16 @@ class DimensionRange(NamedTuple, Generic[_RangeT_co]):
         return f"{self.dim.__qualname__}={self.value}"
 
 
-#: Interned staggered dimensions, by base dimension class: `Staggered[K]` must return the same
-#: class every time, since dimensions compare by identity.
-_STAGGERED_CACHE: dict[Dimension, Dimension] = {}
+#: Name of the class attribute holding a declared axis's staggered partner.
+_STAGGERED_ATTR: Final = "_gt_staggered_"
 
 
+# NOTE: a metaclass rather than a generic `Staggered[D]`, which would make `Staggered[K]` a
+# `typing` alias, not a class, and so not a dimension.
 class StaggeredMeta(DimensionMeta):
-    """
-    Metaclass of `Staggered`: `Staggered[K]` creates a dimension class, once per base `K`.
+    """Metaclass of `Staggered`: `Staggered[K]` is the staggered partner of the axis `K`."""
 
-    A generic `Staggered[D]` would make `Staggered[K]` a `typing` alias, not a class, and so not
-    a dimension.
-    """
-
-    #: Set by `__getitem__` on each parametrization. Its presence is what distinguishes a
+    #: Set on each staggered dimension, see `_new_staggered`. Its presence is what distinguishes a
     #: staggered dimension from the bare `Staggered` base, which is also a `StaggeredMeta`.
     base: Dimension
 
@@ -762,26 +764,7 @@ class StaggeredMeta(DimensionMeta):
                 f"'{base.__qualname__}' is not a declared Cartesian axis and cannot be staggered:"
                 " only a dimension declared as 'CartesianAxisIndex' has a staggered partner."
             )
-        if (staggered := _STAGGERED_CACHE.get(base)) is None:
-            staggered = cast(
-                Dimension,
-                StaggeredMeta(
-                    f"Staggered[{base.__qualname__}]",
-                    # not `(cls, base)`: `issubclass(Staggered[K], K)` must be false
-                    (cls,),
-                    {
-                        "_staggered_base": base,
-                        "base": base,
-                        "kind": base.kind,
-                        "__slots__": (),
-                        "__module__": cls.__module__,
-                        "__qualname__": f"{cls.__qualname__}[{base.__qualname__}]",
-                    },
-                ),
-            )
-            # NOTE: `setdefault`, so that two threads building `Staggered[K]` get the same class.
-            staggered = _STAGGERED_CACHE.setdefault(base, staggered)
-        return staggered
+        return cast(Dimension, base.__dict__[_STAGGERED_ATTR])
 
 
 if TYPE_CHECKING:
@@ -812,6 +795,26 @@ else:
                     " write 'Staggered[BaseDim]'."
                 )
             super().__init_subclass__(**kwargs)
+
+
+def _new_staggered(base: Dimension) -> Dimension:
+    """Create the staggered partner of the declared axis `base`; see `CartesianAxisIndex`."""
+    return cast(
+        Dimension,
+        StaggeredMeta(
+            f"Staggered[{base.__qualname__}]",
+            # not `(Staggered, base)`: `issubclass(Staggered[K], K)` must be false
+            (Staggered,),
+            {
+                "_staggered_base": base,
+                "base": base,
+                "kind": base.kind,
+                "__slots__": (),
+                "__module__": Staggered.__module__,
+                "__qualname__": f"{Staggered.__qualname__}[{base.__qualname__}]",
+            },
+        ),
+    )
 
 
 def _reduce_staggered(cls: StaggeredMeta) -> Any:
