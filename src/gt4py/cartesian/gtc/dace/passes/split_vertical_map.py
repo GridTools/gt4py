@@ -41,11 +41,8 @@ class SplitVerticalMap(tn.ScheduleNodeVisitor):
 
     On GPU, this makes every horizontal map its own kernel (after `MapCollapse`), so the
     dependencies between horizontal maps are resolved by kernel boundaries instead of a grid
-    barrier inside one kernel. DaCe's experimental CUDA codegen does not support device maps
-    nested in a kernel.
-
-    This differs from DaCe's legacy CUDA codegen, which kept the horizontal maps nested and
-    fused them into a single kernel, synchronized by a grid barrier (cooperative launch).
+    barrier inside one kernel. DaCe's CUDA codegen does not support device maps nested in a
+    kernel.
 
     Splitting is valid because iterations of a parallel vertical map are independent. Vertical
     maps with a single child, or with children other than maps, are left untouched.

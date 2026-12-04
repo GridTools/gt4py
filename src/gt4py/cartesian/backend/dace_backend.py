@@ -435,13 +435,9 @@ class SDFGManager:
             flipper = passes.PushVerticalMapDown(forscope_only=True)
             flipper.visit(stree)
 
-        # Give each horizontal map in a parallel vertical map its own GPU kernel.
-        # NOTE: This changes the behavior with respect to DaCe's legacy CUDA codegen. There, the
-        # horizontal maps stayed nested in the vertical map and were fused into one kernel, with
-        # a grid barrier (cooperative launch) between them. The experimental CUDA codegen, which
-        # this backend uses, does not support device maps nested in a kernel nor grid barriers,
-        # so the dependencies between horizontal maps are now resolved by kernel boundaries.
-        # Performance impact versus the fused kernel has not been measured.
+        # Give each horizontal map in a parallel vertical map its own GPU kernel. DaCe's CUDA
+        # codegen does not support device maps nested in a kernel nor grid barriers, so the
+        # dependencies between horizontal maps are resolved by kernel boundaries.
         if not K_loop_pushed_down and self.builder.backend.storage_info["device"] == "gpu":
             passes.SplitVerticalMap().visit(stree)
 
@@ -689,6 +685,9 @@ if (gpu_context.lasterror != (gpuError_t)0) {
             if core_defs.CUPY_DEVICE_TYPE == core_defs.DeviceType.ROCM:
                 config.Config.set("compiler", "cuda", "backend", value="hip")
             config.Config.set("compiler", "cuda", "implementation", value="experimental")
+            # Keep stencil calls asynchronous: otherwise DaCe synchronizes the GPU stream at the
+            # end of every call.
+            config.Config.set("compiler", "cuda", "synchronize_on_exit", value=False)
             config.Config.set("compiler", "cuda", "max_concurrent_streams", value=-1)
             config.Config.set(
                 "compiler",
