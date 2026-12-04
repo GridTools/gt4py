@@ -177,9 +177,6 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
                 or not self.is_cartesian_axis
             ):
                 raise ValueError(f"'{self!r}' is not the staggered dimension of '{base!r}'.")
-        # The hash is cached, since refs are hashed often. As an attribute, not a dataclass
-        # field, it is left out of the pickle (see `__reduce__`) and of the fingerprint.
-        object.__setattr__(self, "_hash", hash(self._identity_key()))
 
     def __reduce__(self) -> tuple[Any, ...]:
         # By value, through the constructor, so an unpickled ref is interned too.
@@ -214,8 +211,14 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         result = self.__eq__(other)
         return result if result is NotImplemented else not result
 
+    # Cached, since refs are hashed often. Not a dataclass field, so it is left out of the
+    # pickle (see `__reduce__`) and of the fingerprint.
+    @functools.cached_property
+    def _hash(self) -> int:
+        return hash(self._identity_key())
+
     def __hash__(self) -> int:
-        return self._hash  # type: ignore[attr-defined] # set in `__post_init__`
+        return self._hash
 
     def __str__(self) -> str:
         # the display form, same as `str()` of the class
