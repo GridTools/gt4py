@@ -108,25 +108,25 @@ of annotations and arguments, offset providers, scan axes).
 Below the frontend, two refs are equal if all their fields are: the same qualified
 name, `kind`, Cartesian axis flag and staggered base is the same dimension. The IR is therefore
 self-contained. Only the connectivities of the offset provider still hold dimension
-classes, and a compile task ships those as refs (consequence 1).
+classes, and a compile task pickles those as refs (consequence 3).
 
 ### Consequences of the tag being a qualified name
 
 1. **Nothing is imported from a tag.** Where the toolchain needs a class for a ref, it
    synthesizes one with that ref, which is equal to the class the ref came from. The
-   roundtrip backend does so to run the generated program embedded. A compile task ships
-   every dimension class as its ref, and the worker synthesizes it: a worker may not be
-   able to import the class, e.g. one declared in an **interactive `__main__`** (a
-   notebook, the REPL, `python -c`). Fingerprints use only the ref, so the stand-in and
-   the class agree.
+   roundtrip backend does so to run the generated program embedded. Fingerprints use only
+   the ref, so the stand-in and the class agree.
 
 2. **Dimensions are declared at module level.** `__init_subclass__` rejects a `<locals>`
-   qualname, so that a tag names one declaration and user code can pickle the classes.
-   Picklers that rebuild a class by value, like `cloudpickle`, cannot rebuild a dimension:
-   one that travels to another process through them (Dask, Ray, joblib) has to be declared
-   in an importable module, not in an interactive `__main__`.
+   qualname, so that a tag names one declaration.
 
-3. **No registry.** Module-level classes pickle by reference.
+3. **A dimension class is pickled as its ref.** Loading gives the loaded class with that
+   ref if there is one, and else a synthesized, equal one. So a dimension does not have to
+   be importable where it is loaded: one declared in an **interactive `__main__`** (a
+   notebook, the REPL, `python -c`) reaches a compile worker, or any other process, like
+   every other. It needs no registry. Picklers that rebuild a class by value, like
+   `cloudpickle`, bypass this and cannot rebuild a dimension: one that travels through
+   them (Dask, Ray, joblib) has to be declared in an importable module.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
    qualified name, `kind` and Cartesian axis flag (a staggered one through its base), so

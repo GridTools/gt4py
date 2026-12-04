@@ -1214,6 +1214,19 @@ class TestDimensionEquality:
         assert IDim != JDim and not IDim == JDim
         assert IDim != common.Staggered[IDim]
 
+    def test_pickled_as_its_ref(self):
+        # the loaded class where there is one, also for a staggered or nested dimension
+        for dim in (IDim, common.Staggered[IDim], V2E):
+            assert pickle.loads(pickle.dumps(dim)) is dim
+        assert pickle.loads(pickle.dumps(DimensionIndex)) is DimensionIndex
+        # a class its module does not (or no longer) have is rebuilt as an equal one
+        first, second = _redeclare(), _redeclare()
+        for dim in (first, common.Staggered[first]):
+            loaded = pickle.loads(pickle.dumps(dim))
+            assert loaded is not dim and loaded == dim
+        field = gtx.as_field([second], np.arange(3.0))
+        assert pickle.loads(pickle.dumps(field)).domain == field.domain
+
     def test_a_class_does_not_hash_like_its_ref(self):
         # a class and its ref are not interchangeable: caches keyed by both keep them apart
         assert hash(IDim) != hash(common.dimension_ref(IDim))

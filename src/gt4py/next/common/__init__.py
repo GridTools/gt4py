@@ -94,7 +94,6 @@ from gt4py.next.common.dimensions import (
     is_staggered as is_staggered,
     order_dimensions as order_dimensions,
     promote_dims as promote_dims,
-    reduce_dimension_by_ref as reduce_dimension_by_ref,
     split_parametrized_tag as split_parametrized_tag,
     synthesize_dimension as synthesize_dimension,
 )

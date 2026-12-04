@@ -692,12 +692,10 @@ class TestWorkerPickling:
             (gtx.CartesianAxisIndex,),
             {"__module__": "__main__", "__qualname__": "NotebookDim", "__slots__": ()},
         )
-        main.NotebookDim = dim
         blob, main_class = runners._dumps_for_worker([dim, common.Staggered[dim]])
         assert main_class is None
 
-        # nothing is imported from a tag: a stand-in with the same ref, even where `dim` resolves
+        # where `__main__` does not have the class, as in a worker: an equal stand-in
         stand_in, staggered = pickle.loads(blob)
-        assert stand_in is not dim
-        assert common.dimension_ref(stand_in) == common.dimension_ref(dim)
+        assert stand_in is not dim and stand_in == dim
         assert staggered is common.Staggered[stand_in]

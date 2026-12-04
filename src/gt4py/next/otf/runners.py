@@ -188,8 +188,8 @@ class _WorkerPickler(pickle.Pickler):
     """
     Pickles work for a spawn worker, which cannot import what an interactive `__main__` declares.
 
-    A dimension class goes as its ref and is rebuilt in the worker (`common.synthesize_dimension`),
-    so dimensions declared in a notebook compile in a worker like any other. Any other class from
+    A dimension class is pickled as its ref and rebuilt in the worker, so dimensions declared in
+    a notebook compile in a worker like any other. Any other class from
     an interactive `__main__` -- a notebook kernel, the REPL, `python -c`, which have no `__file__`
     to re-import -- is recorded in `main_classes`. A script's `__main__` is re-imported by the
     worker (as `__mp_main__`), so its classes resolve there.
@@ -204,7 +204,7 @@ class _WorkerPickler(pickle.Pickler):
     def reducer_override(self, obj: object) -> Any:
         # consulted for classes too, before the by-reference default
         if isinstance(obj, common.DimensionMeta):
-            return common.reduce_dimension_by_ref(obj)
+            return NotImplemented  # pickled as its ref, wherever it is declared
         if self._interactive_main and isinstance(obj, type) and obj.__module__ == "__main__":
             self.main_classes.append(obj.__qualname__)
         return NotImplemented
@@ -224,7 +224,7 @@ class ProcessRunner:
     The worker runs the task's executor (post-lowering compile) and returns
     the picklable ``CompilationArtifact``.
 
-    Dimension classes are shipped as their refs (see ``_WorkerPickler``). Tasks that
+    Dimension classes are pickled as their refs, wherever they are declared. Tasks that
     cannot be offloaded — a known ``no_offload_reason``, an executor that stdlib
     ``pickle`` cannot serialize, or a reference to another class declared in an
     interactive ``__main__`` — are compiled in the calling thread instead (with a

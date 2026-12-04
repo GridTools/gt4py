@@ -14,6 +14,7 @@ import dataclasses
 import enum
 import functools
 import re
+import sys
 import types
 from collections.abc import Iterable, Sequence
 from typing import (
@@ -547,8 +548,8 @@ class DimensionIndex(metaclass=DimensionMeta):
                 f"'{cls.__qualname__}' defines 'at', which would shadow 'Dimension.at', the"
                 " selection of a point or a range on the dimension."
             )
-        # TODO(egparedes): reconsider this rule. Compile workers no longer need importable classes
-        # (see `reduce_dimension_by_ref`): only unique tags and pickling in user code rely on it.
+        # TODO(egparedes): reconsider this rule. Neither compile workers nor pickling need
+        # importable classes (see `_reduce_dimension`): only unique tags rely on it.
         if "<locals>" in cls.__qualname__:
             raise TypeError(
                 f"'{cls.__qualname__}' must be declared at module level: a dimension's tag is"
@@ -817,26 +818,6 @@ def _new_staggered(base: Dimension) -> Dimension:
     )
 
 
-def _reduce_staggered(cls: StaggeredMeta) -> Any:
-    """
-    Pickle a staggered dimension through its base, falling back to by-reference.
-
-    `pickle` cannot look up the brackets in `Staggered[K].__qualname__`. The bare `Staggered` has
-    no `base` and is pickled by reference.
-    """
-    if "base" not in cls.__dict__:
-        return cls.__qualname__
-    return (_make_staggered, (cls.base,))
-
-
-def _make_staggered(base: Dimension) -> Dimension:
-    return Staggered[base]  # type: ignore[valid-type] # runtime subscription, see StaggeredMeta
-
-
-# `pickle` stores a class by its `__qualname__`, which it cannot look up for `Staggered[K]`.
-copyreg.pickle(StaggeredMeta, _reduce_staggered)
-
-
 @functools.cache
 def synthesize_dimension(ref: DimensionRef) -> Dimension:
     """
@@ -855,18 +836,35 @@ def synthesize_dimension(ref: DimensionRef) -> Dimension:
     )
 
 
-def reduce_dimension_by_ref(cls: DimensionMeta) -> Any:
+def _reduce_dimension(cls: DimensionMeta) -> Any:
     """
-    Reduce a dimension class to its ref for pickling, to be rebuilt by `synthesize_dimension`.
+    Pickle a dimension class as its ref, so that it does not have to be importable where it is
+    loaded (e.g. one declared in a notebook) and `Staggered[K]` needs no name of its own.
 
-    For a `pickle.Pickler.reducer_override` shipping work to another process, which may not be
-    able to import the class. `NotImplemented` (the default reduction) for the classes declared
-    here, and for `Staggered[K]`, which goes through its base.
+    The base classes declared in this module are pickled by reference.
     """
     dim = cast(Dimension, cls)
-    if dim.__module__ == __name__ or is_staggered(dim):
-        return NotImplemented
-    return (synthesize_dimension, (dimension_ref(dim),))
+    if dim.__module__ == __name__ and not is_staggered(dim):
+        return dim.__qualname__
+    return (_dimension_from_ref, (dimension_ref(dim),))
+
+
+def _dimension_from_ref(ref: DimensionRef) -> Dimension:
+    """The loaded class with the ref `ref` if there is one, else a synthesized one."""
+    if ref.base is not None:
+        return flip_staggered(_dimension_from_ref(ref.base))
+    # NOTE: looked up, not imported: nothing is imported from a tag (ADR 0030)
+    obj: Any = sys.modules.get(ref.module)
+    for name in ref.qualname.split("."):
+        obj = getattr(obj, name, None)
+    if isinstance(obj, DimensionMeta) and dimension_ref(cast(Dimension, obj)) == ref:
+        return cast(Dimension, obj)
+    return synthesize_dimension(ref)
+
+
+# `copyreg` looks the reduction up by the exact metaclass
+copyreg.pickle(DimensionMeta, _reduce_dimension)
+copyreg.pickle(StaggeredMeta, _reduce_dimension)
 
 
 _AnyDimT = TypeVar("_AnyDimT", bound="Dimension | DimensionRef")
