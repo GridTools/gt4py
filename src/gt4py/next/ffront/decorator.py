@@ -67,9 +67,8 @@ def program_call_context(
     """
     Hook called at the beginning and end of a program call.
 
-    `offset_provider` is passed as the user gave it: its keys may still be dimension classes
-    (normalization to tags happens later, in the compiled-program pool or before embedded
-    execution).
+    `offset_provider` is keyed by offset tags: the call has normalized the provider the user
+    gave, keyed by connectivity declarations (see `common.as_tag_keyed_offset_provider`).
     """
     return ProgramCallMetricsCollector()
 
@@ -179,15 +178,18 @@ class _CompilableGTEntryPointMixin(Generic[ffront_stages.DSLDefinitionT]):
 
     def compile(
         self,
-        offset_provider: common.TableTypes
-        | common.OffsetProvider
-        | list[common.TableTypes | common.OffsetProvider]
+        offset_provider: common.TableTypesLike
+        | common.OffsetProviderLike
+        | list[common.TableTypesLike | common.OffsetProviderLike]
         | None = None,
         **static_args: list[xtyping.MaybeNestedInTuple[core_defs.Scalar]],
     ) -> Self:
         """
         Compiles the program or operator for the given combination of static arguments and offset
         provider type.
+
+        `offset_provider` holds the tables, or their types, keyed by the connectivity
+        declarations (`{V2E: v2e_table}`), as in a call.
 
         Note: Unlike `with_...` methods, this method does not return a new instance of the program,
         but adds the compiled variants to the current program instance.
@@ -216,6 +218,7 @@ class _CompilableGTEntryPointMixin(Generic[ffront_stages.DSLDefinitionT]):
 
         if not isinstance(offset_provider, list):
             offset_provider = [offset_provider]
+        offset_provider = [common.as_tag_keyed_offset_provider(op) for op in offset_provider]
 
         assert all(
             common.is_offset_provider(op) or common.is_table_types(op) for op in offset_provider
@@ -356,12 +359,13 @@ class Program(_CompilableGTEntryPointMixin[ffront_stages.DSLProgramDef]):
     def __call__(
         self,
         *args: Any,
-        offset_provider: common.OffsetProvider | None = None,
+        offset_provider: common.OffsetProviderLike | None = None,
         enable_jit: bool | None = None,
         **kwargs: Any,
     ) -> None:
-        if offset_provider is None:
-            offset_provider = {}
+        offset_provider = (
+            {} if offset_provider is None else common.as_tag_keyed_offset_provider(offset_provider)
+        )
         enable_jit = self.compilation_options.enable_jit if enable_jit is None else enable_jit
 
         with program_call_context(
@@ -551,7 +555,7 @@ class FieldOperator(_CompilableGTEntryPointMixin[ffront_stages.DSLFieldOperatorD
     def __call__(self, *args: Any, enable_jit: bool | None = None, **kwargs: Any) -> Any:
         if not embedded_context.within_valid_context() and self._has_compiled_backend:
             # non embedded execution
-            offset_provider = {**kwargs.pop("offset_provider", {})}
+            offset_provider = common.as_tag_keyed_offset_provider(kwargs.pop("offset_provider", {}))
             if "out" not in kwargs:
                 raise errors.MissingArgumentError(None, "out", True)
             out = kwargs.pop("out")
@@ -573,7 +577,9 @@ class FieldOperator(_CompilableGTEntryPointMixin[ffront_stages.DSLFieldOperatorD
         else:
             if not embedded_context.within_valid_context():
                 # field_operator as program
-                kwargs["offset_provider"] = {**kwargs.pop("offset_provider", {})}
+                kwargs["offset_provider"] = common.as_tag_keyed_offset_provider(
+                    kwargs.pop("offset_provider", {})
+                )
                 if isinstance(self.backend, next_backend.EmbeddedBackend):
                     return self._embedded_runner(*args, **kwargs)
             attributes = (
@@ -619,6 +625,10 @@ class FieldOperatorFromFoast(FieldOperator):
     @override
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         assert self.backend is not None
+        if "offset_provider" in kwargs:
+            kwargs["offset_provider"] = common.as_tag_keyed_offset_provider(
+                kwargs["offset_provider"]
+            )
         compiled_fo = self.backend.compile(
             self.foast_stage, arguments.CompileTimeArgs.from_concrete(*args, **kwargs)
         )

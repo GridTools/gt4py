@@ -8,21 +8,20 @@
 
 import copy
 
-from gt4py._core import definitions as gtx_definitions, filecache
 import numpy as np
 import pytest
 
 import gt4py.next as gtx
+from gt4py._core import definitions as gtx_definitions, filecache
+from gt4py.next import common, custom_layout_allocators as next_allocators, fingerprinting
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next import common, fingerprinting
 from gt4py.next.otf import arguments, artifacts, stages
 from gt4py.next.program_processors.codegens.gtfn import gtfn_module
 from gt4py.next.program_processors.runners import gtfn
 from gt4py.next.type_system import type_specifications as ts
-from gt4py.next import custom_layout_allocators as next_allocators
 
-from next_tests.integration_tests import cases
+from next_tests.integration_tests import cases, cases_utils
 from next_tests.integration_tests.cases import cartesian_case, cartesian_case_no_backend
 from next_tests.integration_tests.cases_utils import (
     V2E,
@@ -94,7 +93,7 @@ def _make_unstructured_program() -> itir.Program:
             itir.SetAt(
                 expr=im.as_fieldop(
                     im.lambda_("it")(im.reduce("plus", im.literal_from_value(1.0))(im.deref("it")))
-                )(im.as_fieldop_neighbors(V2E.value, "x")),
+                )(im.as_fieldop_neighbors(V2E.offset_tag, "x")),
                 domain=im.get_field_domain(common.GridType.UNSTRUCTURED, "y", vftype.dims),
                 target=itir.SymRef(id="y"),
             )
@@ -123,7 +122,7 @@ def test_codegen(grid_type):
         offset_provider = {}
     else:
         program = _make_unstructured_program()
-        offset_provider = skip_value_mesh(None).offset_provider
+        offset_provider = cases_utils.ir_level(skip_value_mesh(None)).offset_provider
 
     module = gtfn_module.translate_program_cpu(_make_compilable_program(program, offset_provider))
 

@@ -42,7 +42,7 @@ class V2EShared(gtx.NeighborConnectivity[V, E]):
 @pytest.fixture
 def case(exec_alloc_descriptor):
     mesh = cases_utils.simple_mesh(exec_alloc_descriptor.allocator)
-    v2e_arr = mesh.offset_provider[cases_utils.V2EDim.tag].asnumpy()
+    v2e_arr = mesh.offset_provider[cases_utils.V2E].asnumpy()
     table = constructors.as_connectivity(
         domain={V: v2e_arr.shape[0], V2E.Local: v2e_arr.shape[1]},
         codomain=E,
@@ -66,7 +66,7 @@ def case(exec_alloc_descriptor):
             else exec_alloc_descriptor
         ),
         # NOTE: offset providers are keyed by strings: each table under its declaration's offset tag
-        offset_provider={V2E.offset_tag: table, V2EShared.offset_tag: shared_table},
+        offset_provider={V2E: table, V2EShared: shared_table},
         default_sizes={V: mesh.num_vertices, E: mesh.num_edges, V2E.Local: v2e_arr.shape[1]},
         grid_type=common.GridType.UNSTRUCTURED,
         allocator=exec_alloc_descriptor.allocator,
@@ -74,7 +74,7 @@ def case(exec_alloc_descriptor):
 
 
 def _table(case: cases.Case, connectivity=V2E) -> np.ndarray:
-    return case.offset_provider[connectivity.offset_tag].asnumpy()
+    return case.offset_provider[connectivity].asnumpy()
 
 
 @pytest.mark.uses_unstructured_shift
@@ -147,9 +147,7 @@ def test_reduction_through_a_shared_local_dimension(case):
 @pytest.fixture
 def case_without_owner(case):
     """Only the sharing connectivity is bound: enough for a shift, which needs only its table."""
-    return dataclasses.replace(
-        case, offset_provider={V2EShared.offset_tag: case.offset_provider[V2EShared.offset_tag]}
-    )
+    return dataclasses.replace(case, offset_provider={V2EShared: case.offset_provider[V2EShared]})
 
 
 @pytest.mark.uses_unstructured_shift
@@ -180,6 +178,7 @@ def test_reduction_through_a_shared_local_dimension_without_its_owner(case_witho
 
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.uses_if_stmts
+@pytest.mark.uses_scalar_in_control_flow
 def test_if_over_a_shared_local_dimension_without_its_owner(case_without_owner):
     @gtx.field_operator
     def testee(a: Field[Dims[E], float], flag: bool) -> Field[Dims[V], float]:
@@ -208,7 +207,7 @@ def test_if_over_a_shared_local_dimension_without_its_owner(case_without_owner):
 )
 def test_shared_tables_with_another_structure_are_rejected(case, columns, skip_value, reason):
     """Silently reading the owner's count or skip values for the sharer would be wrong."""
-    owner_table = case.offset_provider[V2E.offset_tag]
+    owner_table = case.offset_provider[V2E]
     v2e_arr = owner_table.asnumpy()
     shared_table = constructors.as_connectivity(
         domain={V: v2e_arr.shape[0], V2E.Local: columns},
@@ -219,7 +218,7 @@ def test_shared_tables_with_another_structure_are_rejected(case, columns, skip_v
     )
     mismatching = dataclasses.replace(
         case,
-        offset_provider={V2E.offset_tag: owner_table, V2EShared.offset_tag: shared_table},
+        offset_provider={V2E: owner_table, V2EShared: shared_table},
     )
 
     @gtx.field_operator
@@ -249,7 +248,7 @@ class V2EWithSkipsShared(gtx.NeighborConnectivity[VSkip, E]):
 def skip_case(exec_alloc_descriptor):
     """Tables with skip values at the same positions, as sharing requires, but other neighbors."""
     mesh = cases_utils.skip_value_mesh(exec_alloc_descriptor.allocator)
-    v2e_arr = mesh.offset_provider[cases_utils.V2EDim.tag].asnumpy()
+    v2e_arr = mesh.offset_provider[cases_utils.V2E].asnumpy()
     skips = v2e_arr == common._DEFAULT_SKIP_VALUE
     shared_arr = np.where(skips, v2e_arr, (v2e_arr + 1) % mesh.num_edges).astype(v2e_arr.dtype)
 
@@ -269,8 +268,8 @@ def skip_case(exec_alloc_descriptor):
             else exec_alloc_descriptor
         ),
         offset_provider={
-            V2EWithSkips.offset_tag: table(v2e_arr),
-            V2EWithSkipsShared.offset_tag: table(shared_arr),
+            V2EWithSkips: table(v2e_arr),
+            V2EWithSkipsShared: table(shared_arr),
         },
         default_sizes={VSkip: mesh.num_vertices, E: mesh.num_edges},
         grid_type=common.GridType.UNSTRUCTURED,
@@ -302,9 +301,7 @@ def test_reduction_with_skip_values_through_a_shared_local_dimension(skip_case):
 def test_reduction_with_skip_values_through_a_sharer_alone(skip_case):
     sharer_only = dataclasses.replace(
         skip_case,
-        offset_provider={
-            V2EWithSkipsShared.offset_tag: skip_case.offset_provider[V2EWithSkipsShared.offset_tag]
-        },
+        offset_provider={V2EWithSkipsShared: skip_case.offset_provider[V2EWithSkipsShared]},
     )
 
     @gtx.field_operator

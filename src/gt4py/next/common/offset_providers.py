@@ -9,8 +9,10 @@
 
 from __future__ import annotations
 
+import collections
+import weakref
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Optional, TypeAlias, TypeGuard, TypeVar, cast
+from typing import Any, Final, Optional, TypeAlias, TypeGuard, TypeVar, cast, overload
 
 from gt4py.next.common import connectivities, dimensions
 
@@ -20,12 +22,26 @@ OffsetProviderElem: TypeAlias = connectivities.NeighborTable
 
 # Note: `OffsetProvider` and `TableTypes` should not be accessed directly,
 # use the `get_offset` and `get_offset_type` functions instead.
+#: Neighbor tables keyed by the connectivities' offset tags, which is how the IR names them.
 OffsetProvider: TypeAlias = Mapping[dimensions.Tag, OffsetProviderElem]
 
 
 #: The types of an offset provider's tables, under the same keys: what transformations and code
 #: generation see instead of the tables (ADR 0019).
 TableTypes: TypeAlias = Mapping[dimensions.Tag, connectivities.NeighborTableType]
+
+
+#: An offset provider as users write it: keyed by `NeighborConnectivity` declarations
+#: (`{V2E: v2e_table}`), or by offset tags at the IR level. The entry points of programs and field
+#: operators normalize it to an `OffsetProvider` (see `as_tag_keyed_offset_provider`), so
+#: everything below them sees tags only.
+#: NOTE: `Any` keys, since `Mapping` is invariant in its key type: a provider keyed by
+#: declarations is not a `Mapping[type[NeighborConnectivity] | Tag, ...]`. The keys are checked at
+#: run time instead.
+OffsetProviderLike: TypeAlias = Mapping[Any, OffsetProviderElem]
+#: `TableTypes` as users write them, keyed like an `OffsetProviderLike`: for ahead-of-time
+#: compilation without the tables.
+TableTypesLike: TypeAlias = Mapping[Any, connectivities.NeighborTableType]
 
 
 def is_offset_provider(obj: Any) -> TypeGuard[OffsetProvider]:
@@ -233,6 +249,199 @@ def _declarations_by_offset_tag(
     return by_offset_tag
 
 
+@overload
+def as_tag_keyed_offset_provider(
+    offset_provider: OffsetProviderLike, *, strict: bool = True
+) -> OffsetProvider: ...
+@overload
+def as_tag_keyed_offset_provider(
+    offset_provider: TableTypesLike, *, strict: bool = True
+) -> TableTypes: ...
+def as_tag_keyed_offset_provider(
+    offset_provider: OffsetProviderLike | TableTypesLike, *, strict: bool = True
+) -> OffsetProvider | TableTypes:
+    """
+    Key an offset provider by offset tags, the form the IR and the backends use.
+
+    A `NeighborConnectivity` key becomes its `offset_tag`, and its table (or the table's type) is
+    checked against it (`check_neighbor_table`). The tables over one local dimension are then
+    checked to have the same neighbor structure (`check_shared_local_dimensions`), and the
+    declarations to agree with each other. None of this reads the tables' data, so it can run on
+    tables traced by `jax.jit` or `torch.compile` (ADR 0029); comparing where the skip values
+    are needs the data, and is left to `check_shared_skip_positions`, where a program is
+    compiled. A provider with the same declarations and tables as one checked before is not
+    checked again (see `_CHECKED_OFFSET_PROVIDERS`).
+
+    A string key is taken to be an offset tag already, as the IR names offsets, and its table is
+    not checked: a tag is not resolved to the declaration it may name.
+
+    Args:
+        offset_provider: The tables, or their types, keyed by declarations or by offset tags.
+        strict: Reject string keys that are not tags (`module:qualname`): a bare name such as
+            `"V2E"` is the spelling of the removed `FieldOffset`. The user entry points are
+            strict; the hooks that take providers for hand-written IR are not.
+
+    Returns:
+        `offset_provider` itself if every key is a string, else a new mapping keyed by tags.
+
+    Raises:
+        TypeError: For a key that is a dimension (e.g. `V2E.Local`), neither a declaration nor a
+            string, or, if `strict`, a string that is not a tag.
+        ValueError: If two keys have the same offset tag, if a table does not match its
+            declaration, or if declarations or tables over one local dimension disagree.
+    """
+    if all(isinstance(key, str) for key in offset_provider):
+        if strict:
+            for key in offset_provider:
+                _check_tag_key(key)
+        return offset_provider
+    result: dict[dimensions.Tag, Any] = {}
+    declared = False
+    for key, value in offset_provider.items():
+        if isinstance(key, connectivities.ConnectivityMeta):
+            tag = key.offset_tag
+            declared = True
+        elif isinstance(key, str):
+            if strict:
+                _check_tag_key(key)
+            tag = key
+        else:
+            raise TypeError(_invalid_key_message(key))
+        if tag in result:
+            raise ValueError(
+                f"The offset provider binds two tables under the offset tag '{tag}', the second"
+                f" one under the key '{key!r}'."
+            )
+        result[tag] = value
+    if declared:
+        _check_bound_tables(offset_provider)
+    return result
+
+
+def _check_tag_key(key: str) -> None:
+    if ":" not in key:
+        raise TypeError(_invalid_key_message(key))
+
+
+def _invalid_key_message(key: Any) -> str:
+    if isinstance(key, (dimensions.DimensionMeta, dimensions.DimensionRef)):
+        what = (
+            "a local dimension"
+            if dimensions.dimension_ref(cast(dimensions.Dimension, key)).kind
+            is dimensions.DimensionKind.LOCAL
+            else "a dimension"
+        )
+        return (
+            f"Invalid offset-provider key '{key}': it is {what}. Offset providers are keyed by"
+            " the 'NeighborConnectivity' declarations, e.g. '{V2E: v2e_table}', not by their"
+            " local dimensions."
+        )
+    if isinstance(key, str):
+        return (
+            f"Invalid offset-provider key {key!r}: offset providers are keyed by the"
+            " 'NeighborConnectivity' declarations, e.g. '{V2E: v2e_table}'. A name such as"
+            " 'V2E' is the spelling of the removed 'FieldOffset' (see ADR 0031)."
+        )
+    return (
+        f"Invalid offset-provider key '{key!r}': offset providers are keyed by the"
+        " 'NeighborConnectivity' declarations, e.g. '{V2E: v2e_table}'."
+    )
+
+
+#: The offset providers that passed `_check_bound_tables`. The key has, for each entry, the key and
+#: the table's type (hashable) or the id of the table; the value has weak references to those
+#: tables, so a hit is taken only if each id is still the same live table: a table freed and
+#: replaced by another one at the same address is checked anew. It holds no tables, so it keeps
+#: nothing alive, nor anything of a trace (ADR 0029). Bounded, least recently used first out.
+_CHECKED_OFFSET_PROVIDERS: Final[
+    collections.OrderedDict[tuple[tuple[Any, Any], ...], tuple[weakref.ref, ...]]
+] = collections.OrderedDict()
+_CHECKED_OFFSET_PROVIDERS_MAX: Final = 256
+
+
+def _check_bound_tables(offset_provider: OffsetProviderLike | TableTypesLike) -> None:
+    """Check the tables of a provider keyed (also) by declarations; see `as_tag_keyed_...`."""
+    # NOTE: a declaration key hashes by its ref, so a redefined declaration is checked anew
+    memo_key: Optional[tuple[tuple[Any, Any], ...]] = None
+    refs: list[weakref.ref] = []
+    try:
+        items: list[tuple[Any, Any]] = []
+        for key, value in offset_provider.items():
+            if isinstance(value, connectivities.NeighborTableType):
+                items.append((key, value))
+            else:
+                refs.append(weakref.ref(value))
+                items.append((key, id(value)))
+        memo_key = tuple(items)
+    except TypeError:  # a value that is neither hashable nor weakly referenceable: not memoized
+        memo_key = None
+    if memo_key is not None and (known := _CHECKED_OFFSET_PROVIDERS.get(memo_key)) is not None:
+        if len(known) == len(refs) and all(
+            old() is not None and old() is new() for old, new in zip(known, refs)
+        ):
+            _CHECKED_OFFSET_PROVIDERS.move_to_end(memo_key)
+            return
+        del _CHECKED_OFFSET_PROVIDERS[memo_key]  # stale: an id reused by another table
+
+    declarations = [
+        cast(type[connectivities.NeighborConnectivity], key)
+        for key in offset_provider
+        if isinstance(key, connectivities.ConnectivityMeta)
+    ]
+    _declarations_by_offset_tag(declarations)
+    tag_keyed: dict[dimensions.Tag, Any] = {}
+    for key, value in offset_provider.items():
+        if isinstance(key, connectivities.ConnectivityMeta):
+            value = connectivities.check_neighbor_table(
+                cast(type[connectivities.NeighborConnectivity], key), value
+            )
+            tag_keyed[key.offset_tag] = value
+        else:
+            tag_keyed[key] = value
+    check_shared_local_dimensions(tag_keyed)
+
+    if memo_key is not None:
+        _CHECKED_OFFSET_PROVIDERS[memo_key] = tuple(refs)
+        while len(_CHECKED_OFFSET_PROVIDERS) > _CHECKED_OFFSET_PROVIDERS_MAX:
+            _CHECKED_OFFSET_PROVIDERS.popitem(last=False)
+
+
+def check_shared_skip_positions(offset_provider: OffsetProvider | TableTypes) -> None:
+    """
+    Check that the tables over one local dimension have their skip values at the same positions.
+
+    Reductions and sparse fields over a local dimension take the skip values from any table over
+    it (see `connectivity_key_over`), so the tables of connectivities sharing a local dimension
+    must not only have the same neighbor structure (see `check_shared_local_dimensions`), but
+    also skip values at the same positions. That needs the tables' data, which this reads: it is
+    called where a program is compiled, not on every call, and never on traced tables (ADR 0029).
+    Table types, and tables without skip values, are not compared.
+
+    Raises:
+        ValueError: On the first two tables over one local dimension that disagree.
+    """
+    by_local: dict[dimensions.DimensionRef, tuple[str, connectivities.NeighborTable, Any]] = {}
+    for key, table in offset_provider.items():
+        if not connectivities.is_neighbor_table(table) or table.skip_value is None:
+            continue
+        local = dimensions.dimension_ref(table.domain.dims[1])
+        is_skip = table.ndarray == table.skip_value
+        if (first := by_local.setdefault(local, (key, table, is_skip)))[0] == key:
+            continue
+        first_key, first_table, first_is_skip = first
+        # NOTE: compared where the tables live, without copying device arrays to the host
+        if first_table.ndarray.shape != table.ndarray.shape or not bool(
+            (first_is_skip == is_skip).all()
+        ):
+            raise ValueError(
+                f"The tables bound under '{first_key}' and '{key}' are both over the local"
+                f" dimension '{local}', but have skip values at different positions."
+                " Connectivities sharing a local dimension must have the same neighbor"
+                " structure: reductions and sparse fields over it take the skip values from any"
+                " of them."
+            )
+
+
 def get_offset(offset_provider: OffsetProvider, offset_tag: str) -> OffsetProviderElem:
     """
     Get the `OffsetProviderElem` or `NeighborTableType` for the given `offset` string.
@@ -241,7 +450,11 @@ def get_offset(offset_provider: OffsetProvider, offset_tag: str) -> OffsetProvid
     """
     # TODO(havogt): Once we have a custom class for `OffsetProvider`, we can absorb this functionality into it.
     if offset_tag not in offset_provider:
-        raise KeyError(f"Offset '{offset_tag}' not found in offset provider.")
+        raise KeyError(
+            f"Offset '{offset_tag}' not found in the offset provider, which has"
+            f" {sorted(map(str, offset_provider))}. Offset providers are keyed by the"
+            " 'NeighborConnectivity' declarations, e.g. '{V2E: v2e_table}'."
+        )
     return offset_provider[offset_tag]  # TODO return a valid dimension
 
 

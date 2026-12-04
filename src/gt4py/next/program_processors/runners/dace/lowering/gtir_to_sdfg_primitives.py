@@ -185,7 +185,7 @@ def _construct_if_branch_output(
         assert out_type.dtype.offset_type is not None
         assert isinstance(out_type.dtype.element_type, ts.ScalarType)
         dtype = gtx_dace_args.as_dace_type(out_type.dtype.element_type)
-        table_types = sdfg_builder.get_offset_provider_type(
+        table_types = sdfg_builder.get_table_type(
             sdfg_builder.connectivity_key_over(out_type.dtype.offset_type)
         )
         assert isinstance(table_types, gtx_common.NeighborTableType)

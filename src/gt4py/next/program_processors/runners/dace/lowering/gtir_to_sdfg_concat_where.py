@@ -259,9 +259,7 @@ def translate_concat_where(
         local_dim = node.type.dtype.offset_type
         assert local_dim is not None
         dtype = gtx_dace_args.as_dace_type(node.type.dtype.element_type)
-        table_types = sdfg_builder.get_offset_provider_type(
-            sdfg_builder.connectivity_key_over(local_dim)
-        )
+        table_types = sdfg_builder.get_table_type(sdfg_builder.connectivity_key_over(local_dim))
         assert isinstance(table_types, gtx_common.NeighborTableType)
         local_idx = gtx_common.order_dimensions([*output_dims, local_dim]).index(local_dim)
         output_shape.insert(local_idx, table_types.max_neighbors)

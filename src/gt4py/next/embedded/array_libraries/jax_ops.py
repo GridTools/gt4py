@@ -36,7 +36,7 @@ import numpy as np
 from gt4py._core import definitions as core_defs, ndarray_utils as core_ndarray_utils
 from gt4py.next import common
 from gt4py.next.embedded import array_ops, nd_array_field
-from gt4py.next.ffront import experimental, fbuiltins
+from gt4py.next.ffront import experimental
 
 
 class _StaticValuesByMemory:
@@ -88,8 +88,8 @@ def _is_of_other_library(leaf: Any) -> bool:
     return _is_concrete(leaf) and not array_api_compat.is_jax_array(leaf)
 
 
-def _as_offset(offset: fbuiltins.FieldOffset, offset_field: nd_array_field.NdArrayField) -> Any:
-    connectivity = nd_array_field._as_offset(offset, offset_field)
+def _as_offset(dim: common.Dimension, offset_field: nd_array_field.NdArrayField) -> Any:
+    connectivity = nd_array_field._as_offset(dim, offset_field)
     assert isinstance(connectivity, nd_array_field.NdArrayConnectivityField)
     if isinstance(connectivity.ndarray, jax.core.Tracer):
         # computed in the trace: its values exist only at run time

@@ -329,7 +329,7 @@ def from_value(value: Any) -> ts.TypeSpec:
     #  we should check for the protocol in the future?
     if isinstance(value, common.ConnectivityMeta):
         # NOTE: before the `__gt_type__` branch, since a declaration is a class, like a
-        # dimension: typed like the `FieldOffset` it replaces, a shift to all its neighbors.
+        # dimension: a shift to all its neighbors.
         ref = common.connectivity_ref(cast(type[common.NeighborConnectivity], value))
         symbol_type: Optional[ts.TypeSpec] = ts.ShiftType(
             codomain=ref.codomain, domain=(ref.domain, ref.local), tag=ref.offset_tag

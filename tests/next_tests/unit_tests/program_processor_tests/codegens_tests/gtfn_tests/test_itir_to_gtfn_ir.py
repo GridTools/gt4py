@@ -33,9 +33,7 @@ def test_funcall_to_op():
         op="+", lhs=gtfn_ir.SymRef(id="foo"), rhs=gtfn_ir.SymRef(id="bar")
     )
 
-    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, table_types={}).visit(
-        testee
-    )
+    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, table_types={}).visit(testee)
 
     assert expected == actual
 
@@ -44,9 +42,7 @@ def test_unapplied_funcall_to_function_object():
     testee = itir.SymRef(id="plus")
     expected = gtfn_ir.SymRef(id="plus")
 
-    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, table_types={}).visit(
-        testee
-    )
+    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, table_types={}).visit(testee)
 
     assert expected == actual
 

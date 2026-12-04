@@ -56,7 +56,7 @@ fendef_embedded: Optional[Callable[[types.FunctionType], None]] = None
 @dataclasses.dataclass
 class FendefDispatcher:
     definition: types.FunctionType
-    offset_provider: Optional[common.OffsetProvider]
+    offset_provider: Optional[common.OffsetProviderLike]
 
     def itir(self, *args):
         # TODO(ricoh): refactor so that `tracing` does not import this module
@@ -76,7 +76,10 @@ class FendefDispatcher:
         backend: Optional[next_backend.Backend | program_formatter.ProgramFormatter] = None,
         offset_provider=None,
     ):
-        offset_provider = offset_provider or self.offset_provider
+        # NOTE: not strict: iterator IR names offsets by arbitrary strings
+        offset_provider = common.as_tag_keyed_offset_provider(
+            offset_provider or self.offset_provider, strict=False
+        )
 
         if backend is not None:
             itir_node = self.itir(*args)
@@ -107,7 +110,7 @@ class FendefDispatcher:
 def fendef(
     definition: Optional[types.FunctionType] = None,
     *,
-    offset_provider: Optional[common.OffsetProvider] = None,
+    offset_provider: Optional[common.OffsetProviderLike] = None,
 ):
     """
     Dispatches to embedded execution or execution with code generation.

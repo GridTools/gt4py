@@ -8,12 +8,18 @@
 
 import functools
 import re
+import typing
 
 import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import CartesianAxisIndex, DimensionIndex, DimensionKind
+from gt4py.next.common import (
+    CartesianAxisIndex,
+    DimensionIndex,
+    DimensionKind,
+    NeighborConnectivity,
+)
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import fbuiltins
 
@@ -31,6 +37,10 @@ class E(DimensionIndex): ...
 
 
 class E2V(DimensionIndex, kind=DimensionKind.LOCAL): ...
+
+
+class E2VConnectivity(NeighborConnectivity[E, V]):
+    Local: typing.TypeAlias = E2V
 
 
 class C(DimensionIndex): ...
@@ -267,13 +277,12 @@ def test_jax_jit_premap_with_as_offset_computed_in_trace():
 
     from gt4py.next.ffront import experimental
 
-    Koff = fbuiltins.FieldOffset("Koff", source=KV, target=(KV,))
     domain = common.domain({C: (0, 2), KV: (0, 4)})
     values = np.arange(8, dtype=np.float64).reshape(2, 4)
     offsets = np.asarray([[1, 1, 0, -1], [0, 2, 1, 0]], dtype=np.int32)
 
     def shifted(field, offset_field):
-        return field.premap(experimental.as_offset(Koff, offset_field))
+        return field.premap(experimental.as_offset(KV, offset_field))
 
     field = common._field(jax.numpy.asarray(values), domain=domain)
     offset_field = common._field(jax.numpy.asarray(offsets), domain=domain)
@@ -299,10 +308,9 @@ def test_jax_jit_premap_with_as_offset_computed_in_trace():
 
 
 @pytest.mark.requires_jax
-def test_jax_jit_premap_with_field_offset_does_not_leak_tracers():
+def test_jax_jit_premap_with_connectivity_declaration_does_not_leak_tracers():
     import jax
 
-    E2V_off = fbuiltins.FieldOffset(E2V.tag, source=V, target=(E, E2V))
     conn = common._connectivity(
         jax.numpy.asarray([[0, 1], [2, 3]], dtype=np.int32),
         codomain=V,
@@ -311,8 +319,9 @@ def test_jax_jit_premap_with_field_offset_does_not_leak_tracers():
     field = common._field(jax.numpy.arange(4, dtype=np.float64), domain=common.domain({V: (0, 4)}))
 
     def shifted(field, conn):
-        with embedded_context.update(offset_provider={E2V.tag: conn}):
-            return field(E2V_off)
+        # keyed by the declaration, so the traced table is checked against it
+        with embedded_context.update(offset_provider={E2VConnectivity: conn}):
+            return field(E2VConnectivity)
 
     with jax.checking_leaks():
         result = jax.jit(shifted)(field, conn)
@@ -612,13 +621,12 @@ def test_jax_jit_as_offset_connectivity_through_cond_and_scan():
 
     from gt4py.next.ffront import experimental
 
-    Koff = fbuiltins.FieldOffset("Koff", source=KV, target=(KV,))
     domain = common.domain({KV: (0, 4)})
     field = common._field(jax.numpy.asarray([0.0, 1.0, 2.0, 3.0]), domain=domain)
     offsets = common._field(jax.numpy.asarray([1, 1, 0, -1], dtype=np.int32), domain=domain)
 
     def via_cond(predicate, field, offset_field):
-        conn = experimental.as_offset(Koff, offset_field)
+        conn = experimental.as_offset(KV, offset_field)
         return jax.lax.cond(
             predicate,
             lambda c: field.premap(c).ndarray,
@@ -627,7 +635,7 @@ def test_jax_jit_as_offset_connectivity_through_cond_and_scan():
         )
 
     def via_scan(field, offset_field):
-        conn = experimental.as_offset(Koff, offset_field)
+        conn = experimental.as_offset(KV, offset_field)
         return jax.lax.scan(
             lambda c, x: (c, x * field.premap(c).ndarray), conn, jax.numpy.asarray([1.0, 2.0])
         )[1]

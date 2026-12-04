@@ -70,9 +70,10 @@ class NeighborTableType:
     is bound to a declaration where both are known: by `check_neighbor_table`, by
     `offset_provider_to_type` given the declarations, or by hand for ahead-of-time compilation.
 
-    A table bound to no declaration -- every table of a `FieldOffset`, and of hand-written IR --
-    has the table's own structural `ConnectivityType` as `connectivity` instead, which is also what
-    `NeighborTable.__gt_type__()` returns. Both forms give the same `domain` and `codomain`.
+    A table bound to no declaration -- every table of hand-written IR, and every table below the
+    frontend -- has the table's own structural `ConnectivityType` as `connectivity` instead, which
+    is also what `NeighborTable.__gt_type__()` returns. Both forms give the same `domain` and
+    `codomain`.
     """
 
     #: The declaration the table is bound to, or the table's structure. A declaration class
@@ -378,8 +379,8 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
 
     def premap(
         self,
-        index_field: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity],
-        *args: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity],
+        index_field: Connectivity | type[NeighborConnectivity],
+        *args: Connectivity | type[NeighborConnectivity],
     ) -> Connectivity:
         raise NotImplementedError()
 

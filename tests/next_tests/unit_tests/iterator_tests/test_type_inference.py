@@ -340,9 +340,7 @@ def test_adhoc_polymorphism():
     func = im.lambda_("a")(im.lambda_("b")(im.make_tuple("a", "b")))
     testee = im.call(im.call(func)(im.ref("a_", bool_type)))(im.ref("b_", int_type))
 
-    result = itir_type_inference.infer(
-        testee, table_types={}, allow_undeclared_symbols=True
-    )
+    result = itir_type_inference.infer(testee, table_types={}, allow_undeclared_symbols=True)
 
     assert result.type == ts.TupleType(types=[bool_type, int_type])
 
@@ -351,9 +349,7 @@ def test_binary_lambda():
     func = im.lambda_("a", "b")(im.make_tuple("a", "b"))
     testee = im.call(func)(im.ref("a_", bool_type), im.ref("b_", int_type))
 
-    result = itir_type_inference.infer(
-        testee, table_types={}, allow_undeclared_symbols=True
-    )
+    result = itir_type_inference.infer(testee, table_types={}, allow_undeclared_symbols=True)
 
     expected_type = ts.TupleType(types=[bool_type, int_type])
     assert result.type == expected_type
@@ -395,9 +391,7 @@ def test_cast_first_arg_inference():
     # easy to forget inferring the types of the first argument and its children. Simply check
     # if the first argument has a type inferred correctly here.
     testee = im.cast_(im.plus(im.literal_from_value(1), im.literal_from_value(2)), "float64")
-    result = itir_type_inference.infer(
-        testee, table_types={}, allow_undeclared_symbols=True
-    )
+    result = itir_type_inference.infer(testee, table_types={}, allow_undeclared_symbols=True)
 
     assert result.args[0].type == int_type
     assert result.type == float64_type
@@ -589,9 +583,7 @@ def test_if_stmt():
         false_branch=[],
     )
 
-    result = itir_type_inference.infer(
-        testee, table_types={}, allow_undeclared_symbols=True
-    )
+    result = itir_type_inference.infer(testee, table_types={}, allow_undeclared_symbols=True)
     assert result.cond.type == bool_type
     assert result.true_branch[0].expr.type == float_i_field
 

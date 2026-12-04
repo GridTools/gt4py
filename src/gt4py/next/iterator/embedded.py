@@ -48,7 +48,6 @@ from gt4py.next.embedded import (
     exceptions as embedded_exceptions,
     operators,
 )
-from gt4py.next.ffront import fbuiltins
 from gt4py.next.iterator import builtins, runtime
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
@@ -144,9 +143,7 @@ class StridedConnectivityField(common.Connectivity):
 
     def premap(
         self,
-        index_field: common.Connectivity
-        | fbuiltins.FieldOffset
-        | type[common.NeighborConnectivity],
+        index_field: common.Connectivity | type[common.NeighborConnectivity],
     ) -> common.Field:
         raise NotImplementedError
 
@@ -164,10 +161,8 @@ class StridedConnectivityField(common.Connectivity):
 
     def __call__(
         self,
-        index_field: common.Connectivity
-        | fbuiltins.FieldOffset
-        | type[common.NeighborConnectivity],
-        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
+        index_field: common.Connectivity | type[common.NeighborConnectivity],
+        *args: common.Connectivity | type[common.NeighborConnectivity],
     ) -> common.Field:
         raise NotImplementedError()
 
@@ -1083,10 +1078,8 @@ class IndexField(common.Field):
 
     def premap(
         self,
-        index_field: common.Connectivity
-        | fbuiltins.FieldOffset
-        | type[common.NeighborConnectivity],
-        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
+        index_field: common.Connectivity | type[common.NeighborConnectivity],
+        *args: common.Connectivity | type[common.NeighborConnectivity],
     ) -> common.Field:
         # TODO can be implemented by constructing and ndarray (but do we know of which kind?)
         raise NotImplementedError()
@@ -1225,10 +1218,8 @@ class ConstantField(common.Field[Any, core_defs.ScalarT]):
 
     def premap(
         self,
-        index_field: common.Connectivity
-        | fbuiltins.FieldOffset
-        | type[common.NeighborConnectivity],
-        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
+        index_field: common.Connectivity | type[common.NeighborConnectivity],
+        *args: common.Connectivity | type[common.NeighborConnectivity],
     ) -> common.Field:
         # TODO can be implemented by constructing and ndarray (but do we know of which kind?)
         raise NotImplementedError()
@@ -1321,12 +1312,21 @@ def constant_field(value: Any, dtype_like: Optional[core_defs.DTypeLike] = None)
     return ConstantField(dtype.scalar_type(value))
 
 
+def _as_offset_part(
+    offset: runtime.Offset | type[common.NeighborConnectivity] | OffsetPart,
+) -> OffsetPart:
+    """An offset as `ItIterator.shift` takes it: a declaration is named by its `offset_tag`."""
+    if isinstance(offset, common.ConnectivityMeta):
+        return offset.offset_tag
+    return offset.value if isinstance(offset, runtime.Offset) else offset
+
+
 @builtins.shift.register(EMBEDDED)
 def shift(
-    *offsets: Union[runtime.Offset, OffsetPart],
+    *offsets: Union[runtime.Offset, type[common.NeighborConnectivity], OffsetPart],
 ) -> Callable[[ItIterator], ItIterator]:
     def impl(it: ItIterator) -> ItIterator:
-        return it.shift(*list(o.value if isinstance(o, runtime.Offset) else o for o in offsets))
+        return it.shift(*list(_as_offset_part(o) for o in offsets))
 
     return impl
 
@@ -1381,8 +1381,10 @@ class _ConstList(Generic[DT]):
 
 
 @builtins.neighbors.register(EMBEDDED)
-def neighbors(offset: runtime.Offset, it: ItIterator) -> _List:
-    offset_str = offset.value if isinstance(offset, runtime.Offset) else offset
+def neighbors(offset: runtime.Offset | type[common.NeighborConnectivity], it: ItIterator) -> _List:
+    if isinstance(offset, common.ConnectivityMeta):
+        offset = runtime.Offset(value=offset.offset_tag)
+    offset_str = _as_offset_part(offset)
     assert isinstance(offset_str, str)
     offset_provider = embedded_context.get_offset_provider()
     assert offset_provider is not None

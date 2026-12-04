@@ -21,34 +21,34 @@ class VDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
 class Dim(gtx.DimensionIndex): ...
 
 
-class LocalDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+class UnstructuredOffset(gtx.NeighborConnectivity[Dim, Dim]):
+    class Local(gtx.LocalDimensionIndex): ...
 
 
-CartesianOffset = gtx.FieldOffset("CartesianOffset", source=Dim, target=(Dim,))
-UnstructuredOffset = gtx.FieldOffset(LocalDim.tag, source=Dim, target=(Dim, LocalDim))
+LocalDim = UnstructuredOffset.Local
+
+
+class CrossKind(gtx.NeighborConnectivity[HDim, VDim]):
+    class Local(gtx.LocalDimensionIndex): ...
 
 
 def test_domain_deduction_cartesian():
-    assert _deduce_grid_type(None, {CartesianOffset}) == gtx.GridType.CARTESIAN
+    assert _deduce_grid_type(None, {HDim, VDim}) == gtx.GridType.CARTESIAN
     assert _deduce_grid_type(None, {Dim}) == gtx.GridType.CARTESIAN
 
 
 def test_domain_deduction_unstructured():
     assert _deduce_grid_type(None, {UnstructuredOffset}) == gtx.GridType.UNSTRUCTURED
     assert _deduce_grid_type(None, {LocalDim}) == gtx.GridType.UNSTRUCTURED
-    # source and target share `.value` but differ in `.kind` -> not Cartesian
-    CrossKindOffset = gtx.FieldOffset("CrossKind", source=HDim, target=(VDim,))
-    assert _deduce_grid_type(None, {CrossKindOffset}) == gtx.GridType.UNSTRUCTURED
-    # LOCAL self-loop is unstructured
-    LocalSelfOffset = gtx.FieldOffset("LocalSelf", source=LocalDim, target=(LocalDim,))
-    assert _deduce_grid_type(None, {LocalSelfOffset}) == gtx.GridType.UNSTRUCTURED
+    # a connectivity is unstructured even between Cartesian axes
+    assert _deduce_grid_type(None, {CrossKind}) == gtx.GridType.UNSTRUCTURED
 
 
 def test_domain_complies_with_request_cartesian():
-    assert _deduce_grid_type(gtx.GridType.CARTESIAN, {CartesianOffset}) == gtx.GridType.CARTESIAN
-    with pytest.raises(ValueError, match="unstructured.*FieldOffset.*found"):
-        _deduce_grid_type(gtx.GridType.CARTESIAN, {UnstructuredOffset})
-        _deduce_grid_type(gtx.GridType.CARTESIAN, {LocalDim})
+    assert _deduce_grid_type(gtx.GridType.CARTESIAN, {HDim}) == gtx.GridType.CARTESIAN
+    for offset_or_dim in (UnstructuredOffset, LocalDim):
+        with pytest.raises(ValueError, match="'NeighborConnectivity' or a local dimension"):
+            _deduce_grid_type(gtx.GridType.CARTESIAN, {offset_or_dim})
 
 
 def test_domain_complies_with_request_unstructured():
@@ -57,6 +57,4 @@ def test_domain_complies_with_request_unstructured():
         == gtx.GridType.UNSTRUCTURED
     )
     # unstructured is ok, even if we don't have unstructured offsets
-    assert (
-        _deduce_grid_type(gtx.GridType.UNSTRUCTURED, {CartesianOffset}) == gtx.GridType.UNSTRUCTURED
-    )
+    assert _deduce_grid_type(gtx.GridType.UNSTRUCTURED, {HDim}) == gtx.GridType.UNSTRUCTURED

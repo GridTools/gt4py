@@ -138,9 +138,7 @@ def test_basic(basic_reduction, has_skip_values, uids: utils.IDGeneratorPool):
     table_types = {
         Dim.tag: dummy_connectivity_type(max_neighbors=3, has_skip_values=has_skip_values)
     }
-    actual = UnrollReduce.apply(
-        basic_reduction, table_types=table_types, uids=uids
-    )
+    actual = UnrollReduce.apply(basic_reduction, table_types=table_types, uids=uids)
     assert actual == expected
 
 
@@ -161,9 +159,7 @@ def test_reduction_with_shift_on_second_arg(
 def test_reduction_with_if(reduction_if, uids: utils.IDGeneratorPool):
     expected = _expected(reduction_if, 2, False)
 
-    table_types = {
-        Dim.tag: dummy_connectivity_type(max_neighbors=2, has_skip_values=False)
-    }
+    table_types = {Dim.tag: dummy_connectivity_type(max_neighbors=2, has_skip_values=False)}
     actual = UnrollReduce.apply(reduction_if, table_types=table_types, uids=uids)
     assert actual == expected
 
@@ -202,13 +198,9 @@ def test_reduction_with_irrelevant_full_shift(
         },
     ],
 )
-def test_reduction_with_incompatible_shifts(
-    reduction_with_incompatible_shifts, table_types, uids
-):
+def test_reduction_with_incompatible_shifts(reduction_with_incompatible_shifts, table_types, uids):
     with pytest.raises(RuntimeError, match="incompatible"):
-        UnrollReduce.apply(
-            reduction_with_incompatible_shifts, table_types=table_types, uids=uids
-        )
+        UnrollReduce.apply(reduction_with_incompatible_shifts, table_types=table_types, uids=uids)
 
 
 def test_neighbors_take_the_table_their_offset_names(uids: utils.IDGeneratorPool):

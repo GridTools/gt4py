@@ -52,7 +52,7 @@ import torch.utils._pytree as torch_pytree
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.embedded import array_ops, nd_array_field
-from gt4py.next.ffront import experimental, fbuiltins
+from gt4py.next.ffront import experimental
 
 
 def _cbrt(x: torch.Tensor) -> torch.Tensor:
@@ -71,8 +71,8 @@ def _is_concrete(tensor: Any) -> bool:
     return isinstance(tensor, torch.Tensor) and not torch._subclasses.fake_tensor.is_fake(tensor)
 
 
-def _as_offset(offset: fbuiltins.FieldOffset, offset_field: nd_array_field.NdArrayField) -> Any:
-    connectivity = nd_array_field._as_offset(offset, offset_field)
+def _as_offset(dim: common.Dimension, offset_field: nd_array_field.NdArrayField) -> Any:
+    connectivity = nd_array_field._as_offset(dim, offset_field)
     assert isinstance(connectivity, nd_array_field.NdArrayConnectivityField)
     if not _is_concrete(connectivity.ndarray):
         # computed in the trace: its values exist only at run time

@@ -1054,7 +1054,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         assert isinstance(node.args[0], gtir.OffsetLiteral)
         offset = node.args[0].value
         assert isinstance(offset, str)
-        conn_type = self.subgraph_builder.get_offset_provider_type(offset)
+        conn_type = self.subgraph_builder.get_table_type(offset)
         assert isinstance(conn_type, gtx_common.NeighborTableType)
 
         it = self.visit(node.args[1])
@@ -1290,7 +1290,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             if offset_type == gtx_common.dimension_ref(gtir_builtins.ConstList):
                 # this input argument is the result of `make_const_list`
                 continue
-            offset_provider_t = self.subgraph_builder.get_offset_provider_type(
+            offset_provider_t = self.subgraph_builder.get_table_type(
                 self.subgraph_builder.connectivity_key_over(offset_type)
             )
             assert isinstance(offset_provider_t, gtx_common.NeighborTableType)
@@ -1412,7 +1412,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         self, const_list: MemletExpr | ValueExpr, list_type: ts.ListType
     ) -> ValueExpr:
         assert list_type.offset_type is not None
-        offset_provider_t = self.subgraph_builder.get_offset_provider_type(
+        offset_provider_t = self.subgraph_builder.get_table_type(
             self.subgraph_builder.connectivity_key_over(list_type.offset_type)
         )
         assert isinstance(offset_provider_t, gtx_common.NeighborTableType)
@@ -1453,7 +1453,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             and input_expr.gt_dtype.offset_type is not None
         )
         offset_type = input_expr.gt_dtype.offset_type
-        table_types = self.subgraph_builder.get_offset_provider_type(
+        table_types = self.subgraph_builder.get_table_type(
             self.subgraph_builder.connectivity_key_over(offset_type)
         )
         assert isinstance(table_types, gtx_common.NeighborTableType)
@@ -1733,7 +1733,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         else:
             assert isinstance(offset_provider_arg, gtir.OffsetLiteral)
             assert isinstance(offset_provider_arg.value, str)
-            table_types = self.subgraph_builder.get_offset_provider_type(offset_provider_arg.value)
+            table_types = self.subgraph_builder.get_table_type(offset_provider_arg.value)
             assert isinstance(table_types, gtx_common.NeighborTableType)
             # a named offset → unstructured shift; the offset value may be a static
             # `OffsetLiteral` or a dynamic offset (handled by `_make_unstructured_shift`).

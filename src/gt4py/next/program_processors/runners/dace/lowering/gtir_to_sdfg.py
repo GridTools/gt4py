@@ -76,7 +76,7 @@ class DataflowBuilder(Protocol):
     """Visitor interface to build a dataflow subgraph."""
 
     @abc.abstractmethod
-    def get_offset_provider_type(self, offset: str) -> gtx_common.NeighborTableType: ...
+    def get_table_type(self, offset: str) -> gtx_common.NeighborTableType: ...
 
     @abc.abstractmethod
     def connectivity_key_over(self, local_dim: gtx_common.DimensionRef) -> str:
@@ -556,7 +556,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         init=False, repr=False, default_factory=lambda: gtx_utils.IDGeneratorPool()
     )
 
-    def get_offset_provider_type(self, offset: str) -> gtx_common.NeighborTableType:
+    def get_table_type(self, offset: str) -> gtx_common.NeighborTableType:
         return gtx_common.get_offset_type(self.table_types, offset)
 
     def connectivity_key_over(self, local_dim: gtx_common.DimensionRef) -> str:
