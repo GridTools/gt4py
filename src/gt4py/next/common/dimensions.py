@@ -274,6 +274,10 @@ def dimension_ref(dim: Dimension | DimensionRef) -> DimensionRef:
     """
     Return the value referring to `dim` (a dimension class or already a ref).
     """
+    # TODO(egparedes): accept only dimension classes. First split the helpers that both embedded
+    # execution (classes) and type inference (refs) call, such as `promote_dims`,
+    # `is_cartesian_axis` and `dimension_refs`, and convert explicitly where type specifications
+    # and IR nodes are built from classes.
     if isinstance(dim, DimensionRef):
         return dim
     if not isinstance(dim, DimensionMeta):
