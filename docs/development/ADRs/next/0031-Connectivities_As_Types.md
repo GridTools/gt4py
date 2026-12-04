@@ -86,10 +86,17 @@ its local dimension and its counts -- is on the declaration and on its ref:
   codomain and local dimension, and its counts. It is what type specifications,
   `NeighborTableType` and the backends carry; the classes stay at the Python
   edge, as for dimensions.
-- A declaration compares, hashes, pickles and is fingerprinted by its ref. A
+- A declaration compares, hashes and is fingerprinted by its ref. A
   declaration re-run unchanged (a notebook cell) is the same connectivity; one
   re-run with other dimensions or counts is a different one, so artifacts
   compiled for the old one are not reused.
+- Unlike a dimension class (ADR 0030), a declaration has no pickle reducer: it
+  is pickled by reference, by its module and qualified name, like any class. So
+  a declaration that has since been redefined, and is no longer the object its
+  name finds, cannot be pickled. Nothing in the toolchain pickles declarations:
+  type specifications carry the `ConnectivityRef`, which is pickled by value,
+  and compile tasks carry no declarations at all. A reducer like the
+  dimensions' could be added if declarations ever have to travel.
 
 Keeping the local dimension plain has a cost: a dimension declared on its own
 (`class LsqCoeff(LocalDimensionIndex)`) cannot be given a size, and a local

@@ -615,7 +615,9 @@ class ConnectivityMeta(type):
     A declaration is a class that is never instantiated. It is written in DSL code (`a(V2E)`,
     `a(V2E[0])`, `V2E.Local`), and it is what a neighbor table bound to it must match. Like a
     dimension, it compares and hashes by its ref: a redefinition with the same domain, codomain,
-    local dimension and counts is the same connectivity.
+    local dimension and counts is the same connectivity. Unlike a dimension, it is pickled by
+    reference, like any class, so a declaration that has since been redefined cannot be pickled;
+    the toolchain carries its `ConnectivityRef` instead.
     """
 
     # NOTE: `Local` is deliberately *not* annotated here, nor on `NeighborConnectivity`: an

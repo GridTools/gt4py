@@ -154,6 +154,7 @@ class TestDeclaration:
         assert repr(V2E) == V2E.tag
 
     def test_pickle(self):
+        # a declaration by reference, like any class; its ref by value
         assert pickle.loads(pickle.dumps(V2E)) is V2E
         assert pickle.loads(pickle.dumps(V2E.Local)) is V2E.Local
         ref = common.connectivity_ref(V2E)
@@ -365,6 +366,17 @@ class TestRedefinition:
         assert fingerprinting.lenient_fingerprinter(old) == fingerprinting.lenient_fingerprinter(
             new
         )
+
+    def test_a_redefined_declaration_is_pickled_by_reference(self, monkeypatch):
+        name = "_repickled_connectivity_module"
+        old = _declare_in_module(monkeypatch, name, self.SOURCE.format(counts="")).V2E
+        new = _declare_in_module(monkeypatch, name, self.SOURCE.format(counts="")).V2E
+        assert pickle.loads(pickle.dumps(new)) is new
+        with pytest.raises(pickle.PicklingError):
+            pickle.dumps(old)
+        # what the toolchain carries is the ref, which is pickled by value
+        ref = common.connectivity_ref(old)
+        assert pickle.loads(pickle.dumps(ref)) is ref
 
     def test_other_counts_make_another_connectivity(self, monkeypatch):
         name = "_recounted_connectivity_module"
