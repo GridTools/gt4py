@@ -70,12 +70,14 @@ before a dimension was redefined works with a program declared after.
 
 `==` and `hash` between dimension classes follow this rule, and so do dict and set lookups.
 `is`, `isinstance`, `issubclass` and `match` keep Python's meaning: for a redefined `I`,
-`isinstance(I_new(0), I_old)` is false. Where two equal classes meet, a result may carry
-either one.
+`isinstance(I_new(0), I_old)` is false. After a redefinition a result may carry either of
+the two equal classes, also when all its inputs use the new one, since some helpers cache
+their results.
 
-A dimension is declared with a `class` statement. Calling the metaclass (e.g. in a factory
-function) is rejected: two such classes could share a tag while being meant as different
-dimensions.
+A dimension is declared with a `class` statement. A plain call of the metaclass (e.g. in a
+factory function) is rejected: two such classes could share a tag while being meant as
+different dimensions. This guards against accidents only: a caller that sets `__qualname__`
+itself passes, as the toolchain's stand-ins do.
 
 Two alternatives were considered and rejected:
 

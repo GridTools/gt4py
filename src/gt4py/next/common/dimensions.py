@@ -309,9 +309,11 @@ class DimensionMeta(type):
     def __new__(
         mcs, name: str, bases: tuple[type, ...], namespace: dict[str, Any], /, **kwargs: Any
     ) -> DimensionMeta:
-        # NOTE: only a `class` statement puts `__qualname__` in the namespace. Classes made by
-        # calling the metaclass (e.g. in a factory function) could share a tag while being meant
-        # as different dimensions, and dimensions with the same tag and kind are the same one.
+        # NOTE: a `class` statement puts `__qualname__` in the namespace, a plain call of the
+        # metaclass (e.g. in a factory function) does not. Classes made that way could share a
+        # tag while being meant as different dimensions, and dimensions with the same tag and
+        # kind are the same one. This guards against accidents only: a caller that sets
+        # `__qualname__` itself passes, as `synthesize_dimension` does.
         if "__qualname__" not in namespace:
             raise TypeError(
                 f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
@@ -519,11 +521,11 @@ class DimensionIndex(metaclass=DimensionMeta):
         >>> I(0).dim is I, I(0).value
         (True, 0)
 
-        Dimension classes compare by tag and kind, not by name alone:
+        Two dimension classes are the same dimension if their tag and kind are equal:
 
         >>> class I2(CartesianAxisIndex): ...
-        >>> I == I2
-        False
+        >>> I == I, I == I2
+        (True, False)
     """
 
     kind: ClassVar[DimensionKind] = DimensionKind.HORIZONTAL
