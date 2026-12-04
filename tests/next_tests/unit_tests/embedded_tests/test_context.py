@@ -30,7 +30,9 @@ def test_update_with_both_parameters():
     assert ctx.get_column_ranges(DEFAULT) is DEFAULT
     assert ctx.get_offset_provider(DEFAULT) is DEFAULT
 
-    initial_column_range = (common.NamedRange(common.Dimension("IDim"), common.UnitRange(0, 4)),)
+    initial_column_range = (
+        common.DimensionRange(common.Dimension("IDim"), common.UnitRange(0, 4)),
+    )
     initial_offset_provider = {}
 
     with ctx.update(column_ranges=initial_column_range, offset_provider=initial_offset_provider):
@@ -38,7 +40,7 @@ def test_update_with_both_parameters():
         assert ctx.get_offset_provider() is initial_offset_provider
 
         test_column_range = (
-            common.NamedRange(common.Dimension("NewDim"), common.UnitRange(-1, 1)),
+            common.DimensionRange(common.Dimension("NewDim"), common.UnitRange(-1, 1)),
         )
         test_offset_provider = {"I": "NewDim"}
 
@@ -58,7 +60,9 @@ def test_update_with_no_parameters():
     assert ctx.get_column_ranges(DEFAULT) is DEFAULT
     assert ctx.get_offset_provider(DEFAULT) is DEFAULT
 
-    initial_column_range = (common.NamedRange(common.Dimension("IDim"), common.UnitRange(0, 4)),)
+    initial_column_range = (
+        common.DimensionRange(common.Dimension("IDim"), common.UnitRange(0, 4)),
+    )
     initial_offset_provider = {}
 
     with ctx.update(column_ranges=initial_column_range, offset_provider=initial_offset_provider):
@@ -81,7 +85,9 @@ def test_update_with_exception():
     assert ctx.get_column_ranges(DEFAULT) is DEFAULT
     assert ctx.get_offset_provider(DEFAULT) is DEFAULT
 
-    initial_column_range = (common.NamedRange(common.Dimension("IDim"), common.UnitRange(0, 4)),)
+    initial_column_range = (
+        common.DimensionRange(common.Dimension("IDim"), common.UnitRange(0, 4)),
+    )
     initial_offset_provider = {}
 
     with pytest.raises(RuntimeError, match="Outer exception"):
@@ -92,7 +98,7 @@ def test_update_with_exception():
             assert ctx.get_offset_provider() is initial_offset_provider
 
             test_column_range = (
-                common.NamedRange(common.Dimension("NewDim"), common.UnitRange(-1, 1)),
+                common.DimensionRange(common.Dimension("NewDim"), common.UnitRange(-1, 1)),
             )
             test_offset_provider = {"I": "NewDim"}
 

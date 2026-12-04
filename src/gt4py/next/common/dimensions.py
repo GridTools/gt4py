@@ -296,12 +296,12 @@ def _promote_dims(dims_list: tuple[tuple[Dimension, ...], ...]) -> tuple[Dimensi
     return tuple(promoted_dims)
 
 
-class NamedRange(NamedTuple, Generic[ranges._Rng]):
+class DimensionRange(NamedTuple, Generic[ranges._Rng]):
     dim: Dimension
-    unit_range: ranges._Rng
+    value: ranges._Rng
 
     def __str__(self) -> str:
-        return f"{self.dim}={self.unit_range}"
+        return f"{self.dim}={self.value}"
 
 
 IntIndex: TypeAlias = int | core_defs.IntegralScalar
@@ -315,12 +315,12 @@ class NamedIndex(NamedTuple):
         return f"{self.dim}={self.value}"
 
 
-FiniteNamedRange: TypeAlias = NamedRange[ranges.FiniteUnitRange]
+FiniteDimensionRange: TypeAlias = DimensionRange[ranges.FiniteUnitRange]
 RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
-NamedSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex | None, NamedIndex | None, Literal[1] | None], see https://peps.python.org/pep-0696/
-AbsoluteIndexElement: TypeAlias = NamedIndex | NamedRange | NamedSlice
+DimensionSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex | None, NamedIndex | None, Literal[1] | None], see https://peps.python.org/pep-0696/
+AbsoluteIndexElement: TypeAlias = NamedIndex | DimensionRange | DimensionSlice
 AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
-AbsoluteIndexSequence: TypeAlias = Sequence[NamedRange | NamedIndex]
+AbsoluteIndexSequence: TypeAlias = Sequence[DimensionRange | NamedIndex]
 RelativeIndexSequence: TypeAlias = tuple[
     slice | IntIndex | types.EllipsisType, ...
 ]  # is a tuple but called Sequence for symmetry
@@ -334,13 +334,13 @@ def is_int_index(p: Any) -> TypeGuard[IntIndex]:
     return isinstance(p, (int, core_defs.INTEGRAL_TYPES))
 
 
-def is_finite_named_range(v: NamedRange) -> TypeGuard[FiniteNamedRange]:
-    return ranges.UnitRange.is_finite(v.unit_range)
+def is_finite_dimension_range(v: DimensionRange) -> TypeGuard[FiniteDimensionRange]:
+    return ranges.UnitRange.is_finite(v.value)
 
 
-def is_named_slice(obj: object) -> TypeGuard[NamedSlice]:
+def is_dimension_slice(obj: object) -> TypeGuard[DimensionSlice]:
     """
-    Check whether `obj` is a `NamedSlice`.
+    Check whether `obj` is a `DimensionSlice`.
 
     That is a slice whose bounds are named indices (or `None` for an open bound, but not
     both) and whose step is `None` or 1.
@@ -354,11 +354,11 @@ def is_named_slice(obj: object) -> TypeGuard[NamedSlice]:
 
 
 def is_any_index_element(v: AnyIndexSpec) -> TypeGuard[AnyIndexElement]:
-    return is_int_index(v) or isinstance(v, (NamedRange, NamedIndex, slice)) or v is Ellipsis
+    return is_int_index(v) or isinstance(v, (DimensionRange, NamedIndex, slice)) or v is Ellipsis
 
 
 def is_absolute_index_sequence(v: AnyIndexSequence) -> TypeGuard[AbsoluteIndexSequence]:
-    return isinstance(v, Sequence) and all(isinstance(e, (NamedRange, NamedIndex)) for e in v)
+    return isinstance(v, Sequence) and all(isinstance(e, (DimensionRange, NamedIndex)) for e in v)
 
 
 def is_relative_index_sequence(v: AnyIndexSequence) -> TypeGuard[RelativeIndexSequence]:
@@ -372,7 +372,7 @@ def as_any_index_sequence(index: AnyIndexSpec) -> AnyIndexSequence:
     return cast(AnyIndexSequence, (index,) if is_any_index_element(index) else index)
 
 
-def named_range(v: tuple[Dimension, ranges.RangeLike]) -> NamedRange:
-    if isinstance(v, NamedRange):
+def dimension_range(v: tuple[Dimension, ranges.RangeLike]) -> DimensionRange:
+    if isinstance(v, DimensionRange):
         return v
-    return NamedRange(v[0], ranges.unit_range(v[1]))
+    return DimensionRange(v[0], ranges.unit_range(v[1]))
