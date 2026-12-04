@@ -184,8 +184,9 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         """
         if not self.blocking_parameters:
             raise ValueError("No blocking parameters were specified.")
-        elif not self.blocking_size:
-            raise ValueError("The blocking size was not specified.")
+        elif not self.blocking_size and not self.full_column_threshold:
+            raise ValueError("Neither a blocking size nor a full-column threshold was specified.")
+            
 
         outer_entry: dace_nodes.MapEntry = self.outer_entry
         map_params: list[str] = outer_entry.map.params
@@ -224,8 +225,11 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         size = map_range_size[block_var_idx]
         full_column = self._is_full_column(size)
 
-        if not full_column and (size <= self.blocking_size) == True:
-            return False
+        if not full_column:
+            if not self.blocking_size:
+                return False
+            if (size <= self.blocking_size) == True:  # noqa: E712 [true-false-comparison]
+                return False
 
         if not self.partition_map_output(matched_blocking_var, graph, sdfg, outer_entry):
             return False
@@ -297,9 +301,13 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             state=graph,
             sdfg=sdfg,
         )
-        inner_entry.map.unroll = True
+        # inner_entry.map.unroll = True
         # TODO(iomaganaris): By default unroll the inner loop with the blocking size, but it might be interesting to have this as a separate parameter.
-        inner_entry.map.unroll_factor = self.blocking_size
+        # inner_entry.map.unroll_factor = self.blocking_size
+        # I am not sure whether we really want to unroll here?
+        if self.blocking_size:
+            inner_entry.map.unroll = True
+            inner_entry.map.unroll_factor = self.blocking_size
         self._independent_nodes = None
         self._dependent_nodes = None
         self._memlet_to_promote = None
