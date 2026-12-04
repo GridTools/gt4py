@@ -29,11 +29,12 @@ from gt4py.next.program_processors.runners.dace.workflow import (
 )
 from gt4py.next.type_system import type_specifications as ts
 
-from next_tests.integration_tests import cases_utils
 from next_tests.integration_tests.cases_utils import (
     V2E,
     Edge,
     IDim,
+    JDim,
+    KDim,
     V2EDim,
     Vertex,
     skip_value_mesh,
@@ -42,7 +43,7 @@ from next_tests.integration_tests.cases_utils import (
 
 FLOAT_TYPE = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
 IFTYPE = ts.FieldType(dims=[IDim], dtype=FLOAT_TYPE)
-EFTYPE = ts.FieldType(dims=[Edge], dtype=FLOAT_TYPE)
+EVFTYPE = ts.FieldType(dims=[Edge, Vertex], dtype=FLOAT_TYPE)
 VFTYPE = ts.FieldType(dims=[Vertex], dtype=FLOAT_TYPE)
 
 
@@ -75,32 +76,40 @@ def _translate_gtir_to_sdfg(
             async_sdfg_call=async_sdfg_call,
             unstructured_horizontal_has_unit_stride=False,
             use_metrics=use_metrics,
-        ).generate_sdfg(ir, offset_provider=offset_provider, column_axis=None)
+        ).generate_sdfg(ir, offset_provider=offset_provider)
 
 
-@pytest.mark.parametrize("has_unit_stride", [False, True])
-@pytest.mark.parametrize("disable_field_origin", [False, True])
-def test_find_constant_symbols(has_unit_stride, disable_field_origin):
-    SKIP_VALUE_MESH = cases_utils.ir_level(skip_value_mesh(None))
+def _make_unstructured_program(program_id: str) -> itir.Program:
+    """Neighbor reduction over 'V2E' on fields with a vertical dimension."""
+    ekftype = ts.FieldType(dims=[Edge, KDim], dtype=FLOAT_TYPE)
+    vkftype = ts.FieldType(dims=[Vertex, KDim], dtype=FLOAT_TYPE)
 
-    ir = itir.Program(
-        id="find_constant_symbols_sdfg",
+    return itir.Program(
+        id=program_id,
         function_definitions=[],
         params=[
-            itir.Sym(id="x", type=EFTYPE),
-            itir.Sym(id="y", type=VFTYPE),
+            itir.Sym(id="x", type=ekftype),
+            itir.Sym(id="y", type=vkftype),
         ],
         declarations=[],
         body=[
             itir.SetAt(
                 expr=im.as_fieldop(
                     im.lambda_("it")(im.reduce("plus", im.literal_from_value(1.0))(im.deref("it")))
-                )(im.as_fieldop_neighbors(V2E.Local.tag, "x")),
-                domain=im.get_field_domain(gtx_common.GridType.UNSTRUCTURED, "y", VFTYPE.dims),
+                )(im.as_fieldop_neighbors(V2E.value, "x")),
+                domain=im.get_field_domain(gtx_common.GridType.UNSTRUCTURED, "y", vkftype.dims),
                 target=itir.SymRef(id="y"),
             )
         ],
     )
+
+
+@pytest.mark.parametrize("has_unit_stride", [False, True])
+@pytest.mark.parametrize("disable_field_origin", [False, True])
+def test_find_constant_symbols(has_unit_stride, disable_field_origin):
+    """Unit stride must only be set on the horizontal dimension, not on the vertical one."""
+    SKIP_VALUE_MESH = skip_value_mesh(None)
+    ir = _make_unstructured_program("find_constant_symbols_sdfg")
 
     sdfg = _translate_gtir_to_sdfg(
         ir=ir,
@@ -113,13 +122,14 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
     constant_symbols = dace_wf_translation.find_constant_symbols(
         ir=ir,
         sdfg=sdfg,
-        table_types=SKIP_VALUE_MESH.table_types,
+        offset_provider_type=SKIP_VALUE_MESH.offset_provider_type,
         disable_field_origin_on_program_arguments=disable_field_origin,
         unstructured_horizontal_has_unit_stride=has_unit_stride,
     )
 
     expected = {}
     if has_unit_stride:
+        # The vertical dimension stride symbols must not be set to 1.
         expected |= {
             gtx_dace_args.field_stride_symbol("x", Edge).name: 1,
             gtx_dace_args.field_stride_symbol("y", Vertex).name: 1,
@@ -128,9 +138,204 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
     if disable_field_origin:
         expected |= {
             gtx_dace_args.range_start_symbol("x", Edge).name: 0,
+            gtx_dace_args.range_start_symbol("x", KDim).name: 0,
             gtx_dace_args.range_start_symbol("y", Vertex).name: 0,
+            gtx_dace_args.range_start_symbol("y", KDim).name: 0,
         }
     assert constant_symbols == expected
+
+
+def _make_cartesian_program(program_id: str) -> itir.Program:
+    """Point-wise operation on fields with two horizontal dimensions."""
+    return itir.Program(
+        id=program_id,
+        declarations=[],
+        function_definitions=[],
+        params=[
+            itir.Sym(id="x", type=ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)),
+            itir.Sym(id="y", type=ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)),
+        ],
+        body=[
+            itir.SetAt(
+                expr=im.op_as_fieldop("plus")("x", 1.0),
+                domain=im.get_field_domain(gtx_common.GridType.CARTESIAN, "y", [IDim, JDim]),
+                target=itir.SymRef(id="y"),
+            ),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "grid_type", [gtx_common.GridType.CARTESIAN, gtx_common.GridType.UNSTRUCTURED]
+)
+def test_translation_grid_type(grid_type):
+    """The emitted SDFG has unit stride on the horizontal dimension only for unstructured programs."""
+    if grid_type == gtx_common.GridType.UNSTRUCTURED:
+        ir = _make_unstructured_program("translation_grid_type_unstructured")
+        offset_provider = skip_value_mesh(None).offset_provider
+        v2e_conn = gtx_dace_args.connectivity_identifier(V2EDim.tag)
+        expected_strides = {
+            "x": ("1", gtx_dace_args.field_stride_symbol("x", KDim).name),
+            "y": ("1", gtx_dace_args.field_stride_symbol("y", KDim).name),
+            v2e_conn: ("1", f"__{v2e_conn}_neighbor_stride"),
+        }
+        # the mesh provides more offsets, but the program only takes the 'V2E' table
+        expected_connectivity_keys = (V2EDim.tag,)
+    else:
+        ir = _make_cartesian_program("translation_grid_type_cartesian")
+        offset_provider = {}
+        expected_strides = {
+            name: tuple(gtx_dace_args.field_stride_symbol(name, dim).name for dim in (IDim, JDim))
+            for name in ("x", "y")
+        }
+        expected_connectivity_keys = ()
+
+    compilable_program = otf_workflow.ConcreteArtifact(
+        data=ir,
+        args=otf_arguments.CompileTimeArgs(
+            args=tuple(param.type for param in ir.params),
+            kwargs={},
+            offset_provider=offset_provider,
+            argument_descriptor_contexts={},
+        ),
+    )
+    translator = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=False,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        unstructured_horizontal_has_unit_stride=True,
+        use_metrics=False,
+    )
+
+    program_source = translator(compilable_program)
+
+    sdfg = dace.SDFG.from_json(program_source.source_code)
+    strides = {
+        name: tuple(str(stride) for stride in desc.strides)
+        for name, desc in sdfg.arrays.items()
+        if not desc.transient
+    }
+    assert strides == expected_strides
+    assert program_source.code_spec.connectivity_keys == expected_connectivity_keys
+
+
+@pytest.mark.parametrize("has_unit_stride", [False, True])
+@pytest.mark.parametrize("disable_field_origin", [False, True])
+def test_find_constant_symbols_tuple_args(has_unit_stride, disable_field_origin):
+    """Fields nested in tuple arguments, both inputs and targets, are also considered."""
+    domain = im.get_field_domain(
+        gtx_common.GridType.UNSTRUCTURED, im.tuple_get(0, "y"), VFTYPE.dims
+    )
+    ir = itir.Program(
+        id="find_constant_symbols_tuple_args_sdfg",
+        function_definitions=[],
+        params=[
+            # the scalar element has no field symbols
+            itir.Sym(id="x", type=ts.TupleType(types=[VFTYPE, FLOAT_TYPE])),
+            itir.Sym(
+                id="y", type=ts.TupleType(types=[VFTYPE, ts.TupleType(types=[VFTYPE, VFTYPE])])
+            ),
+        ],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.make_tuple(
+                    im.op_as_fieldop("plus")(im.tuple_get(0, "x"), im.tuple_get(1, "x")),
+                    im.make_tuple(im.tuple_get(0, "x"), im.tuple_get(0, "x")),
+                ),
+                # the domain has the same tuple structure as the target
+                domain=im.make_tuple(domain, im.make_tuple(domain, domain)),
+                target=itir.SymRef(id="y"),
+            )
+        ],
+    )
+
+    sdfg = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=False,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        unstructured_horizontal_has_unit_stride=has_unit_stride,
+        use_metrics=False,
+        disable_field_origin_on_program_arguments=disable_field_origin,
+    ).generate_sdfg(ir, offset_provider={})
+
+    constant_symbols = dace_wf_translation.find_constant_symbols(
+        ir=ir,
+        sdfg=sdfg,
+        offset_provider_type={},
+        disable_field_origin_on_program_arguments=disable_field_origin,
+        unstructured_horizontal_has_unit_stride=has_unit_stride,
+    )
+
+    field_names = ["x_0", "y_0", "y_1_0", "y_1_1"]
+    expected = {}
+    if has_unit_stride:
+        expected |= {
+            gtx_dace_args.field_stride_symbol(name, Vertex).name: 1 for name in field_names
+        }
+    if disable_field_origin:
+        expected |= {gtx_dace_args.range_start_symbol(name, Vertex).name: 0 for name in field_names}
+    assert constant_symbols == expected
+
+    # check that the symbols have been replaced in the translated SDFG
+    for name in field_names:
+        expected_stride = (
+            "1" if has_unit_stride else gtx_dace_args.field_stride_symbol(name, Vertex).name
+        )
+        assert [str(stride) for stride in sdfg.arrays[name].strides] == [expected_stride]
+
+
+@pytest.mark.parametrize(
+    "param_type, field_name",
+    [
+        pytest.param(EVFTYPE, "x", id="field"),
+        pytest.param(ts.TupleType(types=[IFTYPE, EVFTYPE]), "x_1", id="tuple"),
+        pytest.param(
+            ts.TupleType(types=[IFTYPE, ts.TupleType(types=[IFTYPE, EVFTYPE])]),
+            "x_1_1",
+            id="nested_tuple",
+        ),
+    ],
+)
+def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_name):
+    """Unit stride is ambiguous on a field with multiple horizontal dimensions."""
+    ir = itir.Program(
+        id="find_constant_symbols_multiple_horizontal_dims",
+        function_definitions=[],
+        params=[itir.Sym(id="x", type=param_type), itir.Sym(id="y", type=VFTYPE)],
+        declarations=[],
+        # unit stride is only applied to unstructured programs, so add an unstructured domain
+        body=[
+            itir.SetAt(
+                expr=im.ref("y"),
+                domain=im.get_field_domain(gtx_common.GridType.UNSTRUCTURED, "y", VFTYPE.dims),
+                target=itir.SymRef(id="y"),
+            )
+        ],
+    )
+    kwargs = {
+        "ir": ir,
+        "sdfg": dace.SDFG("find_constant_symbols_multiple_horizontal_dims"),
+        "offset_provider_type": {},
+        "disable_field_origin_on_program_arguments": False,
+    }
+
+    with pytest.raises(
+        NotImplementedError, match=rf"multiple horizontal dimensions '{field_name}'"
+    ):
+        dace_wf_translation.find_constant_symbols(
+            **kwargs, unstructured_horizontal_has_unit_stride=True
+        )
+
+    # the same field is supported when the unit-stride option is disabled
+    assert (
+        dace_wf_translation.find_constant_symbols(
+            **kwargs, unstructured_horizontal_has_unit_stride=False
+        )
+        == {}
+    )
 
 
 def _are_streams_set_to_default_stream(sdfg: dace.SDFG) -> bool:
@@ -175,7 +380,7 @@ def _check_sdfg_with_async_call(sdfg: dace.SDFG) -> None:
 
 
 def _check_sdfg_without_async_call(sdfg: dace.SDFG) -> None:
-    states = sdfg.states()
+    states = list(sdfg.states())
     sink_states = sdfg.sink_nodes()
 
     # Test if the distinctive sink node is present.
@@ -450,7 +655,6 @@ def _make_simple_field_operator_compilable_program() -> otf_workflow.ConcreteArt
             args=tuple(param.type for param in ir.params),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )

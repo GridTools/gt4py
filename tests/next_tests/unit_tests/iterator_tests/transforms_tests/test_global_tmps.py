@@ -10,7 +10,6 @@ from typing import Optional
 import pytest
 import functools
 from gt4py.next import utils
-from gt4py.next import common
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.transforms import (
     global_tmps,
@@ -24,15 +23,7 @@ from gt4py.next.iterator.ir_utils import (
     ir_makers as im,
     misc as ir_utils_misc,
 )
-
-
-class IDim(common.CartesianAxisIndex): ...
-
-
-class JDim(common.CartesianAxisIndex): ...
-
-
-class KDim(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
+from next_tests.integration_tests.cases_utils import IDim, KDim
 
 
 index_type = ts.ScalarType(kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper()))
@@ -79,7 +70,7 @@ def test_trivial(uids: utils.IDGeneratorPool):
             )
         ],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
     testee = infer_domain.infer_program(testee, offset_provider=offset_provider)
 
     expected = program_factory(
@@ -114,7 +105,7 @@ def test_trivial_let(uids: utils.IDGeneratorPool):
             )
         ],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
     testee = infer_domain.infer_program(testee, offset_provider=offset_provider)
 
     expected = program_factory(
@@ -168,7 +159,7 @@ def test_dont_extract_projector(projector_maker, inp_type, out_type, uids: utils
     domain = im.domain("cartesian_domain", {IDim: (0, 1)})
     # this is a a scan, because we assert that we only extract projectors from scans
     scan = im.as_fieldop(
-        im.call("scan")(im.lambda_("state", "inp")(im.call("deref")("inp")), True, 0), domain
+        im.scan(im.lambda_("state", "inp")(im.call("deref")("inp")), True, 0, KDim), domain
     )(im.ref("inp", inp_type))
 
     testee = program_factory(
@@ -210,7 +201,7 @@ def test_top_level_if(uids: utils.IDGeneratorPool):
             )
         ],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
     testee = infer_domain.infer_program(testee, offset_provider=offset_provider)
 
     expected = program_factory(
@@ -268,7 +259,7 @@ def test_nested_if(uids: utils.IDGeneratorPool):
             )
         ],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
     testee = infer_domain.infer_program(testee, offset_provider=offset_provider)
 
     expected = program_factory(
@@ -336,7 +327,7 @@ def test_tuple_different_domain(uids: utils.IDGeneratorPool):
             )
         ],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
     testee = infer_domain.infer_program(testee, offset_provider=offset_provider)
 
     expected = program_factory(
@@ -443,7 +434,7 @@ def test_tuple_different_domain_nested(uids: utils.IDGeneratorPool):
             )
         ],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
     testee = infer_domain.infer_program(testee, offset_provider=offset_provider)
 
     expected = program_factory(
@@ -530,7 +521,7 @@ def test_domain_preservation(uids: utils.IDGeneratorPool):
             )
         ],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
 
     expected = program_factory(
         params=[im.sym("inp", i_field_type), im.sym("out", i_field_type)],
@@ -576,7 +567,7 @@ def test_non_scan_projector(uids: utils.IDGeneratorPool):
         ],
         body=[stmt],
     )
-    testee = type_inference.infer(testee, table_types=offset_provider)
+    testee = type_inference.infer(testee, offset_provider_type=offset_provider)
 
     # make sure the statement actually has a projector
     projector, expr = ir_utils_misc.extract_projector(stmt.expr)

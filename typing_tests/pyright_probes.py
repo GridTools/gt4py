@@ -12,7 +12,7 @@ Client code that has to type-check under *pyright*, checked by `nox -s test_typi
 The cases in `test_next.yaml` run under mypy only, and the two checkers disagree about what
 counts as a type: an annotated `Local` on a connectivity or its metaclass makes every
 declaration's local dimension a *variable* for pyright, so `Field[Dims[V, V2E.Local], float]`
-is rejected there while mypy accepts it (see ADR 0030). Everything here must be error-free.
+is rejected there while mypy accepts it (see ADR 0031). Everything here must be error-free.
 """
 
 from __future__ import annotations
@@ -50,7 +50,12 @@ class C2CE(gtx.NeighborConnectivity[Cell, CellEdge]):
     Local: typing.TypeAlias = C2E.Local
 
 
-class LsqCoeff(gtx.LocalDimensionIndex, size=3): ...
+#: A local dimension declared on its own, adopted by a declaration below.
+class LsqCoeff(gtx.LocalDimensionIndex): ...
+
+
+#: A local dimension declared with the kind rather than with `LocalDimensionIndex`.
+class KindLocal(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
 
 
 #: A declaration adopting a local dimension declared at module level.
@@ -62,6 +67,14 @@ def nested_local(sparse: gtx.Field[gtx.Dims[Vertex, V2E.Local], gtx.float64]) ->
 
 
 def shared_local(sparse: gtx.Field[gtx.Dims[Cell, C2CE.Local], gtx.float64]) -> None: ...
+
+
+#: A declaration whose nested local dimension is declared with the kind.
+class E2V(gtx.NeighborConnectivity[Edge, Vertex]):
+    class Local(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+
+
+def kind_local(sparse: gtx.Field[gtx.Dims[Edge, E2V.Local], gtx.float64]) -> None: ...
 
 
 def adopted_local(sparse: gtx.Field[gtx.Dims[Vertex, V2EAdopted.Local], gtx.float64]) -> None: ...
@@ -81,10 +94,10 @@ def an_adopted_local_is_the_adopted_one(
     adopted_local(coefficients)
 
 
-L = typing.TypeVar("L", bound=gtx.LocalDimensionIndex)
+L = typing.TypeVar("L", bound=gtx.DimensionIndex)
 
 
-def local_of(connectivity: type[gtx.NeighborConnectivity]) -> type[gtx.LocalDimensionIndex]:
+def local_of(connectivity: type[gtx.NeighborConnectivity]) -> gtx.Dimension:
     # generic code names a local dimension through the accessor, not through `conn.Local`
     return gtx.local_dimension_of(connectivity)
 
@@ -111,7 +124,14 @@ def shift_by_a_dimension(
     return a(KDim + 1)
 
 
-# -- Cartesian axis levels (ADR 0029). Each rejection carries a targeted ignore, and
+@gtx.field_operator
+def shift_by_a_neighbor_index(
+    a: gtx.Field[gtx.Dims[Edge], gtx.float64],
+) -> gtx.Field[gtx.Dims[Vertex], gtx.float64]:
+    return a(V2E[0])
+
+
+# -- Cartesian axis levels (ADR 0030). Each rejection carries a targeted ignore, and
 #    `reportUnnecessaryTypeIgnoreComment` turns any rejection that stops firing into an error.
 
 

@@ -29,16 +29,11 @@ def foo(inp):
     return deref(inp)
 
 
-connectivity = common.NeighborTableType(
-    connectivity=common.ConnectivityType(
-        domain=(dummy_origin, dummy_neighbor),
-        codomain=dummy_codomain,
-        skip_value=common._DEFAULT_SKIP_VALUE,
-        dtype=None,
-    ),
+connectivity = common.ConnectivityType(
+    domain=[dummy_origin, dummy_neighbor],
+    codomain=dummy_codomain,
     skip_value=common._DEFAULT_SKIP_VALUE,
     dtype=None,
-    max_neighbors=1,
 )
 
 

@@ -81,6 +81,7 @@ def test_concat_where_non_overlapping(cartesian_case, static_domains: bool):
     cases.verify(cartesian_case, testee, ground, air, out=out, ref=ref)
 
 
+@pytest.mark.uses_scalar_in_domain
 def test_concat_where_empty_branch(cartesian_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(a: cases.IJKField, b: cases.IJKField, N: np.int32) -> cases.IJKField:
@@ -239,6 +240,7 @@ def test_dimension_two_nested_conditions(cartesian_case, static_domains: bool):
     )
 
 
+@pytest.mark.uses_scalar_in_domain
 def test_dimension_two_conditions_and(cartesian_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(interior: cases.KField, boundary: cases.KField, nlev: np.int32) -> cases.KField:
@@ -347,6 +349,7 @@ def test_dimension_two_conditions_or(cartesian_case, static_domains: bool):
     )
 
 
+@pytest.mark.uses_scalar_in_domain
 def test_lap_like(cartesian_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(
@@ -454,7 +457,7 @@ def test_with_local_field(unstructured_case, static_domains: bool):
         t = concat_where(Vertex < 2, a(V2E), b(V2E))
         return neighbor_sum(t, axis=V2EDim)
 
-    v2e_table = unstructured_case.offset_provider[V2E].asnumpy()
+    v2e_table = unstructured_case.offset_provider[V2EDim.tag].asnumpy()
     vertex_mask = np.arange(unstructured_case.default_sizes[Vertex]) < 2
     cases.verify_with_default_data(
         unstructured_case,
@@ -477,7 +480,7 @@ def test_with_local_field_3d(unstructured_case_3d, static_domains: bool):
         t = concat_where(KDim < 2, a(V2E), b(V2E))
         return neighbor_sum(t, axis=V2EDim)
 
-    v2e_table = unstructured_case_3d.offset_provider[V2E].asnumpy()
+    v2e_table = unstructured_case_3d.offset_provider[V2EDim.tag].asnumpy()
     k_mask = np.arange(unstructured_case_3d.default_sizes[KDim]) < 2
     cases.verify_with_default_data(
         unstructured_case_3d,
@@ -497,7 +500,7 @@ def test_with_local_and_nonlocal_field(unstructured_case, static_domains: bool):
     def testee(a: cases.EField, b: cases.VField) -> cases.VField:
         return neighbor_sum(concat_where(Vertex < 2, a(V2E), b), axis=V2EDim)
 
-    v2e_table = unstructured_case.offset_provider[V2E].asnumpy()
+    v2e_table = unstructured_case.offset_provider[V2EDim.tag].asnumpy()
     vertex_mask = np.arange(unstructured_case.default_sizes[Vertex]) < 2
     cases.verify_with_default_data(
         unstructured_case,
@@ -524,7 +527,7 @@ def test_with_tuples_of_local_fields(unstructured_case, static_domains: bool):
         t = concat_where(Vertex < 2, (a(V2E), b(V2E)), (c(V2E), d(V2E)))
         return neighbor_sum(t[0], axis=V2EDim), neighbor_sum(t[1], axis=V2EDim)
 
-    v2e_table = unstructured_case.offset_provider[V2E].asnumpy()
+    v2e_table = unstructured_case.offset_provider[V2EDim.tag].asnumpy()
     vertex_mask = np.arange(unstructured_case.default_sizes[Vertex]) < 2
     cases.verify_with_default_data(
         unstructured_case,
@@ -557,7 +560,7 @@ def test_with_local_field_and_scalar(unstructured_case, static_domains: bool):
             neighbor_sum(concat_where(Vertex < 2, 3, a(V2E)), axis=V2EDim),
         )
 
-    v2e_table = unstructured_case.offset_provider[V2E].asnumpy()
+    v2e_table = unstructured_case.offset_provider[V2EDim.tag].asnumpy()
     vertex_mask = np.arange(unstructured_case.default_sizes[Vertex]) < 2
     cases.verify_with_default_data(
         unstructured_case,
@@ -590,7 +593,7 @@ def test_with_tuples_of_local_and_nonlocal_leaves(unstructured_case, static_doma
         t = concat_where(Vertex < 2, (a(V2E), c), (3, b(V2E)))
         return neighbor_sum(t[0], axis=V2EDim), neighbor_sum(t[1], axis=V2EDim)
 
-    v2e_table = unstructured_case.offset_provider[V2E].asnumpy()
+    v2e_table = unstructured_case.offset_provider[V2EDim.tag].asnumpy()
     vertex_mask = np.arange(unstructured_case.default_sizes[Vertex]) < 2
     cases.verify_with_default_data(
         unstructured_case,
@@ -612,6 +615,7 @@ def test_with_tuples_of_local_and_nonlocal_leaves(unstructured_case, static_doma
     )
 
 
+@pytest.mark.uses_scalar_in_domain
 def test_nested_conditions_with_empty_branches(cartesian_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(interior: cases.IField, boundary: cases.IField, N: gtx.int32) -> cases.IField:

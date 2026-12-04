@@ -15,12 +15,11 @@ from typing import Any, TypeVar, overload
 
 import gt4py.eve as eve
 import gt4py.next.common as common
-import gt4py.next.embedded as gtx_embedded
 import gt4py.next.errors.exceptions as exceptions
 
 
-_closure_column_range: contextvars.ContextVar[common.NamedRange] = contextvars.ContextVar(
-    "_column_range"
+_column_ranges: contextvars.ContextVar[tuple[common.DimensionRange, ...]] = contextvars.ContextVar(
+    "_column_ranges"
 )
 _offset_provider: contextvars.ContextVar[common.OffsetProvider] = contextvars.ContextVar(
     "_offset_provider"
@@ -34,19 +33,21 @@ _NO_DEFAULT_SENTINEL: Any = object()
 
 
 @overload
-def get_closure_column_range() -> common.NamedRange: ...
+def get_column_ranges() -> tuple[common.DimensionRange, ...]: ...
 
 
 @overload
-def get_closure_column_range(default: _T) -> common.NamedRange | _T: ...
+def get_column_ranges(default: _T) -> tuple[common.DimensionRange, ...] | _T: ...
 
 
-def get_closure_column_range(default: _T = _NO_DEFAULT_SENTINEL) -> common.NamedRange | _T:
-    """Column range used in 'column mode' in the current embedded iterator closure execution context."""
-    result = _closure_column_range.get(default)
+def get_column_ranges(
+    default: _T = _NO_DEFAULT_SENTINEL,
+) -> tuple[common.DimensionRange, ...] | _T:
+    """Ranges of the column (scan) dimensions in the current embedded execution context."""
+    result = _column_ranges.get(default)
     if result is _NO_DEFAULT_SENTINEL:
         raise exceptions.EmbeddedExecutionError(
-            "No column range set in the current embedded iterator closure execution context."
+            "No column ranges set in the current embedded execution context."
         )
     return result
 
@@ -72,30 +73,28 @@ def get_offset_provider(default: _T = _NO_DEFAULT_SENTINEL) -> common.OffsetProv
 @contextlib.contextmanager
 def update(
     *,
-    closure_column_range: common.NamedRange | eve.NothingType = eve.NOTHING,
-    offset_provider: common.OffsetProviderLike | eve.NothingType = eve.NOTHING,
+    column_ranges: tuple[common.DimensionRange, ...] | eve.NothingType = eve.NOTHING,
+    offset_provider: common.OffsetProvider | eve.NothingType = eve.NOTHING,
 ) -> Generator[None, None, None]:
     """Context handler updating the current embedded context with the provided values."""
 
-    closure_token, offset_provider_token = None, None
-    if closure_column_range is not eve.NOTHING:
-        assert not isinstance(closure_column_range, eve.NothingType)
-        closure_token = gtx_embedded.context._closure_column_range.set(closure_column_range)
+    column_ranges_token, offset_provider_token = None, None
+    if column_ranges is not eve.NOTHING:
+        assert not isinstance(column_ranges, eve.NothingType)
+        column_ranges_token = _column_ranges.set(column_ranges)
     if offset_provider is not eve.NOTHING:
         assert not isinstance(offset_provider, eve.NothingType)
-        offset_provider_token = gtx_embedded.context._offset_provider.set(
-            common.as_tag_keyed_offset_provider(offset_provider, strict=False)
-        )
+        offset_provider_token = _offset_provider.set(offset_provider)
 
     try:
         yield None
     finally:
-        if closure_column_range is not eve.NOTHING:
-            assert closure_token is not None
-            gtx_embedded.context._closure_column_range.reset(closure_token)
+        if column_ranges is not eve.NOTHING:
+            assert column_ranges_token is not None
+            _column_ranges.reset(column_ranges_token)
         if offset_provider is not eve.NOTHING:
             assert offset_provider_token is not None
-            gtx_embedded.context._offset_provider.reset(offset_provider_token)
+            _offset_provider.reset(offset_provider_token)
 
 
 def within_valid_context() -> bool:

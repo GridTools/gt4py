@@ -24,7 +24,7 @@ from typing import Any, Generic, TypeAlias, TypeVar
 
 from gt4py._core import definitions as core_defs
 from gt4py.eve import utils as eve_utils, xtyping
-from gt4py.next import backend as gtx_backend, common, errors, utils as gtx_utils
+from gt4py.next import backend as gtx_backend, common, config, errors, utils as gtx_utils
 from gt4py.next.ffront import (
     stages as ffront_stages,
     type_info as ffront_type_info,
@@ -41,8 +41,7 @@ T = TypeVar("T")
 
 ScalarOrTupleOfScalars: TypeAlias = xtyping.MaybeNestedInTuple[core_defs.Scalar]
 
-#: Content of the key: (*hashable_arg_descriptors, hash of the offset provider's (tag, id(table))
-#: items, concrete_instantation_if_generic)
+#: Content of the key: (*hashable_arg_descriptors, id(offset_provider), concrete_instantation_if_generic)
 CompiledProgramsKey: TypeAlias = tuple[tuple[Hashable, ...], int, str | None]
 
 ArgStaticDescriptorsByType: TypeAlias = dict[
@@ -115,7 +114,7 @@ def compile_variant_hook(
             },
         )
 
-    if __debug__:
+    if __debug__ and config.WARN_PYTHON_DEBUG_MODE:
         # Note: We set the stack level to point to something internally as we don't want to show this warning for every program call.
         # It's an ad-hoc pragmatic choice that could be revisited in the future.
         warnings.warn(
@@ -644,7 +643,6 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
             else:
                 raise ValueError(f"Invalid 'offset_provider': {offset_provider}")
 
-        common.check_offset_provider(offset_provider, deep=True)
         self._initialize_argument_descriptor_mapping(argument_descriptors)
         _validate_argument_descriptors(self.program_type, argument_descriptors)
 
@@ -676,7 +674,6 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
 
         compile_time_args = arguments.CompileTimeArgs(
             offset_provider=offset_provider,
-            column_axis=None,  # TODO(havogt): column_axis seems to a unused, even for programs with scans
             args=arg_types,
             kwargs=kwarg_types,
             argument_descriptor_contexts=argument_descriptor_contexts,

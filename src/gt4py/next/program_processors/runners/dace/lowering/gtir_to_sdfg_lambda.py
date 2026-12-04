@@ -34,7 +34,7 @@ from dace.libraries import standard as dace_stdlib
 from gt4py import eve
 from gt4py.eve.xtyping import MaybeNestedInTuple, NestedTuple
 from gt4py.next import common as gtx_common, utils as gtx_utils
-from gt4py.next.iterator import ir as gtir
+from gt4py.next.iterator import builtins as gtir_builtins, ir as gtir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     ir_makers as im,
@@ -80,7 +80,7 @@ class ValueExpr:
     def __post_init__(self) -> None:
         if isinstance(self.gt_dtype, ts.ListType):
             assert self.gt_dtype.offset_type is not None
-            assert gtx_common.is_local_dimension(self.gt_dtype.offset_type)
+            assert self.gt_dtype.offset_type.kind == gtx_common.DimensionKind.LOCAL
 
 
 @dataclasses.dataclass(frozen=True)
@@ -106,7 +106,7 @@ class MemletExpr:
     def __post_init__(self) -> None:
         if isinstance(self.gt_dtype, ts.ListType):
             assert self.gt_dtype.offset_type is not None
-            assert gtx_common.is_local_dimension(self.gt_dtype.offset_type)
+            assert self.gt_dtype.offset_type.kind == gtx_common.DimensionKind.LOCAL
 
 
 @dataclasses.dataclass(frozen=True)
@@ -139,14 +139,14 @@ class IteratorExpr:
 
     field: dace_nodes.AccessNode
     gt_dtype: ts.ListType | ts.ScalarType
-    field_domain: list[tuple[gtx_common.Dimension, dace.symbolic.SymbolicType]]
-    indices: dict[gtx_common.Dimension, DataExpr]
+    field_domain: list[tuple[gtx_common.DimensionRef, dace.symbolic.SymbolicType]]
+    indices: dict[gtx_common.DimensionRef, DataExpr]
 
     def __post_init__(self) -> None:
         gtx_common.check_dims([dim for dim, _ in self.field_domain])
         if isinstance(self.gt_dtype, ts.ListType):
             assert self.gt_dtype.offset_type is not None
-            assert gtx_common.is_local_dimension(self.gt_dtype.offset_type)
+            assert self.gt_dtype.offset_type.kind == gtx_common.DimensionKind.LOCAL
             assert all(dim != self.gt_dtype.offset_type for dim, _ in self.field_domain)
 
     def get_field_type(self) -> ts.FieldType:
@@ -162,7 +162,7 @@ class IteratorExpr:
         field_desc = self.field.desc(sdfg)
         if isinstance(self.gt_dtype, ts.ListType):
             assert len(field_desc.shape) == len(self.field_domain) + 1
-            local_dim: gtx_common.Dimension = self.gt_dtype.offset_type  # type: ignore[assignment]  # checked in __post_init__
+            local_dim: gtx_common.DimensionRef = self.gt_dtype.offset_type  # type: ignore[assignment]  # checked in __post_init__
             # construct the full subset according to the canonical field domain
             sorted_dims = gtx_common.order_dimensions(
                 [dim for dim, _ in self.field_domain] + [local_dim]
@@ -588,7 +588,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         return ValueExpr(
             dc_node=temp_node,
             gt_dtype=(
-                ts.ListType(element_type=data_type, offset_type=gtx_common.ConstList)
+                ts.ListType(element_type=data_type, offset_type=gtir_builtins.ConstList)
                 if use_array
                 else data_type
             ),
@@ -709,7 +709,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         arg: IteratorExpr | DataExpr,
         deref_on_input_memlet: bool,
         input_memlets: dict[str, MemletExpr | ValueExpr],
-    ) -> IteratorExpr | ValueExpr:
+    ) -> IteratorExpr | MemletExpr | ValueExpr:
         """
         Helper method to be called by `_visit_if_branch()` to visit the input arguments.
 
@@ -721,13 +721,10 @@ class LambdaToDataflow(eve.NodeVisitor):
             deref_on_input_memlet: When True, the given iterator argument can be dereferenced on the input memlet.
             input_memlets: The memlets that provide input data to the SDFG, will be updated inside this function.
         """
-        use_full_shape = False
         if isinstance(arg, (MemletExpr, ValueExpr)):
-            field_dims = []
             arg_desc = arg.dc_node.desc(self.sdfg)
             arg_expr = arg
         elif isinstance(arg, IteratorExpr):
-            field_dims = [dim for dim, _ in arg.field_domain]
             arg_desc = arg.field.desc(self.sdfg)
             if deref_on_input_memlet:
                 # If the iterator is just dereferenced inside the branch state,
@@ -743,51 +740,29 @@ class LambdaToDataflow(eve.NodeVisitor):
                 arg_expr = MemletExpr(
                     arg.field, arg.get_field_type(), dace_subsets.Range.from_array(arg_desc)
                 )
-                use_full_shape = True
         else:
             raise TypeError(f"Unexpected {arg} as input argument.")
 
-        if use_full_shape:
-            inner_desc = arg_desc.clone()
-            inner_desc.transient = False
-        elif isinstance(arg.gt_dtype, ts.ScalarType):
-            if isinstance(arg, MemletExpr) and len(arg.gt_field.dims) == 1:
-                # TODO(edopao): we cannot use a scalar because of an issue in gpu codegen,
-                # which leads to compilation error: cannot convert 'const double' to 'const double*'
-                inner_desc = dace.data.Array(dtype=arg_desc.dtype, shape=(1,))
-            else:
-                inner_desc = dace.data.Scalar(arg_desc.dtype)
-        else:
-            # for list of values, we retrieve the local size from the corresponding offset
-            local_dim = arg.gt_dtype.offset_type
-            assert local_dim is not None
-            assert isinstance(
-                self.subgraph_builder.get_table_type(
-                    self.subgraph_builder.connectivity_key_over(local_dim)
-                ),
-                gtx_common.NeighborTableType,
-            )
-            # find position of the local dimension in the field layout
-            assert isinstance(arg_desc, dace.data.Array)
-            assert all(not gtx_common.is_local_dimension(dim) for dim in field_dims)
-            extended_dims = gtx_common.order_dimensions([*field_dims, local_dim])
-            local_dim_pos = extended_dims.index(local_dim)
-            inner_desc = dace.data.Array(
-                dtype=arg_desc.dtype,
-                shape=(arg_desc.shape[local_dim_pos],),
-                strides=(arg_desc.strides[local_dim_pos],),
-            )
-
-        if param_name in sdfg.arrays:
-            # the data desciptor was added by the visitor of the other branch expression
-            assert sdfg.data(param_name) == inner_desc
-        else:
-            sdfg.add_datadesc(param_name, inner_desc)
+        if param_name not in sdfg.arrays:
+            sdfg.add_datadesc(param_name, gtir_to_sdfg_utils.as_global_desc(arg_desc))
             input_memlets[param_name] = arg_expr
+        else:
+            # If the parameter name already exists in the nested SDFG, we assume that
+            # the data descriptor is equivalent to the argument data descriptor.
+            # This is a reasonable assumption because the nested SDFG is generated
+            # from a single if-expression, and therefore all branches of the if
+            # expression must have the same input arguments.
+            assert sdfg.arrays[param_name] == gtir_to_sdfg_utils.as_global_desc(arg_desc)
 
         inner_node = state.add_access(param_name)
-        if isinstance(arg, IteratorExpr) and use_full_shape:
+        if isinstance(arg, IteratorExpr):
             return IteratorExpr(inner_node, arg.gt_dtype, arg.field_domain, arg.indices)
+        elif isinstance(arg_expr, MemletExpr):
+            # The data descriptor inside the nested SDFG is a copy of the full outer
+            # container, because a nested SDFG connector has to be equivalent to the
+            # data it is connected to. Therefore the value has to be addressed with
+            # the same subset as on the outside, rather than as a single element.
+            return MemletExpr(inner_node, arg_expr.gt_field, copy.deepcopy(arg_expr.subset))
         else:
             return ValueExpr(inner_node, arg.gt_dtype)
 
@@ -874,23 +849,14 @@ class LambdaToDataflow(eve.NodeVisitor):
         The result data inside the nested SDFG must have the same name as the connector.
         """
         output_data = str(sym.id)
-        if output_data in sdfg.arrays:
-            output_desc = sdfg.data(output_data)
+        if output_desc := sdfg.arrays.get(output_data):
             assert not output_desc.transient
         else:
             # If the result is currently written to a transient node, inside the nested SDFG,
             # we need to allocate a non-transient data node.
             result_desc = edge.result.dc_node.desc(sdfg)
-            if isinstance(sym.type, ts.ScalarType) and isinstance(result_desc, dace.data.Array):
-                # TODO(edopao): a scalar should not be represented as an array, but
-                # currently this can happen because of an issue workaround, see the
-                # todo comment above in `_visit_if_branch_arg()`.
-                assert len(result_desc.shape) == 1 and result_desc.shape[0] == 1
-                _, output_desc = sdfg.add_scalar(output_data, result_desc.dtype)
-            else:
-                output_desc = result_desc.clone()
-                output_desc.transient = False
-                output_data = sdfg.add_datadesc(output_data, output_desc, find_new_name=True)
+            output_desc = gtir_to_sdfg_utils.as_global_desc(result_desc)
+            output_data = sdfg.add_datadesc(output_data, output_desc, find_new_name=True)
         output_node = state.add_access(output_data)
         state.add_nedge(
             edge.result.dc_node,
@@ -941,9 +907,8 @@ class LambdaToDataflow(eve.NodeVisitor):
         # add connectivities
         for aname, adesc in self.sdfg.arrays.items():
             if gtx_dace_args.is_connectivity_identifier(aname):
-                adesc = adesc.clone()
-                adesc.transient = True
-                nsdfg.add_datadesc(aname, adesc)
+                inner_desc = gtir_to_sdfg_utils.as_global_desc(adesc)
+                nsdfg.add_datadesc(aname, inner_desc)
 
         # create states inside the nested SDFG for the if-branches
         if_region = dace.sdfg.state.ConditionalBlock("if")
@@ -968,6 +933,17 @@ class LambdaToDataflow(eve.NodeVisitor):
             nsdfg.add_symbol("__cond", dace.dtypes.bool)
         else:
             nsdfg.add_scalar("__cond", dace.dtypes.bool)
+            if isinstance(condition_value, MemletExpr):
+                # The condition is read from a field. We copy it to a scalar data
+                # container, because the `__cond` connector has to be equivalent to
+                # the data it is connected to, and it is accessed as a single value
+                # in the condition expression of the branch.
+                cond_data, _ = self.subgraph_builder.add_temp_scalar(self.sdfg, dace.dtypes.bool)
+                cond_node = self.state.add_access(cond_data)
+                self._add_input_data_edge(
+                    condition_value.dc_node, condition_value.subset, cond_node
+                )
+                condition_value = ValueExpr(cond_node, condition_value.gt_dtype)
             input_memlets["__cond"] = condition_value
 
         # Collect all field iterators that are shifted inside any of the then/else
@@ -1078,7 +1054,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         assert isinstance(node.args[0], gtir.OffsetLiteral)
         offset = node.args[0].value
         assert isinstance(offset, str)
-        conn_type = self.subgraph_builder.get_table_type(offset)
+        conn_type = self.subgraph_builder.get_offset_provider_type(offset)
         assert isinstance(conn_type, gtx_common.NeighborTableType)
 
         it = self.visit(node.args[1])
@@ -1130,7 +1106,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         )
         # The layout of connectivity tables is known.
         assert len(conn_type.domain) == 2
-        assert gtx_common.is_local_dimension(conn_type.domain[1])
+        assert conn_type.domain[1].kind == gtx_common.DimensionKind.LOCAL
         conn_slice = self._construct_local_view(
             MemletExpr(
                 dc_node=self.state.add_access(conn_data),
@@ -1138,7 +1114,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                     dims=[conn_type.domain[0]],
                     dtype=ts.ListType(
                         element_type=tt.from_dtype(conn_type.dtype),
-                        offset_type=gtx_common.ConstList,
+                        offset_type=gtir_builtins.ConstList,
                     ),
                 ),
                 subset=dace_subsets.Range.from_string(
@@ -1151,10 +1127,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             self.sdfg, (conn_type.max_neighbors,), field_desc.dtype
         )
         neighbors_node = self.state.add_access(neighbors_temp)
-        # NOTE: the connectivity's own local dimension, not one synthesized from the offset
-        # tag. The latter named a local dimension after the *offset*, which only coincided with
-        # the real one under the old `V2EDim = Dimension("V2E")` convention, and under nominal
-        # identity (ADR 0029) a tag string cannot be turned back into a dimension at all.
+        # the connectivity's own local dimension: an offset tag does not name a dimension
         offset_type = conn_type.domain[1]
         neighbor_idx = gtir_to_sdfg_utils.get_map_variable(offset_type)
 
@@ -1185,7 +1158,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             )
 
         self._add_mapped_tasklet(
-            name=f"{offset}_neighbors",
+            name=f"{gtx_common.codegen_name(offset)}_neighbors",
             map_ranges={neighbor_idx: f"0:{conn_type.max_neighbors}"},
             code=tasklet_expression,
             inputs=input_memlets,
@@ -1212,8 +1185,8 @@ class LambdaToDataflow(eve.NodeVisitor):
             assert len(src_desc.shape) == len(src_arg.subset)
             src_subset = src_arg.subset
             local_dim = src_arg.gt_dtype.offset_type
-            all_dims = gtx_common.order_dimensions([*src_arg.gt_field.dims, local_dim])  # type: ignore[list-item]  # checked in MemletExpr.__post_init__
-            local_dim_index = all_dims.index(local_dim)  # type: ignore[arg-type]  # checked in MemletExpr.__post_init__
+            all_dims = gtx_common.order_dimensions([*src_arg.gt_field.dims, local_dim])  # type: ignore[type-var]  # checked in MemletExpr.__post_init__
+            local_dim_index = all_dims.index(local_dim)
         elif isinstance(src_arg, ValueExpr):
             assert len(src_desc.shape) == 1
             src_subset = dace_subsets.Range.from_array(src_desc)
@@ -1309,15 +1282,15 @@ class LambdaToDataflow(eve.NodeVisitor):
         tasklet_expression = f"{output_connector} = {fun_python_code}"
 
         input_args = [self.visit(arg) for arg in node.args]
-        input_conn_types: dict[gtx_common.Dimension, gtx_common.NeighborTableType] = {}
+        input_conn_types: dict[gtx_common.DimensionRef, gtx_common.NeighborTableType] = {}
         for input_arg in input_args:
             assert isinstance(input_arg.gt_dtype, ts.ListType)
             assert input_arg.gt_dtype.offset_type is not None
             offset_type = input_arg.gt_dtype.offset_type
-            if offset_type is gtx_common.ConstList:
+            if offset_type == gtx_common.dimension_ref(gtir_builtins.ConstList):
                 # this input argument is the result of `make_const_list`
                 continue
-            offset_provider_t = self.subgraph_builder.get_table_type(
+            offset_provider_t = self.subgraph_builder.get_offset_provider_type(
                 self.subgraph_builder.connectivity_key_over(offset_type)
             )
             assert isinstance(offset_provider_t, gtx_common.NeighborTableType)
@@ -1357,7 +1330,9 @@ class LambdaToDataflow(eve.NodeVisitor):
                 raise ValueError(f"More than one local dimension in map expression {node}.")
             input_size = input_desc.shape[0]
             if input_size == 1:
-                assert input_arg.gt_dtype.offset_type is gtx_common.ConstList
+                assert input_arg.gt_dtype.offset_type == gtx_common.dimension_ref(
+                    gtir_builtins.ConstList
+                )
                 input_memlets[conn] = dace.Memlet(data=input_node.data, subset="0")
             elif input_size == local_size:
                 input_memlets[conn] = dace.Memlet(data=input_node.data, subset=map_index)
@@ -1383,7 +1358,7 @@ class LambdaToDataflow(eve.NodeVisitor):
 
             # The layout of connectivity tables is known.
             assert len(conn_type.domain) == 2
-            assert gtx_common.is_local_dimension(conn_type.domain[1])
+            assert conn_type.domain[1].kind == gtx_common.DimensionKind.LOCAL
             conn_slice = self._construct_local_view(
                 MemletExpr(
                     dc_node=self.state.add_access(conn_data),
@@ -1391,7 +1366,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                         dims=[conn_type.domain[0]],
                         dtype=ts.ListType(
                             element_type=tt.from_dtype(conn_type.dtype),
-                            offset_type=gtx_common.ConstList,
+                            offset_type=gtir_builtins.ConstList,
                         ),
                     ),
                     subset=dace_subsets.Range.from_string(
@@ -1437,7 +1412,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         self, const_list: MemletExpr | ValueExpr, list_type: ts.ListType
     ) -> ValueExpr:
         assert list_type.offset_type is not None
-        offset_provider_t = self.subgraph_builder.get_table_type(
+        offset_provider_t = self.subgraph_builder.get_offset_provider_type(
             self.subgraph_builder.connectivity_key_over(list_type.offset_type)
         )
         assert isinstance(offset_provider_t, gtx_common.NeighborTableType)
@@ -1478,15 +1453,15 @@ class LambdaToDataflow(eve.NodeVisitor):
             and input_expr.gt_dtype.offset_type is not None
         )
         offset_type = input_expr.gt_dtype.offset_type
-        table_type = self.subgraph_builder.get_table_type(
+        offset_provider_type = self.subgraph_builder.get_offset_provider_type(
             self.subgraph_builder.connectivity_key_over(offset_type)
         )
-        assert isinstance(table_type, gtx_common.NeighborTableType)
+        assert isinstance(offset_provider_type, gtx_common.NeighborTableType)
 
         inp_conn = "_in"
         outp_conn = "_out"
         mask_conn = "_mask"
-        if table_type.has_skip_values:
+        if offset_provider_type.has_skip_values:
             assert (
                 isinstance(input_expr.gt_dtype, ts.ListType)
                 and input_expr.gt_dtype.offset_type is not None
@@ -1509,10 +1484,12 @@ class LambdaToDataflow(eve.NodeVisitor):
             )
             self.state.add_node(reduce_node)
 
-            origin_map_index = gtir_to_sdfg_utils.get_map_variable(table_type.domain[0])
+            origin_map_index = gtir_to_sdfg_utils.get_map_variable(offset_provider_type.domain[0])
             self._add_input_data_edge(
                 self.state.add_access(connectivity),
-                dace_subsets.Range.from_string(f"{origin_map_index}, 0:{table_type.max_neighbors}"),
+                dace_subsets.Range.from_string(
+                    f"{origin_map_index}, 0:{offset_provider_type.max_neighbors}"
+                ),
                 reduce_node,
                 mask_conn,
             )
@@ -1720,7 +1697,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                     dims=[conn_type.domain[0]],
                     dtype=ts.ListType(
                         element_type=tt.from_dtype(conn_type.dtype),
-                        offset_type=gtx_common.ConstList,
+                        offset_type=gtir_builtins.ConstList,
                     ),
                 ),
                 subset=dace_subsets.Range.from_string(
@@ -1756,8 +1733,10 @@ class LambdaToDataflow(eve.NodeVisitor):
         else:
             assert isinstance(offset_provider_arg, gtir.OffsetLiteral)
             assert isinstance(offset_provider_arg.value, str)
-            table_type = self.subgraph_builder.get_table_type(offset_provider_arg.value)
-            assert isinstance(table_type, gtx_common.NeighborTableType)
+            offset_provider_type = self.subgraph_builder.get_offset_provider_type(
+                offset_provider_arg.value
+            )
+            assert isinstance(offset_provider_type, gtx_common.NeighborTableType)
             # a named offset → unstructured shift; the offset value may be a static
             # `OffsetLiteral` or a dynamic offset (handled by `_make_unstructured_shift`).
             # initially, the storage for the connectivity tables is created as transient;
@@ -1767,7 +1746,9 @@ class LambdaToDataflow(eve.NodeVisitor):
             self.sdfg.arrays[offset_table].transient = False
             offset_table_node = self.state.add_access(offset_table)
 
-            return self._make_unstructured_shift(it, table_type, offset_table_node, offset_expr)
+            return self._make_unstructured_shift(
+                it, offset_provider_type, offset_table_node, offset_expr
+            )
 
     def _visit_generic_builtin(self, node: gtir.FunCall) -> ValueExpr:
         """
@@ -1921,7 +1902,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             and node.expr.type.offset_type is not None
             and isinstance(result, (MemletExpr, ValueExpr))
             and isinstance(result.gt_dtype, ts.ListType)
-            and result.gt_dtype.offset_type is gtx_common.ConstList
+            and result.gt_dtype.offset_type == gtx_common.dimension_ref(gtir_builtins.ConstList)
         ):
             result = self._broadcast_const_list(result, node.expr.type)
 

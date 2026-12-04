@@ -19,6 +19,8 @@ from next_tests.integration_tests.cases import (
     cartesian_case,
 )
 from next_tests.integration_tests.cases_utils import (
+    Ioff,
+    Koff,
     exec_alloc_descriptor,
 )
 
@@ -48,7 +50,7 @@ def test_fold_shifts(cartesian_case):
     b = cases.allocate(cartesian_case, testee, "b").extend({cases.IDim: (0, 2)})()
     out = cases.allocate(cartesian_case, testee, cases.RETURN)()
 
-    cases.verify(cartesian_case, testee, a, b, out=out, ref=a.ndarray[1:] + b.ndarray[2:])
+    cases.verify(cartesian_case, testee, a, b, out=out, ref=a.asnumpy()[1:] + b.asnumpy()[2:])
 
 
 @pytest.mark.uses_cartesian_shift
@@ -60,10 +62,10 @@ def test_offset_field(cartesian_case):
 
     @gtx.field_operator
     def testee(a: cases.IKField, offset_field: cases.IKField) -> gtx.Field[[IDim, KDim], bool]:
-        a_i = a(as_offset(IDim, offset_field))
+        a_i = a(as_offset(Ioff, offset_field))
         # note: this leads to an access to offset_field in
         # IDim: (0, out.size[I]), KDim: (0, out.size[K]+1)
-        a_i_k = a_i(as_offset(KDim, offset_field))
+        a_i_k = a_i(as_offset(Koff, offset_field))
         b_i = a(IDim + 1)
         b_i_k = b_i(KDim + 1)
         return a_i_k == b_i_k
@@ -95,7 +97,7 @@ def test_offset_field_of_chained_ops(cartesian_case):
     def testee(a: cases.IKField, offset_field: cases.IKField) -> cases.IKField:
         b = a + 1
         c = b * 2
-        return c(as_offset(KDim, offset_field))
+        return c(as_offset(Koff, offset_field))
 
     out = cases.allocate(cartesian_case, testee, cases.RETURN)()
     a = cases.allocate(cartesian_case, testee, "a").extend({KDim: (0, 1)})()

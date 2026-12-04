@@ -25,12 +25,12 @@ class dummy_neighbor(common.DimensionIndex): ...
 
 
 #: The local dimensions of the neighbor lists under test. Each one's `tag` is also its IR offset
-#: string and its offset-provider key: `UnrollReduce` looks a connectivity up by the local
-#: dimension of the list it reduces, so those three names must be a single string (ADR 0029).
-class Dim(common.LocalDimensionIndex): ...
+#: string and its offset-provider key, as for a connectivity owning its local dimension
+#: (ADR 0031); `UnrollReduce` finds the table over the local dimension of the list it reduces.
+class Dim(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
 
 
-class Dim2(common.LocalDimensionIndex): ...
+class Dim2(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
 
 
 def dummy_connectivity_type(max_neighbors: int, has_skip_values: bool):
@@ -106,7 +106,7 @@ def reduction_if():
 def test_get_partial_local_dims(reduction, request):
     partial_local_dims = _get_partial_local_dims(request.getfixturevalue(reduction).args)
 
-    assert set(partial_local_dims) == {Dim}
+    assert set(partial_local_dims) == {common.dimension_ref(Dim)}
 
 
 def _expected(red, max_neighbors, has_skip_values, shifted_arg=0):
@@ -135,10 +135,12 @@ def _expected(red, max_neighbors, has_skip_values, shifted_arg=0):
 def test_basic(basic_reduction, has_skip_values, uids: utils.IDGeneratorPool):
     expected = _expected(basic_reduction, 3, has_skip_values)
 
-    table_types = {
+    offset_provider_type = {
         Dim.tag: dummy_connectivity_type(max_neighbors=3, has_skip_values=has_skip_values)
     }
-    actual = UnrollReduce.apply(basic_reduction, table_types=table_types, uids=uids)
+    actual = UnrollReduce.apply(
+        basic_reduction, offset_provider_type=offset_provider_type, uids=uids
+    )
     assert actual == expected
 
 
@@ -147,11 +149,11 @@ def test_reduction_with_shift_on_second_arg(
 ):
     expected = _expected(reduction_with_shift_on_second_arg, 1, has_skip_values, 1)
 
-    table_types = {
+    offset_provider_type = {
         Dim.tag: dummy_connectivity_type(max_neighbors=1, has_skip_values=has_skip_values)
     }
     actual = UnrollReduce.apply(
-        reduction_with_shift_on_second_arg, table_types=table_types, uids=uids
+        reduction_with_shift_on_second_arg, offset_provider_type=offset_provider_type, uids=uids
     )
     assert actual == expected
 
@@ -159,8 +161,10 @@ def test_reduction_with_shift_on_second_arg(
 def test_reduction_with_if(reduction_if, uids: utils.IDGeneratorPool):
     expected = _expected(reduction_if, 2, False)
 
-    table_types = {Dim.tag: dummy_connectivity_type(max_neighbors=2, has_skip_values=False)}
-    actual = UnrollReduce.apply(reduction_if, table_types=table_types, uids=uids)
+    offset_provider_type = {
+        Dim.tag: dummy_connectivity_type(max_neighbors=2, has_skip_values=False)
+    }
+    actual = UnrollReduce.apply(reduction_if, offset_provider_type=offset_provider_type, uids=uids)
     assert actual == expected
 
 
@@ -169,20 +173,20 @@ def test_reduction_with_irrelevant_full_shift(
 ):
     expected = _expected(reduction_with_irrelevant_full_shift, 3, False)
 
-    table_types = {
+    offset_provider_type = {
         Dim.tag: dummy_connectivity_type(max_neighbors=3, has_skip_values=False),
         "IrrelevantDim": dummy_connectivity_type(
             max_neighbors=1, has_skip_values=True
         ),  # different max_neighbors and skip value to trigger error
     }
     actual = UnrollReduce.apply(
-        reduction_with_irrelevant_full_shift, table_types=table_types, uids=uids
+        reduction_with_irrelevant_full_shift, offset_provider_type=offset_provider_type, uids=uids
     )
     assert actual == expected
 
 
 @pytest.mark.parametrize(
-    "table_types",
+    "offset_provider_type",
     [
         {
             Dim.tag: dummy_connectivity_type(max_neighbors=3, has_skip_values=False),
@@ -198,6 +202,24 @@ def test_reduction_with_irrelevant_full_shift(
         },
     ],
 )
-def test_reduction_with_incompatible_shifts(reduction_with_incompatible_shifts, table_types, uids):
+def test_reduction_with_incompatible_shifts(
+    reduction_with_incompatible_shifts, offset_provider_type, uids
+):
     with pytest.raises(RuntimeError, match="incompatible"):
-        UnrollReduce.apply(reduction_with_incompatible_shifts, table_types=table_types, uids=uids)
+        UnrollReduce.apply(
+            reduction_with_incompatible_shifts, offset_provider_type=offset_provider_type, uids=uids
+        )
+
+
+def test_neighbors_take_the_table_their_offset_names(uids: utils.IDGeneratorPool):
+    # The list runs along `Dim`, but its table is the one under "Sharer", as for a connectivity
+    # sharing `Dim`. The table under `Dim.tag`, without skip values, must not be used instead.
+    neighbors = im.neighbors("Sharer", "x")
+    neighbors.type = _list_type(Dim)
+    reduction = im.reduce("foo", 0.0)(neighbors)
+    offset_provider_type = {
+        Dim.tag: dummy_connectivity_type(max_neighbors=3, has_skip_values=False),
+        "Sharer": dummy_connectivity_type(max_neighbors=3, has_skip_values=True),
+    }
+    actual = UnrollReduce.apply(reduction, offset_provider_type=offset_provider_type, uids=uids)
+    assert actual == _expected(reduction, 3, has_skip_values=True)

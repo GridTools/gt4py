@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Final
 
 import dace
@@ -195,22 +196,25 @@ def _parse_gt_param(
 
 
 def _parse_gt_connectivities(
-    code: codegen.TextBlock, sdfg_arglist: dict[str, dace.data.Data]
+    code: codegen.TextBlock,
+    sdfg_arglist: dict[str, dace.data.Data],
+    connectivity_keys: Sequence[str],
 ) -> None:
+    offsets = {
+        gtx_dace_args.connectivity_identifier(offset): offset for offset in connectivity_keys
+    }
     for sdfg_arg_index, (arg_name, arg_desc) in enumerate(sdfg_arglist.items()):
         if gtx_dace_args.is_connectivity_identifier(arg_name):
+            # a missed table would keep a stale pointer on fast-call, so fail instead
+            if (offset := offsets.get(arg_name)) is None:
+                raise ValueError(f"No offset-provider key for connectivity argument '{arg_name}'.")
             assert isinstance(arg_desc, dace.data.Array)
             assert len(arg_desc.shape) == 2
             assert gtx_dace_utils.is_compile_time_size(arg_desc.shape[1])
             origin_size_arg = arg_desc.shape[0]
             assert len(origin_size_arg.free_symbols) == 1
             origin_size_param = next(iter(origin_size_arg.free_symbols))
-            m = gtx_dace_args.CONNECTIVITY_INDENTIFIER_RE.match(arg_name)
-            assert m is not None
-            # NOTE: `m[1]` is the mangled offset name. It is a valid part of the Python variable
-            # name, but the offset provider is keyed by the real tag, so the lookup unmangles it.
-            conn_arg = f"{_cb_neighbor_table}_{m[1]}"
-            offset = gtx_common.from_codegen_name(m[1])
+            conn_arg = f"{_cb_neighbor_table}_{gtx_common.codegen_name(offset)}"
             code.append(f'{conn_arg} = {_cb_offset_provider}["{offset}"]')
             _update_sdfg_array_ptr(code, conn_arg, sdfg_arg_index)
             _parse_gt_param(  # set the size in the horizontal dimension
@@ -287,7 +291,7 @@ def _create_sdfg_bindings(
         # where, due to limited lifetime of the fixtures, the connectivity fields
         # might get reallocated. In order to avoid problems, we update the connectivity
         # arrays as well in SDFG fastcall.
-        _parse_gt_connectivities(code, sdfg_arglist)
+        _parse_gt_connectivities(code, sdfg_arglist, program_source.code_spec.connectivity_keys)
 
     return artifacts.BindingSource(code.text, library_deps=tuple())
 

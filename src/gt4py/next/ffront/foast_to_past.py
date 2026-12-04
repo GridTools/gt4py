@@ -39,6 +39,11 @@ class ItirShim:
     def __gt_closure_vars__(self) -> Optional[dict[str, Any]]:
         return self.definition.data.closure_vars
 
+    @property
+    def foast_stage(self) -> ffront_stages.FOASTOperatorDef:
+        """The FOAST definition, as on a field operator (used to find connectivity declarations)."""
+        return self.definition.data
+
     def __gt_type__(self) -> ts.CallableType:
         assert isinstance(self.definition.data.foast_node.type, ts.CallableType)
         return self.definition.data.foast_node.type
@@ -78,7 +83,6 @@ class OperatorToProgram(workflow.Workflow[ConcreteFOASTOperatorDef, ConcretePAST
         ...     ),
         ...     kwargs={},
         ...     offset_provider={},
-        ...     column_axis=None,
         ...     argument_descriptor_contexts={},
         ... )
 

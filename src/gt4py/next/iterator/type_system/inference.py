@@ -112,7 +112,7 @@ class ObservableTypeSynthesizer(type_synthesizer.TypeSynthesizer):
     >>> square_func_type_synthesizer = type_synthesizer.type_synthesizer(
     ...     lambda base: power(base, int_type)
     ... )
-    >>> square_func_type_synthesizer(float_type, table_types={})
+    >>> square_func_type_synthesizer(float_type, offset_provider_type={})
     ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None)
 
     Note that without a corresponding call the function itself can not be fully typed and as such
@@ -126,7 +126,7 @@ class ObservableTypeSynthesizer(type_synthesizer.TypeSynthesizer):
     ...     node=square_func,
     ...     store_inferred_type_in_node=True,
     ... )
-    >>> o_type_synthesizer(float_type, table_types={})
+    >>> o_type_synthesizer(float_type, offset_provider_type={})
     ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None)
     >>> square_func.type == ts.FunctionType(
     ...     pos_only_args=[float_type], pos_or_kw_args={}, kw_only_args={}, returns=float_type
@@ -182,14 +182,16 @@ class ObservableTypeSynthesizer(type_synthesizer.TypeSynthesizer):
     def __call__(
         self,
         *args: type_synthesizer.TypeOrTypeSynthesizer,
-        table_types: common.TableTypes,
+        offset_provider_type: common.TableTypes,
         **kwargs,
     ) -> Union[ts.TypeSpec, ObservableTypeSynthesizer]:
         assert all(isinstance(arg, (ts.TypeSpec, ObservableTypeSynthesizer)) for arg in args), (
             "ObservableTypeSynthesizer can only be used with arguments that are TypeSpec or ObservableTypeSynthesizer"
         )
 
-        return_type_or_synthesizer = self.type_synthesizer(*args, table_types=table_types, **kwargs)
+        return_type_or_synthesizer = self.type_synthesizer(
+            *args, offset_provider_type=offset_provider_type, **kwargs
+        )
 
         # return type is a typing rule by itself
         if isinstance(return_type_or_synthesizer, type_synthesizer.TypeSynthesizer):
@@ -254,7 +256,7 @@ class ITIRTypeInference(eve.NodeTranslator):
 
     PRESERVED_ANNEX_ATTRS = ("domain",)
 
-    table_types: Optional[common.TableTypes]
+    offset_provider_type: Optional[common.TableTypes]
     #: Allow sym refs to symbols that have not been declared. Mostly used in testing.
     allow_undeclared_symbols: bool
     #: Reinference-mode skipping already typed nodes.
@@ -265,7 +267,7 @@ class ITIRTypeInference(eve.NodeTranslator):
         cls,
         node: T,
         *,
-        table_types: common.TableTypes,
+        offset_provider_type: common.TableTypes,
         inplace: bool = False,
         allow_undeclared_symbols: bool = False,
     ) -> T:
@@ -276,7 +278,7 @@ class ITIRTypeInference(eve.NodeTranslator):
             node: The :class:`itir.Node` to infer the types of.
 
         Keyword Arguments:
-            table_types: Offset provider dictionary.
+            offset_provider_type: Offset provider dictionary.
             inplace: Write types directly to the given ``node`` instead of returning a copy.
             allow_undeclared_symbols: Allow references to symbols that don't have a corresponding
               declaration. This is useful for testing or inference on partially inferred sub-nodes.
@@ -339,7 +341,7 @@ class ITIRTypeInference(eve.NodeTranslator):
             )
 
         instance = cls(
-            table_types=table_types,
+            offset_provider_type=offset_provider_type,
             allow_undeclared_symbols=allow_undeclared_symbols,
             reinfer=False,
         )
@@ -349,7 +351,9 @@ class ITIRTypeInference(eve.NodeTranslator):
         return node
 
     @classmethod
-    def apply_reinfer(cls, node: T, *, table_types: Optional[common.TableTypes] = None) -> T:
+    def apply_reinfer(
+        cls, node: T, *, offset_provider_type: Optional[common.TableTypes] = None
+    ) -> T:
         """
         Given a partially typed node infer the type of ``node`` and its sub-nodes.
 
@@ -361,12 +365,14 @@ class ITIRTypeInference(eve.NodeTranslator):
 
         Arguments:
             node: The :class:`itir.Node` to infer the types of.
-            table_types: Offset provider dictionary.
+            offset_provider_type: Offset provider dictionary.
         """
         if node.type:  # already inferred
             return node
 
-        instance = cls(table_types=table_types, allow_undeclared_symbols=True, reinfer=True)
+        instance = cls(
+            offset_provider_type=offset_provider_type, allow_undeclared_symbols=True, reinfer=True
+        )
         instance.visit(node, ctx=_INITIAL_CONTEXT)
         return node
 
@@ -456,7 +462,7 @@ class ITIRTypeInference(eve.NodeTranslator):
                 assert target_type.dtype == expr_type.dtype
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs) -> ts.DimensionType:
-        return ts.DimensionType(dim=common.resolve(node.value))
+        return ts.DimensionType(dim=node.dim)
 
     # TODO: revisit what we want to do with OffsetLiterals as we already have an Offset type in
     #  the frontend.
@@ -543,7 +549,7 @@ class ITIRTypeInference(eve.NodeTranslator):
             return tuple_.type.types[index]
 
         # Additional information beyond what is given by the argument types
-        syntactic_info = {}
+        syntactic_info: dict[str, Any] = {}
         if is_applied_as_fieldop(node):
             # Collect shifts and pass them as a kwarg to :func:`type_synthesizer.applied_as_fieldop`.
             # The node is available here, but not within the `TypeSynthesizer`, so we handle it here.
@@ -554,10 +560,14 @@ class ITIRTypeInference(eve.NodeTranslator):
                 if not referenced_fun_names
                 else None
             )
+            if is_call_to(stencil, "scan"):
+                axis = stencil.args[3]
+                assert isinstance(axis, itir.AxisLiteral)
+                syntactic_info["scan_axis"] = axis.dim
 
         fun = self.visit(node.fun, ctx=ctx)
         args = self.visit(node.args, ctx=ctx)
-        result = fun(*args, **syntactic_info, table_types=self.table_types)
+        result = fun(*args, **syntactic_info, offset_provider_type=self.offset_provider_type)
 
         if isinstance(result, ObservableTypeSynthesizer):
             assert not result.node

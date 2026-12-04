@@ -65,7 +65,7 @@ class FieldopData:
             )
 
         if isinstance(self.gt_type, ts.FieldType):
-            it_indices: dict[gtx_common.Dimension, gtir_to_sdfg_lambda.DataExpr]
+            it_indices: dict[gtx_common.DimensionRef, gtir_to_sdfg_lambda.DataExpr]
             if isinstance(self.dc_node.desc(sdfg), dace.data.Scalar):
                 assert len(self.gt_type.dims) == 0  # zero-dimensional field
                 it_indices = {}
@@ -73,7 +73,7 @@ class FieldopData:
                 # The invariant below is ensured by calling `make_field()` to construct `FieldopData`.
                 # The `make_field` constructor converts any local dimension, if present, to `ListType`
                 # element type, while leaving the field domain with all global dimensions.
-                assert all(not gtx_common.is_local_dimension(dim) for dim in self.gt_type.dims)
+                assert all(dim.kind != gtx_common.DimensionKind.LOCAL for dim in self.gt_type.dims)
                 domain_dims = [domain_range.dim for domain_range in domain]
                 domain_indices = gtir_domain.get_element_subset(
                     domain_dims, origin=None

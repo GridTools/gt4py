@@ -8,15 +8,13 @@
 
 import pytest
 
-from gt4py.next import common, utils
+from gt4py.next import utils
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms.collapse_tuple import CollapseTuple
 from gt4py.next.iterator.transforms.expand_tuple_maps import ExpandTupleMaps
 from gt4py.next.type_system import type_specifications as ts
-
-
-class IDim(common.CartesianAxisIndex): ...
+from next_tests.integration_tests.cases_utils import IDim
 
 
 T = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
@@ -25,13 +23,13 @@ i_tuple_field = ts.TupleType(types=[i_field, i_field])
 
 
 def _apply(expr: itir.Expr) -> itir.Expr:
-    return ExpandTupleMaps.apply(expr, uids=utils.IDGeneratorPool(), table_types={})
+    return ExpandTupleMaps.apply(expr, uids=utils.IDGeneratorPool(), offset_provider_type={})
 
 
 def _apply_and_collapse(expr: itir.Expr) -> itir.Expr:
     """Expand and then run the regular `CollapseTuple` pass, as happens in the pipeline."""
     uids = utils.IDGeneratorPool()
-    result = ExpandTupleMaps.apply(expr, uids=uids, table_types={})
+    result = ExpandTupleMaps.apply(expr, uids=uids, offset_provider_type={})
     return CollapseTuple.apply(
         result, within_stencil=False, allow_undeclared_symbols=True, uids=uids
     )
@@ -84,7 +82,7 @@ def test_apply_creates_default_uids(_unary_fun):
         im.make_tuple(im.ref("a", i_field), im.ref("b", i_field))
     )
 
-    result = ExpandTupleMaps.apply(expr, uids=None, table_types={})
+    result = ExpandTupleMaps.apply(expr, uids=None, offset_provider_type={})
 
     assert expr.type is None
     assert result == im.let("_etm_0", im.make_tuple("a", "b"))(

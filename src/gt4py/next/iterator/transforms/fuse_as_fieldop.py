@@ -12,6 +12,7 @@ import dataclasses
 import enum
 import functools
 import operator
+from collections.abc import Callable
 from typing import Optional
 
 from gt4py import eve
@@ -123,7 +124,7 @@ def fuse_as_fieldop(
     expr: itir.Expr,
     eligible_args: list[bool],
     *,
-    table_types: common.TableTypes,
+    offset_provider_type: common.TableTypes,
     enable_cse: bool,
     uids: utils.IDGeneratorPool,
 ) -> itir.Expr:
@@ -192,7 +193,7 @@ def fuse_as_fieldop(
     if enable_cse:
         # TODO(havogt): We should investigate how to keep the tree small without having to run CSE.
         new_node = cse.CommonSubexpressionElimination.apply(
-            new_node, within_stencil=False, uids=uids, table_types=table_types
+            new_node, within_stencil=False, uids=uids, offset_provider_type=offset_provider_type
         )
 
     return new_node
@@ -252,10 +253,6 @@ class FuseAsFieldOp(
     >>> from gt4py.next import utils
     >>> from gt4py.next.iterator.ir_utils import ir_makers as im
     >>> class IDim(gtx.CartesianAxisIndex): ...
-    >>> # IR passes rebuild a dimension from its tag by importing it (ADR 0029), and a
-    >>> # class declared in a doctest is not an attribute of the real module:
-    >>> import sys
-    >>> sys.modules[__name__].IDim = IDim
     >>> field_type = ts.FieldType(dims=[IDim], dtype=ts.ScalarType(kind=ts.ScalarKind.INT32))
     >>> d = im.domain("cartesian_domain", {IDim: (0, 1)})
     >>> nested_as_fieldop = im.op_as_fieldop("plus", d)(
@@ -265,21 +262,18 @@ class FuseAsFieldOp(
     ...     im.ref("inp3", field_type),
     ... )
     >>> print(nested_as_fieldop)
-    as_fieldop(λ(__arg0, __arg1) → ·__arg0 + ·__arg1,
-               c⟨ gt4py.next.iterator.transforms.fuse_as_fieldop.IDimₕ: [0, 1[ ⟩)(
-      as_fieldop(λ(__arg0, __arg1) → ·__arg0 × ·__arg1,
-                 c⟨ gt4py.next.iterator.transforms.fuse_as_fieldop.IDimₕ: [0, 1[ ⟩)(inp1, inp2), inp3
+    as_fieldop(λ(__arg0, __arg1) → ·__arg0 + ·__arg1, c⟨ IDimₕ: [0, 1[ ⟩)(
+      as_fieldop(λ(__arg0, __arg1) → ·__arg0 × ·__arg1, c⟨ IDimₕ: [0, 1[ ⟩)(inp1, inp2), inp3
     )
     >>> print(
     ...     FuseAsFieldOp.apply(
     ...         nested_as_fieldop,
-    ...         table_types={},
+    ...         offset_provider_type={},
     ...         allow_undeclared_symbols=True,
     ...         uids=utils.IDGeneratorPool(),
     ...     )
     ... )
-    as_fieldop(λ(inp1, inp2, inp3) → ·inp1 × ·inp2 + ·inp3,
-               c⟨ gt4py.next.iterator.transforms.fuse_as_fieldop.IDimₕ: [0, 1[ ⟩)(inp1, inp2, inp3)
+    as_fieldop(λ(inp1, inp2, inp3) → ·inp1 × ·inp2 + ·inp3, c⟨ IDimₕ: [0, 1[ ⟩)(inp1, inp2, inp3)
     """  # noqa: RUF002  # ignore ambiguous multiplication character
 
     class Transformation(enum.Flag):
@@ -301,7 +295,7 @@ class FuseAsFieldOp(
     enabled_transformations = Transformation.all()
 
     uids: utils.IDGeneratorPool
-    table_types: common.TableTypes
+    offset_provider_type: common.TableTypes
     enable_cse: bool  # option to disable is mainly for testing purposes
 
     @classmethod
@@ -309,7 +303,7 @@ class FuseAsFieldOp(
         cls,
         node: itir.Program,
         *,
-        table_types: common.TableTypes,
+        offset_provider_type: common.TableTypes,
         uids: utils.IDGeneratorPool,
         allow_undeclared_symbols=False,
         within_set_at_expr: Optional[bool] = None,
@@ -320,7 +314,7 @@ class FuseAsFieldOp(
 
         node = type_inference.infer(
             node,
-            table_types=table_types,
+            offset_provider_type=offset_provider_type,
             allow_undeclared_symbols=allow_undeclared_symbols,
         )
 
@@ -330,7 +324,7 @@ class FuseAsFieldOp(
         new_node = cls(
             uids=uids,
             enabled_transformations=enabled_transformations,
-            table_types=table_types,
+            offset_provider_type=offset_provider_type,
             enable_cse=enable_cse,
         ).visit(node, within_set_at_expr=within_set_at_expr)
         # The `FuseAsFieldOp` pass does not fully preserve the type information yet. In particular
@@ -338,7 +332,7 @@ class FuseAsFieldOp(
         # everything here ensuring later passes can use the information.
         new_node = type_inference.infer(
             new_node,
-            table_types=table_types,
+            offset_provider_type=offset_provider_type,
             allow_undeclared_symbols=allow_undeclared_symbols,
         )
         return new_node
@@ -403,29 +397,57 @@ class FuseAsFieldOp(
             return new_node
         return None
 
-    def transform_fuse_as_fieldop(self, node: itir.Node, **kwargs):
-        if cpm.is_applied_as_fieldop(node):
-            node = ir_misc.canonicalize_as_fieldop(node)
-            stencil = node.fun.args[0]  # type: ignore[attr-defined]  # ensure cpm.is_applied_as_fieldop
-            assert isinstance(stencil, itir.Lambda) or cpm.is_call_to(stencil, "scan")
-            args: list[itir.Expr] = node.args
-            shifts = trace_shifts.trace_stencil(stencil, num_args=len(args))
+    @staticmethod
+    def fuse_once(
+        node: itir.Expr,
+        *,
+        offset_provider_type: common.TableTypes,
+        uids: utils.IDGeneratorPool,
+        enable_cse: bool = True,
+        arg_predicate: Callable[
+            [itir.Expr, set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]]], bool
+        ]
+        | None = None,
+    ) -> itir.Expr:
+        """Fuse eligible immediate inputs once, without visiting new producers.
 
-            eligible_els = [
-                _arg_inline_predicate(arg, arg_shifts)
-                for arg, arg_shifts in zip(args, shifts, strict=True)
-            ]
-            if any(eligible_els):
-                return self.visit(
-                    fuse_as_fieldop(
-                        node,
-                        eligible_els,
-                        uids=self.uids,
-                        table_types=self.table_types,
-                        enable_cse=self.enable_cse,
-                    ),
-                    **{**kwargs, "recurse": False},
-                )
+        `arg_predicate` can restrict the standard eligibility checks. It cannot
+        make an otherwise ineligible input fuse. The input must already be typed.
+        """
+        if not cpm.is_applied_as_fieldop(node):
+            return node
+        original = node
+        node = ir_misc.canonicalize_as_fieldop(node)
+        assert isinstance(node.fun, itir.FunCall)
+        stencil = node.fun.args[0]
+        assert isinstance(stencil, itir.Lambda) or cpm.is_call_to(stencil, "scan")
+        shifts = trace_shifts.trace_stencil(stencil, num_args=len(node.args))
+        eligible = [
+            (arg_predicate is None or arg_predicate(arg, accesses))
+            and _arg_inline_predicate(arg, accesses)
+            for arg, accesses in zip(node.args, shifts, strict=True)
+        ]
+        if not any(eligible):
+            return original
+        return fuse_as_fieldop(
+            node,
+            eligible,
+            uids=uids,
+            offset_provider_type=offset_provider_type,
+            enable_cse=enable_cse,
+        )
+
+    def transform_fuse_as_fieldop(self, node: itir.Node, **kwargs):
+        if not cpm.is_applied_as_fieldop(node):
+            return None
+        fused = self.fuse_once(
+            node,
+            uids=self.uids,
+            offset_provider_type=self.offset_provider_type,
+            enable_cse=self.enable_cse,
+        )
+        if fused is not node:
+            return self.visit(fused, **{**kwargs, "recurse": False})
         return None
 
     def transform_inline_let_vars_opcount_preserving(self, node: itir.Node, **kwargs):

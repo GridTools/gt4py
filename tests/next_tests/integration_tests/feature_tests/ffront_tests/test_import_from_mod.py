@@ -12,8 +12,9 @@ import numpy as np
 import gt4py.next as gtx
 from gt4py.next import broadcast, astype, common, int32, neighbor_sum
 
-from next_tests import integration_tests
-from next_tests.integration_tests import cases
+from next_tests import definitions as test_defs, integration_tests
+from next_tests.artifacts import declared_mesh
+from next_tests.integration_tests import cases, cases_utils
 from next_tests.integration_tests.cases import cartesian_case, unstructured_case, IDim, KDim
 
 from next_tests.integration_tests.cases_utils import (
@@ -22,6 +23,7 @@ from next_tests.integration_tests.cases_utils import (
 )
 
 
+@pytest.mark.uses_scalar_in_domain
 def test_import_dims_module(cartesian_case):
     @gtx.field_operator
     def mod_op(f: cases.IField) -> cases.IKField:
@@ -60,7 +62,7 @@ def test_import_offset_module_unstructured_shift(unstructured_case):
     def testee(a: cases.EField) -> cases.VField:
         return neighbor_sum(a(cases.V2E), axis=cases.V2EDim)
 
-    v2e_table = unstructured_case.offset_provider[cases.V2E].asnumpy()
+    v2e_table = unstructured_case.offset_provider[cases.V2EDim.tag].asnumpy()
     cases.verify_with_default_data(
         unstructured_case,
         testee,
@@ -77,8 +79,48 @@ def test_import_offset_module_sparse_shift(unstructured_case):
     cases.verify_with_default_data(
         unstructured_case,
         testee,
-        ref=lambda a: a[unstructured_case.offset_provider[cases.E2V].asnumpy()[:, 0]],
+        ref=lambda a: a[unstructured_case.offset_provider[cases.E2VDim.tag].asnumpy()[:, 0]],
     )
+
+
+@pytest.mark.uses_unstructured_shift
+@pytest.mark.parametrize("columns", [4, 3])
+def test_import_connectivity_declaration_module(exec_alloc_descriptor, columns):
+    """A declaration reached through its module is checked against its table, too."""
+    if isinstance(exec_alloc_descriptor, test_defs.EmbeddedDummyBackend):
+        pytest.skip("Embedded execution does not lower programs, so does not check tables.")
+    mesh = cases_utils.simple_mesh(exec_alloc_descriptor.allocator)
+    v2e_arr = mesh.offset_provider[cases_utils.V2EDim.tag].asnumpy()[:, :columns]
+    table = gtx.as_connectivity(
+        domain={declared_mesh.Vertex: v2e_arr.shape[0], declared_mesh.V2E.Local: columns},
+        codomain=declared_mesh.Edge,
+        data=np.ascontiguousarray(v2e_arr),
+        allocator=exec_alloc_descriptor.allocator,
+    )
+    case = cases.Case(
+        exec_alloc_descriptor,
+        offset_provider={declared_mesh.V2E.offset_tag: table},
+        default_sizes={
+            declared_mesh.Vertex: mesh.num_vertices,
+            declared_mesh.Edge: mesh.num_edges,
+        },
+        grid_type=common.GridType.UNSTRUCTURED,
+        allocator=exec_alloc_descriptor.allocator,
+    )
+
+    @gtx.field_operator
+    def testee(
+        a: gtx.Field[gtx.Dims[declared_mesh.Edge], gtx.float64],
+    ) -> gtx.Field[gtx.Dims[declared_mesh.Vertex], gtx.float64]:
+        return neighbor_sum(a(declared_mesh.V2E), axis=declared_mesh.V2E.Local)
+
+    if columns == 4:
+        cases.verify_with_default_data(case, testee, ref=lambda a: np.sum(a[v2e_arr], axis=1))
+    else:
+        a = cases.allocate(case, testee, "a")()
+        out = cases.allocate(case, testee, cases.RETURN)()
+        with pytest.raises(ValueError, match="does not match its declaration"):
+            cases.run(case, testee, a, out=out)
 
 
 # TODO: these set of features should be allowed as module imports in a later PR

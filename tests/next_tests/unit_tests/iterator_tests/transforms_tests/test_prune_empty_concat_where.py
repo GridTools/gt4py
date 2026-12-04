@@ -17,15 +17,7 @@ from gt4py.next.iterator.transforms.infer_domain import infer_expr
 from gt4py.next.iterator.transforms.inline_lambdas import InlineLambdas
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, domain_utils
 from gt4py.next.type_system import type_info, type_specifications as ts
-
-
-class Vertex(common.DimensionIndex, kind=common.DimensionKind.HORIZONTAL): ...
-
-
-class Edge(common.DimensionIndex, kind=common.DimensionKind.HORIZONTAL): ...
-
-
-class V2EDim(common.LocalDimensionIndex): ...
+from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
 
 class K(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
@@ -238,7 +230,7 @@ def test_prune_concat_where(accessed_domain, cond_domain, true_branch, false_bra
                 {
                     dim: bounds
                     for dim, bounds in accessed_domain.items()
-                    if dim in type_info.extract_dims(inner.type)
+                    if common.dimension_ref(dim) in type_info.extract_dims(inner.type)
                 },
             )
         )

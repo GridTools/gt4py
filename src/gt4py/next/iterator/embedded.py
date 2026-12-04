@@ -48,6 +48,7 @@ from gt4py.next.embedded import (
     exceptions as embedded_exceptions,
     operators,
 )
+from gt4py.next.ffront import fbuiltins
 from gt4py.next.iterator import builtins, runtime
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
@@ -143,7 +144,9 @@ class StridedConnectivityField(common.Connectivity):
 
     def premap(
         self,
-        index_field: common.Connectivity | type[common.NeighborConnectivity],
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
     ) -> common.Field:
         raise NotImplementedError
 
@@ -161,16 +164,16 @@ class StridedConnectivityField(common.Connectivity):
 
     def __call__(
         self,
-        index_field: common.Connectivity | type[common.NeighborConnectivity],
-        *args: common.Connectivity | type[common.NeighborConnectivity],
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
     ) -> common.Field:
         raise NotImplementedError()
 
     __getitem__ = restrict  # type: ignore[assignment]
 
-    def inverse_image(
-        self, image_range: common.UnitRange | common.NamedRange
-    ) -> Sequence[common.NamedRange]:
+    def _inverse_image(self, image_range: common.UnitRange) -> Sequence[common.DimensionRange]:
         raise NotImplementedError
 
     @property
@@ -251,29 +254,16 @@ def _numpy_structured_value_to_tuples(value: Any) -> Any:
     return value
 
 
-class Column(np.lib.mixins.NDArrayOperatorsMixin):
-    """Represents a column when executed in column mode (`column_axis != None`).
+class Column:
+    """A column of values along the scan axis, starting at index `kstart`."""
 
-    Implements `__array_ufunc__` and `__array_function__` to isolate
-    and simplify dispatching in iterator ir builtins.
-    """
-
-    def __init__(self, kstart: int, data: np.ndarray | Scalar) -> None:
+    def __init__(self, kstart: int, data: np.ndarray) -> None:
+        assert isinstance(data, np.ndarray)
         self.kstart = kstart
-        assert isinstance(data, (np.ndarray, Scalar))
-        column_range: common.NamedRange = embedded_context.get_closure_column_range()
-        self.data = (
-            data if isinstance(data, np.ndarray) else np.full(len(column_range.unit_range), data)
-        )
-
-    @property
-    def dtype(self) -> np.dtype:
-        # not directly dtype of `self.data` as that might be a structured type containing `None`
-        return _elem_dtype(self.data[self.kstart])
+        self.data = data
 
     def __gt_type__(self) -> ts.TypeSpec:
-        elem = self.data[self.kstart]
-        return type_translation.from_value(_numpy_structured_value_to_tuples(elem))
+        return type_translation.from_value(_numpy_structured_value_to_tuples(self.data[0]))
 
     def __getitem__(self, i: int) -> Any:
         result = self.data[i - self.kstart]
@@ -282,44 +272,8 @@ class Column(np.lib.mixins.NDArrayOperatorsMixin):
             return tuple(result)
         return result
 
-    def tuple_get(self, i: int) -> Column:
-        if self.data.dtype.names:
-            return Column(self.kstart, self.data[self.data.dtype.names[i]])
-        else:
-            return Column(self.kstart, self.data[i, ...])
-
     def __setitem__(self, i: int, v: Any) -> None:
         self.data[i - self.kstart] = v
-
-    def __array__(self, dtype: Optional[npt.DTypeLike] = None) -> np.ndarray:
-        return self.data.astype(dtype, copy=False)
-
-    def _validate_kstart(self, args):
-        if wrong_kstarts := (  # noqa: F841 [unused-variable]
-            set(arg.kstart for arg in args if isinstance(arg, Column)) - {self.kstart}
-        ):
-            raise ValueError(
-                "Incompatible 'Column.kstart': it should be '{self.kstart}' but found other values: {wrong_kstarts}."
-            )
-
-    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs) -> Column:
-        # note:
-        # - we allow scalars to silently pass through and be handled correctly by numpy
-        # - we let numpy do the checking of compatible shapes
-        assert method == "__call__"
-        self._validate_kstart(inputs)
-        return self.__class__(
-            self.kstart,
-            ufunc(*(inp.data if isinstance(inp, Column) else inp for inp in inputs), **kwargs),
-        )
-
-    def __array_function__(self, func, types, args, kwargs) -> Column:
-        # see note in `__array_ufunc__`
-        self._validate_kstart(args)
-        return self.__class__(
-            self.kstart,
-            func(*(arg.data if isinstance(arg, Column) else arg for arg in args), **kwargs),
-        )
 
 
 @builtins.deref.register(EMBEDDED)
@@ -336,37 +290,27 @@ def can_deref(it):
 def if_(cond, t, f):
     # ensure someone doesn't accidentally pass an iterator
     assert not hasattr(cond, "shift")
-    if any(isinstance(arg, Column) for arg in (cond, t, f)):
-        return np.where(cond, t, f)
     return t if cond else f
 
 
 @builtins.cast_.register(EMBEDDED)
 def cast_(obj, new_dtype):
-    if isinstance(obj, Column):
-        return obj.data.astype(new_dtype.__name__)
     return new_dtype(obj)
 
 
 @builtins.not_.register(EMBEDDED)
 def not_(a):
-    if isinstance(a, Column):
-        return np.logical_not(a)
     return not a
 
 
 @builtins.neg.register(EMBEDDED)
 def neg(a):
-    if isinstance(a, Column):
-        return np.negative(a)
     return np.negative(a)
 
 
 @builtins.gamma.register(EMBEDDED)
 def gamma(a):
     gamma_ = np.vectorize(math.gamma)
-    if isinstance(a, Column):
-        return Column(kstart=a.kstart, data=gamma_(a.data))
     res = gamma_(a)
     assert res.ndim == 0
     return res.item()
@@ -374,8 +318,6 @@ def gamma(a):
 
 @builtins.tuple_get.register(EMBEDDED)
 def tuple_get(i, tup):
-    if isinstance(tup, Column):
-        return tup.tuple_get(i)
     return tup[i]
 
 
@@ -433,16 +375,16 @@ def lift(stencil):
     return impl
 
 
-NamedRange: TypeAlias = tuple[Tag | common.Dimension, range]
+TaggedRange: TypeAlias = tuple[Tag | common.Dimension, range]
 
 
 @builtins.cartesian_domain.register(EMBEDDED)
-def cartesian_domain(*args: NamedRange) -> runtime.CartesianDomain:
+def cartesian_domain(*args: TaggedRange) -> runtime.CartesianDomain:
     return runtime.CartesianDomain(args)
 
 
 @builtins.unstructured_domain.register(EMBEDDED)
-def unstructured_domain(*args: NamedRange) -> runtime.UnstructuredDomain:
+def unstructured_domain(*args: TaggedRange) -> runtime.UnstructuredDomain:
     return runtime.UnstructuredDomain(args)
 
 
@@ -452,7 +394,7 @@ Domain: TypeAlias = (
 
 
 @builtins.named_range.register(EMBEDDED)
-def named_range(tag: Tag | common.Dimension, start: int, end: int) -> NamedRange:
+def named_range(tag: Tag | common.Dimension, start: int, end: int) -> TaggedRange:
     # TODO revisit this pattern after the discussion of 0d-field vs scalar
     if isinstance(start, ConstantField):
         start = start.value
@@ -552,14 +494,13 @@ def execute_shift(
         for i, p in reversed(list(enumerate(new_entry))):
             # first shift applies to the last sparse dimensions of that axis type
             if p is None:
-                if tag == common.ConstList.tag:
+                if tag == builtins.ConstList.tag:
                     new_entry[i] = 0
                 else:
                     # NOTE: the sparse tag is the local dimension's; the table over it may be
                     # keyed by a connectivity sharing it (see `common.connectivity_key_over`).
                     offset_implementation = common.get_offset(
-                        offset_provider,
-                        common.connectivity_key_over(offset_provider, tag),
+                        offset_provider, common.connectivity_key_over(offset_provider, tag)
                     )
                     assert common.is_neighbor_table(offset_implementation)
                     source_dim = offset_implementation.__gt_type__().domain[0]
@@ -726,8 +667,8 @@ def _get_axes(
     ...     gtx.empty({IDim: range(3, 10)}, allocator=gtx.itir_python)
     ... )
 
-    >>> _get_axes((i_field, i_field))
-    (gt4py.next.iterator.embedded.IDim[horizontal],)
+    >>> _get_axes((i_field, i_field)) == (IDim,)
+    True
 
     >>> class JDim(gtx.CartesianAxisIndex): ...
     >>> j_field: LocatedField = _wrap_field(
@@ -744,8 +685,8 @@ def _get_axes(
       ...
     ValueError: Fields are defined on different axes.
 
-    >>> _get_axes((i_field, zero_dim_field), ignore_zero_dims=True)
-    (gt4py.next.iterator.embedded.IDim[horizontal],)
+    >>> _get_axes((i_field, zero_dim_field), ignore_zero_dims=True) == (IDim,)
+    True
     """
     if isinstance(field_or_tuple, tuple):
         els_axes = []
@@ -820,7 +761,7 @@ def _make_tuple(
             except embedded_exceptions.IndexOutOfBounds:
                 return _UNDEFINED
     else:
-        column_range = embedded_context.get_closure_column_range().unit_range
+        column_range = _get_column_range().value
         assert column_range is not None
 
         col: list[
@@ -891,13 +832,13 @@ class MDIterator:
                 raise IndexError("Iterator position doesn't point to valid location for its field.")
         slice_column = dict[Tag, range]()
         if self.column_axis is not None:
-            column_range = embedded_context.get_closure_column_range()
+            column_range = _get_column_range()
             assert column_range is not None
             k_pos = shifted_pos.pop(self.column_axis)
             assert isinstance(k_pos, int)
             # the following range describes a range in the field
             # (negative values are relative to the origin, not relative to the size)
-            slice_column[self.column_axis] = range(k_pos, k_pos + len(column_range.unit_range))
+            slice_column[self.column_axis] = range(k_pos, k_pos + len(column_range.value))
 
         assert _is_concrete_position(shifted_pos)
         position = {**shifted_pos, **slice_column}
@@ -908,7 +849,7 @@ def _get_sparse_dimensions(axes: Sequence[common.Dimension]) -> list[common.Dime
     return [
         axis
         for axis in axes
-        if isinstance(axis, common.DimensionMeta) and common.is_local_dimension(axis)
+        if isinstance(axis, common.DimensionMeta) and axis.kind == common.DimensionKind.LOCAL
     ]
 
 
@@ -931,7 +872,7 @@ def make_in_iterator(
         init = [None] * sparse_dimensions.count(sparse_dim)
         new_pos[sparse_dim.tag] = init  # type: ignore[assignment] # looks like mypy is confused
     if column_dimension is not None:
-        column_range = embedded_context.get_closure_column_range().unit_range
+        column_range = _get_column_range().value
         # if we deal with column stencil the column position is just an offset by which the whole column needs to be shifted
         assert column_range is not None
         new_pos[column_dimension.tag] = column_range.start
@@ -964,14 +905,14 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
 
     def _translate_named_indices(
         self, _named_indices: NamedFieldIndices
-    ) -> common.AbsoluteIndexSequence:
+    ) -> common.CanonicalAbsoluteIndexSequence:
         named_indices: Mapping[common.Dimension, FieldIndex | SparsePositionEntry] = {
             d: _named_indices[d.tag] for d in self._ndarrayfield.__gt_domain__.dims
         }
-        domain_slice: list[common.NamedRange | common.DimensionIndex] = []
+        domain_slice: list[common.DimensionRange | common.DimensionIndex] = []
         for d, v in named_indices.items():
             if isinstance(v, range):
-                domain_slice.append(common.NamedRange(d, common.UnitRange(v.start, v.stop)))
+                domain_slice.append(common.DimensionRange(d, common.UnitRange(v.start, v.stop)))
             elif isinstance(v, list):
                 assert len(v) == 1  # only 1 sparse dimension is supported
                 assert common.is_int_index(
@@ -996,7 +937,7 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
                     ] = v
             elif isinstance(value, _ConstList):
                 self._ndarrayfield[
-                    self._translate_named_indices({**named_indices, common.ConstList.tag: 0})
+                    self._translate_named_indices({**named_indices, builtins.ConstList.tag: 0})
                 ] = value.value
             else:
                 self._ndarrayfield[self._translate_named_indices(named_indices)] = value
@@ -1009,8 +950,6 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
 
 
 def _is_field_axis(axis: Axis) -> TypeGuard[FieldAxis]:
-    # `FieldAxis` is `common.Dimension`, a PEP 695 alias, which `isinstance` rejects; a
-    # dimension is a class, i.e. an instance of its metaclass.
     return isinstance(axis, common.DimensionMeta)
 
 
@@ -1113,7 +1052,9 @@ class IndexField(common.Field):
     @property
     def domain(self) -> common.Domain:
         if self._cur_index is None:
-            return common.Domain(common.NamedRange(self._dimension, common.UnitRange.infinite()))
+            return common.Domain(
+                common.DimensionRange(self._dimension, common.UnitRange.infinite())
+            )
         else:
             return common.Domain()
 
@@ -1142,8 +1083,10 @@ class IndexField(common.Field):
 
     def premap(
         self,
-        index_field: common.Connectivity | type[common.NeighborConnectivity],
-        *args: common.Connectivity | type[common.NeighborConnectivity],
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
     ) -> common.Field:
         # TODO can be implemented by constructing and ndarray (but do we know of which kind?)
         raise NotImplementedError()
@@ -1154,7 +1097,6 @@ class IndexField(common.Field):
             assert isinstance(
                 item[0], common.DimensionIndex
             )  # for mypy errors on multiple lines below
-            # an index is a `DimensionIndex` instance now, not a (dim, value) namedtuple
             d, r = item[0].dim, item[0].value
             assert d == self._dimension
             assert isinstance(r, core_defs.INTEGRAL_TYPES)
@@ -1283,8 +1225,10 @@ class ConstantField(common.Field[Any, core_defs.ScalarT]):
 
     def premap(
         self,
-        index_field: common.Connectivity | type[common.NeighborConnectivity],
-        *args: common.Connectivity | type[common.NeighborConnectivity],
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
     ) -> common.Field:
         # TODO can be implemented by constructing and ndarray (but do we know of which kind?)
         raise NotImplementedError()
@@ -1379,10 +1323,10 @@ def constant_field(value: Any, dtype_like: Optional[core_defs.DTypeLike] = None)
 
 @builtins.shift.register(EMBEDDED)
 def shift(
-    *offsets: Union[runtime.Offset, type[common.NeighborConnectivity], OffsetPart],
+    *offsets: Union[runtime.Offset, OffsetPart],
 ) -> Callable[[ItIterator], ItIterator]:
     def impl(it: ItIterator) -> ItIterator:
-        return it.shift(*list(_as_offset_tag(o) for o in offsets))
+        return it.shift(*list(o.value if isinstance(o, runtime.Offset) else o for o in offsets))
 
     return impl
 
@@ -1404,13 +1348,12 @@ class _List(Generic[DT]):
         return ts.ListType(element_type=element_type, offset_type=self.local_dim)
 
     @property
-    def local_dim(self) -> common.Dimension:
+    def local_dim(self) -> common.DimensionRef:
         """
         The local dimension the list runs along.
 
-        The neighbor dimension of the connectivity the list was built with, which is not
-        necessarily named like its offset: a connectivity can share another one's local
-        dimension.
+        The local dimension of the table the list was built with, which is not necessarily named
+        like its offset: a connectivity can share another one's local dimension.
         """
         offset_tag = self.offset.value
         assert isinstance(offset_tag, str)
@@ -1433,26 +1376,13 @@ class _ConstList(Generic[DT]):
         assert isinstance(element_type, ts.DataType)
         return ts.ListType(
             element_type=element_type,
-            offset_type=common.ConstList,
+            offset_type=builtins.ConstList,
         )
 
 
-def _as_offset_tag(
-    offset: runtime.Offset | type[common.NeighborConnectivity] | OffsetPart,
-) -> OffsetPart:
-    if isinstance(offset, common.ConnectivityMeta):
-        return offset.offset_tag
-    return offset.value if isinstance(offset, runtime.Offset) else offset
-
-
 @builtins.neighbors.register(EMBEDDED)
-def neighbors(offset: runtime.Offset | type[common.NeighborConnectivity], it: ItIterator) -> _List:
-    field_offset: runtime.Offset = (
-        runtime.Offset(value=offset.offset_tag)
-        if isinstance(offset, common.ConnectivityMeta)
-        else offset
-    )
-    offset_str = _as_offset_tag(field_offset)
+def neighbors(offset: runtime.Offset, it: ItIterator) -> _List:
+    offset_str = offset.value if isinstance(offset, runtime.Offset) else offset
     assert isinstance(offset_str, str)
     offset_provider = embedded_context.get_offset_provider()
     assert offset_provider is not None
@@ -1461,10 +1391,10 @@ def neighbors(offset: runtime.Offset | type[common.NeighborConnectivity], it: It
     return _List(
         values=tuple(
             shifted.deref()
-            for i in range(len(connectivity.domain[1].unit_range))
+            for i in range(common.neighbor_table_type(connectivity).max_neighbors)
             if (shifted := it.shift(offset_str, i)).can_deref()
         ),
-        offset=field_offset,
+        offset=offset,
     )
 
 
@@ -1530,7 +1460,7 @@ class SparseListIterator:
     offsets: Sequence[OffsetPart] = dataclasses.field(default_factory=list, kw_only=True)
 
     def deref(self) -> Any:
-        if self.list_offset == common.ConstList.tag:
+        if self.list_offset == builtins.ConstList.tag:
             return _ConstList(
                 value=self.it.shift(*self.offsets, SparseTag(self.list_offset), 0).deref()
             )
@@ -1544,7 +1474,7 @@ class SparseListIterator:
         return _List(
             values=tuple(
                 shifted.deref()
-                for i in range(len(connectivity.domain[1].unit_range))
+                for i in range(common.neighbor_table_type(connectivity).max_neighbors)
                 if (
                     shifted := self.it.shift(*self.offsets, SparseTag(self.list_offset), i)
                 ).can_deref()
@@ -1655,23 +1585,28 @@ def _elem_dtype(elem: Any) -> np.dtype:
     return np.dtype(type(elem))
 
 
-@builtins.scan.register(EMBEDDED)
-def scan(scan_pass, is_forward: bool, init):
-    def impl(*iters: ItIterator):
-        column_range = embedded_context.get_closure_column_range().unit_range
-        if column_range is None:
-            raise RuntimeError("Column range is not defined, cannot scan.")
+@dataclasses.dataclass(frozen=True)
+class _Scan:
+    scan_pass: Callable
+    is_forward: bool
+    init: Any
+    axis: common.Dimension
 
-        sorted_column_range = column_range if is_forward else reversed(column_range)
-        state = init
-        col = Column(column_range.start, np.zeros(len(column_range), dtype=_elem_dtype(init)))
+    def __call__(self, *iters: ItIterator) -> Column:
+        column_range = _get_column_range().value
+        sorted_column_range = column_range if self.is_forward else reversed(column_range)
+        state = self.init
+        col = Column(column_range.start, np.zeros(len(column_range), dtype=_elem_dtype(self.init)))
         for i in sorted_column_range:
-            state = scan_pass(state, *map(shifted_scan_arg(i), iters))
+            state = self.scan_pass(state, *map(shifted_scan_arg(i), iters))
             col[i] = state
 
         return col
 
-    return impl
+
+@builtins.scan.register(EMBEDDED)
+def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.Dimension) -> _Scan:
+    return _Scan(scan_pass, is_forward, init, axis)
 
 
 def _dimension_to_tag(
@@ -1680,9 +1615,12 @@ def _dimension_to_tag(
     return {k.tag: v for k, v in domain.items()}
 
 
-def _validate_domain(domain: Domain, table_types: common.TableTypes) -> None:
+def _validate_domain(domain: Domain, offset_provider_type: common.TableTypes) -> None:
     if isinstance(domain, runtime.CartesianDomain):
-        if any(isinstance(o, common.NeighborTableType) for o in table_types.values()):
+        if any(
+            isinstance(o, (common.ConnectivityType, common.NeighborTableType))
+            for o in offset_provider_type.values()
+        ):
             raise RuntimeError(
                 "Got a 'CartesianDomain', but found a 'Connectivity' in 'offset_provider', expected 'UnstructuredDomain'."
             )
@@ -1700,7 +1638,7 @@ def set_at(
 
 @runtime.get_domain_range.register(EMBEDDED)
 def get_domain_range(field: common.Field, dim: common.Dimension) -> tuple[int, int]:
-    return (field.domain[dim].unit_range.start, field.domain[dim].unit_range.stop)
+    return (field.domain[dim].value.start, field.domain[dim].value.stop)
 
 
 @runtime.if_stmt.register(EMBEDDED)
@@ -1727,7 +1665,7 @@ def if_stmt(cond: bool, true_branch: Callable[[], None], false_branch: Callable[
 def temporary(domain: runtime.CartesianDomain | runtime.UnstructuredDomain, dtype):
     type_ = runtime._dtypebuiltin_to_ts(dtype)
     new_domain = common.domain(domain)
-    tmp = field_utils.field_from_typespec(type_, new_domain, np)
+    tmp = field_utils.field_from_typespec(type_, new_domain)
     return tmp
 
 
@@ -1748,18 +1686,26 @@ def _compute_at_position(
     return sten(*ins_iters)
 
 
-def _extract_column_range(domain) -> common.NamedRange | eve.NothingType:
-    if (col_range_placeholder := embedded_context.get_closure_column_range(None)) is not None:
-        assert (
-            col_range_placeholder.unit_range.is_empty()
-        )  # check it's just the placeholder with empty range
-        column_axis = col_range_placeholder.dim
-        if column_axis is not None and column_axis.tag in domain:
-            return common.NamedRange(
-                column_axis,
-                common.UnitRange(domain[column_axis.tag].start, domain[column_axis.tag].stop),
-            )
+def _extract_column_range(
+    domain: dict[Tag, range], sten: Callable
+) -> common.DimensionRange | eve.NothingType:
+    if isinstance(sten, _Scan) and (column_axis := sten.axis).tag in domain:
+        return common.DimensionRange(
+            column_axis,
+            common.UnitRange(domain[column_axis.tag].start, domain[column_axis.tag].stop),
+        )
     return eve.NOTHING
+
+
+def _as_column_ranges(
+    column_range: common.DimensionRange | eve.NothingType,
+) -> tuple[common.DimensionRange] | eve.NothingType:
+    return (column_range,) if isinstance(column_range, common.DimensionRange) else eve.NOTHING
+
+
+def _get_column_range() -> common.DimensionRange:
+    (column_range,) = embedded_context.get_column_ranges()
+    return column_range
 
 
 def _get_output_type(
@@ -1768,16 +1714,16 @@ def _get_output_type(
     args: tuple[Any, ...],
 ) -> ts.TypeSpec:
     domain = _dimension_to_tag(domain_)
-    col_range = _extract_column_range(domain)
+    col_range = _extract_column_range(domain, fun)
 
     col_dim: Optional[common.Dimension] = None
-    if isinstance(col_range, common.NamedRange):
+    if isinstance(col_range, common.DimensionRange):
         col_dim = col_range.dim
         del domain[col_range.dim.tag]
 
     # determine dtype by computing result at one point
     pos_in_domain = next(iter(_domain_iterator(domain)))
-    with embedded_context.update(closure_column_range=col_range):
+    with embedded_context.update(column_ranges=_as_column_ranges(col_range)):
         single_pos_result = _compute_at_position(fun, args, pos_in_domain, col_dim)
     assert single_pos_result is not _UNDEFINED, "Stencil contains an Out-Of-Bound access."
     return type_translation.from_value(single_pos_result)
@@ -1788,21 +1734,27 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type is common.ConstList:
+        if type_.offset_type == common.dimension_ref(builtins.ConstList):
             return domain.insert(
-                len(domain), common.named_range((common.ConstList, 1))
+                len(domain), common.dimension_range((builtins.ConstList, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
             offset_type = type_.offset_type
-            assert isinstance(offset_type, common.DimensionMeta)
+            assert isinstance(offset_type, common.DimensionRef)
             connectivity = common.get_offset(
                 offset_provider, common.connectivity_key_over(offset_provider, offset_type)
             )
             assert common.is_neighbor_table(connectivity)
+            # NOTE: the type carries a ref; the embedded field needs the class, which the
+            # connectivity (a runtime object) has.
+            local_dim = connectivity.domain.dims[1]
+            assert common.dimension_ref(local_dim) == offset_type
             return domain.insert(
                 len(domain),
-                common.named_range((offset_type, len(connectivity.domain[1].unit_range))),
+                common.dimension_range(
+                    (local_dim, common.neighbor_table_type(connectivity).max_neighbors)
+                ),
             ), type_.element_type
     return domain, type_
 
@@ -1810,11 +1762,12 @@ def _fieldspec_list_to_value(
 @builtins.as_fieldop.register(EMBEDDED)
 def as_fieldop(fun: Callable, domain: runtime.CartesianDomain | runtime.UnstructuredDomain):
     def impl(*args):
-        xp = field_utils.get_array_ns(*args)
         type_ = _get_output_type(fun, domain, [promote_scalars(arg) for arg in args])
 
         new_domain, type_ = _fieldspec_list_to_value(common.domain(domain), type_)
-        out = field_utils.field_from_typespec(type_, new_domain, xp)
+        out = field_utils.field_from_typespec(
+            type_, new_domain, like=field_utils.first_buffer(*args)
+        )
 
         # TODO(havogt): after updating all tests to use the new program,
         # we should get rid of closure and move the implementation to this function
@@ -1847,17 +1800,17 @@ def closure(
     if not (isinstance(out, common.Field) or is_tuple_of_field(out)):
         raise TypeError("'Out' needs to be a located field.")
 
-    column_range: common.NamedRange | eve.NothingType = _extract_column_range(domain)
+    column_range: common.DimensionRange | eve.NothingType = _extract_column_range(domain, sten)
 
     column_dim = None
-    if isinstance(column_range, common.NamedRange):
+    if isinstance(column_range, common.DimensionRange):
         column_dim = column_range.dim
         del domain[column_range.dim.tag]
 
     out = as_tuple_field(out) if is_tuple_of_field(out) else _wrap_field(out)
     promoted_ins = [promote_scalars(inp) for inp in ins]
 
-    with embedded_context.update(closure_column_range=column_range):
+    with embedded_context.update(column_ranges=_as_column_ranges(column_range)):
         for pos in _domain_iterator(domain):
             res = _compute_at_position(sten, promoted_ins, pos, column_dim)
 
@@ -1865,9 +1818,9 @@ def closure(
                 assert _is_concrete_position(pos)
                 out.field_setitem(pos, res)
             else:
-                column_range = cast(common.NamedRange, column_range)
+                column_range = cast(common.DimensionRange, column_range)
                 col_pos = pos.copy()
-                for k in column_range.unit_range:
+                for k in column_range.value:
                     col_pos[column_range.dim.tag] = k
                     assert _is_concrete_position(col_pos)
                     out.field_setitem(col_pos, res[k])  # type: ignore[index]
@@ -1877,14 +1830,7 @@ def fendef_embedded(fun: Callable[..., None], *args: Any, **kwargs: Any):
     if "offset_provider" not in kwargs:
         raise RuntimeError("'offset_provider' not provided.")
 
-    context_vars = {"offset_provider": kwargs["offset_provider"]}
-    if "column_axis" in kwargs:
-        context_vars["closure_column_range"] = common.NamedRange(
-            kwargs["column_axis"],
-            common.UnitRange(0, 0),  # empty: indicates column operation, will update later
-        )
-
-    with embedded_context.update(**context_vars):
+    with embedded_context.update(offset_provider=kwargs["offset_provider"]):
         fun(*args)
 
 

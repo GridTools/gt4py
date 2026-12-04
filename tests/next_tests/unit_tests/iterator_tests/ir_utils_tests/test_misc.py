@@ -6,9 +6,12 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import dataclasses
+
 import pytest
 
 from gt4py import next as gtx
+from gt4py.next import common
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im, misc
 from gt4py.next.iterator.transforms import inline_lambdas
@@ -117,3 +120,20 @@ def test_extract_projector(expr, expected_expr):
         applied_projector = inline_lambdas.InlineLambdas.apply(applied_projector)
         inlined_expr = inline_lambdas.InlineLambdas.apply(expr)
         assert applied_projector == inlined_expr
+
+
+class IDim(gtx.CartesianAxisIndex): ...
+
+
+class JDim(gtx.CartesianAxisIndex): ...
+
+
+def test_check_consistent_dimension_refs_rejects_a_shared_tag():
+    ref = common.dimension_ref(IDim)
+    redefined = dataclasses.replace(ref, kind=common.DimensionKind.VERTICAL)
+    misc.check_consistent_dimension_refs([ref, ref, common.dimension_ref(JDim)])
+    with pytest.raises(ValueError, match="share the tag"):
+        misc.check_consistent_dimension_refs([ref, redefined])
+    # a staggered dimension refers to its base, also where the base itself is absent
+    with pytest.raises(ValueError, match=f"share the tag '{ref.tag}'"):
+        misc.check_consistent_dimension_refs([common.flip_staggered(ref), redefined])

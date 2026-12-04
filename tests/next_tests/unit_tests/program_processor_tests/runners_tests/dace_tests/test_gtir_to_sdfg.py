@@ -26,7 +26,6 @@ from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.iterator.transforms import pass_manager
 from gt4py.next.type_system import type_specifications as ts
 
-from next_tests.integration_tests import cases_utils
 from next_tests.integration_tests.cases_utils import (
     E2VDim,
     C2VDim,
@@ -73,8 +72,8 @@ V2E_FTYPE = ts.FieldType(dims=[Vertex, V2EDim], dtype=EFTYPE.dtype)
 IOff = im.cartesian_offset(IDim, IDim)
 # Cartesian shifts are self-describing (`CartesianOffset`), so no offset provider entry is needed.
 CARTESIAN_OFFSETS: dict = {}
-SIMPLE_MESH: MeshDescriptor = cases_utils.ir_level(simple_mesh(None))
-SKIP_VALUE_MESH: MeshDescriptor = cases_utils.ir_level(skip_value_mesh(None))
+SIMPLE_MESH: MeshDescriptor = simple_mesh(None)
+SKIP_VALUE_MESH: MeshDescriptor = skip_value_mesh(None)
 SIZE_TYPE = ts.ScalarType(ts.ScalarKind.INT32)
 FSYMBOLS = dict(
     **{gtx_dace_args.range_start_symbol("w", IDim).name: 0},
@@ -195,8 +194,8 @@ def build_dace_sdfg(
             offset_provider=offset_provider,
             symbolic_domain_sizes=pass_manager._max_domain_range_sizes(offset_provider),
         )
-    table_types = gtx_common.offset_provider_to_type(offset_provider)
-    return dace_lowering.lower_program_to_sdfg(ir, table_types, column_axis=KDim)
+    offset_provider_type = gtx_common.offset_provider_to_type(offset_provider)
+    return dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
 
 
 def apply_margin_on_field_domain(
@@ -208,6 +207,7 @@ def apply_margin_on_field_domain(
     to the range start, the second to be substracted from the range end.
     """
     domain = domain_utils.SymbolicDomain.from_expr(node)
+    dim = gtx_common.dimension_ref(dim)
     domain.ranges[dim] = domain_utils.SymbolicRange(
         im.plus(domain.ranges[dim].start, margin[0]), im.minus(domain.ranges[dim].stop, margin[1])
     )
@@ -1286,14 +1286,13 @@ def test_gtir_neighbors_as_input():
             gtir.SetAt(
                 expr=im.let(
                     "x",
-                    im.as_fieldop_neighbors(V2EDim.tag, "edges", outer_domain),
+                    im.as_fieldop_neighbors(V2EDim.tag, "edges"),
                 )(
                     im.as_fieldop(
                         im.lambda_("it")(
                             im.reduce("plus", im.literal_from_value(init_value))(im.deref("it"))
-                        ),
-                        inner_domain,
-                    )(im.op_as_fieldop(im.map_list("divides"), inner_domain)("v2e_field", "x"))
+                        )
+                    )(im.op_as_fieldop(im.map_list("divides"))("v2e_field", "x"))
                 ),
                 domain=outer_domain,
                 target=gtir.SymRef(id="vertices"),
@@ -1301,9 +1300,7 @@ def test_gtir_neighbors_as_input():
         ],
     )
 
-    # skip domain inference to test correct symbol mapping in let-statements,
-    # based on canonical order of field dimensions
-    sdfg = build_dace_sdfg(testee, SIMPLE_MESH.offset_provider, skip_domain_inference=True)
+    sdfg = build_dace_sdfg(testee, SIMPLE_MESH.offset_provider)
 
     connectivity_V2E = SIMPLE_MESH.offset_provider[V2EDim.tag]
 
@@ -1779,7 +1776,10 @@ def test_gtir_let_lambda_scalar_expression():
                 expr=im.let(
                     "size_inner",
                     im.plus(
-                        domain_utils.SymbolicDomain.from_expr(domain_outer).ranges[IDim].stop, 1
+                        domain_utils.SymbolicDomain.from_expr(domain_outer)
+                        .ranges[gtx_common.dimension_ref(IDim)]
+                        .stop,
+                        1,
                     ),
                 )(
                     im.let("tmp", im.multiplies_("a", "b"))(
@@ -2391,6 +2391,7 @@ def test_gtir_scan(id, use_symbolic_column_size):
                         ),
                         True,
                         im.make_tuple(0.0, True),
+                        KDim,
                     )
                 )("x"),
                 domain=im.make_tuple(domain, domain),
@@ -2455,6 +2456,7 @@ def test_gtir_scan_single_level_output():
                         ),
                         True,
                         im.make_tuple(VAL0, VAL1),
+                        KDim,
                     )
                 )("x"),
                 domain=im.make_tuple(full_domain, one_level_domain),

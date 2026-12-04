@@ -27,12 +27,12 @@ class _ExpandTupleArgs(PreserveLocationVisitor, FixedPointTransformation):
         cls,
         node: itir.Node,
         *,
-        table_types: common.TableTypes,
+        offset_provider_type: common.TableTypes,
         allow_undeclared_symbols: bool = False,
     ) -> itir.Node:
         node = type_inference.infer(
             node,
-            table_types=table_types,
+            offset_provider_type=offset_provider_type,
             allow_undeclared_symbols=allow_undeclared_symbols,
         )
         return cls().visit(node)

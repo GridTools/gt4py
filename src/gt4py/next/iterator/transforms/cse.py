@@ -413,8 +413,8 @@ def extract_subexpression(
             continue
 
         expr_id = next(prefixed_uids)
-        extracted[itir.Sym(id=expr_id)] = expr
-        expr_ref = itir.SymRef(id=expr_id)
+        extracted[im.sym(expr_id, expr.type)] = expr
+        expr_ref = im.ref(expr_id, expr.type)
         for id_ in eligible_ids:
             expr_map[id_] = expr_ref
 
@@ -462,7 +462,7 @@ class CommonSubexpressionElimination(PreserveLocationVisitor, NodeTranslator):
         cls,
         node: ProgramOrExpr,
         within_stencil: bool | None = None,
-        table_types: common.TableTypes | None = None,
+        offset_provider_type: common.TableTypes | None = None,
         *,
         uids: utils.IDGeneratorPool,
     ) -> ProgramOrExpr:
@@ -475,9 +475,9 @@ class CommonSubexpressionElimination(PreserveLocationVisitor, NodeTranslator):
                 "The expression's context must be specified using `within_stencil`."
             )
 
-        table_types = table_types or {}
+        offset_provider_type = offset_provider_type or {}
         node = itir_type_inference.infer(
-            node, table_types=table_types, allow_undeclared_symbols=not is_program
+            node, offset_provider_type=offset_provider_type, allow_undeclared_symbols=not is_program
         )
         return cls(uids=uids).visit(node, within_stencil=within_stencil)
 

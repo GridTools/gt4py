@@ -15,7 +15,7 @@ from gt4py.next import common, config
 class CompilationOptionsArgs(TypedDict, total=False):
     enable_jit: bool
     static_params: Sequence[str]
-    connectivities: common.OffsetProviderLike
+    connectivities: common.OffsetProvider
     static_domains: bool
 
 
@@ -34,19 +34,10 @@ class CompilationOptions:
 
     # TODO(ricoh): replace with common.TableTypes once the temporary pass doesn't require the runtime information
     #: A dictionary holding static/compile-time information about the offset providers.
-    #: For now, it is used for ahead of time compilation in DaCe orchestrated programs,
-    #: i.e. DaCe programs that call GT4Py Programs -SDFGConvertible interface-.
-    connectivities: common.OffsetProviderLike | None = None
+    #: Used as the offset provider in `compile` when none is passed explicitly.
+    connectivities: common.OffsetProvider | None = None
 
     static_domains: bool = False
-
-    def __post_init__(self) -> None:
-        if self.connectivities is not None:
-            object.__setattr__(
-                self, "connectivities", common.as_tag_keyed_offset_provider(self.connectivities)
-            )
-            # the DaCe orchestration reads these directly, without passing an offset provider
-            common.check_offset_provider(self.connectivities, deep=True)
 
 
 assert CompilationOptionsArgs.__annotations__.keys() == CompilationOptions.__annotations__.keys()

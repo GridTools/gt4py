@@ -41,7 +41,7 @@ def _translate_concat_where_branch(
     sdfg_builder: gtir_to_sdfg.SDFGBuilder,
     source_expr: gtir.Expr,
     is_lower: bool,
-    concat_dim: gtx_common.Dimension,
+    concat_dim: gtx_common.DimensionRef,
     concat_dim_bound_expr: gtir.Expr,
     output_domain: domain_utils.SymbolicDomain,
     output_type: ts.FieldType,
@@ -104,7 +104,12 @@ def _translate_concat_where_branch(
     """
     assert isinstance(source_expr.type, (ts.FieldType, ts.ScalarType))
 
-    source_domain = source_expr.annex.domain
+    # The annex domain of the expression node is read-only here: the local copy is
+    #  specialized below to the region of this `concat_where` branch, but the node
+    #  itself has to keep the original domain.
+    source_domain = domain_utils.SymbolicDomain(
+        source_expr.annex.domain.grid_type, dict(source_expr.annex.domain.ranges)
+    )
     if source_expr.type != output_type:
         # We promote the input expression to a field defined on the output domain,
         # refer to the function documentation for examples of such field operators.
@@ -254,10 +259,12 @@ def translate_concat_where(
         local_dim = node.type.dtype.offset_type
         assert local_dim is not None
         dtype = gtx_dace_args.as_dace_type(node.type.dtype.element_type)
-        table_type = sdfg_builder.get_table_type(sdfg_builder.connectivity_key_over(local_dim))
-        assert isinstance(table_type, gtx_common.NeighborTableType)
+        offset_provider_type = sdfg_builder.get_offset_provider_type(
+            sdfg_builder.connectivity_key_over(local_dim)
+        )
+        assert isinstance(offset_provider_type, gtx_common.NeighborTableType)
         local_idx = gtx_common.order_dimensions([*output_dims, local_dim]).index(local_dim)
-        output_shape.insert(local_idx, table_type.max_neighbors)
+        output_shape.insert(local_idx, offset_provider_type.max_neighbors)
 
     output, output_desc = sdfg_builder.add_temp_array(ctx.sdfg, output_shape, dtype)
     output_node = ctx.state.add_access(output)

@@ -16,7 +16,9 @@ import pytest
 
 from dace.sdfg import nodes as dace_nodes, propagation as dace_propagation
 
+from gt4py.next import common as gtx_common
 from gt4py.next.program_processors.runners.dace import (
+    lowering as gtx_dace_lowering,
     transformations as gtx_transformations,
 )
 
@@ -243,8 +245,8 @@ def test_only_dependent():
     )
     assert count == 1
 
-    assert len(sdfg.states()) == 1
-    state = sdfg.states()[0]
+    assert len(list(sdfg.states())) == 1
+    state = next(iter(sdfg.states()))
     source_nodes = state.source_nodes()
     assert len(source_nodes) == 2
     assert all(isinstance(x, dace_nodes.AccessNode) for x in source_nodes)
@@ -285,7 +287,7 @@ def test_intermediate_access_node():
     ref = reff(a, b)
 
     # Now make a small modification is such that the transformation does something.
-    state = sdfg.states()[0]
+    state = next(iter(sdfg.states()))
     sdfg.add_scalar("tmp", dace.float64, transient=True)
 
     tmp = state.add_access("tmp")
@@ -1036,9 +1038,15 @@ def _apply_and_run_mixed_memlet_sdfg(
 
 
 def _make_conditional_block_sdfg(sdfg_label: str, sym: str, inp: str, out: str):
+    """The nested SDFG reads `inp[1, 1]` and writes the scalar `out`.
+
+    Since a nested SDFG connector has to be equivalent to the data it is connected
+    to, `inp` is the full `(10, 10)` array, and it is accessed with the same indices
+    as on the outside.
+    """
     sdfg = dace.SDFG(sdfg_label)
-    for data in [inp, out]:
-        sdfg.add_scalar(data, dtype=dace.float64)
+    sdfg.add_array(inp, shape=(10, 10), dtype=dace.float64)
+    sdfg.add_scalar(out, dtype=dace.float64)
 
     if_region = dace.sdfg.state.ConditionalBlock("if")
     sdfg.add_node(if_region)
@@ -1049,14 +1057,14 @@ def _make_conditional_block_sdfg(sdfg_label: str, sym: str, inp: str, out: str):
     tstate = then_body.add_state("true_branch", is_start_block=True)
     if_region.add_branch(dace.sdfg.state.CodeBlock(f"{sym} % 2 == 0"), then_body)
     tskli = tstate.add_tasklet("write_0", inputs={"inp"}, outputs={"val"}, code=f"val = inp + 0")
-    tstate.add_edge(tstate.add_access(inp), None, tskli, "inp", dace.Memlet(f"{inp}[0]"))
+    tstate.add_edge(tstate.add_access(inp), None, tskli, "inp", dace.Memlet(f"{inp}[1, 1]"))
     tstate.add_edge(tskli, "val", tstate.add_access(out), None, dace.Memlet(f"{out}[0]"))
 
     else_body = dace.sdfg.state.ControlFlowRegion("else_body", sdfg=sdfg)
     fstate = else_body.add_state("false_branch", is_start_block=True)
     if_region.add_branch(dace.sdfg.state.CodeBlock(f"{sym} % 2 != 0"), else_body)
     tskli = fstate.add_tasklet("write_1", inputs={"inp"}, outputs={"val"}, code=f"val = inp + 1")
-    fstate.add_edge(fstate.add_access(inp), None, tskli, "inp", dace.Memlet(f"{inp}[0]"))
+    fstate.add_edge(fstate.add_access(inp), None, tskli, "inp", dace.Memlet(f"{inp}[1, 1]"))
     fstate.add_edge(tskli, "val", fstate.add_access(out), None, dace.Memlet(f"{out}[0]"))
 
     return sdfg
@@ -1153,11 +1161,14 @@ def test_loop_blocking_no_independent_nodes():
         nsdfg, inputs={nsdfg_inp}, outputs={nsdfg_out}, symbol_mapping={nsdfg_sym: "__i1"}
     )
     state.add_memlet_path(A, me, nsdfg_node, dst_conn=nsdfg_inp, memlet=dace.Memlet("A[1,1]"))
+    # The scalar output connector can not write into an element of `C` directly.
+    sdfg.add_scalar("tmp", dtype=dace.float64, transient=True)
+    tmp = state.add_access("tmp")
+    state.add_edge(nsdfg_node, nsdfg_out, tmp, None, dace.Memlet("tmp[0]"))
     state.add_memlet_path(
-        nsdfg_node,
+        tmp,
         mx,
         state.add_access("C"),
-        src_conn=nsdfg_out,
         memlet=dace.Memlet("C[__i0, __i1]"),
     )
     sdfg.validate()
@@ -1484,7 +1495,13 @@ def _make_loop_blocking_output_access_node(
     state.add_edge(me, "OUT_A", tlet, "__in", dace.Memlet("A[__i0]"))
     me.add_scope_connectors("A")
     state.add_edge(tlet, "__out", t, None, dace.Memlet("t[0]"))
-    state.add_edge(t, None, mx, "IN_B", dace.Memlet("B[__i0, __i1]", other_subset="0"))
+    state.add_edge(
+        t,
+        None,
+        mx,
+        "IN_B",
+        dace.Memlet(data="B", subset="__i0, __i1", other_subset="0"),
+    )
     state.add_edge(mx, "OUT_B", B, None, dace.Memlet("B[0:40, 0:10]"))
     mx.add_scope_connectors("B")
 
@@ -1928,3 +1945,21 @@ def test_loop_blocking_sdfg_with_everything(
         promote_independent_memlets=promote_independent_memlets,
         independent_node_threshold=independent_node_threshold,
     )
+
+
+class _KDim(gtx_common.CartesianAxisIndex, kind=gtx_common.DimensionKind.VERTICAL): ...
+
+
+@pytest.mark.parametrize(
+    "blocking_parameters, expected",
+    [
+        ("i_j", ["i_j"]),  # a single name, not its characters
+        (_KDim, [gtx_dace_lowering.get_map_variable(_KDim)]),
+        (["j", _KDim], ["j", gtx_dace_lowering.get_map_variable(_KDim)]),
+    ],
+)
+def test_loop_blocking_parameters(blocking_parameters, expected):
+    transformation = gtx_transformations.LoopBlocking(
+        blocking_size=10, blocking_parameters=blocking_parameters
+    )
+    assert list(transformation.blocking_parameters) == expected
