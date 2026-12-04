@@ -697,10 +697,12 @@ class LocalDimensionIndex(DimensionIndex):
     kind: ClassVar[DimensionKind] = DimensionKind.LOCAL
 
     def __init_subclass__(cls, /, kind: Optional[DimensionKind] = None, **kwargs: Any) -> None:
-        if kind is not None and kind is not DimensionKind.LOCAL:
-            raise TypeError(
-                f"'{cls.__qualname__}' is a local dimension: its kind is 'local', got '{kind}'."
-            )
+        # NOTE: the kind can also be set in the class body, which the keyword does not see
+        for given in (kind, cls.kind):
+            if given is not None and given is not DimensionKind.LOCAL:
+                raise TypeError(
+                    f"'{cls.__qualname__}' is a local dimension: its kind is 'local', got '{given}'."
+                )
         super().__init_subclass__(**kwargs)
 
 

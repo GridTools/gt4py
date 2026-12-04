@@ -101,9 +101,16 @@ class TestLocalDimensionIndex:
         ns = _declare("class L(LocalDimensionIndex, kind=DimensionKind.LOCAL): ...")
         assert ns["L"].kind is DimensionKind.LOCAL
 
-    def test_other_kind_is_rejected(self):
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "class L(LocalDimensionIndex, kind=DimensionKind.HORIZONTAL): ...",
+            "class L(LocalDimensionIndex):\n    kind = DimensionKind.HORIZONTAL",
+        ],
+    )
+    def test_other_kind_is_rejected(self, source):
         with pytest.raises(TypeError, match="is a local dimension: its kind is 'local'"):
-            _declare("class L(LocalDimensionIndex, kind=DimensionKind.HORIZONTAL): ...")
+            _declare(source)
 
     def test_stand_in_is_local_and_equal(self):
         stand_in = common.synthesize_dimension(common.dimension_ref(V2E.Local))
@@ -515,6 +522,26 @@ class TestNeighborTableType:
         )
         assert table_type.connectivity is common.connectivity_ref(V2E)
 
+    @pytest.mark.parametrize(
+        "domain, skip_value, dtype, match",
+        [
+            ((Vertex,), None, np.int32, "two-dimensional"),
+            ((Vertex, V2E.Local), -1, np.int32, "disagree"),
+            ((Vertex, V2E.Local), None, np.int64, "disagree"),
+        ],
+    )
+    def test_a_structure_must_agree(self, domain, skip_value, dtype, match):
+        structure = common.ConnectivityType(
+            domain=domain, codomain=Edge, skip_value=None, dtype=core_defs.dtype(np.int32)
+        )
+        with pytest.raises(ValueError, match=match):
+            NeighborTableType(
+                connectivity=structure,
+                dtype=core_defs.dtype(dtype),
+                skip_value=skip_value,
+                max_neighbors=4,
+            )
+
     def test_a_table_alone_has_its_structural_type(self):
         table = self._v2e_shaped_table()
         structure = table.__gt_type__()
@@ -695,6 +722,12 @@ class TestFrontendIntegration:
         with embedded.context.update(offset_provider={V2E.offset_tag: table}):
             assert np.array_equal(V2E[np.int32(1)].asnumpy(), V2E[1].asnumpy())
             assert np.array_equal(V2E[1].asnumpy(), [1, 2])
+
+    def test_neighbor_index_outside_embedded_execution(self):
+        from gt4py.next.errors.exceptions import EmbeddedExecutionError
+
+        with pytest.raises(EmbeddedExecutionError, match=r"'V2E\[1\]' selects neighbors"):
+            V2E[1]
 
     def test_legacy_field_offset_has_local(self):
         from gt4py.next import FieldOffset

@@ -29,7 +29,7 @@ from typing import (
 from numpy import float32, float64, int8, int16, int32, int64, uint8, uint16, uint32, uint64
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common, named_collections
+from gt4py.next import common, errors, named_collections
 from gt4py.next.common import Dimension, Field  # noqa: F401 [unused-import] for TYPE_BUILTINS
 from gt4py.next.embedded import array_ops, context as embedded_context
 from gt4py.next.iterator import runtime
@@ -481,8 +481,7 @@ class FieldOffset(runtime.Offset):
     def __getitem__(self, offset: int) -> common.Connectivity:
         """Serve as a connectivity factory."""
         assert isinstance(self.value, str)
-        current_offset_provider = embedded_context.get_offset_provider(None)
-        assert current_offset_provider is not None
+        current_offset_provider = _offset_provider_for_neighbor_selection(f"{self.value}[{offset}]")
         offset_definition = common.get_offset(current_offset_provider, self.value)
 
         assert common.is_neighbor_table(offset_definition)
@@ -513,10 +512,25 @@ def field_offset_of(connectivity: type[common.NeighborConnectivity]) -> FieldOff
     )
 
 
+def _offset_provider_for_neighbor_selection(expression: str) -> common.OffsetProvider:
+    if (offset_provider := embedded_context.get_offset_provider(None)) is None:
+        raise errors.exceptions.EmbeddedExecutionError(
+            f"'{expression}' selects neighbors from the table in the offset provider of embedded"
+            " execution, and there is none: use it in a field operator, or within"
+            " 'embedded.context.update(offset_provider=...)'."
+        )
+    return offset_provider
+
+
+def _select_neighbor(
+    connectivity: type[common.NeighborConnectivity], index: int
+) -> common.Connectivity:
+    _offset_provider_for_neighbor_selection(f"{connectivity}[{index}]")
+    return field_offset_of(connectivity)[index]
+
+
 # `V2E[i]` outside DSL code, as `FieldOffset[i]`; see `common.connectivities._neighbor_selector`.
-common.connectivities.register_neighbor_selector(
-    lambda connectivity, index: field_offset_of(connectivity)[index]
-)
+common.connectivities.register_neighbor_selector(_select_neighbor)
 
 
 def is_cartesian_offset(offset: FieldOffset | ts.ShiftType) -> bool:

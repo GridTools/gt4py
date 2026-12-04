@@ -41,13 +41,19 @@ def test_local_dimension_size():
         )
 
     sharer_tag = "some.module:V2EShared"
-    table_types = {V2EDim.tag: conn_type(4), sharer_tag: conn_type(4)}
+    owner_only, sharer_only = {V2EDim.tag: conn_type(4)}, {sharer_tag: conn_type(5)}
     # a field finds the size in the table keyed by the local dimension
-    assert sdfg_args.local_dimension_size("a_field", V2EDim, table_types) == 4
+    assert sdfg_args.local_dimension_size("a_field", V2EDim, owner_only) == 4
+    # a field over a local dimension bound only through a sharing connectivity
+    assert sdfg_args.local_dimension_size("a_field", V2EDim, sharer_only) == 5
+    # NOTE: the counts differ, which `offset_provider_to_type` rejects, so that the assertions
+    # below tell which table the size comes from.
+    mismatching = {**owner_only, **sharer_only}
     # a connectivity array has its own
     conn_array = sdfg_args.connectivity_identifier(sharer_tag)
-    assert sdfg_args.local_dimension_size(conn_array, V2EDim, {sharer_tag: conn_type(4)}) == 4
-    # a field over a local dimension bound only through a sharing connectivity
-    assert sdfg_args.local_dimension_size("a_field", V2EDim, {sharer_tag: conn_type(4)}) == 4
+    assert sdfg_args.local_dimension_size(conn_array, V2EDim, mismatching) == 5
+    # a field takes it from any table over its local dimension, which must therefore agree
+    with pytest.raises(ValueError, match="same neighbor structure"):
+        sdfg_args.local_dimension_size("a_field", V2EDim, mismatching)
     with pytest.raises(KeyError, match="No connectivity over the local dimension"):
         sdfg_args.local_dimension_size("a_field", V2EDim, {})

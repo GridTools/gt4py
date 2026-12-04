@@ -87,6 +87,19 @@ class NeighborTableType:
     def __post_init__(self) -> None:
         if not isinstance(self.connectivity, (ConnectivityRef, ConnectivityType)):
             object.__setattr__(self, "connectivity", connectivity_ref(self.connectivity))
+        if isinstance(structure := self.connectivity, ConnectivityType):
+            # NOTE: the structure repeats the dtype and the skip value, which a declaration does
+            # not have, so both forms keep them here; they must not disagree.
+            if len(structure.domain) != 2:
+                raise ValueError(
+                    f"A neighbor table is two-dimensional, got the domain '{structure.domain}'."
+                )
+            if structure.dtype != self.dtype or structure.skip_value != self.skip_value:
+                raise ValueError(
+                    f"The dtype and skip value of a neighbor table type, '{self.dtype}' and"
+                    f" '{self.skip_value}', disagree with those of its structure,"
+                    f" '{structure.dtype}' and '{structure.skip_value}'."
+                )
 
     @property
     def domain(self) -> tuple[dimensions.DimensionRef, dimensions.DimensionRef]:
