@@ -17,7 +17,7 @@ import dace.sdfg.analysis.schedule_tree.treenodes as tn
 
 from gt4py.cartesian import backend
 from gt4py.cartesian.backend.dace_backend import DaCeExtGenerator, SDFGManager
-from gt4py.cartesian.gtscript import computation, PARALLEL, interval, Field
+from gt4py.cartesian.gtscript import computation, PARALLEL, interval, Field, tan
 from gt4py.cartesian.stencil_builder import StencilBuilder
 from gt4py.cartesian.gtc.dace.treeir import Axis
 
@@ -245,3 +245,30 @@ def test_dace_gpu_codegen_initializes_gpu_context():
     program_call = code.rindex("__program_copy_stencil(")
     assert code.index(context_init) < code.index(context_attach) < program_call
     assert "gpu_context.lasterror" in code[program_call:]
+
+
+def offset_j_in_temporary_stencil(
+    in_field: Field[float],  # type: ignore
+    out_field: Field[float],  # type: ignore
+):
+    with computation(PARALLEL), interval(...):
+        # `tan` prevents the temporary from being inlined.
+        tmp = tan(in_field)
+        out_field = tmp[0, 1, 0]
+
+
+def test_dace_gpu_splits_parallel_vertical_map(tmp_path):
+    # A J-offset read of a temporary needs a sync between the two horizontal maps. Each must be
+    # its own kernel, since the GPU codegen does not support device maps nested in a kernel.
+    # Code generation only: no GPU needed.
+    builder = StencilBuilder(offset_j_in_temporary_stencil, backend="dace:gpu").with_caching(
+        "nocaching", output_path=tmp_path
+    )
+    sdfg = SDFGManager(builder).sdfg_via_schedule_tree()
+
+    for map_entry, state in sdfg.all_nodes_recursive():
+        if isinstance(map_entry, nodes.MapEntry):
+            assert state.entry_node(map_entry) is None
+            assert map_entry.map.params == ["__k", "__j", "__i"]
+
+    DaCeExtGenerator("OffsetJ", "m_offset_j", builder.backend)()

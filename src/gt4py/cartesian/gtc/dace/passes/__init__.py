@@ -7,7 +7,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 from .push_vertical_map_down import PushVerticalMapDown
+from .split_vertical_map import SplitVerticalMap
 from .swap_horizontal_maps import SwapHorizontalMaps
 
 
-__all__ = ["PushVerticalMapDown", "SwapHorizontalMaps"]
+__all__ = ["PushVerticalMapDown", "SplitVerticalMap", "SwapHorizontalMaps"]

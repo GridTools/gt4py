@@ -435,6 +435,16 @@ class SDFGManager:
             flipper = passes.PushVerticalMapDown(forscope_only=True)
             flipper.visit(stree)
 
+        # Give each horizontal map in a parallel vertical map its own GPU kernel.
+        # NOTE: This changes the behavior with respect to DaCe's legacy CUDA codegen. There, the
+        # horizontal maps stayed nested in the vertical map and were fused into one kernel, with
+        # a grid barrier (cooperative launch) between them. The experimental CUDA codegen, which
+        # this backend uses, does not support device maps nested in a kernel nor grid barriers,
+        # so the dependencies between horizontal maps are now resolved by kernel boundaries.
+        # Performance impact versus the fused kernel has not been measured.
+        if not K_loop_pushed_down and self.builder.backend.storage_info["device"] == "gpu":
+            passes.SplitVerticalMap().visit(stree)
+
         # Create SDFG
         sdfg = stree.as_sdfg(
             validate=validate,
