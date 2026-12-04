@@ -356,7 +356,7 @@ def test_colliding_staggered_short_names_are_told_apart_by_their_base():
     )
     k1_half, k2_half = (
         common.DimensionRef.from_tag(
-            f"gt4py.next.common:Staggered[{k.tag}]", vertical, is_cartesian_axis=True
+            f"gt4py.next.common.dimensions:Staggered[{k.tag}]", vertical, is_cartesian_axis=True
         )
         for k in (k1, k2)
     )

@@ -1100,7 +1100,7 @@ class TestStaggered:
 class TestDimensionRef:
     def test_tag_format(self):
         assert IDim.tag == f"{__name__}:IDim"
-        assert common.Staggered[KDim].tag == f"gt4py.next.common:Staggered[{KDim.tag}]"
+        assert common.Staggered[KDim].tag == f"gt4py.next.common.dimensions:Staggered[{KDim.tag}]"
 
     def test_computed_once_per_class(self):
         assert common.dimension_ref(IDim) is common.dimension_ref(IDim)
@@ -1289,7 +1289,10 @@ class TestCodegenName:
             ("my__mod.X", "my_u_umod_dX"),
             ("_CONST_DIM", "_uCONST_uDIM"),
             # a parametrized tag: the brackets must not survive into the identifier
-            ("gt4py.next.common:Staggered[pkg:K]", "gt4py_dnext_dcommon_cStaggered_lpkg_cK_r"),
+            (
+                "gt4py.next.common.dimensions:Staggered[pkg:K]",
+                "gt4py_dnext_dcommon_ddimensions_cStaggered_lpkg_cK_r",
+            ),
         ],
     )
     def test_known_values(self, tag, expected):

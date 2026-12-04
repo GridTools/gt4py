@@ -17,7 +17,7 @@ Cartesian axis, `ᵃ`. `pretty_parser` rebuilds the exact `DimensionRef`s from i
 importing anything:
 
     dim IDim = my.model.dims:IDimₕᵃ;
-    dim Staggered[KDim] = gt4py.next.common:Staggered[my.model.dims:KDim]ᵥᵃ;
+    dim Staggered[KDim] = gt4py.next.common.dimensions:Staggered[my.model.dims:KDim]ᵥᵃ;
     c⟨ IDimₕ: [0, 10[, Staggered[KDim]ᵥ: [0, 81[ ⟩
 
 The short name is the qualname. Different dimensions sharing one are told apart by the

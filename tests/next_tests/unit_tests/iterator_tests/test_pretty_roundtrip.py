@@ -55,7 +55,7 @@ def _axes(*dims: common.DimensionRef | type) -> ir.FunCall:
 
 def _staggered(base: common.DimensionRef) -> common.DimensionRef:
     return common.DimensionRef.from_tag(
-        f"gt4py.next.common:Staggered[{base.tag}]", base.kind, is_cartesian_axis=True
+        f"gt4py.next.common.dimensions:Staggered[{base.tag}]", base.kind, is_cartesian_axis=True
     )
 
 

@@ -94,10 +94,8 @@ class DimensionKind(StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
-#: The module in every staggered tag: the public import path of `Staggered`, not `__name__`.
-#: Tags end up in the IR, the generated code and the cache fingerprints, so they must not change
-#: when `Staggered` moves to another submodule of `common`.
-_STAGGERED_MODULE: Final = "gt4py.next.common"
+#: The module in every staggered tag, where `Staggered` is declared.
+_STAGGERED_MODULE: Final = __name__
 
 
 #: Interned refs: equal refs are the identical object. `pickle` memoizes objects by identity, so
@@ -658,8 +656,8 @@ def split_parametrized_tag(tag: Tag) -> tuple[Tag, Tag] | None:
         The owner and base tags, or `None` if `tag` is not parametrized.
 
     Examples:
-        >>> split_parametrized_tag("gt4py.next.common:Staggered[my.module:K]")
-        ('gt4py.next.common:Staggered', 'my.module:K')
+        >>> split_parametrized_tag("gt4py.next.common.dimensions:Staggered[my.module:K]")
+        ('gt4py.next.common.dimensions:Staggered', 'my.module:K')
         >>> split_parametrized_tag("my.module:K") is None
         True
     """
@@ -787,8 +785,6 @@ else:
         returns the identical object, so it round-trips through the IR by identity.
         """
 
-        # NOTE: pinned, so that the class and its pickles agree with the tags.
-        __module__ = _STAGGERED_MODULE
         __slots__ = ()
 
         def __init_subclass__(cls, /, **kwargs: Any) -> None:
