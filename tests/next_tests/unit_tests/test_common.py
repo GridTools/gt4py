@@ -101,6 +101,29 @@ def test_unbounded_max_min(value):
     assert min(Infinity.NEGATIVE, value) == Infinity.NEGATIVE
 
 
+def test_unbounded_str_and_repr():
+    assert str(Infinity.POSITIVE) == "inf"
+    assert str(Infinity.NEGATIVE) == "-inf"
+    # the repr is the expression that evaluates to the member
+    assert repr(Infinity.POSITIVE) == "Infinity.POSITIVE"
+    assert repr(Infinity.NEGATIVE) == "Infinity.NEGATIVE"
+
+
+@pytest.mark.parametrize(
+    "rng, expected_str, expected_repr",
+    [
+        (UnitRange(0, 3), "(0:3)", "UnitRange(0, 3)"),
+        (UnitRange.infinite(), "(-inf:inf)", "UnitRange(Infinity.NEGATIVE, Infinity.POSITIVE)"),
+        (UnitRange(2, Infinity.POSITIVE), "(2:inf)", "UnitRange(2, Infinity.POSITIVE)"),
+        (UnitRange(Infinity.NEGATIVE, 2), "(-inf:2)", "UnitRange(Infinity.NEGATIVE, 2)"),
+    ],
+)
+def test_unit_range_str_and_repr(rng, expected_str, expected_repr):
+    assert str(rng) == expected_str
+    assert repr(rng) == expected_repr
+    assert eval(repr(rng)) == rng
+
+
 @pytest.mark.parametrize("empty_range", [UnitRange(1, 0), UnitRange(1, -1)])
 def test_empty_range(empty_range):
     expected = UnitRange(0, 0)
