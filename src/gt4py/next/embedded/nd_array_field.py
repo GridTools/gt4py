@@ -1231,7 +1231,7 @@ def _compute_slice(
         ValueError: If `new_rng` is not an integer or a UnitRange.
     """
     if isinstance(rng, common.UnitRange):
-        # an open side of `rng` selects up to the field's own bound, i.e. the buffer's end
+        # an open side of `rng` selects up to the field's own bound on that side (`None`)
         start = (
             rng.start - domain.ranges[pos].start
             if common.UnitRange.is_left_finite(domain.ranges[pos])
