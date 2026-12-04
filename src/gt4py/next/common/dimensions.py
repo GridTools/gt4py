@@ -497,10 +497,7 @@ class DimensionMeta(type):
         if isinstance(value, DimensionMeta):
             # Two classes with equal refs are the same dimension (ADR 0030), e.g. a dimension and
             # its redefinition by a re-run notebook cell.
-            # TODO(egparedes): this assumes the ref holds everything that defines a dimension.
-            #   Whatever else a dimension class comes to declare must either go into the ref or
-            #   not be part of what the dimension is.
-            # the (cached) hashes are compared first: most comparisons are of different dimensions
+            # The (cached) hashes are compared first: most comparisons are of different dimensions
             return cls is value or (
                 hash(cls) == hash(value)
                 and dimension_ref(cls) == dimension_ref(cast(Dimension, value))
