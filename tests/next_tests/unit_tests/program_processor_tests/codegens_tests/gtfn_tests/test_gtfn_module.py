@@ -197,7 +197,7 @@ def test_connectivity_parameters_differing_in_case_are_distinct():
     vertex = common.DimensionRef("mesh", "Vertex", "horizontal")
     edge = common.DimensionRef("mesh", "Edge", "horizontal")
     offset_provider_type = {
-        f"{module}:V2EDim": common.NeighborConnectivityType(
+        f"{module}:V2EDim": common.NeighborTableType(
             domain=(vertex, common.DimensionRef(module, "V2EDim", "local")),
             codomain=edge,
             skip_value=None,

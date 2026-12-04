@@ -18,15 +18,14 @@ from gt4py.next.common import connectivities, dimensions
 OffsetProviderElem: TypeAlias = connectivities.NeighborTable
 
 
-OffsetProviderTypeElem: TypeAlias = connectivities.NeighborConnectivityType
-
-
-# Note: `OffsetProvider` and `OffsetProviderType` should not be accessed directly,
+# Note: `OffsetProvider` and `TableTypes` should not be accessed directly,
 # use the `get_offset` and `get_offset_type` functions instead.
 OffsetProvider: TypeAlias = Mapping[dimensions.Tag, OffsetProviderElem]
 
 
-OffsetProviderType: TypeAlias = Mapping[dimensions.Tag, OffsetProviderTypeElem]
+#: The types of an offset provider's tables, under the same keys: what transformations and code
+#: generation see instead of the tables (ADR 0019).
+TableTypes: TypeAlias = Mapping[dimensions.Tag, connectivities.NeighborTableType]
 
 
 def is_offset_provider(obj: Any) -> TypeGuard[OffsetProvider]:
@@ -35,10 +34,10 @@ def is_offset_provider(obj: Any) -> TypeGuard[OffsetProvider]:
     return all(isinstance(el, OffsetProviderElem) for el in obj.values())
 
 
-def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
+def is_table_types(obj: Any) -> TypeGuard[TableTypes]:
     if not isinstance(obj, Mapping):
         return False
-    return all(isinstance(el, OffsetProviderTypeElem) for el in obj.values())
+    return all(isinstance(el, connectivities.NeighborTableType) for el in obj.values())
 
 
 def _dimension_tag_key(key: str | dimensions.Dimension | dimensions.DimensionRef) -> str:
@@ -81,8 +80,8 @@ def normalize_symbolic_domain_sizes(
 
 
 def offset_provider_to_type(
-    offset_provider: OffsetProvider | OffsetProviderType,
-) -> OffsetProviderType:
+    offset_provider: OffsetProvider | TableTypes,
+) -> TableTypes:
     return {
         k: v.__gt_type__() if isinstance(v, connectivities.Connectivity) else v
         for k, v in offset_provider.items()
@@ -91,9 +90,9 @@ def offset_provider_to_type(
 
 def get_offset(offset_provider: OffsetProvider, offset_tag: str) -> OffsetProviderElem:
     """
-    Get the `OffsetProviderElem` or `OffsetProviderTypeElem` for the given `offset` string.
+    Get the `OffsetProviderElem` or `NeighborTableType` for the given `offset` string.
 
-    Note: All accesses of `OffsetProvider` or `OffsetProviderType` should go through this function.
+    Note: All accesses of `OffsetProvider` or `TableTypes` should go through this function.
     """
     # TODO(havogt): Once we have a custom class for `OffsetProvider`, we can absorb this functionality into it.
     if offset_tag not in offset_provider:
@@ -101,10 +100,10 @@ def get_offset(offset_provider: OffsetProvider, offset_tag: str) -> OffsetProvid
     return offset_provider[offset_tag]  # TODO return a valid dimension
 
 
-get_offset_type: Callable[[OffsetProviderType, str], OffsetProviderTypeElem] = get_offset  # type: ignore[assignment] # overload not possible since OffsetProvider and OffsetProviderType overlap
+get_offset_type: Callable[[TableTypes, str], connectivities.NeighborTableType] = get_offset  # type: ignore[assignment] # overload not possible since OffsetProvider and TableTypes overlap
 
 
-def has_offset(offset_provider: OffsetProvider | OffsetProviderType, offset_tag: str) -> bool:
+def has_offset(offset_provider: OffsetProvider | TableTypes, offset_tag: str) -> bool:
     """Determine if offset provider has an element for the given offset tag."""
     try:
         get_offset(offset_provider, offset_tag)  # type: ignore[arg-type]  # implementation is shared with `get_offset_type`, no need to duplicate the function

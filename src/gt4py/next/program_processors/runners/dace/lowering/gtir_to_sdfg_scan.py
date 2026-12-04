@@ -163,7 +163,7 @@ def _lower_lambda_to_nested_sdfg(
         assert scan_init_data.gt_type.offset_type
         offset_type = scan_init_data.gt_type.offset_type
         offset_provider_type = sdfg_builder.get_offset_provider_type(offset_type.tag)
-        assert isinstance(offset_provider_type, gtx_common.NeighborConnectivityType)
+        assert isinstance(offset_provider_type, gtx_common.NeighborTableType)
         list_size = offset_provider_type.max_neighbors
         # The local (list) dimension of the scan result takes the position that
         # the scan (column) dimension has in the field layout.

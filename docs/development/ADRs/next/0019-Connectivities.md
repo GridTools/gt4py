@@ -31,7 +31,7 @@ We update and introduce the following concepts
 
 **NeighborTable** is a _GatherConnectivity_ that is a 2D mapping of the N neighbors of a Location A to a Location B, backed by a buffer.
 
-**ConnectivityType**, **NeighborConnectivityType** contains all information that is needed for compilation.
+**ConnectivityType**, **NeighborTableType** contains all information that is needed for compilation.
 
 ### Full definitions
 

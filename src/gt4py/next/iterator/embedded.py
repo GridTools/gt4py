@@ -120,8 +120,8 @@ class StridedConnectivityField(common.Connectivity):
     def __gt_origin__(self) -> typing.Never:
         raise NotImplementedError
 
-    def __gt_type__(self) -> common.NeighborConnectivityType:
-        return common.NeighborConnectivityType(
+    def __gt_type__(self) -> common.NeighborTableType:
+        return common.NeighborTableType(
             domain=tuple(common.dimension_refs(self.domain_dims)),
             codomain=common.dimension_ref(self.codomain_dim),
             max_neighbors=self._max_neighbors,
@@ -501,7 +501,7 @@ def execute_shift(
                 else:
                     offset_implementation = common.get_offset(offset_provider, tag)
                     assert common.is_neighbor_table(offset_implementation)
-                    source_dim = offset_implementation.__gt_type__().source_dim
+                    source_dim = offset_implementation.__gt_type__().domain[0]
                     cur_index = pos[source_dim.tag]
                     assert common.is_int_index(cur_index)
                     if offset_implementation[cur_index, index].as_scalar() in [
@@ -523,7 +523,7 @@ def execute_shift(
         return new_pos
     offset_implementation = common.get_offset(offset_provider, tag)
     if common.is_neighbor_table(offset_implementation):
-        source_dim = offset_implementation.__gt_type__().source_dim
+        source_dim = offset_implementation.__gt_type__().domain[0]
         assert source_dim.tag in pos
         new_pos = pos.copy()
         new_pos.pop(source_dim.tag)
@@ -1344,7 +1344,7 @@ class _List(Generic[DT]):
         assert offset_provider is not None
         connectivity = common.get_offset(offset_provider, offset_tag)
         assert common.is_neighbor_table(connectivity)
-        local_dim = connectivity.__gt_type__().neighbor_dim
+        local_dim = connectivity.__gt_type__().domain[1]
         return ts.ListType(element_type=element_type, offset_type=local_dim)
 
 
@@ -1594,7 +1594,7 @@ def _dimension_to_tag(
     return {k.tag: v for k, v in domain.items()}
 
 
-def _validate_domain(domain: Domain, offset_provider_type: common.OffsetProviderType) -> None:
+def _validate_domain(domain: Domain, offset_provider_type: common.TableTypes) -> None:
     if isinstance(domain, runtime.CartesianDomain):
         if any(isinstance(o, common.ConnectivityType) for o in offset_provider_type.values()):
             raise RuntimeError(

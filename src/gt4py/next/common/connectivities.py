@@ -43,17 +43,9 @@ class ConnectivityType:  # TODO(havogt): would better live in type_specification
 
 
 @dataclasses.dataclass(frozen=True)
-class NeighborConnectivityType(ConnectivityType):
+class NeighborTableType(ConnectivityType):
     # TODO(havogt): refactor towards encoding this information in the local dimensions of the ConnectivityType.domain
     max_neighbors: int
-
-    @property
-    def source_dim(self) -> dimensions.DimensionRef:
-        return self.domain[0]
-
-    @property
-    def neighbor_dim(self) -> dimensions.DimensionRef:
-        return self.domain[1]
 
 
 @runtime_checkable
@@ -76,7 +68,7 @@ class Connectivity(
 
     def __gt_type__(self) -> ConnectivityType:
         if is_neighbor_table(self):
-            return NeighborConnectivityType(
+            return NeighborTableType(
                 domain=tuple(dimensions.dimension_refs(self.domain.dims)),
                 codomain=dimensions.dimension_ref(self.codomain),
                 dtype=self.dtype,
@@ -223,7 +215,7 @@ def _connectivity(
 @runtime_checkable
 class NeighborTable(Connectivity, Protocol):
     # TODO(havogt): work towards encoding this properly in the type
-    def __gt_type__(self) -> NeighborConnectivityType: ...
+    def __gt_type__(self) -> NeighborTableType: ...
 
     @property
     def ndarray(self) -> core_defs.NDArrayObject:

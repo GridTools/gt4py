@@ -34,7 +34,7 @@ class Dim2(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
 
 
 def dummy_connectivity_type(max_neighbors: int, has_skip_values: bool):
-    return common.NeighborConnectivityType(
+    return common.NeighborTableType(
         domain=[dummy_origin, dummy_neighbor],
         codomain=dummy_codomain,
         skip_value=common._DEFAULT_SKIP_VALUE if has_skip_values else None,

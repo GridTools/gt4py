@@ -456,20 +456,21 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 new_type = ffront_type_info.tuple_element_type(
                     new_value.type, index, location=node.location, index_repr=str(node.index)
                 )
-            case ts.OffsetType(source=source, target=(target1, target2), tag=tag):
-                if not target2.kind == DimensionKind.LOCAL:
+            case ts.ShiftType(codomain=codomain, domain=(domain, local), tag=tag):
+                if not local.kind == DimensionKind.LOCAL:
                     raise errors.DSLError(
                         new_value.location, "Second dimension in offset must be a local dimension."
                     )
-                new_type = ts.OffsetType(source=source, target=(target1,), tag=tag)
-            case ts.OffsetType(source=source, target=(target,), tag=tag):
+                new_type = ts.ShiftType(codomain=codomain, domain=(domain,), tag=tag)
+            case ts.ShiftType(codomain=codomain, domain=(domain,), tag=tag):
                 # for cartesian axes (e.g. I, J) the index of the subscript only
                 #  signifies the displacement in the respective dimension,
-                #  but does not change the target type.
-                if source != target:
+                #  but does not change the domain.
+                if codomain != domain:
                     raise errors.DSLError(
                         new_value.location,
-                        "Source and target must be equal for offsets with a single target.",
+                        "Codomain and domain must be equal for a shift with a single domain"
+                        " dimension.",
                     )
                 if tag is None:
                     raise errors.DSLError(
@@ -482,7 +483,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                                 " choose one."
                             )
                         ],
-                        hints=[f"Write the displacement directly, e.g. '{source.qualname} + 1'."],
+                        hints=[f"Write the displacement directly, e.g. '{codomain.qualname} + 1'."],
                     )
                 new_type = new_value.type
             case ts.FieldType(dims=dims, dtype=dtype):
@@ -623,7 +624,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     def _deduce_binop_type(
         self, node: foast.BinOp, *, left: foast.Expr, right: foast.Expr, **kwargs: Any
     ) -> Optional[ts.TypeSpec]:
-        if isinstance(left.type, ts.OffsetType):
+        if isinstance(left.type, ts.ShiftType):
             raise errors.DSLError(
                 node.location, f"Type '{left.type}' can not be used in operator '{node.op}'."
             )
@@ -731,7 +732,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                     ],
                 )
             _, codomain = common.cartesian_shift(left.type.dim, offset_index)
-            return ts.OffsetType(source=codomain, target=(left.type.dim,))
+            return ts.ShiftType(codomain=codomain, domain=(left.type.dim,))
         else:
             raise errors.DSLError(node.location, err_msg)
 
@@ -800,8 +801,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 # meaningful unsubscripted, as the neighbor access `field(Off)`.
                 if (
                     isinstance(arg, (foast.Name, foast.Attribute))
-                    and isinstance(arg.type, ts.OffsetType)
-                    and len(arg.type.target) == 1
+                    and isinstance(arg.type, ts.ShiftType)
+                    and len(arg.type.domain) == 1
                 ):
                     raise errors.DSLError(
                         arg.location,
@@ -998,15 +999,15 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     def _visit_as_offset(self, node: foast.Call, **kwargs: Any) -> foast.Call:
         arg_0 = node.args[0].type
         arg_1 = node.args[1].type
-        assert isinstance(arg_0, ts.OffsetType)
+        assert isinstance(arg_0, ts.ShiftType)
         assert isinstance(arg_1, ts.FieldType)
         if not fbuiltins.is_cartesian_offset(arg_0):
-            target_dims = ", ".join(d.qualname for d in arg_0.target)  # for the diagnostic
+            domain_dims = ", ".join(d.qualname for d in arg_0.domain)  # for the diagnostic
             raise errors.DSLError(
                 node.location,
                 f"'as_offset' is only supported for Cartesian offsets "
-                f"(single target dimension equal to source dimension); "
-                f"got source '{arg_0.source.qualname}' and target ({target_dims}).",
+                f"(a single domain dimension equal to the codomain); "
+                f"got codomain '{arg_0.codomain.qualname}' and domain ({domain_dims}).",
             )
         if not type_info.is_integral(arg_1):
             raise errors.DSLError(
@@ -1016,11 +1017,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 f"{node.location}",
             )
 
-        if arg_0.source not in arg_1.dims:
+        if arg_0.codomain not in arg_1.dims:
             raise errors.DSLError(
                 node.location,
                 f"Incompatible argument in call to '{node.func!s}': "
-                f"'{arg_0.source}' not in list of offset field dimensions '{arg_1.dims}'. "
+                f"'{arg_0.codomain}' not in list of offset field dimensions '{arg_1.dims}'. "
                 f"{node.location}",
             )
 

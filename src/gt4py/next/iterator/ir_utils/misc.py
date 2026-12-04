@@ -303,7 +303,7 @@ def check_consistent_dimension_refs(refs: Iterable[common.DimensionRef]) -> None
 
 def check_program_dimension_refs(
     program: itir.Program,
-    offset_provider_type: common.OffsetProviderType,
+    offset_provider_type: common.TableTypes,
 ) -> None:
     """
     Reject a program in which two different `DimensionRef`s share a tag.
