@@ -122,6 +122,9 @@ classes, and a compile task ships those as refs (consequence 1).
 
 2. **Dimensions are declared at module level.** `__init_subclass__` rejects a `<locals>`
    qualname, so that a tag names one declaration and user code can pickle the classes.
+   Picklers that rebuild a class by value, like `cloudpickle`, cannot rebuild a dimension:
+   one that travels to another process through them (Dask, Ray, joblib) has to be declared
+   in an importable module, not in an interactive `__main__`.
 
 3. **No registry.** Module-level classes pickle by reference.
 
