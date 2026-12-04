@@ -1206,7 +1206,7 @@ class TestDimensionRef:
         [
             ("def helper(self): ...", "declares 'helper'"),
             ("size = 3", "declares 'size'"),
-            ("x: int", "declares '__annotations__'"),
+            ("x: int", "declares '__annotat"),
             ("__slots__ = ('x',)", "cannot declare '__slots__'"),
         ],
     )

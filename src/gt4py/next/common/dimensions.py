@@ -311,6 +311,7 @@ _DECLARATION_NAMES: Final = frozenset(
         "__firstlineno__",
         "__static_attributes__",
         "__classcell__",
+        "__classdictcell__",
         "__orig_bases__",
         "__type_params__",
     }
