@@ -10,6 +10,7 @@ import pytest
 import numpy as np
 
 import gt4py.next as gtx
+from gt4py.next import backend as next_backend
 from gt4py.next import broadcast, astype, common, int32, neighbor_sum
 
 from next_tests import definitions as test_defs, integration_tests
@@ -87,7 +88,9 @@ def test_import_offset_module_sparse_shift(unstructured_case):
 @pytest.mark.parametrize("columns", [4, 3])
 def test_import_connectivity_declaration_module(exec_alloc_descriptor, columns):
     """A declaration reached through its module is checked against its table, too."""
-    if isinstance(exec_alloc_descriptor, test_defs.EmbeddedDummyBackend):
+    if isinstance(
+        exec_alloc_descriptor, (test_defs.EmbeddedDummyBackend, next_backend.EmbeddedBackend)
+    ):
         pytest.skip("Embedded execution does not lower programs, so does not check tables.")
     mesh = cases_utils.simple_mesh(exec_alloc_descriptor.allocator)
     v2e_arr = mesh.offset_provider[cases_utils.V2EDim.tag].asnumpy()[:, :columns]

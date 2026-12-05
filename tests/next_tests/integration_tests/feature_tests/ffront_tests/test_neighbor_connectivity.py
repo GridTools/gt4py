@@ -180,6 +180,7 @@ def test_reduction_through_a_shared_local_dimension_without_its_owner(case_witho
 
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.uses_if_stmts
+@pytest.mark.uses_scalar_in_control_flow
 def test_if_over_a_shared_local_dimension_without_its_owner(case_without_owner):
     @gtx.field_operator
     def testee(a: Field[Dims[E], float], flag: bool) -> Field[Dims[V], float]:
