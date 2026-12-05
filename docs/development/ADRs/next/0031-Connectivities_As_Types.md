@@ -266,21 +266,19 @@ keeps seeing a provider keyed by strings, which is also what hand-written IR
 uses.
 
 - The frontend entry points (`Program.__call__`, `FieldOperator.__call__`,
-  `compile`, `CompilationOptions.connectivities`) are *strict*. A string key must
-  be a tag (a `module:qualname`): a bare name such as `"V2E"` is the spelling of
-  the removed `FieldOffset`, and is rejected with a message pointing to
-  `{V2E: v2e_table}`, as is a dimension (`V2E.Local`) as key. Tag keys pass
-  through unchanged, so a provider normalized by one entry point can be given to
-  another.
+  `compile`, `CompilationOptions.connectivities`) are *strict*: they take
+  declaration keys only. Any string key is rejected with a message pointing to
+  `{V2E: v2e_table}`: a bare name such as `"V2E"` is the spelling of the removed
+  `FieldOffset`, and a tag (`V2E.offset_tag`) is never resolved to the
+  declaration it names (nothing is imported from a tag, ADR 0030), so its table
+  could not be checked. A dimension (`V2E.Local`) as key is rejected too. No
+  entry point hands a normalized provider to another one: below them, the
+  embedded runner and the compiled programs take the tag-keyed form through the
+  hooks below.
 - The IR-level hooks (`embedded.context.update`, the iterator `fendef`, DaCe's
   `get_sdfg_conn_args`) accept any string, because hand-written IR names its
-  offsets itself. They normalize declaration keys like the frontend.
-
-Tag keys are never resolved to declarations: nothing is imported from a tag
-(ADR 0030). So the checks below apply only to tables keyed by a declaration, and
-a table bound under an owner's tag by hand is not diagnosed at the entry point;
-it is still checked against the declarations a program references when the
-program is lowered (`offset_provider_to_type` in `past_to_gtir`).
+  offsets itself, and do not check the tables under string keys. They normalize
+  declaration keys like the frontend.
 
 Where a provider has declaration keys, every entry point, embedded execution
 included, checks each table against its declaration (`check_neighbor_table`) and
@@ -290,16 +288,23 @@ the tables sharing a local dimension against each other
 `jax.jit` and `torch.compile` tracers; and they run before the tracing boundary
 anyway, since the provider is normalized before a program is handed to the
 embedded runner (ADR 0029). The result is remembered per set of bound tables,
-keyed by each declaration and the identity of its table, so repeated calls with
-the same tables cost a lookup; a failure is not remembered. The memo holds the
-tables weakly, so a table freed and replaced by another one at the same address
-is checked anew, and it trusts that a table is not mutated in place while it is
-bound, like the compiled-program cache. The positions of the skip values are compared only where a
+keyed by each declaration's ref and the identity of its table, and a failure is
+not remembered. Repeated calls with the same tables skip the checks but still
+normalize the keys and build the memo key: a pass over the provider, about half
+a microsecond per entry in CPython (some 15 µs for a provider of 30
+connectivities, against about 4 µs to hash the compiled-program cache key). The
+memo holds the tables weakly, so a table freed and replaced by another one at
+the same address is checked anew, and it trusts that a table is not mutated in
+place while it is bound, like the compiled-program cache. It is safe to use from
+several threads. The positions of the skip values are compared only where a
 program is compiled (above).
 
-Table types are keyed and normalized exactly like an offset provider:
-`compile(offset_provider={V2E: NeighborTableType(...)})` accepts them, checked
-against their declarations.
+Table types are keyed, normalized and checked exactly like an offset provider,
+so `compile(offset_provider={V2E: NeighborTableType(...)})` rejects table types
+that do not match their declarations. Compiling a program variant from table
+types alone is not supported yet, though: the compiled-program pool then raises
+"Variant compilation of programs with 'TableTypes' is not yet supported", as it
+did before; a provider with the tables works.
 
 ### `FieldOffset` is removed
 
