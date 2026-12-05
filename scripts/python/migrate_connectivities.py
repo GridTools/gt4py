@@ -281,6 +281,8 @@ class _Project:
     connectivities: set[str] = dataclasses.field(default_factory=set)
     #: local dimension name -> the connectivities that adopt it
     adopters: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    #: neighbor `FieldOffset` name -> the name of its domain (the first target dimension)
+    domains: dict[str, str] = dataclasses.field(default_factory=dict)
     #: old string key of an offset provider -> the declarations it named
     offset_keys: dict[str, list[str]] = dataclasses.field(default_factory=dict)
     #: names of the non-local dimensions
@@ -350,6 +352,9 @@ def _collect(modules: list[Module]) -> _Project:
                 project.cartesian[name] = _dimension_name(source) or module.segment(source)
             elif len(target.elts) == 2:
                 project.connectivities.add(name)
+                project.domains[name] = _dimension_name(target.elts[0]) or module.segment(
+                    target.elts[0]
+                )
                 local = _dimension_name(target.elts[1])
                 if local is not None:
                     project.adopters.setdefault(local, []).append(name)
@@ -432,6 +437,15 @@ def _migrate_declarations(module: Module, project: _Project) -> None:
                 f"    Local: typing.TypeAlias = {local}\n"
             )
             module.needed_typing = True
+            sharers = project.adopters.get(_dimension_name(target.elts[1]) or "", [])
+            if len(domains := {project.domains.get(sharer) for sharer in sharers}) > 1:
+                module.note(
+                    statement,
+                    f"'{name}': its local dimension '{local}' is shared by connectivities with"
+                    f" other domains ({', '.join(sorted(str(d) for d in domains))}):"
+                    " connectivities sharing a local dimension must have the same domain, so"
+                    " binding their tables raises. Give each domain its own local dimension.",
+                )
             if not prefix:
                 module.needed.add("NeighborConnectivity")
             module.migrated_callees.add(id(call.func))
@@ -815,7 +829,7 @@ def _report(module: Module, project: _Project) -> None:
         module.note(node, message)
 
     def value_of(node: ast.Attribute) -> list[str] | None:
-        """The declarations a provider key `name.value` stands for, if it names any."""
+        """The declarations a provider key `name.value` or `name.tag` stands for, if any."""
         name = _dimension_name(node.value)
         if name in project.adopters:
             return project.adopters[name]
@@ -839,7 +853,7 @@ def _report(module: Module, project: _Project) -> None:
         if (text := _constant_str(key)) is not None:
             if text in project.offset_keys:
                 provider_key(key, f"'{text}'", project.offset_keys[text])
-        elif isinstance(key, ast.Attribute) and key.attr == "value":
+        elif isinstance(key, ast.Attribute) and key.attr in ("value", "tag"):
             if (declarations := value_of(key)) is not None:
                 provider_key(key, f"'{module.segment(key)}'", declarations)
                 handled.add(id(key))

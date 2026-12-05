@@ -173,6 +173,8 @@ def test_provider_keys_are_reported_whatever_their_spelling():
         cartesian = {"Koff": KDim}
         lookup = provider["E2C"]
         unrelated = {"other": 1}
+        by_tag_of_the_local_dimension = {E2CDim.tag: t}
+        lookup_by_tag = provider[dims.E2CDim.tag]
         """
     )
     _, notes = _migrate(dimension=DIMENSIONS, user=user)
@@ -187,6 +189,8 @@ def test_provider_keys_are_reported_whatever_their_spelling():
         7: f"offset-provider key 'dims.E2CDim.value' {suffix}, e.g. '{{E2C: table}}'",
         8: "offset-provider key 'Koff': remove the entry",
         9: f"offset-provider key 'E2C' {suffix}, e.g. '{{E2C: table}}'",
+        11: f"offset-provider key 'E2CDim.tag' {suffix}, e.g. '{{E2C: table}}'",
+        12: f"offset-provider key 'dims.E2CDim.tag' {suffix}, e.g. '{{E2C: table}}'",
     }
     for line, message in expected.items():
         assert any(note.startswith(f"user:{line}: {message}") for note in notes), (line, notes)
@@ -197,6 +201,26 @@ def test_a_local_dimension_shared_by_connectivities_names_them_all():
     _, notes = _migrate(dimension=DIMENSIONS, user="table = {C2EDim.value: t}\n")
 
     assert any("one of '{C2E: table}', '{C2CE: table}'" in note for note in notes), notes
+
+
+def test_a_local_dimension_shared_across_domains_is_reported():
+    dimensions = textwrap.dedent(
+        """\
+        import gt4py.next as gtx
+
+        EdgeDim = gtx.Dimension("Edge")
+        CellDim = gtx.Dimension("Cell")
+        VertexDim = gtx.Dimension("Vertex")
+        NbDim = gtx.Dimension("Nb", gtx.DimensionKind.LOCAL)
+        C2E = gtx.FieldOffset("C2E", source=EdgeDim, target=(CellDim, NbDim))
+        V2E = gtx.FieldOffset("V2E", source=EdgeDim, target=(VertexDim, NbDim))
+        """
+    )
+    _, notes = _migrate(dimension=dimensions)
+
+    shared = [note for note in notes if "shared by connectivities with other domains" in note]
+    assert [note.split(":")[1] for note in shared] == ["7", "8"], notes
+    assert all("(CellDim, VertexDim)" in note for note in shared), shared
 
 
 def test_value_of_a_dimension_and_isinstance_are_reported():
