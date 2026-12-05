@@ -8,21 +8,20 @@
 
 import copy
 
-from gt4py._core import definitions as gtx_definitions, filecache
 import numpy as np
 import pytest
 
 import gt4py.next as gtx
+from gt4py._core import definitions as gtx_definitions, filecache
+from gt4py.next import common, custom_layout_allocators as next_allocators, fingerprinting
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next import common, fingerprinting
 from gt4py.next.otf import arguments, artifacts, stages
 from gt4py.next.program_processors.codegens.gtfn import gtfn_module
 from gt4py.next.program_processors.runners import gtfn
 from gt4py.next.type_system import type_specifications as ts
-from gt4py.next import custom_layout_allocators as next_allocators
 
-from next_tests.integration_tests import cases
+from next_tests.integration_tests import cases, cases_utils
 from next_tests.integration_tests.cases import cartesian_case, cartesian_case_no_backend
 from next_tests.integration_tests.cases_utils import (
     V2E,
@@ -94,7 +93,7 @@ def _make_unstructured_program() -> itir.Program:
             itir.SetAt(
                 expr=im.as_fieldop(
                     im.lambda_("it")(im.reduce("plus", im.literal_from_value(1.0))(im.deref("it")))
-                )(im.as_fieldop_neighbors(V2E.value, "x")),
+                )(im.as_fieldop_neighbors(V2E.offset_tag, "x")),
                 domain=im.get_field_domain(common.GridType.UNSTRUCTURED, "y", vftype.dims),
                 target=itir.SymRef(id="y"),
             )
@@ -123,7 +122,7 @@ def test_codegen(grid_type):
         offset_provider = {}
     else:
         program = _make_unstructured_program()
-        offset_provider = skip_value_mesh(None).offset_provider
+        offset_provider = cases_utils.ir_level(skip_value_mesh(None)).offset_provider
 
     module = gtfn_module.translate_program_cpu(_make_compilable_program(program, offset_provider))
 
@@ -196,7 +195,7 @@ def test_gtfn_file_cache():
 def test_connectivity_parameters_differing_in_case_are_distinct():
     vertex = common.DimensionRef("mesh", "Vertex", "horizontal")
     edge = common.DimensionRef("mesh", "Edge", "horizontal")
-    offset_provider_type = {
+    table_types = {
         f"{module}:V2EDim": common.NeighborTableType(
             connectivity=common.ConnectivityType(
                 domain=(vertex, common.DimensionRef(module, "V2EDim", "local")),
@@ -212,6 +211,6 @@ def test_connectivity_parameters_differing_in_case_are_distinct():
     }
 
     translation = gtfn_module.GTFNTranslationStep(device_type=gtx_definitions.DeviceType.CPU)
-    parameters, _ = translation._process_connectivity_args(offset_provider_type)
+    parameters, _ = translation._process_connectivity_args(table_types)
 
     assert len({parameter.name for parameter in parameters}) == 2

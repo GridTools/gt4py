@@ -6,7 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Dimensions that `test_redefined_dimensions` redefines with `importlib.reload`."""
+"""Dimensions and a connectivity that `test_redefined_dimensions` redefines with `importlib.reload`."""
 
 import gt4py.next as gtx
 
@@ -23,4 +23,8 @@ class Vertex(gtx.DimensionIndex): ...
 class Edge(gtx.DimensionIndex): ...
 
 
-class V2EDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+class V2E(gtx.NeighborConnectivity[Vertex, Edge]):
+    class Local(gtx.LocalDimensionIndex): ...
+
+
+V2EDim = V2E.Local

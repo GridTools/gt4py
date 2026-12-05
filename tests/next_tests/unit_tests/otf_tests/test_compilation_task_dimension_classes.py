@@ -44,7 +44,14 @@ NbEdge = _notebook_dim("NbEdge", gtx.DimensionIndex)
 NbV2EDim = _notebook_dim("NbV2EDim", gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL)
 NbKHalfDim = common.Staggered[NbKDim]
 
-NbV2E = gtx.FieldOffset("NbV2E", source=NbEdge, target=(NbVertex, NbV2EDim))
+# a declaration adopting `NbV2EDim`, so named by its own tag
+NbV2E = types.new_class(
+    "NbV2E",
+    (gtx.NeighborConnectivity[NbVertex, NbEdge],),
+    exec_body=lambda ns: ns.update(
+        {"__module__": "__main__", "__qualname__": "NbV2E", "Local": NbV2EDim}
+    ),
+)
 
 
 @gtx.field_operator
@@ -122,7 +129,7 @@ def _unstructured_args():
     v2e = gtx.as_connectivity(
         domain={NbVertex: 2, NbV2EDim: 1}, codomain=NbEdge, data=np.array([[0], [2]], np.int32)
     )
-    return (e, v), {"NbV2E": v2e}
+    return (e, v), {NbV2E.offset_tag: v2e}  # tag-keyed, as `CompileTimeArgs` takes it
 
 
 def test_unstructured_task_ships_connectivity_dimensions_as_refs(interactive_main):
@@ -151,7 +158,7 @@ def test_unstructured_task_ships_connectivity_dimensions_as_refs(interactive_mai
         _, shipped_compilable = pickle.loads(blob)
     finally:
         sys.modules["__main__"] = saved
-    connectivity = shipped_compilable.args.offset_provider["NbV2E"]
+    connectivity = shipped_compilable.args.offset_provider[NbV2E.offset_tag]
     assert connectivity.domain.dims[0] is not NbVertex
     assert [common.dimension_ref(d) for d in connectivity.domain.dims] == [
         common.dimension_ref(NbVertex),
@@ -211,11 +218,14 @@ from gt4py.next import common, fingerprinting
 
 class Vertex(gtx.DimensionIndex): ...
 class Edge(gtx.DimensionIndex): ...
-class E2VDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
 class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
-E2V = gtx.FieldOffset(E2VDim.tag, source=Vertex, target=(Edge, E2VDim))
+class E2V(gtx.NeighborConnectivity[Edge, Vertex]):
+    class Local(gtx.LocalDimensionIndex): ...
+
+
+E2VDim = E2V.Local
 
 
 @gtx.field_operator(backend=gtx.gtfn_cpu)
@@ -237,7 +247,7 @@ if __name__ == "__main__":
 
     e2v = gtx.as_connectivity([Edge, E2VDim], Vertex, np.array([[1, 0], [2, 1]], np.int32))
     out = gtx.zeros({Edge: 2})
-    first_vertex(gtx.as_field([Vertex], np.arange(3.0)), out=out, offset_provider={E2VDim.tag: e2v})
+    first_vertex(gtx.as_field([Vertex], np.arange(3.0)), out=out, offset_provider={E2V: e2v})
     assert out.asnumpy().tolist() == [1.0, 2.0]
 """
 

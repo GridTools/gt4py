@@ -139,9 +139,7 @@ class _LiftScanShifts(eve.NodeTranslator):
         return im.as_fieldop(new_scan, node.fun.args[1])(*(arg for _, arg in inputs))
 
 
-def normalize_scan_producers(
-    program: ir.Program, *, offset_provider_type: common.TableTypes
-) -> ir.Program:
+def normalize_scan_producers(program: ir.Program, *, table_types: common.TableTypes) -> ir.Program:
     """Combine scan-input expressions within their original function scope.
 
     Run before function inlining and field-view normalization. Function
@@ -168,7 +166,7 @@ def normalize_scan_producers(
     }
     if not scan_names:
         return program
-    result = inference.infer(program, offset_provider_type=offset_provider_type)
+    result = inference.infer(program, table_types=table_types)
 
     def is_local_arithmetic(expr: ir.Expr) -> bool:
         if isinstance(expr, (ir.SymRef, ir.Literal)):
@@ -184,7 +182,7 @@ def normalize_scan_producers(
             args = [self.visit(arg) for arg in node.args]
             node = inference.infer(
                 ir_misc.canonicalize_as_fieldop(im.call(node.fun)(*args)),
-                offset_provider_type=offset_provider_type,
+                table_types=table_types,
                 allow_undeclared_symbols=True,
             )
             # An empty set means unused; {()} means a read without a shift.
@@ -193,7 +191,7 @@ def normalize_scan_producers(
                 arg_predicate=lambda arg, accesses: (
                     _is_non_scan_fieldop(arg) and accesses in (set(), {()})
                 ),
-                offset_provider_type=offset_provider_type,
+                table_types=table_types,
                 enable_cse=False,
                 uids=utils.IDGeneratorPool(),
             )
@@ -261,7 +259,7 @@ def normalize_scan_producers(
 def fuse_scan_inputs(
     program: ir.Program,
     *,
-    offset_provider_type: common.TableTypes,
+    table_types: common.TableTypes,
 ) -> ir.Program:
     """Fuse immediate producer expressions into scans.
 
@@ -280,7 +278,7 @@ def fuse_scan_inputs(
 
     Args:
         program: Typed, domain-inferred iterator IR before SDFG lowering.
-        offset_provider_type: Connectivity types used for type inference.
+        table_types: Connectivity types used for type inference.
 
     Returns:
         A program with eligible scan inputs fused; unrelated assignments remain.
@@ -328,7 +326,7 @@ def fuse_scan_inputs(
             fused = fuse_as_fieldop.FuseAsFieldOp.fuse_once(
                 node,
                 arg_predicate=lambda arg, _: _is_non_scan_fieldop(arg),
-                offset_provider_type=offset_provider_type,
+                table_types=table_types,
                 uids=utils.IDGeneratorPool(),
             )
             if fused is node:
@@ -341,4 +339,4 @@ def fuse_scan_inputs(
     result = FuseStatements().visit(program)
     if result == program:
         return program
-    return inference.infer(result, offset_provider_type=offset_provider_type)
+    return inference.infer(result, table_types=table_types)

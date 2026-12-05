@@ -15,7 +15,7 @@ from gt4py.next import common, config
 class CompilationOptionsArgs(TypedDict, total=False):
     enable_jit: bool
     static_params: Sequence[str]
-    connectivities: common.OffsetProvider
+    connectivities: common.OffsetProviderLike
     static_domains: bool
 
 
@@ -34,10 +34,17 @@ class CompilationOptions:
 
     # TODO(ricoh): replace with common.TableTypes once the temporary pass doesn't require the runtime information
     #: A dictionary holding static/compile-time information about the offset providers.
-    #: Used as the offset provider in `compile` when none is passed explicitly.
-    connectivities: common.OffsetProvider | None = None
+    #: Used as the offset provider in `compile` when none is passed explicitly. Keyed by the
+    #: connectivity declarations, like the offset provider of a call.
+    connectivities: common.OffsetProviderLike | None = None
 
     static_domains: bool = False
+
+    def __post_init__(self) -> None:
+        if self.connectivities is not None:
+            # NOTE: checked here, to fail where it is given; normalized where it is used, so that
+            # `dataclasses.replace` re-checks what the user gave.
+            common.as_tag_keyed_offset_provider(self.connectivities)
 
 
 assert CompilationOptionsArgs.__annotations__.keys() == CompilationOptions.__annotations__.keys()

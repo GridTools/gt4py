@@ -38,7 +38,7 @@ old_i_half = gtx.as_field([common.Staggered[old_classes["IDim"]]], np.ones(4))
 # --- the re-run: new classes, equal refs; everything below is declared on them
 dims = importlib.reload(dims)
 IDim, KDim, Vertex, Edge, V2EDim = dims.IDim, dims.KDim, dims.Vertex, dims.Edge, dims.V2EDim
-V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
+V2E = dims.V2E
 
 
 def new_i():
@@ -178,5 +178,5 @@ def test_connectivity(backend, stale):
         codomain=current["Edge"],
         data=np.array([[2], [0]], np.int32),
     )
-    first_neighbor.with_backend(backend)(e, out, offset_provider={V2EDim.tag: v2e})
+    first_neighbor.with_backend(backend)(e, out, offset_provider={V2E: v2e})
     assert np.allclose(out.asnumpy(), [2.0, 0.0])

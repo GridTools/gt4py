@@ -6,9 +6,11 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import dataclasses
 import pickle
 import sys
 import textwrap
+import threading
 import types
 import typing
 
@@ -26,7 +28,7 @@ from gt4py.next.common import (
     NeighborConnectivity,
     NeighborTableType,
 )
-from gt4py.next.ffront import fbuiltins, transform_utils
+from gt4py.next.ffront import transform_utils
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
@@ -643,6 +645,255 @@ class TestNeighborTableType:
         ) == fingerprinting.strict_fingerprinter(common.check_neighbor_table(V2E, table))
 
 
+def _table(domain=(Vertex, V2E.Local), codomain=Edge, data=((0, 1, 2, 3), (1, 2, 3, 0))):
+    """A table matching `V2E` by default, with skip values as `min_neighbors=3` requires."""
+    data = np.array(data, dtype=np.int32)
+    return constructors.as_connectivity(
+        domain=dict(zip(domain, data.shape)),
+        codomain=codomain,
+        data=data,
+        skip_value=common._DEFAULT_SKIP_VALUE,
+    )
+
+
+def _sharer(name: str = "V2EShared", counts: str = "") -> type[NeighborConnectivity]:
+    return _declare(
+        f"""
+        class {name}(NeighborConnectivity[Vertex, Edge]{counts}):
+            Local: typing.TypeAlias = V2E.Local
+        """
+    )[name]
+
+
+class TestOffsetProvider:
+    """Offset providers keyed by declarations (ADR 0031): normalization and checks."""
+
+    def test_declaration_keys_become_offset_tags(self):
+        sharer = _sharer()
+        v2e_table, shared_table = _table(), _table()
+        provider = common.as_tag_keyed_offset_provider({V2E: v2e_table, sharer: shared_table})
+        assert provider == {V2E.Local.tag: v2e_table, sharer.tag: shared_table}
+
+    def test_tag_keys_pass_through_where_not_strict(self):
+        provider = {V2E.offset_tag: _table()}
+        assert common.as_tag_keyed_offset_provider(provider, strict=False) is provider
+        assert common.as_tag_keyed_offset_provider({}) == {}
+
+    @pytest.mark.parametrize("key", [V2E.offset_tag, V2E.Local.tag, V2E.tag, "foo:bar"])
+    def test_tag_keys_are_rejected_where_strict(self, key):
+        # a tag is not resolved to the declaration it names, so its table could not be checked
+        with pytest.raises(TypeError, match="not by names or tags"):
+            common.as_tag_keyed_offset_provider({key: _table()})
+
+    def test_bare_name_is_rejected_where_strict(self):
+        with pytest.raises(TypeError, match=r"keyed by the 'NeighborConnectivity' declarations"):
+            common.as_tag_keyed_offset_provider({"V2E": _table()})
+        with pytest.raises(TypeError, match=r"\{V2E: v2e_table\}"):
+            common.as_tag_keyed_offset_provider({V2E: _table(), "E2V": _table()})
+        # the IR names offsets by any string
+        provider = {"V2E": _table()}
+        assert common.as_tag_keyed_offset_provider(provider, strict=False) is provider
+
+    @pytest.mark.parametrize("strict", [True, False])
+    @pytest.mark.parametrize(
+        "key, match",
+        [
+            (V2E.Local, "it is a local dimension"),
+            (common.dimension_ref(V2E.Local), "it is a local dimension"),
+            (Vertex, "it is a dimension"),
+            (1, "keyed by the 'NeighborConnectivity' declarations"),
+        ],
+    )
+    def test_other_keys_are_rejected(self, key, match, strict):
+        with pytest.raises(TypeError, match=match):
+            common.as_tag_keyed_offset_provider({key: _table()}, strict=strict)
+
+    def test_bare_base_class_is_rejected(self):
+        with pytest.raises(TypeError, match="not a connectivity declaration"):
+            common.as_tag_keyed_offset_provider({NeighborConnectivity: _table()})
+
+    def test_binding_twice_is_rejected(self):
+        with pytest.raises(ValueError, match="two tables under the offset tag"):
+            common.as_tag_keyed_offset_provider(
+                {V2E: _table(), V2E.offset_tag: _table()}, strict=False
+            )
+
+    def test_tables_are_checked(self):
+        with pytest.raises(ValueError, match="'V2E' does not match its declaration"):
+            common.as_tag_keyed_offset_provider({V2E: _table(codomain=Vertex)})
+        # no skip values, as `min_neighbors=3 < max_neighbors=4` requires
+        no_skips = constructors.as_connectivity(
+            domain={Vertex: 2, V2E.Local: 4},
+            codomain=Edge,
+            data=np.zeros((2, 4), dtype=np.int32),
+        )
+        with pytest.raises(ValueError, match="requires a skip value"):
+            common.as_tag_keyed_offset_provider({V2E: no_skips}, strict=False)
+
+    def test_table_types_are_checked(self):
+        table = _table()
+        table_type = NeighborTableType(
+            connectivity=V2E, dtype=table.dtype, skip_value=table.skip_value, max_neighbors=4
+        )
+        assert common.as_tag_keyed_offset_provider({V2E: table_type}) == {
+            V2E.offset_tag: table_type
+        }
+        with pytest.raises(ValueError, match="'V2E' does not match its declaration"):
+            common.as_tag_keyed_offset_provider(
+                {V2E: dataclasses.replace(table_type, max_neighbors=5)}
+            )
+
+    def test_tag_keys_are_not_checked(self):
+        # a tag is not resolved to the declaration it names
+        common.as_tag_keyed_offset_provider({V2E.offset_tag: _table(codomain=Vertex)}, strict=False)
+
+    def test_sharers_are_checked(self):
+        sharer = _sharer()
+        with pytest.raises(ValueError, match="'V2EShared' does not match its declaration"):
+            common.as_tag_keyed_offset_provider({V2E: _table(), sharer: _table(codomain=Vertex)})
+        # tables over one local dimension need one neighbor structure, also next to a tag key
+        five = _table(data=((0, 1, 2, 3, 4), (1, 2, 3, 0, 4)))
+        with pytest.raises(ValueError, match="4 and 5 neighbors per element"):
+            common.as_tag_keyed_offset_provider({V2E: _table(), "some:tag": five}, strict=False)
+
+    def test_sharer_declarations_must_agree(self):
+        sharer = _sharer("V2EFive", counts=", max_neighbors=5")
+        with pytest.raises(ValueError, match="declare max_neighbors=5 and max_neighbors=4"):
+            common.as_tag_keyed_offset_provider(
+                {V2E: _table(), sharer: _table(data=((0, 1, 2, 3, 4), (1, 2, 3, 0, 4)))}
+            )
+
+    def test_skip_positions_are_compared_only_on_request(self):
+        sharer = _sharer()
+        owner = _table(data=((0, 1, 2, -1), (1, 2, 3, 0)))
+        consistent = _table(data=((3, 2, 1, -1), (0, 3, 2, 1)))
+        inconsistent = _table(data=((3, 2, 1, 0), (0, 3, 2, -1)))
+        common.check_shared_skip_positions(
+            common.as_tag_keyed_offset_provider({V2E: owner, sharer: consistent})
+        )
+        # the call path does not read the tables
+        provider = common.as_tag_keyed_offset_provider({V2E: owner, sharer: inconsistent})
+        with pytest.raises(ValueError, match="skip values at different positions"):
+            common.check_shared_skip_positions(provider)
+        three_rows = _table(data=((0, 1, 2, -1), (1, 2, 3, 0), (2, 3, 0, 1)))
+        with pytest.raises(ValueError, match=r"have the shapes \(2, 4\) and \(3, 4\)"):
+            common.check_shared_skip_positions(
+                {V2E.offset_tag: owner, sharer.offset_tag: three_rows}
+            )
+
+    def test_a_checked_provider_is_remembered(self, monkeypatch):
+        calls = []
+        check = common.connectivities.check_neighbor_table
+
+        def counting_check(connectivity, table):
+            calls.append(connectivity)
+            return check(connectivity, table)
+
+        monkeypatch.setattr(common.connectivities, "check_neighbor_table", counting_check)
+        good = {V2E: _table()}
+        common.as_tag_keyed_offset_provider(good)
+        common.as_tag_keyed_offset_provider(good)
+        common.as_tag_keyed_offset_provider(dict(good))  # other mapping, same tables
+        assert len(calls) == 1
+        # a failure is not remembered
+        bad = {V2E: _table(codomain=Vertex)}
+        for _ in range(2):
+            with pytest.raises(ValueError, match="does not match its declaration"):
+                common.as_tag_keyed_offset_provider(bad)
+        assert len(calls) == 3
+        # other tables are checked anew
+        common.as_tag_keyed_offset_provider({V2E: _table()})
+        assert len(calls) == 4
+
+    def test_a_table_at_a_reused_address_is_checked_anew(self):
+        V2E_REF = common.connectivity_ref(V2E)
+        good = _table()
+        common.as_tag_keyed_offset_provider({V2E: good})
+        # the memo trusts an id only while that very table is alive
+        (ref,) = common.offset_providers._CHECKED_OFFSET_PROVIDERS[(id(V2E_REF), id(good))]
+        del good
+        assert ref() is None
+        # a mismatching table which happens to get the same id is not taken as checked
+        bad = _table(codomain=Vertex)
+        common.offset_providers._CHECKED_OFFSET_PROVIDERS[(id(V2E_REF), id(bad))] = (ref,)
+        with pytest.raises(ValueError, match="does not match its declaration"):
+            common.as_tag_keyed_offset_provider({V2E: bad})
+
+    def test_checks_from_many_threads(self):
+        # more tables than the memo holds, so that threads evict each other's entries
+        tables = [
+            _table() for _ in range(common.offset_providers._CHECKED_OFFSET_PROVIDERS_MAX + 44)
+        ]
+        errors: list[BaseException] = []
+
+        def bind(seed: int) -> None:
+            rng = np.random.default_rng(seed)
+            try:
+                for _ in range(500):
+                    common.as_tag_keyed_offset_provider({V2E: tables[rng.integers(len(tables))]})
+            except BaseException as error:
+                errors.append(error)
+
+        switch_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            threads = [threading.Thread(target=bind, args=(seed,)) for seed in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            sys.setswitchinterval(switch_interval)
+        assert errors == []
+
+    def test_a_redefined_declaration_is_checked_anew(self, monkeypatch):
+        name = "_rechecked_connectivity_module"
+        source = TestRedefinition.SOURCE
+        old = _declare_in_module(monkeypatch, name, source.format(counts="")).V2E
+        table = _table(domain=(old.domain, old.Local), codomain=old.codomain)
+        common.as_tag_keyed_offset_provider({old: table})
+        new = _declare_in_module(monkeypatch, name, source.format(counts=", max_neighbors=3")).V2E
+        with pytest.raises(ValueError, match="expected max_neighbors=3"):
+            common.as_tag_keyed_offset_provider({new: table})
+
+    def test_missing_entry_error_is_actionable(self):
+        with pytest.raises(KeyError, match=r"keyed by the 'NeighborConnectivity' declarations"):
+            common.get_offset({E2V.offset_tag: _table()}, V2E.offset_tag)
+
+    def test_embedded_context_checks_declaration_keys(self):
+        from gt4py.next import embedded
+
+        with pytest.raises(ValueError, match="does not match its declaration"):
+            with embedded.context.update(offset_provider={V2E: _table(codomain=Vertex)}):
+                pass
+        table = _table()
+        with embedded.context.update(offset_provider={V2E: table}):
+            assert embedded.context.get_offset_provider() == {V2E.offset_tag: table}
+
+    def test_program_and_field_operator_calls(self):
+        from gt4py.next import Dims, Field, field_operator, program
+
+        @field_operator(backend=None)
+        def first_neighbor(a: Field[Dims[Edge], np.float64]) -> Field[Dims[Vertex], np.float64]:
+            return a(V2E[0])
+
+        @program(backend=None)
+        def prog(a: Field[Dims[Edge], np.float64], out: Field[Dims[Vertex], np.float64]):
+            first_neighbor(a, out=out)
+
+        a = constructors.as_field([Edge], np.arange(4, dtype=np.float64))
+        for entry_point in (first_neighbor, prog):
+            out = constructors.zeros({Vertex: 2}, dtype=np.float64)
+            with pytest.raises(TypeError, match=r"\{V2E: v2e_table\}"):
+                entry_point(a, out=out, offset_provider={"V2E": _table()})
+            with pytest.raises(TypeError, match="it is a local dimension"):
+                entry_point(a, out=out, offset_provider={V2E.Local: _table()})
+            with pytest.raises(ValueError, match="does not match its declaration"):
+                entry_point(a, out=out, offset_provider={V2E: _table(codomain=Vertex)})
+            entry_point(a, out=out, offset_provider={V2E: _table()})
+            assert np.array_equal(out.asnumpy(), [0.0, 1.0])
+
+
 class TestConnectivityKeyOver:
     @staticmethod
     def _type(connectivity):
@@ -706,11 +957,6 @@ class TestFrontendIntegration:
         )
         assert str(ts.ShiftType(codomain=KDim, domain=(KDim,))) == f"Shift[{KDim} -> {KDim}]"
 
-    def test_field_offset_of(self):
-        field_offset = fbuiltins.field_offset_of(V2E)
-        assert field_offset.value == V2E.Local.tag
-        assert field_offset.__gt_type__() == type_translation.from_value(V2E)
-
     def test_neighbor_index_accepts_numpy_integers(self):
         from gt4py.next import embedded
 
@@ -718,8 +964,9 @@ class TestFrontendIntegration:
             domain={Vertex: 2, V2E.Local: 4},
             codomain=Edge,
             data=np.array([[0, 1, 2, 3], [1, 2, 3, 0]]),
+            skip_value=common._DEFAULT_SKIP_VALUE,
         )
-        with embedded.context.update(offset_provider={V2E.offset_tag: table}):
+        with embedded.context.update(offset_provider={V2E: table}):
             assert np.array_equal(V2E[np.int32(1)].asnumpy(), V2E[1].asnumpy())
             assert np.array_equal(V2E[1].asnumpy(), [1, 2])
 
@@ -728,13 +975,6 @@ class TestFrontendIntegration:
 
         with pytest.raises(EmbeddedExecutionError, match=r"'V2E\[1\]' selects neighbors"):
             V2E[1]
-
-    def test_legacy_field_offset_has_local(self):
-        from gt4py.next import FieldOffset
-
-        assert FieldOffset("V2E", source=Edge, target=(Vertex, V2E.Local)).Local is V2E.Local
-        with pytest.raises(AttributeError, match="has no local dimension"):
-            FieldOffset("Koff", source=KDim, target=(KDim,)).Local
 
     def test_attribute_errors_are_dsl_errors(self):
         from gt4py.next import Dims, Field, errors

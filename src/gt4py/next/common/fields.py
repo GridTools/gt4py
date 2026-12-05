@@ -105,9 +105,7 @@ class Field(GTFieldInterface, Protocol[dimensions.DimsT, core_defs.ScalarT]):
     def as_scalar(self) -> core_defs.ScalarT: ...
 
     @abc.abstractmethod
-    def premap(
-        self, index_field: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity]
-    ) -> Field: ...
+    def premap(self, index_field: Connectivity | type[NeighborConnectivity]) -> Field: ...
 
     @abc.abstractmethod
     def restrict(self, item: dimensions.AnyIndexSpec) -> Self: ...
@@ -115,8 +113,8 @@ class Field(GTFieldInterface, Protocol[dimensions.DimsT, core_defs.ScalarT]):
     @abc.abstractmethod
     def __call__(
         self,
-        index_field: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity],
-        *args: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity],
+        index_field: Connectivity | type[NeighborConnectivity],
+        *args: Connectivity | type[NeighborConnectivity],
     ) -> Field: ...
 
     @abc.abstractmethod

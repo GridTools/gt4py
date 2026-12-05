@@ -10,7 +10,6 @@ import pytest
 import numpy as np
 
 import gt4py.next as gtx
-from gt4py.next import backend as next_backend
 from gt4py.next import broadcast, astype, common, int32, neighbor_sum
 
 from next_tests import definitions as test_defs, integration_tests
@@ -63,7 +62,7 @@ def test_import_offset_module_unstructured_shift(unstructured_case):
     def testee(a: cases.EField) -> cases.VField:
         return neighbor_sum(a(cases.V2E), axis=cases.V2EDim)
 
-    v2e_table = unstructured_case.offset_provider[cases.V2EDim.tag].asnumpy()
+    v2e_table = unstructured_case.offset_provider[cases.V2E].asnumpy()
     cases.verify_with_default_data(
         unstructured_case,
         testee,
@@ -80,20 +79,16 @@ def test_import_offset_module_sparse_shift(unstructured_case):
     cases.verify_with_default_data(
         unstructured_case,
         testee,
-        ref=lambda a: a[unstructured_case.offset_provider[cases.E2VDim.tag].asnumpy()[:, 0]],
+        ref=lambda a: a[unstructured_case.offset_provider[cases.E2V].asnumpy()[:, 0]],
     )
 
 
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.parametrize("columns", [4, 3])
 def test_import_connectivity_declaration_module(exec_alloc_descriptor, columns):
-    """A declaration reached through its module is checked against its table, too."""
-    if isinstance(
-        exec_alloc_descriptor, (test_defs.EmbeddedDummyBackend, next_backend.EmbeddedBackend)
-    ):
-        pytest.skip("Embedded execution does not lower programs, so does not check tables.")
+    """A declaration reached through its module is checked against its table, also in embedded execution."""
     mesh = cases_utils.simple_mesh(exec_alloc_descriptor.allocator)
-    v2e_arr = mesh.offset_provider[cases_utils.V2EDim.tag].asnumpy()[:, :columns]
+    v2e_arr = mesh.offset_provider[cases_utils.V2E].asnumpy()[:, :columns]
     table = gtx.as_connectivity(
         domain={declared_mesh.Vertex: v2e_arr.shape[0], declared_mesh.V2E.Local: columns},
         codomain=declared_mesh.Edge,
@@ -101,8 +96,12 @@ def test_import_connectivity_declaration_module(exec_alloc_descriptor, columns):
         allocator=exec_alloc_descriptor.allocator,
     )
     case = cases.Case(
-        exec_alloc_descriptor,
-        offset_provider={declared_mesh.V2E.offset_tag: table},
+        (
+            None
+            if isinstance(exec_alloc_descriptor, test_defs.EmbeddedDummyBackend)
+            else exec_alloc_descriptor
+        ),
+        offset_provider={declared_mesh.V2E: table},
         default_sizes={
             declared_mesh.Vertex: mesh.num_vertices,
             declared_mesh.Edge: mesh.num_edges,

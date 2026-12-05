@@ -79,7 +79,11 @@ def test_sanitize_static_args_wrong_type():
 class TDim(gtx.CartesianAxisIndex): ...
 
 
-class T2TDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+class T2T(gtx.NeighborConnectivity[TDim, TDim]):
+    class Local(gtx.LocalDimensionIndex): ...
+
+
+T2TDim = T2T.Local
 
 
 @pytest.fixture
@@ -267,7 +271,7 @@ def test_variants_compile_against_shared_compile_time_connectivities(testee_prog
     monkeypatch.setattr(compiled_program.runners, "get_default_runner", lambda: runner)
     table = np.array([[0, 1], [1, 0]], dtype=np.int32)
     conn = gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))
-    offset_provider = {T2TDim.tag: conn}
+    offset_provider = {T2T: conn}
 
     testee_prog.compile(cond=[True, False], offset_provider=offset_provider)
     testee_prog(cond=True, out=gtx.zeros({TDim: 2}, dtype=bool), offset_provider=offset_provider)
@@ -305,7 +309,7 @@ class _FingerprintingExecutor:
 )
 def test_compilable_fingerprint_is_independent_of_runner(testee_prog, monkeypatch, tmp_path, xp):
     table = np.array([[0, 1], [1, 0]], dtype=np.int32)
-    offset_provider = {T2TDim.tag: gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))}
+    offset_provider = {T2T: gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))}
     all_runners = [
         runners.SerialRunner(),
         runners.ThreadRunner(max_workers=1),
@@ -374,7 +378,7 @@ def test_persistent_cache_filled_in_process_mode_hits_in_other_modes(
     testee_prog, monkeypatch, tmp_path, xp
 ):
     table = np.asfortranarray(np.array([[0, 1], [1, 0]], dtype=np.int32))
-    offset_provider = {T2TDim.tag: gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))}
+    offset_provider = {T2T: gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))}
     all_runners = [
         runners.ProcessRunner(max_workers=1, shared_session_cache_dir=str(tmp_path / "session")),
         runners.ThreadRunner(max_workers=1),
@@ -432,8 +436,8 @@ def test_translation_against_compile_time_view_matches_runtime_tables(monkeypatc
     e2v = np.asfortranarray(rng.integers(0, 50, size=(80, 2)).astype(np.int32))
     v2e = np.asfortranarray(rng.integers(0, 80, size=(50, 4)).astype(np.int32))
     offset_provider = {
-        V2EDim.tag: gtx.as_connectivity([Vertex, V2EDim], Edge, xp.asarray(v2e)),
-        E2VDim.tag: gtx.as_connectivity([Edge, E2VDim], Vertex, xp.asarray(e2v)),
+        V2E: gtx.as_connectivity([Vertex, V2EDim], Edge, xp.asarray(v2e)),
+        E2V: gtx.as_connectivity([Edge, E2VDim], Vertex, xp.asarray(e2v)),
     }
     static_translations = []
     translate_statically = domain_utils._unstructured_translate_range_statically
@@ -476,7 +480,7 @@ def test_translation_against_compile_time_view_matches_runtime_tables(monkeypatc
     view_source, runtime_source = _TRANSLATED_SOURCES
     assert view_source == runtime_source
     assert "_CompileTimeConnectivity" in static_translations
-    assert type(offset_provider[V2EDim.tag]).__name__ in static_translations
+    assert type(offset_provider[V2E]).__name__ in static_translations
 
 
 def _formatted_traceback(error: BaseException) -> str:

@@ -51,7 +51,7 @@ def test_trivial(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("inp1", field_type), im.ref("inp2", field_type), im.ref("inp3", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, uids=uids
     )
     assert actual == expected
 
@@ -61,7 +61,7 @@ def test_trivial_literal(uids: utils.IDGeneratorPool):
     testee = im.op_as_fieldop("plus", d)(im.op_as_fieldop("multiplies", d)(1, 2), 3)
     expected = im.as_fieldop(im.lambda_()(im.plus(im.multiplies_(1, 2), 3)), d)()
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, uids=uids
     )
     assert actual == expected
 
@@ -80,7 +80,7 @@ def test_trivial_same_arg_twice(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("inp1", field_type), im.ref("inp2", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -105,7 +105,7 @@ def test_tuple_arg(uids: utils.IDGeneratorPool):
         d,
     )()
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -125,7 +125,7 @@ def test_symref_used_twice(uids: utils.IDGeneratorPool):
         d,
     )("inp1", "inp2")
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -141,7 +141,7 @@ def test_no_inline(uids: utils.IDGeneratorPool):
     )(im.op_as_fieldop("plus", d2)(im.ref("inp1", field_type), im.ref("inp2", field_type)))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
         testee,
-        offset_provider_type={},
+        table_types={},
         allow_undeclared_symbols=True,
         enable_cse=False,
         uids=uids,
@@ -168,7 +168,7 @@ def test_staged_inlining(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("a", field_type), im.ref("b", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -184,7 +184,7 @@ def test_make_tuple_fusion_trivial(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("a", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     # simplify to remove unnecessary make_tuple call `{v[0], v[1]}(actual)`
     actual_simplified = ct.CollapseTuple.apply(
@@ -204,7 +204,7 @@ def test_make_tuple_fusion_symref(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("a", field_type), im.ref("b", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     # simplify to remove unnecessary make_tuple call
     actual_simplified = ct.CollapseTuple.apply(
@@ -224,7 +224,7 @@ def test_make_tuple_fusion_symref_same_ref(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("a", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     # simplify to remove unnecessary make_tuple call
     actual_simplified = ct.CollapseTuple.apply(
@@ -249,7 +249,7 @@ def test_make_tuple_nested(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("a", field_type), im.ref("b", field_type), im.ref("c", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     # simplify to remove unnecessary make_tuple call
     actual_simplified = ct.CollapseTuple.apply(
@@ -291,7 +291,7 @@ def test_make_tuple_fusion_different_domains(uids: utils.IDGeneratorPool):
         )
     )
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -328,7 +328,7 @@ def test_partial_inline(uids: utils.IDGeneratorPool):
     )
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
         testee,
-        offset_provider_type={},
+        table_types={},
         allow_undeclared_symbols=True,
         enable_cse=False,
         uids=uids,
@@ -355,7 +355,7 @@ def test_chained_fusion(uids: utils.IDGeneratorPool):
         d,
     )(im.ref("inp1", field_type), im.ref("inp2", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -376,7 +376,7 @@ def test_inline_as_fieldop_with_list_dtype(uids: utils.IDGeneratorPool):
         im.lambda_("inp")(im.call(im.call("reduce")("plus", 0))(im.deref("inp"))), d
     )(im.ref("inp", list_field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -387,7 +387,7 @@ def test_inline_into_scan(uids: utils.IDGeneratorPool):
     testee = im.as_fieldop(scan, d)(im.as_fieldop("deref")(im.ref("a", field_type)))
     expected = im.as_fieldop(scan, d)(im.ref("a", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -398,7 +398,7 @@ def test_no_inline_into_scan(uids: utils.IDGeneratorPool):
     scan = im.as_fieldop(scan_stencil, d)(im.ref("a", field_type))
     testee = im.as_fieldop(im.lambda_("arg")(im.deref("arg")), d)(scan)
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == testee
 
@@ -411,7 +411,7 @@ def test_opage_arg_deduplication(uids: utils.IDGeneratorPool):
         d,
     )(im.index(IDim))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == expected
 
@@ -424,19 +424,19 @@ def test_single_step_does_not_absorb_newly_exposed_producer(uids):
     immediate = im.op_as_fieldop("plus", domain)(upstream, im.ref("z", field_type))
     outer = inference.infer(
         im.op_as_fieldop("minus", domain)(immediate, im.ref("w", field_type)),
-        offset_provider_type={},
+        table_types={},
         allow_undeclared_symbols=True,
     )
     fused = fuse_as_fieldop.FuseAsFieldOp.fuse_once(
         outer,
-        offset_provider_type={},
+        table_types={},
         uids=uids,
         enable_cse=False,
     )
     assert any(cpm.is_applied_as_fieldop(arg) and arg == upstream for arg in fused.args)
     fully_fused = fuse_as_fieldop.FuseAsFieldOp.apply(
         outer,
-        offset_provider_type={},
+        table_types={},
         uids=uids,
         enable_cse=False,
         allow_undeclared_symbols=True,
@@ -455,13 +455,13 @@ def test_single_step_predicate_cannot_override_eligibility(uids, allowed):
             ),
             outer_domain,
         )(im.op_as_fieldop("plus", inner_domain)(im.ref("x", field_type), im.ref("y", field_type))),
-        offset_provider_type={},
+        table_types={},
         allow_undeclared_symbols=True,
     )
     assert (
         fuse_as_fieldop.FuseAsFieldOp.fuse_once(
             node,
-            offset_provider_type={},
+            table_types={},
             uids=uids,
             arg_predicate=lambda *_: allowed,
         )
@@ -474,12 +474,12 @@ def test_single_step_predicate_selects_only_requested_input(uids):
     inputs = [im.op_as_fieldop("plus", domain)(im.ref(name, field_type), 1) for name in ("x", "y")]
     node = inference.infer(
         im.op_as_fieldop("plus", domain)(*inputs),
-        offset_provider_type={},
+        table_types={},
         allow_undeclared_symbols=True,
     )
     fused = fuse_as_fieldop.FuseAsFieldOp.fuse_once(
         node,
-        offset_provider_type={},
+        table_types={},
         uids=uids,
         enable_cse=False,
         arg_predicate=lambda arg, _: arg == inputs[0],
@@ -533,6 +533,6 @@ def test_shifted_args_with_common_subexpression(uids: utils.IDGeneratorPool):
         )
     )
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
-        testee, offset_provider_type={}, allow_undeclared_symbols=True, uids=uids
+        testee, table_types={}, allow_undeclared_symbols=True, uids=uids
     )
     assert actual == expected

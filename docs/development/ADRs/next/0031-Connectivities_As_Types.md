@@ -35,7 +35,7 @@ names that had to agree, none of them checked against the others: the
 `FieldOffset` tag, the Python variable it was bound to, the local dimension's
 name and the offset-provider key. The `V2EDim = Dimension("V2E")` convention made
 all four equal, which hid which one each execution path actually used; the
-regression tests in `test_offset_dimensions_names.py` break the convention one
+regression tests in `test_offset_dimensions_names.py` broke the convention one
 name at a time. Nothing tied a local dimension to the table it indexes, so the
 backends recovered that link by string equality, and the table's shape, codomain
 and skip values were never checked against the `FieldOffset` declaration.
@@ -67,7 +67,8 @@ and skip values were never checked against the `FieldOffset` declaration.
   `(Domain, V2E.Local)`, the codomain is `Codomain`, the dtype is integral, and
   the neighbor counts and skip values agree. Skip values are checked on the
   table's type: a table with a `skip_value` counts as having skip values whether
-  or not an entry uses it.
+  or not an entry uses it. The entry points run the check on the tables they
+  are given, see "Offset providers are keyed by the declaration" below.
 
 `Domain` and `Codomain` name the two index spaces the declaration maps between.
 A bound table is a field over `(Domain, Local)` with values in `Codomain`, the
@@ -132,7 +133,8 @@ codomains are free.
 The rule needs no registry and no state on the local dimension. The price is
 that sharers cannot be checked against each other when they are declared: a
 declaration does not know the others. They are checked where declarations meet,
-when a program is compiled (below): two declarations under one `offset_tag`, a
+when tables are bound to them at an entry point and when a program is lowered
+(below): two declarations under one `offset_tag`, a
 sharer whose domain differs from another declaration over the same local
 dimension, or conflicting declared counts are errors there.
 
@@ -170,8 +172,9 @@ treating it as a type.
 Transformations and code generation see types, never tables (ADR 0019). The type
 of a neighbor table is a `common.NeighborTableType`: `connectivity`, `dtype`,
 `skip_value` and `max_neighbors`. The mapping from offset-provider keys to these
-records is `common.TableTypes`, and it can be given instead of the tables for
-ahead-of-time compilation.
+records is `common.TableTypes`; `table_types` is its name throughout
+(`CompileTimeArgs.table_types`, the IR passes and the code generators), formerly
+`offset_provider_type`.
 
 `connectivity` is the `ConnectivityRef` of the declaration the table is bound
 to, which then determines `domain` and `codomain`. A table cannot tell which
@@ -191,8 +194,8 @@ are known:
 
 A table bound to no declaration has its structural `common.ConnectivityType`
 (domain, codomain, dtype, skip value) as `connectivity`, from which `domain` and
-`codomain` are read. That is the case for the table of a `FieldOffset`, of
-hand-written IR, and everywhere below the frontend: the toolchain is called with
+`codomain` are read. That is the case for the table of hand-written IR, and
+everywhere below the frontend: the toolchain is called with
 the runtime offset provider only, so it types tables structurally.
 `NeighborTable.__gt_type__()` likewise returns only what the table knows, the
 structural `ConnectivityType`. Both forms give a backend the same domain,
@@ -201,8 +204,7 @@ generation which one it sees.
 
 `NeighborConnectivity` is not a `common.Connectivity`: that is a *data*
 protocol (`ndarray`, `domain`, `asnumpy`), and a declaration holds no data.
-`Field.premap` and `Field.__call__` accept either, as they already accepted a
-`FieldOffset`, which is not a `Connectivity` either.
+`Field.premap` and `Field.__call__` accept either.
 
 ### Backends find a table by its local dimension
 
@@ -225,38 +227,112 @@ must have the same domain, the same number of neighbors per element and, all
 or none of them, skip values. `common.check_shared_local_dimensions` checks
 that structurally, without declarations: `offset_provider_to_type` for every
 local dimension, so on every compiled backend, and `connectivity_key_over` for
-the one it looks up, which is how embedded execution, which never types its
-offset provider, notices it. Where the skip values are cannot be checked
-without reading the tables, and is left to the user.
+the one it looks up. Where the skip values are needs the tables' data:
+`common.check_shared_skip_positions` compares them where a program is compiled
+(`CompiledProgramsPool`, once per compiled variant), never on the call path nor
+on traced tables (ADR 0029).
 
 ### Frontend integration
 
-A declaration is typed like the `FieldOffset` it replaces:
-`type_translation.from_value(V2E)` is a `ts.ShiftType`, which takes a field over
-the codomain to one over the domain,
+A declaration is typed as a shift: `type_translation.from_value(V2E)` is a
+`ts.ShiftType`, which takes a field over the codomain to one over the domain,
 `Shift[<offset_tag>: Edge -> (Vertex, V2E.Local)]`. `V2E[i]` has the domain
-`(Vertex,)`, and so does a Cartesian shift `KDim + 1`, over `KDim` and without a
-tag. `V2E.Local` inside DSL code types as that local dimension, and
-`FieldOffset.Local` names the same thing on a legacy offset, so the spelling
-works for both. Grid-type deduction counts a declaration as unstructured, and
-embedded `premap` accepts it.
+`(Vertex,)`, and so do the Cartesian shifts `KDim + 1` and
+`as_offset(KDim, offsets)`, over `KDim` and without a tag. `V2E.Local` inside DSL
+code types as that local dimension. Grid-type deduction counts a declaration as
+unstructured, and embedded `premap` accepts it, finding its table under its
+`offset_tag`.
 
 `V2E[i]` subscripts the metaclass, which forwards type-parameter subscription
 (`NeighborConnectivity[V, E]`) to `__class_getitem__`, since a metaclass
-`__getitem__` shadows it. In embedded execution it is the `i`-th neighbor
-selection of the `FieldOffset` derived from the declaration; `gt4py.next.common`
-cannot import the frontend, so the frontend registers that selection with
+`__getitem__` shadows it. In embedded execution it selects the `i`-th neighbor
+from the table bound to the declaration; `gt4py.next.common` cannot import the
+frontend, so the frontend registers that selection with
 `common.connectivities.register_neighbor_selector`.
+
+### Offset providers are keyed by the declaration
+
+Users bind tables to declarations:
+
+```python
+program(..., offset_provider={V2E: v2e_table, C2E: c2e_table})
+```
+
+Every entry point normalizes such a provider to the form the IR uses
+(`common.as_tag_keyed_offset_provider`): each declaration is replaced by its
+`offset_tag`. Everything below the entry points -- lowering, the backends,
+compiled-program caching, `jax.jit` and `torch.compile` tracing -- therefore
+keeps seeing a provider keyed by strings, which is also what hand-written IR
+uses.
+
+- The frontend entry points (`Program.__call__`, `FieldOperator.__call__`,
+  `compile`, `CompilationOptions.connectivities`) are *strict*: they take
+  declaration keys only. Any string key is rejected with a message pointing to
+  `{V2E: v2e_table}`: a bare name such as `"V2E"` is the spelling of the removed
+  `FieldOffset`, and a tag (`V2E.offset_tag`) is never resolved to the
+  declaration it names (nothing is imported from a tag, ADR 0030), so its table
+  could not be checked. A dimension (`V2E.Local`) as key is rejected too. No
+  entry point hands a normalized provider to another one: below them, the
+  embedded runner and the compiled programs take the tag-keyed form through the
+  hooks below.
+- The IR-level hooks (`embedded.context.update`, the iterator `fendef`, DaCe's
+  `get_sdfg_conn_args`) accept any string, because hand-written IR names its
+  offsets itself, and do not check the tables under string keys. They normalize
+  declaration keys like the frontend.
+
+Where a provider has declaration keys, every entry point, embedded execution
+included, checks each table against its declaration (`check_neighbor_table`) and
+the tables sharing a local dimension against each other
+(`check_shared_local_dimensions`). These checks read only the tables' metadata
+(domain, dtype, skip value, shape), never their data, so they are valid on
+`jax.jit` and `torch.compile` tracers; and they run before the tracing boundary
+anyway, since the provider is normalized before a program is handed to the
+embedded runner (ADR 0029). The result is remembered per set of bound tables,
+keyed by each declaration's ref and the identity of its table, and a failure is
+not remembered. Repeated calls with the same tables skip the checks but still
+normalize the keys and build the memo key: a pass over the provider, about half
+a microsecond per entry in CPython (some 15 µs for a provider of 30
+connectivities, against about 4 µs to hash the compiled-program cache key). The
+memo holds the tables weakly, so a table freed and replaced by another one at
+the same address is checked anew, and it trusts that a table is not mutated in
+place while it is bound, like the compiled-program cache. It is safe to use from
+several threads. The positions of the skip values are compared only where a
+program is compiled (above).
+
+Table types are keyed, normalized and checked exactly like an offset provider,
+so `compile(offset_provider={V2E: NeighborTableType(...)})` rejects table types
+that do not match their declarations. Compiling a program variant from table
+types alone is not supported yet, though: the compiled-program pool then raises
+"Variant compilation of programs with 'TableTypes' is not yet supported", as it
+did before; a provider with the tables works.
+
+### `FieldOffset` is removed
+
+`FieldOffset`, `is_cartesian_offset` and their special cases are gone. An
+unstructured connectivity is a `NeighborConnectivity`; a Cartesian shift is
+`Dim + i`, which the DSL already had; and `as_offset` takes the Cartesian axis to
+shift along, `as_offset(KDim, k_offsets)`, instead of a Cartesian `FieldOffset`.
+Any other dimension is a `DSLError` in a field operator and a `TypeError` in
+embedded execution. This supersedes the `FieldOffset` part of ADR 0019.
+
+`scripts/python/migrate_connectivities.py` (`./scripts/run migrate-connectivities PATHS [--write]`) rewrites dimension and `FieldOffset`
+declarations and Cartesian offset uses, renames `offset_provider_type` and the
+other renamed names, and reports the provider keys and the other sites it cannot
+rewrite from the source alone. It decides per declaration whether a dimension is
+a Cartesian axis (`kind=VERTICAL`, a Cartesian offset, `as_offset`, index
+arithmetic) or a mesh location (a domain or codomain of a neighbor offset), and
+reports a dimension with no evidence, or with evidence for both, instead of
+guessing. A neighbor `FieldOffset` becomes a declaration that adopts the
+existing local dimension (`Local: TypeAlias = E2CDim`), so it is keyed by its own
+tag.
 
 ## Consequences
 
 - An unstructured connectivity is spelled once. The provider key, the offset tag
   and the local dimension are all derived from the declaration.
-- A table bound to a connectivity a program references is checked against its
-  declaration when the program is lowered for a compiled backend. Embedded
-  execution does not lower the program, so it does not check the table against
-  its declaration; it only rejects tables over one local dimension with another
-  neighbor structure, when it reduces over it.
+- A table bound to a declaration is checked against it at every entry point,
+  embedded execution included, and the positions of the skip values of
+  connectivities sharing a local dimension when a program is compiled.
 - Below the frontend a table is typed by its structure: the binding of a table
   to a declaration is not threaded through `CompileTimeArgs`, so code generation
   cannot tell which declaration a table is bound to, only under which key.
@@ -265,13 +341,9 @@ cannot import the frontend, so the frontend registers that selection with
   one, and re-running it unchanged does.
 - Local dimensions carry no connectivity data; a local dimension without a
   table has no size of its own.
-- `FieldOffset` and string-keyed offset providers keep working, and a
-  `FieldOffset` and a declaration can be used together. A declaration that
-  owns its local dimension is keyed like a `FieldOffset` named after its local
-  dimension. One that adopts the local dimension of a legacy `FieldOffset`
-  (`Local: TypeAlias = V2EDim`) is keyed by its own tag, so its table has to be
-  bound under that key too: migrating such code means nesting a new `Local`,
-  or binding the table under both keys.
+- `FieldOffset` is removed, and offset providers are keyed by declarations: a
+  breaking change for every unstructured program and every Cartesian
+  `FieldOffset`, eased by the migration script.
 
 ## Alternatives considered
 

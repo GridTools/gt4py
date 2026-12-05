@@ -74,9 +74,16 @@ def get_offset_provider(default: _T = _NO_DEFAULT_SENTINEL) -> common.OffsetProv
 def update(
     *,
     column_ranges: tuple[common.DimensionRange, ...] | eve.NothingType = eve.NOTHING,
-    offset_provider: common.OffsetProvider | eve.NothingType = eve.NOTHING,
+    offset_provider: common.OffsetProviderLike | eve.NothingType = eve.NOTHING,
 ) -> Generator[None, None, None]:
-    """Context handler updating the current embedded context with the provided values."""
+    """
+    Context handler updating the current embedded context with the provided values.
+
+    The offset provider is keyed by tags in the context. A provider keyed by declarations is
+    normalized, and its tables are checked against them (see
+    `common.as_tag_keyed_offset_provider`); string keys are taken as the offset tags of
+    hand-written IR.
+    """
 
     column_ranges_token, offset_provider_token = None, None
     if column_ranges is not eve.NOTHING:
@@ -84,7 +91,9 @@ def update(
         column_ranges_token = _column_ranges.set(column_ranges)
     if offset_provider is not eve.NOTHING:
         assert not isinstance(offset_provider, eve.NothingType)
-        offset_provider_token = _offset_provider.set(offset_provider)
+        offset_provider_token = _offset_provider.set(
+            common.as_tag_keyed_offset_provider(offset_provider, strict=False)
+        )
 
     try:
         yield None

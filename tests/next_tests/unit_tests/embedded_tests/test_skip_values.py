@@ -22,10 +22,11 @@ class Vertex(gtx.DimensionIndex): ...
 class Edge(gtx.DimensionIndex): ...
 
 
-class E2VDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+class E2V(gtx.NeighborConnectivity[Edge, Vertex]):
+    class Local(gtx.LocalDimensionIndex): ...
 
 
-E2V = gtx.FieldOffset(E2VDim.tag, source=Vertex, target=(Edge, E2VDim))
+E2VDim = E2V.Local
 
 NV = 5
 # every edge keeps at least one neighbor, so max_over and min_over are defined everywhere
@@ -85,7 +86,7 @@ def test_gather_to_sparse_field(nd_array_implementation, skip_value):
     conn, inp, table, is_neighbor, _ = _case(xp, skip_value)
     out = _out(xp, table.shape, (Edge, E2VDim))
 
-    gather(inp, out=out, offset_provider={E2VDim.tag: conn})
+    gather(inp, out=out, offset_provider={E2V: conn})
 
     expected = inp.asnumpy()[np.where(is_neighbor, table, 0)]
     assert np.array_equal(out.asnumpy()[is_neighbor], expected[is_neighbor])
@@ -97,7 +98,7 @@ def test_neighbor_reductions(nd_array_implementation, skip_value):
     conn, inp, table, _, neighbors = _case(xp, skip_value)
     outs = tuple(_out(xp, (len(table),), (Edge,)) for _ in range(3))
 
-    reductions(inp, out=outs, offset_provider={E2VDim.tag: conn})
+    reductions(inp, out=outs, offset_provider={E2V: conn})
 
     for out, np_reduction in zip(outs, (np.sum, np.max, np.min)):
         assert np.array_equal(out.asnumpy(), [np_reduction(n) for n in neighbors])
@@ -109,7 +110,7 @@ def test_where_and_concat_where_over_neighbors(nd_array_implementation, skip_val
     conn, inp, table, _, neighbors = _case(xp, skip_value)
     out = _out(xp, (len(table),), (Edge,))
 
-    masked_and_concatenated(inp, out=out, offset_provider={E2VDim.tag: conn})
+    masked_and_concatenated(inp, out=out, offset_provider={E2V: conn})
 
     expected = [np.sum(n[n > 2.0]) if e < 3 else np.max(n) for e, n in enumerate(neighbors)]
     assert np.array_equal(out.asnumpy(), expected)

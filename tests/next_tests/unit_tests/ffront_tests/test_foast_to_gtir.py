@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import typing
 from types import SimpleNamespace
 import dataclasses
 
@@ -41,24 +42,23 @@ from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms import inline_lambdas
 from gt4py.next.type_system import type_specifications as ts, type_translation
 from gt4py.next.iterator import ir as itir
-from next_tests.toy_connectivity import Edge, V2EDim, Vertex
-
-
-V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
+from next_tests.toy_connectivity import V2E, Edge, V2EDim, Vertex
 
 
 class TDim(gtx.CartesianAxisIndex): ...
 
 
-TOff = gtx.FieldOffset("TDim", source=TDim, target=(TDim,))
+#: A connectivity that adopts a local dimension declared on its own, so that its offset tag is
+#: its own tag, which differs from the name of the Python variable it is reached through and
+#: from the name of its local dimension. Lowering must emit the *offset tag*.
+class RenamedV2EDim(gtx.LocalDimensionIndex): ...
 
 
-#: An offset whose tag differs from the name of the Python variable it is bound to, and
-#: from the name of its local dimension. Lowering must emit the *tag*.
-class RenamedV2EDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+class RenamedV2E(gtx.NeighborConnectivity[Vertex, Edge]):
+    Local: typing.TypeAlias = RenamedV2EDim
 
 
-renamed_v2e = gtx.FieldOffset("RenamedTag", source=Edge, target=(Vertex, RenamedV2EDim))
+renamed_v2e = RenamedV2E
 
 
 class UDim(gtx.CartesianAxisIndex): ...
@@ -158,7 +158,7 @@ def test_premap_cartesian_syntax():
 
 def test_as_offset():
     def foo(inp: gtx.Field[[TDim], float64], offset: gtx.Field[[TDim], int]):
-        return inp(as_offset(TOff, offset))
+        return inp(as_offset(TDim, offset))
 
     parsed = FieldOperatorParser.apply_to_function(foo)
     lowered = FieldOperatorLowering.apply(parsed)
@@ -794,7 +794,7 @@ def test_premap_to_local_field():
 
 
 def test_unstructured_shift_lowering_emits_offset_tag_not_variable_name():
-    """The IR shift tag is the offset's tag, not the variable the offset is bound to."""
+    """The IR shift tag is the connectivity's offset tag, not the variable it is reached through."""
 
     def foo(edge_f: gtx.Field[[Edge], float64]):
         return edge_f(renamed_v2e[1])
@@ -802,9 +802,9 @@ def test_unstructured_shift_lowering_emits_offset_tag_not_variable_name():
     parsed = FieldOperatorParser.apply_to_function(foo)
     lowered = FieldOperatorLowering.apply(parsed)
 
-    reference = im.as_fieldop(im.lambda_("__it")(im.deref(im.shift("RenamedTag", 1)("__it"))))(
-        "edge_f"
-    )
+    reference = im.as_fieldop(
+        im.lambda_("__it")(im.deref(im.shift(RenamedV2E.offset_tag, 1)("__it")))
+    )("edge_f")
 
     assert lowered.expr == reference
 
@@ -816,7 +816,7 @@ def test_unstructured_neighbors_lowering_emits_offset_tag_not_variable_name():
     parsed = FieldOperatorParser.apply_to_function(foo)
     lowered = FieldOperatorLowering.apply(parsed)
 
-    reference = im.as_fieldop_neighbors("RenamedTag", "edge_f")
+    reference = im.as_fieldop_neighbors(RenamedV2E.offset_tag, "edge_f")
 
     assert lowered.expr == reference
 

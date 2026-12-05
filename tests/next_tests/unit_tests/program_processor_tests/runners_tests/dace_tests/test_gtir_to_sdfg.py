@@ -22,15 +22,19 @@ import pytest
 from gt4py.next import common as gtx_common
 from gt4py.next.iterator import ir as gtir
 from gt4py.next.iterator.ir_utils import domain_utils, ir_makers as im
-from gt4py.next.iterator.transforms import infer_domain
-from gt4py.next.iterator.transforms import pass_manager
+from gt4py.next.iterator.transforms import infer_domain, pass_manager
+from gt4py.next.program_processors.runners.dace import (
+    lowering as dace_lowering,
+    sdfg_args as gtx_dace_args,
+)
 from gt4py.next.type_system import type_specifications as ts
 
+from next_tests.integration_tests import cases_utils
 from next_tests.integration_tests.cases_utils import (
-    E2VDim,
-    C2VDim,
     C2EDim,
+    C2VDim,
     Cell,
+    E2VDim,
     Edge,
     IDim,
     JDim,
@@ -41,9 +45,6 @@ from next_tests.integration_tests.cases_utils import (
     simple_mesh,
     skip_value_mesh,
 )
-
-from gt4py.next.program_processors.runners.dace import lowering as dace_lowering
-from gt4py.next.program_processors.runners.dace import sdfg_args as gtx_dace_args
 
 
 @pytest.fixture
@@ -72,8 +73,9 @@ V2E_FTYPE = ts.FieldType(dims=[Vertex, V2EDim], dtype=EFTYPE.dtype)
 IOff = im.cartesian_offset(IDim, IDim)
 # Cartesian shifts are self-describing (`CartesianOffset`), so no offset provider entry is needed.
 CARTESIAN_OFFSETS: dict = {}
-SIMPLE_MESH: MeshDescriptor = simple_mesh(None)
-SKIP_VALUE_MESH: MeshDescriptor = skip_value_mesh(None)
+# tag-keyed, as the IR-level APIs take the offset provider
+SIMPLE_MESH: MeshDescriptor = cases_utils.ir_level(simple_mesh(None))
+SKIP_VALUE_MESH: MeshDescriptor = cases_utils.ir_level(skip_value_mesh(None))
 SIZE_TYPE = ts.ScalarType(ts.ScalarKind.INT32)
 FSYMBOLS = dict(
     **{gtx_dace_args.range_start_symbol("w", IDim).name: 0},
@@ -194,8 +196,8 @@ def build_dace_sdfg(
             offset_provider=offset_provider,
             symbolic_domain_sizes=pass_manager._max_domain_range_sizes(offset_provider),
         )
-    offset_provider_type = gtx_common.offset_provider_to_type(offset_provider)
-    return dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
+    table_types = gtx_common.offset_provider_to_type(offset_provider)
+    return dace_lowering.lower_program_to_sdfg(ir, table_types)
 
 
 def apply_margin_on_field_domain(

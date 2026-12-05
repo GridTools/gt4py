@@ -56,7 +56,7 @@ fendef_embedded: Optional[Callable[[types.FunctionType], None]] = None
 @dataclasses.dataclass
 class FendefDispatcher:
     definition: types.FunctionType
-    offset_provider: Optional[common.OffsetProvider]
+    offset_provider: Optional[common.OffsetProviderLike]
 
     def itir(self, *args):
         # TODO(ricoh): refactor so that `tracing` does not import this module
@@ -76,7 +76,10 @@ class FendefDispatcher:
         backend: Optional[next_backend.Backend | program_formatter.ProgramFormatter] = None,
         offset_provider=None,
     ):
-        offset_provider = offset_provider or self.offset_provider
+        # NOTE: not strict: iterator IR names offsets by arbitrary strings
+        offset_provider = common.as_tag_keyed_offset_provider(
+            offset_provider or self.offset_provider, strict=False
+        )
 
         if backend is not None:
             itir_node = self.itir(*args)
@@ -107,7 +110,7 @@ class FendefDispatcher:
 def fendef(
     definition: Optional[types.FunctionType] = None,
     *,
-    offset_provider: Optional[common.OffsetProvider] = None,
+    offset_provider: Optional[common.OffsetProviderLike] = None,
 ):
     """
     Dispatches to embedded execution or execution with code generation.
@@ -121,7 +124,7 @@ def fendef(
     return FendefDispatcher(definition=definition, offset_provider=offset_provider or {})
 
 
-def _deduce_domain(domain: dict[common.Dimension, range], offset_provider_type: common.TableTypes):
+def _deduce_domain(domain: dict[common.Dimension, range], table_types: common.TableTypes):
     if isinstance(domain, UnstructuredDomain):
         domain_builtin = builtins.unstructured_domain
     elif isinstance(domain, CartesianDomain):
@@ -131,7 +134,7 @@ def _deduce_domain(domain: dict[common.Dimension, range], offset_provider_type: 
             builtins.unstructured_domain
             if any(
                 isinstance(o, (common.ConnectivityType, common.NeighborTableType))
-                for o in offset_provider_type.values()
+                for o in table_types.values()
             )
             else builtins.cartesian_domain
         )
