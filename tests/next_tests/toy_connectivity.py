@@ -37,6 +37,7 @@ class V2V(gtx.NeighborConnectivity[Vertex, Vertex]):
     class Local(gtx.LocalDimensionIndex): ...
 
 
+# The local dimensions under the names the tests use for them.
 V2EDim = V2E.Local
 E2VDim = E2V.Local
 C2EDim = C2E.Local

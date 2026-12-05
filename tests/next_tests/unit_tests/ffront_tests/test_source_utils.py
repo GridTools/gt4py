@@ -19,22 +19,10 @@ them.
 """
 
 import gt4py.next as gtx
-from gt4py.next import Dims, Dimension, DimensionIndex, LocalDimensionIndex, float64, neighbor_sum
+from gt4py.next import Dims, float64, neighbor_sum
 from gt4py.next.ffront import source_utils
 from gt4py.next.ffront.source_utils import get_closure_vars_from_function
-
-
-class Cell(DimensionIndex): ...
-
-
-class Edge(DimensionIndex): ...
-
-
-class C2E(gtx.NeighborConnectivity[Cell, Edge]):
-    class Local(LocalDimensionIndex): ...
-
-
-C2EDim = C2E.Local
+from next_tests.toy_connectivity import C2E, C2EDim, Cell, Edge
 
 CField = gtx.Field[Dims[Cell], float64]
 EField = gtx.Field[Dims[Edge], float64]

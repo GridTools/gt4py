@@ -223,7 +223,7 @@ def test_write_back_buffer_elimination_from_lowering_with_reduction(
     survived until the transformation runs.
     """
     offset_provider = {
-        C2EDim.tag: constructors.as_connectivity(
+        C2E: constructors.as_connectivity(
             domain={Cell: N_CELLS, C2EDim: 4},
             codomain=Edge,
             data=C2E_TABLE,

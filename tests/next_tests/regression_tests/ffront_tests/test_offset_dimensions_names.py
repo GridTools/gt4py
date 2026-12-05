@@ -13,8 +13,12 @@ With `FieldOffset`, using a connectivity required four independently authored st
 agree -- the offset tag, the Python variable it was bound to, the local dimension's name and
 the offset-provider key -- and each execution path silently depended on a different subset of
 them. A `NeighborConnectivity` declaration produces all of them (ADR 0030), so what is left to
-pin is that the *Python* name a declaration is reached through does not matter.
+pin is that the *Python* name a declaration is reached through does not matter, and that a
+declaration adopting a local dimension declared on its own works although its offset tag (its
+own tag) differs from the local dimension's tag.
 """
+
+import typing
 
 import numpy as np
 import pytest
@@ -46,8 +50,16 @@ off_a = V2E
 Neigh = V2E.Local
 
 
-@pytest.fixture
-def case(exec_alloc_descriptor) -> cases.Case:
+class Adopted(gtx.LocalDimensionIndex): ...
+
+
+#: Adopts `Adopted`: named in the IR by its own tag, not by the local dimension's.
+class OffB(gtx.NeighborConnectivity[V, E]):
+    Local: typing.TypeAlias = Adopted
+
+
+def _case(exec_alloc_descriptor, connectivity: type[gtx.NeighborConnectivity]) -> cases.Case:
+    """A `Case` whose offset provider binds the `V2E` table of the simple mesh to `connectivity`."""
     mesh = cases_utils.simple_mesh(exec_alloc_descriptor.allocator)
     # NOTE: `.asnumpy()`, not `.ndarray`: under a GPU allocator the latter is a device
     # array, and `simple_mesh` builds the table from NumPy anyway.
@@ -59,8 +71,11 @@ def case(exec_alloc_descriptor) -> cases.Case:
             else exec_alloc_descriptor
         ),
         offset_provider={
-            off_a: constructors.as_connectivity(
-                domain={V: v2e_arr.shape[0], Neigh: v2e_arr.shape[1]},
+            connectivity: constructors.as_connectivity(
+                domain={
+                    V: v2e_arr.shape[0],
+                    common.local_dimension_of(connectivity): v2e_arr.shape[1],
+                },
                 codomain=E,
                 data=v2e_arr,
                 skip_value=None,
@@ -73,8 +88,20 @@ def case(exec_alloc_descriptor) -> cases.Case:
     )
 
 
-def _neighbor_table(case: cases.Case) -> np.ndarray:
-    return case.offset_provider[V2E].asnumpy()
+@pytest.fixture
+def case(exec_alloc_descriptor) -> cases.Case:
+    return _case(exec_alloc_descriptor, off_a)
+
+
+@pytest.fixture
+def case_adopted(exec_alloc_descriptor) -> cases.Case:
+    return _case(exec_alloc_descriptor, OffB)
+
+
+def _neighbor_table(
+    case: cases.Case, connectivity: type[gtx.NeighborConnectivity] = V2E
+) -> np.ndarray:
+    return case.offset_provider[connectivity].asnumpy()
 
 
 def test_shift_through_an_alias(case):
@@ -99,3 +126,30 @@ def test_reduction_over_the_nested_name(case):
         return neighbor_sum(a(V2E), axis=off_a.Local)
 
     cases.verify_with_default_data(case, foo, lambda a: np.sum(a[_neighbor_table(case)], axis=1))
+
+
+def test_shift_adopted_local_dimension(case_adopted):
+    """
+    Ensure a shift works with an offset tag that differs from the local dimension's tag.
+
+    If the local dimension of the `NeighborTableType` did not match the offset tag, gtfn would
+    silently ignore the neighbor index, see https://github.com/GridTools/gridtools/pull/1814.
+    """
+
+    @gtx.field_operator
+    def foo(a: Field[Dims[E], float]) -> Field[Dims[V], float]:
+        return a(OffB[1])
+
+    cases.verify_with_default_data(
+        case_adopted, foo, lambda a: a[_neighbor_table(case_adopted, OffB)[:, 1]]
+    )
+
+
+def test_reduction_adopted_local_dimension(case_adopted):
+    @gtx.field_operator
+    def foo(a: Field[Dims[E], float]) -> Field[Dims[V], float]:
+        return neighbor_sum(a(OffB), axis=Adopted)
+
+    cases.verify_with_default_data(
+        case_adopted, foo, lambda a: np.sum(a[_neighbor_table(case_adopted, OffB)], axis=1)
+    )

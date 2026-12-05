@@ -34,19 +34,17 @@ class CompilationOptions:
 
     # TODO(ricoh): replace with common.TableTypes once the temporary pass doesn't require the runtime information
     #: A dictionary holding static/compile-time information about the offset providers.
-    #: For now, it is used for ahead of time compilation in DaCe orchestrated programs,
-    #: i.e. DaCe programs that call GT4Py Programs -SDFGConvertible interface-.
+    #: Used as the offset provider in `compile` when none is passed explicitly. Keyed by the
+    #: connectivity declarations, like the offset provider of a call.
     connectivities: common.OffsetProviderLike | None = None
 
     static_domains: bool = False
 
     def __post_init__(self) -> None:
         if self.connectivities is not None:
-            object.__setattr__(
-                self, "connectivities", common.as_tag_keyed_offset_provider(self.connectivities)
-            )
-            # the DaCe orchestration reads these directly, without passing an offset provider
-            common.check_offset_provider(self.connectivities, deep=True)
+            # NOTE: checked here, to fail where it is given; normalized where it is used, so that
+            # `dataclasses.replace` re-checks what the user gave.
+            common.as_tag_keyed_offset_provider(self.connectivities)
 
 
 assert CompilationOptionsArgs.__annotations__.keys() == CompilationOptions.__annotations__.keys()

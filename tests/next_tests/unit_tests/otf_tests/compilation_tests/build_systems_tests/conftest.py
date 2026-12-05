@@ -6,7 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-import shutil
 
 import jinja2
 import pytest
@@ -16,7 +15,6 @@ import gt4py.next.type_system.type_specifications as ts
 from gt4py.next import common, config
 from gt4py.next.otf import artifacts
 from gt4py.next.otf.binding import cpp_interface, interface, nanobind
-from gt4py.next.otf.compilation import cache
 
 
 class I(gtx.CartesianAxisIndex): ...
@@ -55,8 +53,7 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
         ),
         returns=True,
     )
-    # NOTE: the tag types are named after the *mangled* dimension tags, which is what the
-    # generated bindings reference; a dimension's tag is its qualified Python name (ADR 0029).
+    # the generated bindings reference tag types named after the mangled dimension tags
     i_t, j_t = (common.codegen_name(d.tag) for d in (I, J))
     func = cpp_interface.render_function_declaration(
         entry_point,

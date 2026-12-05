@@ -40,7 +40,7 @@ def _get_neighbors_args(reduce_args: Iterable[itir.Expr]) -> Iterator[itir.FunCa
     return filter(_is_neighbors_or_lifted_and_neighbors, flat_reduce_args)
 
 
-def _get_partial_local_dims(reduce_args: Iterable[itir.Expr]) -> Iterable[common.Dimension]:
+def _get_partial_local_dims(reduce_args: Iterable[itir.Expr]) -> Iterable[common.DimensionRef]:
     assert all(isinstance(arg.type, ts.ListType) for arg in reduce_args)
 
     return [
@@ -59,7 +59,24 @@ def _get_connectivity(
         raise ValueError("Expected a call to a 'reduce' object, i.e. 'reduce(...)(...)'.")
 
     connectivities: list[common.NeighborTableType] = []
-    for local_dim in _get_partial_local_dims(applied_reduce_node.args):
+    # NOTE: the table of a `neighbors` argument is the one its offset names. Any other list (a
+    # sparse field, say) knows only its local dimension, and takes the table over it, which may
+    # be keyed by a connectivity sharing it (see `common.connectivity_key_over`).
+    neighbors_args = [
+        arg
+        for arg in applied_reduce_node.args
+        if _is_neighbors(arg) and isinstance(arg.args[0], itir.OffsetLiteral)
+    ]
+    for arg in neighbors_args:
+        offset = arg.args[0]
+        assert isinstance(offset, itir.OffsetLiteral) and isinstance(offset.value, str)
+        conn = common.get_offset_type(table_types, offset.value)
+        assert isinstance(conn, common.NeighborTableType)
+        connectivities.append(conn)
+    other_args = [
+        arg for arg in applied_reduce_node.args if not any(arg is n for n in neighbors_args)
+    ]
+    for local_dim in _get_partial_local_dims(other_args):
         conn = common.get_offset_type(
             table_types, common.connectivity_key_over(table_types, local_dim)
         )

@@ -107,6 +107,19 @@ def test_mixed_field_scalar_tuple_arg(cartesian_case):
 
 
 @pytest.mark.uses_tuple_args
+def test_negative_tuple_index(cartesian_case):
+    @gtx.field_operator
+    def testee(a: tuple[cases.IField, tuple[int32, cases.IField]]) -> cases.IField:
+        return a[-2] + 2 * a[-1][-1] + 3 * a[1][-2]
+
+    cases.verify_with_default_data(
+        cartesian_case,
+        testee,
+        ref=lambda a: a[0] + 2 * a[1][1] + 3 * a[1][0],
+    )
+
+
+@pytest.mark.uses_tuple_args
 @pytest.mark.uses_tuple_args_with_different_but_promotable_dims
 def test_tuple_arg_with_different_but_promotable_dims(cartesian_case):
     @gtx.field_operator

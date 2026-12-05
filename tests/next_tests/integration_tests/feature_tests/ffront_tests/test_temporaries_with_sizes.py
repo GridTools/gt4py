@@ -15,7 +15,7 @@ from gt4py.next import common
 from gt4py.next.iterator.transforms import apply_common_transforms
 from gt4py.next.program_processors.runners import gtfn
 
-from next_tests.integration_tests import cases
+from next_tests.integration_tests import cases, cases_utils
 from next_tests.integration_tests.cases import (
     E2VDim,
     E2V,
@@ -102,7 +102,7 @@ def test_temporary_symbols(testee, mesh_descriptor):
     gtir_with_tmp = apply_common_transforms(
         testee.gtir,
         extract_temporaries=True,
-        offset_provider=common.as_tag_keyed_offset_provider(mesh_descriptor.offset_provider),
+        offset_provider=cases_utils.ir_level(mesh_descriptor).offset_provider,
     )
 
     params = ["num_vertices", "num_edges", "num_cells"]

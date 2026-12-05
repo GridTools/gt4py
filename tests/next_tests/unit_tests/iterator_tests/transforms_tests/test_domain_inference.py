@@ -25,27 +25,11 @@ from gt4py.next.iterator.ir_utils import (
 from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.iterator.transforms.constant_folding import ConstantFolding
 from gt4py.next.type_system import type_specifications as ts
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
+from next_tests.toy_connectivity import E2VDim, Edge, Vertex
 
 
 float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
-
-
-class IDim(common.CartesianAxisIndex, kind=common.DimensionKind.HORIZONTAL): ...
-
-
-class JDim(common.CartesianAxisIndex, kind=common.DimensionKind.HORIZONTAL): ...
-
-
-class KDim(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
-
-
-class Vertex(common.DimensionIndex, kind=common.DimensionKind.HORIZONTAL): ...
-
-
-class Edge(common.DimensionIndex, kind=common.DimensionKind.HORIZONTAL): ...
-
-
-class E2VDim(common.LocalDimensionIndex): ...
 
 
 float_i_field = ts.FieldType(dims=[IDim], dtype=float_type)
@@ -1166,10 +1150,10 @@ def test_arithmetic_builtin():
 def test_scan():
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
     testee = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0)
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim)
     )(im.ref("a", float_i_field))
     expected = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0),
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim),
         domain,
     )(im.ref("a", float_i_field))
 
@@ -1453,7 +1437,7 @@ def test_concat_where_unstructured_shift_in_never_selected_branch(unstructured_o
 
 
 def test_broadcast():
-    testee = im.call("broadcast")("in_field", im.make_tuple(itir.AxisLiteral(value=IDim.tag)))
+    testee = im.call("broadcast")("in_field", im.make_tuple(itir.AxisLiteral(dim=IDim)))
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 10)})
     expected_domains = {
         "in_field": {IDim: (0, 10)},

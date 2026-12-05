@@ -24,7 +24,7 @@ import warnings
 from typing import Any, Callable, Protocol, runtime_checkable
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import config
+from gt4py.next import common, config
 from gt4py.next.otf import artifacts
 from gt4py.next.otf.compilation import cache as _cache, common as compilation_common
 
@@ -38,17 +38,16 @@ class CompilationTask:
 
     #: Label used in user-facing messages.
     name: str
-    #: Constructs the program to compile; with ``with_refs`` the connectivity
-    #: buffers are replaced by file references for crossing a process boundary.
-    construct_compilable: Callable[[bool], Any]
+    #: The program to compile; it must be picklable to cross a process boundary.
+    compilable: Any
     #: The artifact-producing step. A runner may execute it anywhere, including
     #: another process; its picklability is the runner's concern.
     executor: Callable[[Any], artifacts.CompilationArtifact]
     #: Reason this task is known not to be shippable to another process, if any.
     no_offload_reason: str | None = None
 
-    def compile(self, with_refs: bool = False) -> artifacts.CompilationArtifact:
-        return self.executor(self.construct_compilable(with_refs))
+    def compile(self) -> artifacts.CompilationArtifact:
+        return self.executor(self.compilable)
 
 
 @runtime_checkable
@@ -167,52 +166,56 @@ def _apply_config_overrides(overrides: dict[str, Any]) -> None:
 # Top-level (must be top-level for pickle).
 def _run_compilation_task_in_worker(
     executor_blob: bytes,
-    compilable: Any,
+    compilable_blob: bytes,
     config_overrides: dict[str, Any],
     recursion_limit: int,
 ) -> artifacts.CompilationArtifact:
-    """Worker entry point: deserialize the executor and run it."""
+    """Worker entry point: deserialize the executor and the compilable and run it."""
     # `sys.setrecursionlimit` is per-process: a limit the parent raised for
     # deeply nested IR would silently reset to the interpreter default in a
     # `spawn` worker. Adopt the parent's limit, but never lower the worker's.
     sys.setrecursionlimit(max(recursion_limit, sys.getrecursionlimit()))
     _apply_config_overrides(config_overrides)
     executor = pickle.loads(executor_blob)
+    # Unpickled here rather than by the pool, so that a failure (e.g. an
+    # unreadable connectivity table file) fails this task instead of breaking
+    # the pool for all later tasks.
+    compilable = pickle.loads(compilable_blob)
     return executor(compilable)
 
 
-def _interactive_main_reference(obj: object) -> str | None:
+class _WorkerPickler(pickle.Pickler):
     """
-    Return the name of a class from an interactive `__main__` that `obj` references, if any.
+    Pickles work for a spawn worker, which cannot import what an interactive `__main__` declares.
 
-    A spawn worker re-imports a *script's* `__main__` (as `__mp_main__`), so classes declared
-    there resolve in the worker. An interactive `__main__` -- a notebook kernel, the REPL,
-    `python -c` -- has no `__file__` to re-import, so a class declared there pickles fine in the
-    parent (which has it) and then fails to unpickle in the worker. Dimensions are classes
-    identified by their qualified name (ADR 0029), which makes this the common case in
-    notebooks.
-
-    Only scans when `__main__` is interactive, so ordinary scripts pay nothing.
+    A dimension class is pickled as its ref and rebuilt in the worker, so dimensions declared in
+    a notebook compile in a worker like any other. Any other class from
+    an interactive `__main__` -- a notebook kernel, the REPL, `python -c`, which have no `__file__`
+    to re-import -- is recorded in `main_classes`. A script's `__main__` is re-imported by the
+    worker (as `__mp_main__`), so its classes resolve there.
     """
-    main = sys.modules.get("__main__")
-    if main is None or getattr(main, "__file__", None):
-        return None
-    found: list[str] = []
 
-    class _Scanner(pickle.Pickler):
-        # `reducer_override` is consulted for classes too, before the by-reference default
-        def reducer_override(self, o: object) -> Any:
-            if not found and isinstance(o, type) and o.__module__ == "__main__":
-                found.append(o.__qualname__)
-            return NotImplemented
+    def __init__(self, file: io.BytesIO) -> None:
+        super().__init__(file)
+        main = sys.modules.get("__main__")
+        self._interactive_main = main is not None and not getattr(main, "__file__", None)
+        self.main_classes: list[str] = []
 
-    try:
-        _Scanner(io.BytesIO()).dump(obj)
-    except Exception:
-        # An object that cannot be pickled at all: not this check's business. It surfaces when
-        # the pool pickles the task, which is where an unpicklable job is reported.
-        return None
-    return found[0] if found else None
+    def reducer_override(self, obj: object) -> Any:
+        # consulted for classes too, before the by-reference default
+        if isinstance(obj, common.DimensionMeta):
+            return NotImplemented  # pickled as its ref, wherever it is declared
+        if self._interactive_main and isinstance(obj, type) and obj.__module__ == "__main__":
+            self.main_classes.append(obj.__qualname__)
+        return NotImplemented
+
+
+def _dumps_for_worker(obj: object) -> tuple[bytes, str | None]:
+    """Pickle `obj` for a worker, and name a class it references that the worker cannot import."""
+    buffer = io.BytesIO()
+    pickler = _WorkerPickler(buffer)
+    pickler.dump(obj)
+    return buffer.getvalue(), next(iter(pickler.main_classes), None)
 
 
 class ProcessRunner:
@@ -221,8 +224,9 @@ class ProcessRunner:
     The worker runs the task's executor (post-lowering compile) and returns
     the picklable ``CompilationArtifact``.
 
-    Tasks that cannot be offloaded — a known ``no_offload_reason``, an executor
-    that stdlib ``pickle`` cannot serialize, or a reference to a class declared in an
+    Dimension classes are pickled as their refs, wherever they are declared. Tasks that
+    cannot be offloaded — a known ``no_offload_reason``, an executor that stdlib
+    ``pickle`` cannot serialize, or a reference to another class declared in an
     interactive ``__main__`` — are compiled in the calling thread instead (with a
     warning), so they behave as under ``SerialRunner``.
     """
@@ -249,20 +253,26 @@ class ProcessRunner:
     ) -> concurrent.futures.Future[artifacts.CompilationArtifact]:
         reason = task.no_offload_reason
         executor_blob: bytes | None = None
+        compilable_blob: bytes | None = None
         if reason is None:
             try:
-                executor_blob = pickle.dumps(task.executor)
+                executor_blob, executor_main_class = _dumps_for_worker(task.executor)
             except Exception as error:  # pickling arbitrary object graphs raises arbitrary errors
                 reason = f"its executor is not picklable ({error!s})"
-        compilable = task.construct_compilable(True)
-        if (
-            reason is None
-            and (name := _interactive_main_reference((task.executor, compilable))) is not None
-        ):
-            reason = (
-                f"it references '{name}', declared in an interactive '__main__' (a notebook, the"
-                " REPL or 'python -c'), which a worker process cannot import"
-            )
+        if reason is None:
+            try:
+                compilable_blob, compilable_main_class = _dumps_for_worker(task.compilable)
+            except Exception as error:  # pickling arbitrary object graphs raises arbitrary errors
+                future: concurrent.futures.Future[artifacts.CompilationArtifact] = (
+                    concurrent.futures.Future()
+                )
+                future.set_exception(error)
+                return future
+            if (name := executor_main_class or compilable_main_class) is not None:
+                reason = (
+                    f"it references '{name}', declared in an interactive '__main__' (a notebook,"
+                    " the REPL or 'python -c'), which a worker process cannot import"
+                )
         if reason is not None:
             warnings.warn(
                 f"Compiling '{task.name}' in the calling thread instead of a worker process "
@@ -271,11 +281,17 @@ class ProcessRunner:
             )
             return _run_in_calling_thread(task)
 
-        assert executor_blob is not None  # set whenever no reason to fall back was found
+        # set whenever no reason to fall back was found
+        assert executor_blob is not None and compilable_blob is not None
+
+        # TODO(egparedes): a script calling a program at module level without an
+        #   `if __name__ == "__main__":` guard breaks the pool with an unhelpful
+        #   `BrokenProcessPool` (the spawned workers re-import `__main__`).
+        #   See https://github.com/GridTools/gt4py/issues/3036.
         return self._pool.submit(
             _run_compilation_task_in_worker,
             executor_blob=executor_blob,
-            compilable=compilable,
+            compilable_blob=compilable_blob,
             config_overrides=_config_snapshot(),
             recursion_limit=sys.getrecursionlimit(),
         )
@@ -338,7 +354,7 @@ def reset_default_runner() -> None:
 # Shut down worker pools while the interpreter is still intact; relying on
 # garbage collection at teardown leaks the pool's semaphores (with a
 # ``resource_tracker`` warning on stderr). Ordering: the temporary directories
-# workers read from (session cache, connectivity dumps) are removed by
+# workers read from (the session cache, including the connectivity tables) are removed by
 # ``weakref.finalize``, whose exit hook is registered no later than the import
 # of `otf.compilation.cache` above — atexit runs LIFO, so this shutdown runs
 # before those directories disappear.

@@ -18,11 +18,10 @@ from gt4py.next import (
     Dimension,
     CartesianAxisIndex,
     DimensionIndex,
-    LocalDimensionIndex,
     DimensionKind,
+    Field,
     LocalDimensionIndex,
     NeighborConnectivity,
-    Field,
     astype,
     broadcast,
     errors,
@@ -40,10 +39,10 @@ from gt4py.next.ffront.func_to_foast import FieldOperatorParser
 from gt4py.next.type_system import type_specifications as ts
 
 from next_tests.artifacts import custom_named_collections as cnc
+from next_tests.integration_tests.cases_utils import IDim, JDim
+from next_tests.toy_connectivity import V2E, Edge, V2EDim, Vertex
 
-# NOTE: the named collections in the artifact are annotated with *its* `TDim`, and the expected
-# types below are compared against them. Under nominal identity (ADR 0029) a redeclared `TDim`
-# here would be a different dimension, where the old `Dimension("TDim")` compared equal.
+# the artifact's named collections are annotated with this very `TDim`
 TDim = cnc.TDim
 
 
@@ -70,25 +69,6 @@ class BDim(CartesianAxisIndex): ...
 
 
 class CDim(DimensionIndex): ...
-
-
-class Vertex(DimensionIndex, kind=DimensionKind.HORIZONTAL): ...
-
-
-class Edge(DimensionIndex, kind=DimensionKind.HORIZONTAL): ...
-
-
-class V2E(NeighborConnectivity[Vertex, Edge]):
-    class Local(LocalDimensionIndex): ...
-
-
-V2EDim = V2E.Local
-
-
-class IDim(CartesianAxisIndex): ...
-
-
-class JDim(CartesianAxisIndex): ...
 
 
 # Meaningless dimensions, used for tests.
@@ -572,24 +552,26 @@ def test_as_offset_dtype():
         _ = FieldOperatorParser.apply_to_function(as_offset_dtype)
 
 
-def test_as_offset_non_dimension():
-    def as_offset_neighbor(a: Field[[Edge], float], b: Field[[Edge], int]):
-        return a(as_offset(V2E, b))
-
-    with pytest.raises(errors.DSLError, match="Expected 1st argument to be of type"):
-        _ = FieldOperatorParser.apply_to_function(as_offset_neighbor)
-
-    def as_offset_local_dim(a: Field[[Vertex, V2EDim], float], b: Field[[Vertex, V2EDim], int]):
-        return a(as_offset(V2EDim, b))
-
-    with pytest.raises(errors.DSLError, match="shifts along a Cartesian axis"):
-        _ = FieldOperatorParser.apply_to_function(as_offset_local_dim)
-
-    def as_offset_mesh_location(a: Field[[Edge], float], b: Field[[Edge], int]):
+@pytest.mark.parametrize("dim", ["Edge", "V2EDim", "V2E"])
+def test_as_offset_non_cartesian(dim):
+    # `as_offset` shifts along a Cartesian axis, like `Dim + 1`
+    def as_offset_along_mesh_location(a: Field[[Edge], float], b: Field[[Edge], int]):
         return a(as_offset(Edge, b))
 
-    with pytest.raises(errors.DSLError, match="shifts along a Cartesian axis"):
-        _ = FieldOperatorParser.apply_to_function(as_offset_mesh_location)
+    def as_offset_along_local_dimension(a: Field[[Edge], float], b: Field[[Edge], int]):
+        return a(as_offset(V2EDim, b))
+
+    def as_offset_along_connectivity(a: Field[[Edge], float], b: Field[[Edge], int]):
+        return a(as_offset(V2E, b))
+
+    function, match = {
+        "Edge": (as_offset_along_mesh_location, "'as_offset' shifts along a Cartesian axis"),
+        "V2EDim": (as_offset_along_local_dimension, "'as_offset' shifts along a Cartesian axis"),
+        # not a dimension at all, so the signature of `as_offset` rejects it
+        "V2E": (as_offset_along_connectivity, "Invalid argument types in call to 'as_offset'"),
+    }[dim]
+    with pytest.raises(errors.DSLError, match=match):
+        _ = FieldOperatorParser.apply_to_function(function)
 
 
 @pytest.mark.parametrize("offset", [1, -1, 0.5])
@@ -827,3 +809,42 @@ def test_concat_where_wrong_structure_nested():
         match="Second and third argument to 'concat_where' must have the same tuple/collection structure",
     ):
         parsed = FieldOperatorParser.apply_to_function(testee)
+
+
+def _tuple_index_non_literal(t: tuple[int32, int32], i: int32) -> int32:
+    return t[i]
+
+
+def _tuple_index_out_of_range(t: tuple[int32, int32]) -> int32:
+    return t[2]
+
+
+def _tuple_index_negative_out_of_range(t: tuple[int32, int32]) -> int32:
+    return t[-3]
+
+
+def _tuple_index_bool(t: tuple[int32, int32]) -> int32:
+    return t[True]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        _tuple_index_non_literal,
+        _tuple_index_out_of_range,
+        _tuple_index_negative_out_of_range,
+        _tuple_index_bool,
+    ],
+)
+def test_invalid_tuple_index(definition):
+    with pytest.raises(errors.DSLError, match="Tuples need to be indexed with literal integers"):
+        _ = FieldOperatorParser.apply_to_function(definition)
+
+
+def test_negative_tuple_index_type():
+    def negative_index(t: tuple[int32, int64]) -> int64:
+        return t[-1]
+
+    parsed = FieldOperatorParser.apply_to_function(negative_index)
+
+    assert parsed.body.stmts[-1].value.type == ts.ScalarType(kind=ts.ScalarKind.INT64)

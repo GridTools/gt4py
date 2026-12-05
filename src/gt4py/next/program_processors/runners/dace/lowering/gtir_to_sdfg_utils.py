@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Dict, Final, Mapping, Optional, TypeVar
 
 import dace
@@ -23,6 +24,13 @@ from gt4py.next.type_system import type_specifications as ts
 
 _TASKLET_CONNECTOR_PREFIX: Final[str] = "__tlet_"
 """Prefix string to be used for tasklet connectors."""
+
+
+def as_global_desc(desc: dace.data.Data) -> dace.data.Data:
+    """Returns a non-transient copy of `desc`, to be used as nested SDFG connector."""
+    global_desc = copy.deepcopy(desc)
+    global_desc.transient = False
+    return global_desc
 
 
 def debug_info(
@@ -41,7 +49,18 @@ def debug_info(
     return default
 
 
-def get_map_variable(dim: gtx_common.Dimension) -> str:
+def as_map_variable(param: gtx_common.DimensionLike | str) -> str:
+    """
+    Turn a map-parameter option of a DaCe transformation into a map variable name.
+
+    A dimension becomes its map variable (see `get_map_variable`), a string is already one.
+    """
+    if isinstance(param, (gtx_common.DimensionMeta, gtx_common.DimensionRef)):
+        return get_map_variable(param)
+    return param
+
+
+def get_map_variable(dim: gtx_common.DimensionLike) -> str:
     """
     Format map variable name based on the naming convention for application-specific SDFG transformations.
     """
@@ -50,9 +69,8 @@ def get_map_variable(dim: gtx_common.Dimension) -> str:
     # fusion and map splitting rely on the names of the map variables to match the field
     # dimensions and decide whether two maps have the same iteration space.
     dim = gtx_common.as_non_staggered(dim)
-    # NOTE: a local dimension has no `kind`; it keeps the name it had when `LOCAL` was a kind.
-    kind = "localdim" if gtx_common.is_local_dimension(dim) else str(dim.kind)
-    return f"i_{gtx_common.codegen_name(dim.tag)}_gtx_{kind}"
+    suffix = "dim" if dim.kind == gtx_common.DimensionKind.LOCAL else ""
+    return f"i_{gtx_common.codegen_name(dim.tag)}_gtx_{dim.kind}{suffix}"
 
 
 def make_tasklet_connector_for(name: str) -> str:

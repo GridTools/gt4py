@@ -13,11 +13,12 @@ import gt4py.next.ffront.field_operator_ast as foast
 from gt4py import eve
 from gt4py.eve import NodeTranslator, NodeVisitor, traits
 from gt4py.next import common, errors
-from gt4py.next.common import Dimension, DimensionKind, promote_dims
+from gt4py.next.common import DimensionKind, promote_dims
 from gt4py.next.ffront import (
     dialect_ast_enums,
     experimental,
     fbuiltins,
+    type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
@@ -434,11 +435,12 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
 
     def visit_Attribute(self, node: foast.Attribute, **kwargs: Any) -> foast.Attribute:
         new_value = self.visit(node.value, **kwargs)
+        attr_type: ts.TypeSpec
         match new_value.type:
             # `V2E.Local`: the local dimension of a connectivity declaration, which is the last
             # dimension of the domain of the shift it is typed as.
             case ts.ShiftType(domain=(_, local)) if node.attr == "Local":
-                attr_type: ts.TypeSpec = ts.DimensionType(dim=local)
+                attr_type = ts.DimensionType(dim=local)
             case _:
                 # NOTE: only attributes that are types themselves: a type's other fields (the
                 # dimensions of a `ShiftType`, say) are not values in DSL code.
@@ -459,47 +461,37 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_type: Optional[ts.TypeSpec] = None
 
         match new_value.type:
-            case ts.TupleType(types=types):
+            case ts.TupleType():
                 try:
                     index = foast_utils.expr_to_index(node.index)
-                except ValueError as ex:
-                    raise errors.DSLError(
-                        node.location,
-                        f"Tuples need to be indexed with literal integers, got '{node.index}'.",
-                    ) from ex
-                new_type = types[index]
+                except ValueError:
+                    index = None
+                new_type = ffront_type_info.tuple_element_type(
+                    new_value.type, index, location=node.location, index_repr=str(node.index)
+                )
             case ts.ShiftType(codomain=codomain, domain=(domain, local), tag=tag):
-                if not common.is_local_dimension(local):
+                if not local.kind == DimensionKind.LOCAL:
                     raise errors.DSLError(
                         new_value.location, "Second dimension in offset must be a local dimension."
                     )
                 new_type = ts.ShiftType(codomain=codomain, domain=(domain,), tag=tag)
-            case ts.ShiftType(codomain=codomain, domain=(domain,), tag=tag):
-                # for cartesian axes (e.g. I, J) the index of the subscript only
-                #  signifies the displacement in the respective dimension,
-                #  but does not change the domain.
-                if codomain != domain:
-                    raise errors.DSLError(
-                        new_value.location,
-                        "Codomain and domain must be equal for a shift with a single domain"
-                        " dimension.",
-                    )
+            case ts.ShiftType(codomain=codomain, domain=(_,), tag=tag):
+                # A Cartesian shift (`Dim + offset`, `as_offset(Dim, offsets)`) or a shift to a
+                # single neighbor (`V2E[0]`) already selects its target.
                 if tag is None:
                     raise errors.DSLError(
                         new_value.location,
                         "Cannot index a dimension shift.",
                         notes=[
-                            (
-                                "A shift written as 'Dim + offset' already contains its"
-                                " displacement, unlike a 'FieldOffset', which is indexed to"
-                                " choose one."
-                            )
+                            "A shift written as 'Dim + offset' already contains its displacement."
                         ],
-                        hints=[
-                            f"Write the displacement directly, e.g. '{codomain.__qualname__} + 1'."
-                        ],
+                        hints=[f"Write the displacement directly, e.g. '{codomain.qualname} + 1'."],
                     )
-                new_type = new_value.type
+                raise errors.DSLError(
+                    new_value.location,
+                    "Cannot index the shift to a single neighbor.",
+                    hints=["Index the connectivity once, e.g. 'V2E[0]'."],
+                )
             case ts.FieldType(dims=dims, dtype=dtype):
                 # e.g. `field[LocalDim(42)]`
                 new_type = ts.FieldType(
@@ -712,10 +704,10 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             and type_info.is_arithmetic(right.type)
         ):
             # e.g. `IDim+1` or `IDim+0.5`
-            if not issubclass(left.type.dim, common.AnyCartesianAxisIndex):
+            if not common.is_cartesian_axis(left.type.dim):
                 raise errors.DSLError(
                     left.location,
-                    f"'{left.type.dim.__qualname__}' is not a Cartesian axis, so it has no index "
+                    f"'{left.type.dim.qualname}' is not a Cartesian axis, so it has no index "
                     f"arithmetic and '{node.op}' cannot shift along it.",
                     hints=[
                         (
@@ -737,7 +729,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 raise errors.DSLError(
                     right.location,
                     f"Invalid offset '{right.value}' for a Cartesian shift of dimension "
-                    f"'{left.type.dim.__qualname__}'.",
+                    f"'{left.type.dim.qualname}'.",
                     hints=[
                         (
                             "Use an integer offset to shift within the dimension, or a half-integer "
@@ -745,8 +737,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                         )
                     ],
                 )
-            conn = common.connectivity_for_cartesian_shift(left.type.dim, offset_index)
-            return ts.ShiftType(codomain=conn.codomain, domain=(conn.domain_dim,))
+            _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            return ts.ShiftType(codomain=codomain, domain=(left.type.dim,))
         else:
             raise errors.DSLError(node.location, err_msg)
 
@@ -809,12 +801,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             ):
                 raise errors.DSLError(node.location, "Functions can only be called directly.")
         elif isinstance(new_func.type, ts.FieldType):
-            # NOTE: no unsubscripted Cartesian offset to reject here: a Cartesian shift is
-            # `a(Dim + i)`, and the only other shift with a one-dimensional domain is the result
-            # of `as_offset`, which is a call, not a name.
-            pass
+            pass  # a shift, e.g. `a(V2E)`: checked below, by `type_info.accepts_args`
         elif isinstance(new_func.type, ts.DimensionType):
-            assert common.is_local_dimension(new_func.type.dim)
+            assert new_func.type.dim.kind == DimensionKind.LOCAL
             return foast.Call(
                 func=new_func,
                 args=new_args,
@@ -1004,13 +993,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         arg_0 = node.args[0].type
         arg_1 = node.args[1].type
         assert isinstance(arg_1, ts.FieldType)
-        if not isinstance(arg_0, ts.DimensionType) or not issubclass(
-            arg_0.dim, common.AnyCartesianAxisIndex
-        ):
+        if not isinstance(arg_0, ts.DimensionType) or not common.is_cartesian_axis(arg_0.dim):
             raise errors.DSLError(
                 node.location,
-                f"'as_offset' shifts along a Cartesian axis, e.g. 'as_offset(KDim, field)';"
-                f" got '{arg_0}'.",
+                "'as_offset' shifts along a Cartesian axis, e.g. 'as_offset(KDim, offsets)';"
+                f" got '{node.args[0]!s}'.",
             )
         dim = arg_0.dim
         if not type_info.is_integral(arg_1):
@@ -1040,7 +1027,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     def _deduce_where_return_type(
         self,
         func_name: str,
-        cond_dims: Sequence[Dimension],
+        cond_dims: Sequence[common.DimensionRef],
         true_branch: ts.FieldType | ts.TupleType | ts.NamedCollectionType,
         false_branch: ts.FieldType | ts.TupleType | ts.NamedCollectionType,
         location: eve.SourceLocation,

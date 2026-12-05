@@ -15,13 +15,11 @@ import pytest
 from gt4py.next import common, constructors
 from gt4py.next.ffront import fbuiltins
 from gt4py.next.type_system import type_specifications as ts
+from next_tests.integration_tests.cases_utils import IDim
 
 
 # values inside the domain of every unary math builtin (0.5 is invalid for `arccosh`)
 _SAFE_INPUT = {"arccosh": 2.0}
-
-
-class IDim(common.CartesianAxisIndex): ...
 
 
 @dataclasses.dataclass
@@ -60,6 +58,17 @@ def test_type_conversion_helper_accepts_both_union_spellings(union):
 def test_unary_math_builtin_scalar_preserves_dtype(name, dtype):
     value = dtype(_SAFE_INPUT.get(name, 0.5))
     assert type(getattr(fbuiltins, name)(value)) is dtype
+
+
+@pytest.mark.parametrize("name", fbuiltins.UNARY_MATH_NUMBER_BUILTIN_NAMES)
+def test_unary_math_builtin_of_python_int_is_numpy_int(name):
+    assert type(getattr(fbuiltins, name)(-1)) is np.int64
+
+
+@pytest.mark.parametrize("dtype", [np.int32, np.float32, np.float64])
+@pytest.mark.parametrize("name", fbuiltins.BINARY_MATH_NUMBER_BUILTIN_NAMES)
+def test_binary_math_builtin_scalar_preserves_dtype(name, dtype):
+    assert type(getattr(fbuiltins, name)(dtype(2), 3)) is dtype
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])

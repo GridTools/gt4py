@@ -61,8 +61,8 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
         return node.value
 
     # NOTE: a tag is a qualified Python name, which is not a valid Python *identifier*, so the
-    # emitted program refers to each axis and offset through its mangled name. The header binds
-    # that name to the real object, looked up by the unmangled tag.
+    # emitted program refers to each axis and offset through its mangled name, which the lines
+    # after the header bind.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
         # an integer offset literal is a shift amount, not a name
         return common.codegen_name(node.value) if isinstance(node.value, str) else str(node.value)
@@ -119,8 +119,8 @@ def ${id}(${','.join(params)}):
 
 # Caches the generated source by IR hash so re-codegen is skipped within a process.
 _SOURCE_CACHE: dict[int, tuple[str, str]] = {}
-# Caches the loaded module by source string so re-exec is skipped within a process.
-_MODULE_CACHE: dict[str, types.ModuleType] = {}
+# Caches the loaded module by source string and debug flag so re-exec is skipped within a process.
+_MODULE_CACHE: dict[tuple[str, bool], types.ModuleType] = {}
 
 
 def _generate_source(
@@ -137,7 +137,6 @@ def _generate_source(
         (
             ir,
             transforms,
-            debug,
             use_embedded,
             tuple(common.offset_provider_to_type(offset_provider).items()),
         )
@@ -150,11 +149,6 @@ def _generate_source(
     ir = transforms(ir, offset_provider=offset_provider)
 
     program = EmbeddedDSL.apply(ir)
-
-    # format output in debug mode for better debuggability
-    # (e.g. line numbers, overview in the debugger).
-    if debug:
-        program = codegen.format_python_source(program)
 
     offset_literals: Iterable[str] = (
         ir.pre_walk_values()
@@ -176,6 +170,7 @@ def _generate_source(
         f"""
         import numpy as np
         import gt4py.next as gtx
+        from gt4py.next import common
         {builtins_import}
         from gt4py.next.iterator.runtime import *
         """
@@ -184,10 +179,15 @@ def _generate_source(
     offset_literals_src = "\n".join(
         f'{common.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
-    # A dimension is not constructed from its name any more: its tag is its qualified Python
-    # name, so the emitted program imports it (ADR 0029).
+    # NOTE: the program runs embedded on classes, and a class made from a ref is equal to the one
+    # the fields of the call are built on.
     axis_literals_src = "\n".join(
-        f'{common.codegen_name(o.value)} = gtx.resolve("{o.value}")' for o in axis_literals_set
+        sorted(
+            f"{common.codegen_name(o.value)} = common.synthesize_dimension("
+            f"common.DimensionRef.from_tag({o.value!r}, common.DimensionKind({o.dim.kind.value!r}),"
+            f" is_cartesian_axis={o.dim.is_cartesian_axis}))"
+            for o in axis_literals_set
+        )
     )
     source_code = f"{header}{offset_literals_src}\n{axis_literals_src}\n{program}"
 
@@ -199,8 +199,9 @@ def _generate_source(
 
 
 def _load_module(source_code: str, debug: bool) -> types.ModuleType:
-    if source_code in _MODULE_CACHE:
-        return _MODULE_CACHE[source_code]
+    key = (source_code, debug)
+    if (cached := _MODULE_CACHE.get(key)) is not None:
+        return cached
 
     if debug:
         # Write to a real .py so debuggers/tracebacks have file/line info.
@@ -217,8 +218,7 @@ def _load_module(source_code: str, debug: bool) -> types.ModuleType:
         mod = types.ModuleType("roundtrip_module")
         exec(compile(source_code, "<roundtrip>", "exec"), mod.__dict__)
 
-    _MODULE_CACHE[source_code] = mod
-    return mod
+    return _MODULE_CACHE.setdefault(key, mod)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -232,32 +232,23 @@ class RoundtripArtifact:
 
     source_code: str
     entry_point_name: str
-    column_axis: common.Dimension | None
     dispatch_backend: next_backend.Backend | None
     debug: bool
 
     def load(self) -> artifacts.ExecutableProgram:
-        mod = _load_module(self.source_code, self.debug)
-        fencil = getattr(mod, self.entry_point_name)
-        captured_column_axis = self.column_axis
-        dispatch_backend = self.dispatch_backend
-
         def decorated_fencil(
             *args: Any,
             offset_provider: dict[str, common.Connectivity | common.Dimension],
             out: Any = None,
-            column_axis: Optional[
-                common.Dimension
-            ] = None,  # TODO(tehrengruber): unused, kept for signature compat
             **kwargs: Any,
         ) -> None:
             if out is not None:
                 args = (*args, out)
-            fencil(
+            mod = _load_module(self.source_code, self.debug)
+            getattr(mod, self.entry_point_name)(
                 *args,
                 offset_provider=offset_provider,
-                backend=dispatch_backend,
-                column_axis=captured_column_axis,
+                backend=self.dispatch_backend,
                 **kwargs,
             )
 
@@ -285,7 +276,6 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
         return RoundtripArtifact(
             source_code=source_code,
             entry_point_name=entry_point_name,
-            column_axis=inp.args.column_axis,
             dispatch_backend=self.dispatch_backend,
             debug=debug,
         )

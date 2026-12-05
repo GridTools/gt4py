@@ -161,8 +161,8 @@ def _extract_accessed_domains(
 
 def _filter_domain_dimensions(
     domain: domain_utils.SymbolicDomain,
-    dims: list[common.Dimension],
-    additional_dims: Optional[dict[common.Dimension, domain_utils.SymbolicRange]] = None,
+    dims: list[common.DimensionRef],
+    additional_dims: Optional[dict[common.DimensionRef, domain_utils.SymbolicRange]] = None,
 ) -> domain_utils.SymbolicDomain:
     assert isinstance(domain, domain_utils.SymbolicDomain)
     retained = {dim: domain.ranges[dim] for dim in dims if dim in domain.ranges}
@@ -171,15 +171,11 @@ def _filter_domain_dimensions(
     return domain_utils.SymbolicDomain(grid_type=domain.grid_type, ranges=retained)
 
 
-def _extract_vertical_dims(
-    domain: domain_utils.SymbolicDomain,
-) -> dict[common.Dimension, domain_utils.SymbolicRange]:
+def _extract_scan_axis(
+    domain: domain_utils.SymbolicDomain, axis: common.DimensionRef
+) -> dict[common.DimensionRef, domain_utils.SymbolicRange]:
     assert isinstance(domain, domain_utils.SymbolicDomain)
-    return {
-        dim: range_
-        for dim, range_ in domain.ranges.items()
-        if dim.kind == common.DimensionKind.VERTICAL
-    }
+    return {axis: domain.ranges[axis]} if axis in domain.ranges else {}
 
 
 def _infer_as_fieldop(
@@ -462,8 +458,10 @@ def infer_expr(
     - domain: The domain `expr` is read at.
 
     Keyword Arguments:
-    - symbolic_domain_sizes: A dictionary mapping axes names, e.g., `I`, `Vertex`, to a symbol
-      name or expression that evaluates to the length of that axis.
+    - symbolic_domain_sizes: A dictionary mapping dimension tags (`module:qualname`, e.g.
+      `IDim.tag`) to a symbol name or expression that evaluates to the length of that axis.
+      Not normalized here: callers pass tags (`infer_program` and the pass manager accept
+      dimension classes too, see `common.normalize_symbolic_domain_sizes`).
     - allow_uninferred: Allow `as_fieldop` expressions whose domain is either unknown (e.g.
       because of a dynamic shift) or never accessed.
     - keep_existing_domains: If `True`, keep existing domains in `as_fieldop` expressions and
@@ -498,9 +496,12 @@ def infer_expr(
     )
 
     if cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan"):
+        axis_literal = expr.fun.args[0].args[3]
+        assert isinstance(axis_literal, itir.AxisLiteral)
+        axis = ir_misc.dim_from_axis_literal(axis_literal)
         additional_dims = gtx_utils.tree_map(
             lambda d: (
-                _extract_vertical_dims(d) if isinstance(d, domain_utils.SymbolicDomain) else {}
+                _extract_scan_axis(d, axis) if isinstance(d, domain_utils.SymbolicDomain) else {}
             )
         )(domain)
     else:
@@ -585,6 +586,7 @@ def infer_program(
     assert not program.function_definitions, (
         "Domain propagation does not support function definitions."
     )
+    symbolic_domain_sizes = common.normalize_symbolic_domain_sizes(symbolic_domain_sizes)
 
     program = itir_type_inference.infer(
         program, table_types=common.offset_provider_to_type(offset_provider)

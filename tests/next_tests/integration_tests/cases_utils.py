@@ -31,21 +31,7 @@ from gt4py.next.ffront import decorator
 
 import next_tests
 
-# NOTE: the unstructured dimensions are declared once, in `toy_connectivity`, and imported here.
-# Both modules used to declare their own `Dimension("Vertex")` etc., which compared equal; under
-# nominal identity (ADR 0029) that would be two different dimensions, and tests that mix a
-# `toy_connectivity` connectivity with a `cases_utils` mesh would silently stop matching.
-from next_tests.toy_connectivity import (
-    C2E,
-    C2EDim,
-    Cell,
-    E2V,
-    E2VDim,
-    Edge,
-    V2E,
-    V2EDim,
-    Vertex,
-)
+from next_tests.toy_connectivity import C2E, C2EDim, Cell, E2V, E2VDim, Edge, V2E, V2EDim, Vertex
 
 
 __all__ = [
@@ -118,6 +104,34 @@ no_backend = NoBackend(
             next_tests.definitions.EmbeddedIds.JAX_NUMPY_EXECUTION,
             marks=pytest.mark.requires_jax,
         ),
+        next_tests.definitions.EmbeddedIds.ARRAY_API_STRICT_EXECUTION,
+        pytest.param(
+            next_tests.definitions.EmbeddedIds.TORCH_EXECUTION, marks=pytest.mark.requires_torch
+        ),
+        pytest.param(
+            next_tests.definitions.EmbeddedIds.TORCH_CUDA_EXECUTION,
+            marks=(
+                pytest.mark.requires_torch,
+                pytest.mark.requires_torch_cuda,
+                pytest.mark.requires_gpu,
+            ),
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.JAX_JIT,
+            marks=pytest.mark.requires_jax,
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.TORCH_COMPILE,
+            marks=pytest.mark.requires_torch,
+        ),
+        pytest.param(
+            next_tests.definitions.OptionalProgramBackendId.TORCH_COMPILE_CUDA,
+            marks=(
+                pytest.mark.requires_torch,
+                pytest.mark.requires_torch_cuda,
+                pytest.mark.requires_gpu,
+            ),
+        ),
         pytest.param(
             next_tests.definitions.OptionalProgramBackendId.DACE_CPU,
             marks=pytest.mark.uses_dace,
@@ -159,10 +173,10 @@ def debug_itir(tree):
     """Compare tree snippets while debugging."""
     from devtools import debug
 
-    from gt4py.eve.codegen import format_python_source
+    from gt4py.eve import formatting
     from gt4py.next.program_processors import EmbeddedDSL
 
-    debug(format_python_source(EmbeddedDSL.apply(tree)))
+    debug(formatting.format_python_source(EmbeddedDSL.apply(tree)))
 
 
 DimsType = TypeVar("DimsType")
@@ -204,10 +218,10 @@ class CartesianGridDescriptor(Protocol):
     def sizes(self) -> tuple[int, int, int]: ...
 
     @property
-    def offset_provider(self) -> common.OffsetProvider: ...
+    def offset_provider(self) -> common.OffsetProviderLike: ...  # keyed by declarations
 
     @property
-    def table_types(self) -> common.TableTypes: ...
+    def table_types(self) -> common.TableTypes: ...  # keyed by tags, as the IR-level APIs take
 
 
 def simple_cartesian_grid(
@@ -223,9 +237,8 @@ def simple_cartesian_grid(
         name="simple_cartesian_grid",
         sizes=sizes,
         offset_provider=offset_provider,
-        # NOTE: tag-keyed, the form the IR-level APIs (type inference, transformations) take.
-        table_types=common.as_tag_keyed_offset_provider(
-            common.offset_provider_to_type(offset_provider)
+        table_types=common.offset_provider_to_type(
+            common.as_tag_keyed_offset_provider(offset_provider)
         ),
     )
 
@@ -249,10 +262,10 @@ class MeshDescriptor(Protocol):
     def num_edges(self) -> int: ...
 
     @property
-    def offset_provider(self) -> common.OffsetProvider: ...
+    def offset_provider(self) -> common.OffsetProviderLike: ...  # keyed by declarations
 
     @property
-    def table_types(self) -> common.TableTypes: ...
+    def table_types(self) -> common.TableTypes: ...  # keyed by tags, as the IR-level APIs take
 
 
 def simple_mesh(allocator) -> MeshDescriptor:
@@ -348,9 +361,8 @@ def simple_mesh(allocator) -> MeshDescriptor:
         num_edges=np.int32(num_edges),
         num_cells=num_cells,
         offset_provider=offset_provider,
-        # NOTE: tag-keyed, the form the IR-level APIs (type inference, transformations) take.
-        table_types=common.as_tag_keyed_offset_provider(
-            common.offset_provider_to_type(offset_provider)
+        table_types=common.offset_provider_to_type(
+            common.as_tag_keyed_offset_provider(offset_provider)
         ),
     )
 
@@ -446,9 +458,8 @@ def skip_value_mesh(allocator) -> MeshDescriptor:
         num_edges=num_edges,
         num_cells=num_cells,
         offset_provider=offset_provider,
-        # NOTE: tag-keyed, the form the IR-level APIs (type inference, transformations) take.
-        table_types=common.as_tag_keyed_offset_provider(
-            common.offset_provider_to_type(offset_provider)
+        table_types=common.offset_provider_to_type(
+            common.as_tag_keyed_offset_provider(offset_provider)
         ),
     )
 
@@ -466,10 +477,11 @@ def mesh_descriptor(request, exec_alloc_descriptor) -> MeshDescriptor:
 
 def ir_level(mesh: MeshDescriptor) -> MeshDescriptor:
     """
-    A copy of `mesh` whose offset provider is keyed by tags, as the IR-level APIs expect.
+    A copy of `mesh` whose offset provider is keyed by tags, as the IR-level APIs take it.
 
-    User-facing entry points normalize a class-keyed provider themselves; tests that drive the
-    lowering or the backends directly have to hand them the tag-keyed form.
+    The entry points of programs and field operators normalize a provider keyed by declarations
+    themselves; tests that drive the lowering or the backends directly hand them the tag-keyed
+    form.
     """
     return types.SimpleNamespace(
         **{

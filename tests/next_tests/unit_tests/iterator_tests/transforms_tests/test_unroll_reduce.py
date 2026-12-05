@@ -25,12 +25,12 @@ class dummy_neighbor(common.DimensionIndex): ...
 
 
 #: The local dimensions of the neighbor lists under test. Each one's `tag` is also its IR offset
-#: string and its offset-provider key: `UnrollReduce` looks a connectivity up by the local
-#: dimension of the list it reduces, so those three names must be a single string (ADR 0029).
-class Dim(common.LocalDimensionIndex): ...
+#: string and its offset-provider key, as for a connectivity owning its local dimension
+#: (ADR 0031); `UnrollReduce` finds the table over the local dimension of the list it reduces.
+class Dim(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
 
 
-class Dim2(common.LocalDimensionIndex): ...
+class Dim2(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
 
 
 def dummy_connectivity_type(max_neighbors: int, has_skip_values: bool):
@@ -106,7 +106,7 @@ def reduction_if():
 def test_get_partial_local_dims(reduction, request):
     partial_local_dims = _get_partial_local_dims(request.getfixturevalue(reduction).args)
 
-    assert set(partial_local_dims) == {Dim}
+    assert set(partial_local_dims) == {common.dimension_ref(Dim)}
 
 
 def _expected(red, max_neighbors, has_skip_values, shifted_arg=0):
@@ -201,3 +201,17 @@ def test_reduction_with_irrelevant_full_shift(
 def test_reduction_with_incompatible_shifts(reduction_with_incompatible_shifts, table_types, uids):
     with pytest.raises(RuntimeError, match="incompatible"):
         UnrollReduce.apply(reduction_with_incompatible_shifts, table_types=table_types, uids=uids)
+
+
+def test_neighbors_take_the_table_their_offset_names(uids: utils.IDGeneratorPool):
+    # The list runs along `Dim`, but its table is the one under "Sharer", as for a connectivity
+    # sharing `Dim`. The table under `Dim.tag`, without skip values, must not be used instead.
+    neighbors = im.neighbors("Sharer", "x")
+    neighbors.type = _list_type(Dim)
+    reduction = im.reduce("foo", 0.0)(neighbors)
+    table_types = {
+        Dim.tag: dummy_connectivity_type(max_neighbors=3, has_skip_values=False),
+        "Sharer": dummy_connectivity_type(max_neighbors=3, has_skip_values=True),
+    }
+    actual = UnrollReduce.apply(reduction, table_types=table_types, uids=uids)
+    assert actual == _expected(reduction, 3, has_skip_values=True)

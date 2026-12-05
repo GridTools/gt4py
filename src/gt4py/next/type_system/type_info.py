@@ -382,7 +382,7 @@ def is_tuple_of_type(type_: ts.TypeSpec, expected_type: type | tuple) -> TypeGua
     return isinstance(type_, ts.TupleType) and is_type_or_tuple_of_type(type_, expected_type)
 
 
-def extract_dims(symbol_type: ts.TypeSpec) -> list[common.Dimension]:
+def extract_dims(symbol_type: ts.TypeSpec) -> list[common.DimensionRef]:
     """
     Try to extract field dimensions if possible.
 
@@ -394,7 +394,7 @@ def extract_dims(symbol_type: ts.TypeSpec) -> list[common.Dimension]:
         >>> class I(common.CartesianAxisIndex): ...
         >>> class J(common.CartesianAxisIndex): ...
         >>> extract_dims(ts.FieldType(dims=[I, J], dtype=ts.ScalarType(kind=ts.ScalarKind.INT64)))
-        [gt4py.next.type_system.type_info.I[horizontal], gt4py.next.type_system.type_info.J[horizontal]]
+        [DimensionRef(gt4py.next.type_system.type_info:I, horizontal, cartesian_axis), DimensionRef(gt4py.next.type_system.type_info:J, horizontal, cartesian_axis)]
     """
     if isinstance(symbol_type, ts.ScalarType):
         return []
@@ -409,7 +409,7 @@ def is_local_field(type_: ts.FieldType) -> bool:
 
     Examples:
         >>> class V(common.DimensionIndex): ...
-        >>> class V2E(common.LocalDimensionIndex): ...
+        >>> class V2E(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
         >>> is_local_field(
         ...     ts.FieldType(dims=[V, V2E], dtype=ts.ScalarType(kind=ts.ScalarKind.INT64))
         ... )
@@ -417,7 +417,7 @@ def is_local_field(type_: ts.FieldType) -> bool:
         >>> is_local_field(ts.FieldType(dims=[V], dtype=ts.ScalarType(kind=ts.ScalarKind.INT64)))
         False
     """
-    return any(common.is_local_dimension(dim) for dim in type_.dims)
+    return any(dim.kind == common.DimensionKind.LOCAL for dim in type_.dims)
 
 
 def contains_local_field(type_: ts.TypeSpec) -> bool:
@@ -578,16 +578,16 @@ def promote(
     >>> promoted: ts.FieldType = promote(
     ...     ts.FieldType(dims=[I, J], dtype=dtype), ts.FieldType(dims=[I, J, K], dtype=dtype), dtype
     ... )
-    >>> promoted.dims == [I, J, K] and promoted.dtype == dtype
+    >>> promoted.dims == common.dimension_refs([I, J, K]) and promoted.dtype == dtype
     True
 
     >>> promoted: ts.FieldType = promote(
     ...     ts.FieldType(dims=[I, J], dtype=dtype), ts.FieldType(dims=[K], dtype=dtype)
     ... )
-    >>> promoted.dims == [I, J, K] and promoted.dtype == dtype
+    >>> promoted.dims == common.dimension_refs([I, J, K]) and promoted.dtype == dtype
     True
 
-    >>> class V2E(common.LocalDimensionIndex): ...
+    >>> class V2E(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
     >>> list_dtype = ts.ListType(element_type=dtype, offset_type=V2E)
     >>> promote(
     ...     ts.FieldType(dims=[I], dtype=list_dtype),
@@ -907,9 +907,9 @@ def function_signature_incompatibilities_field(
     if field_type.dims and codomain not in field_type.dims:
         yield (
             f"Incompatible offset can not shift field defined on "
-            f"{', '.join([dim.__qualname__ for dim in field_type.dims])} from "
-            f"{codomain.__qualname__} to target dim(s): "
-            f"{', '.join([dim.tag for dim in domain_dims])}"
+            f"{', '.join([dim.qualname for dim in field_type.dims])} from "
+            f"{codomain.qualname} to target dim(s): "
+            f"{', '.join([dim.qualname for dim in domain_dims])}"
         )
 
 

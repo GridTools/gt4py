@@ -1,4 +1,4 @@
-#!/usr/bin/env -S uv run -q --frozen --isolated --python 3.12 --group scripts python3
+#!/usr/bin/env -S uv run -q --frozen --isolated --python 3.12 --only-group scripts python3
 #
 # GT4Py - GridTools Framework
 #
@@ -9,7 +9,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-Migrate gt4py.next user code to dimension and connectivity classes (ADRs 0029, 0030).
+Migrate gt4py.next user code to dimension and connectivity classes (ADRs 0030, 0031).
 
 Rewrites module-level declarations and the uses of Cartesian offsets:
 
@@ -33,19 +33,35 @@ all the given modules, in this order:
 
 1. a Cartesian axis if it is `kind=VERTICAL`, is the source of a Cartesian `FieldOffset`, is
    used with `as_offset` or in index arithmetic (`K + 1`), or has a staggered counterpart
-   (`flip_staggered(K)`, or a `"_Staggered<name>"` string under the old encoding);
+   (`flip_staggered(K)`);
 2. a mesh location if it is the source or the target dimension of a neighbor `FieldOffset`;
 3. otherwise a `DimensionIndex`, reported: nothing in the source tells a structured horizontal
    axis from a mesh location. A dimension with evidence for both is reported as a conflict.
 
-A connectivity adopts its existing local dimension (`Local: TypeAlias = E2CDim`), so the names already used
-for local dimensions keep working, and so do offsets that share a local dimension (`C2CE`
-with `C2EDim`). The types of an offset provider's tables are called `table_types` now: an
-`offset_provider_type=` keyword and an `.offset_provider_type` attribute are renamed, and so
-are `OffsetProviderType` (now `TableTypes`) and `is_offset_provider_type`. What cannot be
-rewritten from the source alone is reported instead: offset providers keyed by strings, which
-become keyed by the connectivity (`{E2C: table}`), `.value` on a dimension (now `.tag`), and
-`isinstance` checks against `Dimension`.
+A dimension of kind `DimensionKind.LOCAL` becomes a `LocalDimensionIndex`, which has no size.
+`DimensionKind.LOCAL` itself is still a member of `DimensionKind` (a `LocalDimensionIndex` has
+that kind), so its other uses are left alone.
+
+A neighbor `FieldOffset` becomes a `NeighborConnectivity` that *adopts* the local dimension it
+already has (`Local: TypeAlias = E2CDim`), so the names used for local dimensions keep working,
+and so do offsets that share a local dimension (`C2CE` with `C2EDim`). Such a declaration is
+named in the IR, and in the offset provider, by its own tag (`<module>:E2C`), not by the old
+offset name or by the tag of the local dimension. So the offset provider has to be keyed by the
+declaration itself: `{E2C: table}`. A Cartesian offset has no declaration any more: `Koff[1]` is
+`KDim + 1`, and `Koff` needs no entry in an offset provider.
+
+The types of an offset provider's tables are called `table_types` now: an
+`offset_provider_type=` keyword and an `.offset_provider_type` attribute are renamed, and so are
+`OffsetProviderType` (now `TableTypes`), `is_offset_provider_type` (now `is_table_types`) and
+`NeighborConnectivityType` (now `NeighborTableType`). A `NamedRange` is a `DimensionRange` now,
+and its `unit_range` attribute is its `value`.
+
+What cannot be rewritten from the source alone is reported instead (with the line numbers of the
+original files): offset providers keyed by strings or by `.value` (`{"E2C": t}`,
+`{E2C.value: t}`, `{E2CDim.value: t}`), which have to be keyed by the declaration
+(`{E2C: t}`), `.value` on a dimension (its name is `.tag` now), `isinstance` checks against
+`Dimension` (a dimension is a class now), reads of `.unit_range` that cannot be told apart from
+something else, and declarations that are not module-level statements.
 
 The output is not formatted; run `ruff format` on the changed files afterwards.
 """
@@ -58,11 +74,24 @@ import difflib
 import pathlib
 import re
 from collections.abc import Iterable, Iterator
+from typing import Any
 
 import typer
+from typer.core import TyperGroup
 
 
-cli = typer.Typer(no_args_is_help=True, name="migrate-connectivities", help=__doc__)
+class _DefaultRunGroup(TyperGroup):
+    """A command group where `migrate-connectivities PATHS` stands for `... run PATHS`."""
+
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        if args and args[0] not in self.commands and args[0] not in ctx.help_option_names:
+            args = ["run", *args]
+        return super().parse_args(ctx, args)
+
+
+cli = typer.Typer(
+    no_args_is_help=True, name="migrate-connectivities", help=__doc__, cls=_DefaultRunGroup
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,29 +103,78 @@ class Edit:
     text: str
 
 
+@dataclasses.dataclass(frozen=True)
+class Rewrite:
+    """Replace the bytes `[start, end)` of the 0-based `line` with `text`."""
+
+    line: int
+    start: int
+    end: int
+    text: str
+
+
+def _split_lines(source: str) -> list[str]:
+    """The lines of `source`, split like `ast` does (on newlines only), with line endings."""
+    return re.findall(r"[^\n]*\n|[^\n]+", source)
+
+
+def _apply_rewrites(source: str, rewrites: Iterable[Rewrite]) -> str:
+    """Apply single-line rewrites, from the right; one overlapping an applied one is dropped."""
+    lines = _split_lines(source)
+    applied_from: dict[int, int] = {}
+    for rewrite in sorted(set(rewrites), key=lambda r: (r.line, r.start, r.end), reverse=True):
+        raw = lines[rewrite.line].encode()
+        if rewrite.end > applied_from.get(rewrite.line, len(raw)):
+            continue
+        new = raw[: rewrite.start] + rewrite.text.encode() + raw[rewrite.end :]
+        lines[rewrite.line] = new.decode()
+        applied_from[rewrite.line] = rewrite.start
+    return "".join(lines)
+
+
+#: Nodes with a position in the source.
+_Located = ast.expr | ast.stmt | ast.keyword | ast.alias
+
+
 @dataclasses.dataclass
 class Module:
     path: pathlib.Path
     source: str
     tree: ast.Module
+    #: line-based edits, applied last
     edits: list[Edit] = dataclasses.field(default_factory=list)
-    notes: list[str] = dataclasses.field(default_factory=list)
+    #: single-line expression rewrites, applied first, so that line numbers do not change
+    rewrites: list[Rewrite] = dataclasses.field(default_factory=list)
+    #: `(line, message)`; line 0 is for the whole module
+    notes: list[tuple[int, str]] = dataclasses.field(default_factory=list)
     #: Names of `gt4py.next` the migrated declarations use unqualified, to be imported.
     needed: set[str] = dataclasses.field(default_factory=set)
     #: Whether the migrated declarations need `typing` imported (for `Local: TypeAlias = ...`).
     needed_typing: bool = False
+    #: The callees (`Dimension`, `FieldOffset`) of the declarations that were migrated.
+    migrated_callees: set[int] = dataclasses.field(default_factory=set)
 
     @property
     def lines(self) -> list[str]:
-        return self.source.splitlines(keepends=True)
+        return _split_lines(self.source)
 
     def segment(self, node: ast.AST) -> str:
         segment = ast.get_source_segment(self.source, node)
         assert segment is not None
         return segment
 
-    def note(self, node: ast.stmt | ast.expr, message: str) -> None:
-        self.notes.append(f"{self.path}:{node.lineno}: {message}")
+    def note(self, node: _Located, message: str) -> None:
+        self.notes.append((node.lineno, message))
+
+    def rewrite(self, node: _Located, start: int, end: int, text: str) -> None:
+        """Rewrite the bytes `[start, end)` of the first line of `node`."""
+        self.rewrites.append(Rewrite(node.lineno - 1, start, end, text))
+
+    def rewrite_end(self, node: _Located, length: int, text: str) -> None:
+        """Rewrite the last `length` bytes of the (last line of the) `node`."""
+        assert node.end_lineno is not None and node.end_col_offset is not None
+        end = node.end_col_offset
+        self.rewrites.append(Rewrite(node.end_lineno - 1, end - length, end, text))
 
 
 def _callee_name(call: ast.Call) -> tuple[str, str] | None:
@@ -128,6 +206,18 @@ def _imported_aliases(module: Module) -> dict[str, str]:
         for alias in statement.names
         if alias.name in _DECLARATION_CALLEES
     }
+
+
+def _gt4py_import_aliases(module: Module) -> list[ast.alias]:
+    """The names imported (with `from ... import`) from `gt4py`."""
+    return [
+        alias
+        for statement in ast.walk(module.tree)
+        if isinstance(statement, ast.ImportFrom)
+        and statement.level == 0
+        and (statement.module or "").split(".")[0] == "gt4py"
+        for alias in statement.names
+    ]
 
 
 def _declarations(module: Module) -> Iterator[tuple[ast.Assign, str, ast.Call, str, str]]:
@@ -165,6 +255,12 @@ def _dimension_name(node: ast.expr) -> str | None:
     return None
 
 
+def _constant_str(node: ast.expr | None) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
 @dataclasses.dataclass
 class _Evidence:
     """Why a dimension looks like a Cartesian axis, and why like a mesh location."""
@@ -173,10 +269,29 @@ class _Evidence:
     location: list[str] = dataclasses.field(default_factory=list)
 
 
+@dataclasses.dataclass
+class _Project:
+    """What the declarations of all the given modules say."""
+
+    #: non-local dimension name -> evidence for its base class
+    evidence: dict[str, _Evidence] = dataclasses.field(default_factory=dict)
+    #: removed Cartesian offset name -> its dimension
+    cartesian: dict[str, str] = dataclasses.field(default_factory=dict)
+    #: neighbor `FieldOffset` names, which become connectivity classes
+    connectivities: set[str] = dataclasses.field(default_factory=set)
+    #: local dimension name -> the connectivities that adopt it
+    adopters: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    #: neighbor `FieldOffset` name -> the name of its domain (the first target dimension)
+    domains: dict[str, str] = dataclasses.field(default_factory=dict)
+    #: old string key of an offset provider -> the declarations it named
+    offset_keys: dict[str, list[str]] = dataclasses.field(default_factory=dict)
+    #: names of the non-local dimensions
+    dimension_names: set[str] = dataclasses.field(default_factory=set)
+
+
 def _classify_dimensions(modules: list[Module]) -> dict[str, _Evidence]:
     """Collect, per non-local dimension name, the evidence for axis and for mesh location."""
     evidence: dict[str, _Evidence] = {}
-    tags: dict[str, str] = {}  # the old `Dimension("K")` value, for `"_StaggeredK"`
     for module in modules:
         for _, name, call, _, kind_of_call in _declarations(module):
             if kind_of_call == "Dimension" and not _is_local_kind(module, call):
@@ -185,8 +300,6 @@ def _classify_dimensions(modules: list[Module]) -> dict[str, _Evidence]:
                     kind
                 ).endswith("VERTICAL"):
                     found.axis.append("kind=VERTICAL")
-                if call.args and isinstance(tag := call.args[0], ast.Constant):
-                    tags[str(tag.value)] = name
 
     def add(node: ast.expr | None, role: str, reason: str) -> None:
         if node is not None and (name := _dimension_name(node)) in evidence:
@@ -215,24 +328,75 @@ def _classify_dimensions(modules: list[Module]) -> dict[str, _Evidence]:
                     left=left, op=ast.Add() | ast.Sub(), right=ast.Constant(value=int() | float())
                 ):
                     add(left, "axis", "index arithmetic")
-                case ast.Constant(value=str() as text) if text.startswith("_Staggered"):
-                    if (name := tags.get(text.removeprefix("_Staggered"))) is not None:
-                        evidence[name].axis.append(f"staggered counterpart '{text}'")
     return evidence
 
 
-def _migrate_declarations(
-    module: Module, cartesian: dict[str, str], evidence: dict[str, _Evidence]
-) -> None:
+def _collect(modules: list[Module]) -> _Project:
+    """Read the declarations of all modules: what is known before anything is rewritten."""
+    project = _Project(evidence=_classify_dimensions(modules))
+    local_tags: dict[str, str] = {}  # local dimension name -> its old tag
+    neighbor_offsets: list[tuple[str, str | None]] = []  # name, name of the local dimension
+    for module in modules:
+        for _, name, call, _, kind_of_call in _declarations(module):
+            tag = _constant_str(call.args[0]) if call.args else None
+            if kind_of_call == "Dimension":
+                if not _is_local_kind(module, call):
+                    project.dimension_names.add(name)
+                elif tag is not None:
+                    local_tags[name] = tag
+                continue
+            source, target = _keyword(call, "source", 1), _keyword(call, "target", 2)
+            if source is None or not isinstance(target, ast.Tuple):
+                continue
+            if len(target.elts) == 1 and module.segment(target.elts[0]) == module.segment(source):
+                project.cartesian[name] = _dimension_name(source) or module.segment(source)
+            elif len(target.elts) == 2:
+                project.connectivities.add(name)
+                project.domains[name] = _dimension_name(target.elts[0]) or module.segment(
+                    target.elts[0]
+                )
+                local = _dimension_name(target.elts[1])
+                if local is not None:
+                    project.adopters.setdefault(local, []).append(name)
+                neighbor_offsets.append((name, local))
+            else:
+                continue
+            for key in (name, tag):
+                if key is not None:
+                    declared = project.offset_keys.setdefault(key, [])
+                    if name not in declared:
+                        declared.append(name)
+    # the old tag of a local dimension named the table of the offsets over it, too
+    direct = set(project.offset_keys)
+    for name, local in neighbor_offsets:
+        if local in local_tags and local_tags[local] not in direct:
+            declared = project.offset_keys.setdefault(local_tags[local], [])
+            if name not in declared:
+                declared.append(name)
+    return project
+
+
+def _migrate_declarations(module: Module, project: _Project) -> None:
+    declared_calls = set()
     for statement, name, call, prefix, kind_of_call in _declarations(module):
+        declared_calls.add(id(call))
         if kind_of_call == "Dimension":
             kind = _keyword(call, "kind", 1)
             kind_src = module.segment(kind) if kind is not None else None
+            dropped = {keyword.arg or "**" for keyword in call.keywords if keyword.arg != "kind"}
+            if len(call.args) > 2:
+                dropped.add("*")
+            if dropped:
+                module.note(
+                    statement,
+                    f"'{name}': dropped the arguments {', '.join(sorted(dropped))}; a dimension"
+                    " class has no other property than its kind.",
+                )
             if _is_local_kind(module, call):
                 base = "LocalDimensionIndex"
                 text = f"class {name}({prefix}{base}): ...\n"
             else:
-                found = evidence.get(name, _Evidence())
+                found = project.evidence.get(name, _Evidence())
                 if found.axis and found.location:
                     base = "DimensionIndex"
                     module.note(
@@ -256,6 +420,7 @@ def _migrate_declarations(
                 text = f"class {name}({prefix}{base}{kind_arg}): ...\n"
             if not prefix:
                 module.needed.add(base)
+            module.migrated_callees.add(id(call.func))
             _replace(module, statement, text)
             continue
 
@@ -268,72 +433,59 @@ def _migrate_declarations(
             text = (
                 f"class {name}({prefix}NeighborConnectivity[{domain}, {module.segment(source)}]):\n"
                 # NOTE: `TypeAlias`, not a plain assignment: it is what keeps the adopted local
-                # dimension a *type* for mypy (see ADR 0030).
+                # dimension a *type* for mypy (see ADR 0031).
                 f"    Local: typing.TypeAlias = {local}\n"
             )
             module.needed_typing = True
+            sharers = project.adopters.get(_dimension_name(target.elts[1]) or "", [])
+            if len(domains := {project.domains.get(sharer) for sharer in sharers}) > 1:
+                module.note(
+                    statement,
+                    f"'{name}': its local dimension '{local}' is shared by connectivities with"
+                    f" other domains ({', '.join(sorted(str(d) for d in domains))}):"
+                    " connectivities sharing a local dimension must have the same domain, so"
+                    " binding their tables raises. Give each domain its own local dimension.",
+                )
             if not prefix:
                 module.needed.add("NeighborConnectivity")
+            module.migrated_callees.add(id(call.func))
             _replace(module, statement, text)
         elif len(target.elts) == 1 and module.segment(target.elts[0]) == module.segment(source):
             # A Cartesian offset has no declaration any more: `Off[i]` is `Dim + i`.
-            cartesian[name] = module.segment(source)
+            module.migrated_callees.add(id(call.func))
             _replace(module, statement, "")
         else:
             module.note(statement, f"'{name}': a cross-dimension offset has no class equivalent.")
 
-
-def _is_local_kind_member(node: ast.expr) -> bool:
-    """`DimensionKind.LOCAL`, however `DimensionKind` is qualified."""
-    return (
-        isinstance(node, ast.Attribute)
-        and node.attr == "LOCAL"
-        and _dimension_name(node.value) == "DimensionKind"
-    )
-
-
-def _migrate_local_kind(module: Module) -> None:
-    """
-    Drop module-level aliases of the removed `DimensionKind.LOCAL`; report its other uses.
-
-    A local dimension is a `LocalDimensionIndex` subclass now, and its `kind` is `None`, so
-    `DimensionKind` has no `LOCAL` member left to name.
-    """
-    in_declarations = {
-        id(node) for _, _, call, _, _ in _declarations(module) for node in ast.walk(call)
-    }
-    aliases = set()
-    for statement in module.tree.body:
-        if (
-            isinstance(statement, ast.Assign)
-            and len(statement.targets) == 1
-            and isinstance(statement.targets[0], ast.Name)
-            and _is_local_kind_member(statement.value)
-        ):
-            aliases.add(id(statement.value))
-            _replace(module, statement, "")
-            module.note(
-                statement,
-                f"'{statement.targets[0].id}' removed: 'DimensionKind' has no 'LOCAL' member any"
-                " more; any other use of it has to test 'common.is_local_dimension(dim)'.",
-            )
+    # `Dimension(...)` and `FieldOffset(...)` anywhere else are not migrated: a dimension has to
+    # be a class at module level (its tag is its qualified name)
+    aliases = _imported_aliases(module)
     for node in ast.walk(module.tree):
         if (
-            _is_local_kind_member(node)
-            and id(node) not in in_declarations
-            and id(node) not in aliases
+            isinstance(node, ast.Call)
+            and id(node) not in declared_calls
+            and (callee := _callee_name(node)) is not None
         ):
-            module.note(
-                node,
-                "'DimensionKind.LOCAL' is removed: a local dimension is a 'LocalDimensionIndex'"
-                " subclass; test 'common.is_local_dimension(dim)' instead of its kind.",
-            )
+            prefix, name = callee
+            if (aliases.get(name, name) if prefix == "" else name) in _DECLARATION_CALLEES:
+                module.note(
+                    node,
+                    f"'{name}(...)' is not a module-level 'name = {name}(...)' statement: not"
+                    " migrated; declare dimensions and connectivities as classes at module level.",
+                )
 
 
 def _migrate_imports(module: Module) -> None:
-    """Drop imports of the removed `FieldOffset`; import the class names used unqualified."""
+    """Drop imports of `FieldOffset` if unused now; import the class names used unqualified."""
+    still_used = {
+        node.id
+        for node in ast.walk(module.tree)
+        if isinstance(node, ast.Name) and id(node) not in module.migrated_callees
+    }
     fieldoffset_names = {
-        local for local, name in _imported_aliases(module).items() if name == "FieldOffset"
+        local
+        for local, name in _imported_aliases(module).items()
+        if name == "FieldOffset" and local not in still_used
     }
     imported = {
         alias.asname or alias.name
@@ -343,7 +495,8 @@ def _migrate_imports(module: Module) -> None:
     }
     missing = sorted(module.needed - imported)
     typing_missing = module.needed_typing and not any(
-        isinstance(statement, ast.Import) and any(a.name == "typing" for a in statement.names)
+        isinstance(statement, ast.Import)
+        and any(alias.name == "typing" and alias.asname is None for alias in statement.names)
         for statement in ast.walk(module.tree)
     )
     added = False
@@ -352,7 +505,11 @@ def _migrate_imports(module: Module) -> None:
             continue
         names = {alias.asname or alias.name for alias in statement.names}
         drops = names & fieldoffset_names
-        adds_here = bool(missing) and not added and bool(names & {"Dimension", "DimensionKind"})
+        adds_here = (
+            bool(missing)
+            and not added
+            and bool(names & {"Dimension", "DimensionKind", "FieldOffset"})
+        )
         if not (drops or adds_here):
             continue
         kept = [
@@ -370,21 +527,32 @@ def _migrate_imports(module: Module) -> None:
             added = True
         _replace(module, statement, text)
     if typing_missing:
-        # `Local: TypeAlias = ...` needs it; the first import statement is a safe place
-        for statement in module.tree.body:
-            if isinstance(statement, (ast.Import, ast.ImportFrom)):
-                module.edits.append(
-                    Edit(statement.lineno - 1, statement.lineno - 1, "import typing\n")
-                )
-                break
+        # `Local: TypeAlias = ...` needs it. Put it before the first import statement, but after
+        # the `__future__` imports, which have to come first.
+        imports = [
+            statement
+            for statement in module.tree.body
+            if isinstance(statement, (ast.Import, ast.ImportFrom))
+        ]
+        regular = [
+            statement
+            for statement in imports
+            if not (isinstance(statement, ast.ImportFrom) and statement.module == "__future__")
+        ]
+        if regular:
+            start = regular[0].lineno - 1
+            module.edits.append(Edit(start, start, "import typing\n"))
+        elif imports:
+            end = imports[-1].end_lineno or imports[-1].lineno
+            module.edits.append(Edit(end, end, "import typing\n"))
         else:
-            module.notes.append(
-                f"{module.path}: import 'typing', used by the migrated declarations."
-            )
+            module.notes.append((0, "import 'typing', used by the migrated declarations."))
     if missing and not added:
         module.notes.append(
-            f"{module.path}: import {', '.join(missing)} from 'gt4py.next', used by the migrated"
-            " declarations."
+            (
+                0,
+                f"import {', '.join(missing)} from 'gt4py.next', used by the migrated declarations.",
+            )
         )
 
 
@@ -393,9 +561,8 @@ class _CartesianUses(ast.NodeVisitor):
 
     def __init__(self, module: Module, cartesian: dict[str, str]) -> None:
         self.module = module
+        #: the names the module may know a removed offset by, and their dimension
         self.cartesian = cartesian
-        #: (line, start column, end column, replacement) of single-line expression rewrites
-        self.rewrites: list[tuple[int, int, int, str]] = []
         self.handled: set[int] = set()
         #: names bound in the enclosing function scopes, which shadow a removed offset
         self.shadowed: list[set[str]] = []
@@ -404,7 +571,12 @@ class _CartesianUses(ast.NodeVisitor):
         arguments = node.args
         bound = {
             argument.arg
-            for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+            for argument in (
+                *arguments.posonlyargs,
+                *arguments.args,
+                *arguments.kwonlyargs,
+                *filter(None, (arguments.vararg, arguments.kwarg)),
+            )
         } | {
             name.id
             for name in ast.walk(node)
@@ -422,16 +594,16 @@ class _CartesianUses(ast.NodeVisitor):
         if node.lineno != node.end_lineno:
             self.module.note(node, f"multi-line expression; rewrite by hand as '{text}'.")
             return
-        self.rewrites.append((node.lineno - 1, node.col_offset, node.end_col_offset, text))
+        self.module.rewrite(node, node.col_offset, node.end_col_offset, text)
 
     def _dimension_of(self, node: ast.expr) -> str | None:
         """The dimension replacing `Off` or `module.Off`, qualified like the offset was."""
         match node:
-            case ast.Name(id=name) if name in self.cartesian and not any(
+            case ast.Name(id=name, ctx=ast.Load()) if name in self.cartesian and not any(
                 name in bound for bound in self.shadowed
             ):
                 return self.cartesian[name]
-            case ast.Attribute(value=value, attr=name) if name in self.cartesian:
+            case ast.Attribute(value=value, attr=name, ctx=ast.Load()) if name in self.cartesian:
                 return f"{self.module.segment(value)}.{self.cartesian[name]}"
         return None
 
@@ -442,6 +614,8 @@ class _CartesianUses(ast.NodeVisitor):
                     text = f"{dim} + {index}" if index >= 0 else f"{dim} - {-index}"
                 case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=int() as index)):
                     text = f"{dim} - {index}"
+                case ast.Name() | ast.Attribute() | ast.Call() | ast.Subscript():
+                    text = f"{dim} + {self.module.segment(node.slice)}"
                 case _:
                     text = f"{dim} + ({self.module.segment(node.slice)})"
             self._rewrite(node, text)
@@ -460,53 +634,51 @@ class _CartesianUses(ast.NodeVisitor):
             self.generic_visit(node)
 
 
-def _migrate_cartesian_uses(module: Module, cartesian: dict[str, str]) -> None:
+def _migrate_cartesian_uses(module: Module, project: _Project) -> None:
+    cartesian = dict(project.cartesian)
     if not cartesian:
         return
-    visitor = _CartesianUses(module, cartesian)
-    import_lines: set[int] = set()
-    for statement in ast.walk(module.tree):
-        if isinstance(statement, ast.ImportFrom) and any(
-            alias.name in cartesian for alias in statement.names
-        ):
-            import_lines.update(range(statement.lineno - 1, statement.end_lineno or 0))
-            names = [
-                cartesian.get(alias.name, alias.name) if alias.asname is None else alias.name
-                for alias in statement.names
-            ]
-            unique = list(dict.fromkeys(names))
+    for statement in module.tree.body:
+        if not isinstance(statement, ast.ImportFrom):
+            continue
+        # `from m import Koff as K` becomes `from m import KDim`, and `K` is rewritten, too
+        for alias in statement.names:
+            if alias.name in cartesian and alias.asname is not None:
+                cartesian[alias.asname] = cartesian[alias.name]
+        if any(alias.name in project.cartesian for alias in statement.names):
+            names = [project.cartesian.get(alias.name, alias.name) for alias in statement.names]
             _replace(
                 module,
                 statement,
-                " " * statement.col_offset
-                + f"from {'.' * statement.level}{statement.module or ''} import {', '.join(unique)}\n",
+                " " * statement.col_offset + f"from {'.' * statement.level}{statement.module or ''}"
+                f" import {', '.join(dict.fromkeys(names))}\n",
             )
+    visitor = _CartesianUses(module, cartesian)
     for statement in module.tree.body:
-        if not isinstance(statement, (ast.Import, ast.ImportFrom)):
-            visitor.visit(statement)
+        if isinstance(statement, (ast.Import, ast.ImportFrom)):
+            continue
         match statement:
+            case ast.Assign(targets=[ast.Name(id=name)]) if name in project.cartesian:
+                continue  # the declaration, which is removed
             case ast.Assign(targets=[ast.Name(id="__all__")], value=ast.List(elts=all_names)):
                 for entry in all_names:
                     if isinstance(entry, ast.Constant) and entry.value in cartesian:
                         module.note(entry, f"'__all__' lists the removed offset '{entry.value}'.")
-
-    lines = module.lines
-    for line, start, end, text in sorted(visitor.rewrites, reverse=True):
-        if line in import_lines:
-            continue
-        lines[line] = lines[line][:start] + text + lines[line][end:]
-    module.source = "".join(lines)
+        visitor.visit(statement)
 
 
-#: Renamed names of `gt4py.next`, as keywords or attributes.
+#: Renamed names of `gt4py.next`, as keywords, attributes or imported names.
 _RENAMED = {
     "offset_provider_type": "table_types",
     "OffsetProviderType": "TableTypes",
+    "OffsetProviderTypeElem": "NeighborTableType",
     "is_offset_provider_type": "is_table_types",
+    "NeighborConnectivityType": "NeighborTableType",
+    "NamedRange": "DimensionRange",
 }
 #: Those also renamed where they are imported and used unqualified; `offset_provider_type` is not,
 #: since a bare name of that spelling is as likely to be a variable of the user's own.
-_RENAMED_IMPORTS = {"OffsetProviderType", "is_offset_provider_type"}
+_RENAMED_IMPORTS = set(_RENAMED) - {"offset_provider_type"}
 
 
 def _migrate_renamed_names(module: Module) -> None:
@@ -514,7 +686,9 @@ def _migrate_renamed_names(module: Module) -> None:
     Rename `offset_provider_type` and its relatives where they are keywords or attributes.
 
     A keyword is left alone, and noted, in a module that defines a function with a parameter of
-    that name: the call may be to that function rather than to `gt4py.next`.
+    that name: the call may be to that function rather than to `gt4py.next`. An imported name is
+    renamed where it is imported from `gt4py` (and where it is used, if not under an alias);
+    imported from elsewhere, it is noted.
     """
     own_parameters = {
         argument.arg
@@ -522,81 +696,220 @@ def _migrate_renamed_names(module: Module) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
         for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
     }
-    rewrites: list[tuple[int, int, int, str]] = []
+    from_gt4py = _gt4py_import_aliases(module)
+    renamed_here = {
+        alias.name
+        for alias in from_gt4py
+        if alias.name in _RENAMED_IMPORTS and alias.asname is None
+    }
     for node in ast.walk(module.tree):
         match node:
             case ast.keyword(arg=str() as name) if name in _RENAMED:
-                assert node.end_lineno is not None
                 if name in own_parameters:
                     module.note(node, f"'{name}=': renamed '{_RENAMED[name]}=' if it is gt4py's.")
-                    continue
-                rewrites.append(
-                    (node.lineno - 1, node.col_offset, node.col_offset + len(name), _RENAMED[name])
-                )
+                else:
+                    module.rewrite(
+                        node, node.col_offset, node.col_offset + len(name), _RENAMED[name]
+                    )
             case ast.Attribute(attr=name) if name in _RENAMED:
-                assert node.end_lineno is not None and node.end_col_offset is not None
-                start = node.end_col_offset - len(name)
-                rewrites.append((node.end_lineno - 1, start, node.end_col_offset, _RENAMED[name]))
-            case ast.alias(name=name) if name in _RENAMED_IMPORTS and node.asname is None:
-                assert node.end_col_offset is not None
-                rewrites.append(
-                    (node.lineno - 1, node.col_offset, node.end_col_offset, _RENAMED[name])
-                )
-            case ast.Name(id=name) if name in _RENAMED_IMPORTS:
-                assert node.end_col_offset is not None
-                rewrites.append(
-                    (node.lineno - 1, node.col_offset, node.end_col_offset, _RENAMED[name])
-                )
-    lines = module.lines
-    for line, start, end, text in sorted(rewrites, reverse=True):
-        lines[line] = lines[line][:start] + text + lines[line][end:]
-    module.source = "".join(lines)
+                module.rewrite_end(node, len(name), _RENAMED[name])
+            case ast.alias(name=name) if name in _RENAMED_IMPORTS:
+                if any(node is alias for alias in from_gt4py):
+                    module.rewrite(
+                        node, node.col_offset, node.col_offset + len(name), _RENAMED[name]
+                    )
+                else:
+                    module.note(
+                        node,
+                        f"'{name}' is imported from outside 'gt4py': rename it '{_RENAMED[name]}'"
+                        " if it is gt4py's.",
+                    )
+            case ast.Name(id=name) if name in renamed_here:
+                module.rewrite(node, node.col_offset, node.col_offset + len(name), _RENAMED[name])
 
 
-_PROVIDER_KEY_RE = re.compile(r"""(?P<quote>["'])(?P<name>[A-Za-z_]\w*)(?P=quote)\s*:""")
+def _root_name(node: ast.expr) -> str | None:
+    """The first name of a dotted name `a.b.c`, `None` for any other expression."""
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
 
 
-def _report(
-    module: Module,
-    offset_keys: dict[str, str],
-    cartesian: dict[str, str],
-    dimension_names: set[str],
-) -> None:
-    for number, line in enumerate(module.source.splitlines(), start=1):
-        for match in _PROVIDER_KEY_RE.finditer(line):
-            if (connectivity := offset_keys.get(match["name"])) is None:
-                continue
-            if connectivity in cartesian:
-                message = (
-                    f"offset-provider key '{match['name']}': remove the entry, a Cartesian shift"
-                    f" ('{cartesian[connectivity]} + i') needs none."
-                )
-            else:
-                message = (
-                    f"offset-provider key '{match['name']}' is keyed by the connectivity class"
-                    f" now, e.g. '{{{connectivity}: table}}'."
-                )
-            module.notes.append(f"{module.path}:{number}: {message}")
+def _defines_unit_range(node: ast.AST) -> bool:
+    """Whether `node` is a class defining a member `unit_range`, or an assignment to one."""
+    if isinstance(node, ast.Attribute):
+        return node.attr == "unit_range" and isinstance(node.ctx, ast.Store)
+    if not isinstance(node, ast.ClassDef):
+        return False
+    for item in node.body:
+        match item:
+            case ast.AnnAssign(target=ast.Name(id="unit_range")):
+                return True
+            case ast.Assign(targets=targets) if any(
+                isinstance(target, ast.Name) and target.id == "unit_range" for target in targets
+            ):
+                return True
+            case ast.FunctionDef(name="unit_range") | ast.AsyncFunctionDef(name="unit_range"):
+                return True
+    return False
+
+
+def _migrate_unit_range(module: Module) -> None:
+    """
+    Rename the attribute `unit_range` of a named range to `value`, where it is read.
+
+    A call such as `gtx.unit_range(...)` is the function of that name, which still exists. A read
+    that may be one of a module (`gtx.unit_range` passed on), or of a class that has its own
+    `unit_range`, is noted instead of rewritten.
+    """
+    imported_roots = {
+        (alias.asname or alias.name).split(".")[0]
+        for statement in ast.walk(module.tree)
+        if isinstance(statement, (ast.Import, ast.ImportFrom))
+        for alias in statement.names
+    }
+    has_own = any(_defines_unit_range(node) for node in ast.walk(module.tree))
+    called = {id(node.func) for node in ast.walk(module.tree) if isinstance(node, ast.Call)}
     for node in ast.walk(module.tree):
         match node:
-            case ast.Attribute(
-                value=ast.Name(id=name) | ast.Attribute(attr=name), attr="value"
-            ) if name in dimension_names:
+            case ast.Attribute(attr="unit_range", ctx=ast.Load()) if id(node) not in called:
+                root = _root_name(node.value)
+                if root in imported_roots and isinstance(node.value, (ast.Name, ast.Attribute)):
+                    module.note(
+                        node,
+                        f"'{module.segment(node)}': the function 'unit_range' of a module, or the"
+                        " attribute of a named range, which is called 'value' now? Not rewritten.",
+                    )
+                elif has_own:
+                    module.note(
+                        node,
+                        "'.unit_range': this module defines a member of that name; if it is the"
+                        " attribute of a named range, it is called 'value' now. Not rewritten.",
+                    )
+                else:
+                    module.rewrite_end(node, len("unit_range"), "value")
+            case ast.Call(keywords=keywords) if any(k.arg == "unit_range" for k in keywords):
+                callee = _callee_name(node)
+                for keyword in keywords:
+                    if keyword.arg != "unit_range":
+                        continue
+                    if callee is not None and callee[1] in ("NamedRange", "DimensionRange"):
+                        start = keyword.col_offset
+                        module.rewrite(keyword, start, start + len("unit_range"), "value")
+                    else:
+                        module.note(
+                            keyword,
+                            "'unit_range=': the field of a named range is called 'value' now;"
+                            " rename it if the call builds a 'DimensionRange'.",
+                        )
+
+
+def _report(module: Module, project: _Project) -> None:
+    """Report what cannot be rewritten from the source: string keys, `.value`, `isinstance`."""
+    gt4py_names = {
+        alias.asname or alias.name: alias.name for alias in _gt4py_import_aliases(module)
+    }
+
+    def keyed_by(declarations: list[str]) -> str:
+        shown = ", ".join(f"'{{{name}: table}}'" for name in declarations)
+        return f"e.g. {shown}" if len(declarations) == 1 else f"one of {shown}"
+
+    def provider_key(node: ast.expr, text: str, declarations: list[str]) -> None:
+        neighbor = [name for name in declarations if name not in project.cartesian]
+        if neighbor:
+            message = (
+                f"offset-provider key {text} is keyed by the connectivity class now,"
+                f" {keyed_by(neighbor)}."
+            )
+        else:
+            message = (
+                f"offset-provider key {text}: remove the entry, a Cartesian shift"
+                f" ('{project.cartesian[declarations[0]]} + i') needs none."
+            )
+        module.note(node, message)
+
+    def value_of(node: ast.Attribute) -> list[str] | None:
+        """The declarations a provider key `name.value` or `name.tag` stands for, if any."""
+        name = _dimension_name(node.value)
+        if name in project.adopters:
+            return project.adopters[name]
+        if name in project.connectivities or name in project.cartesian:
+            return [name]
+        return None
+
+    keys = [
+        key
+        for node in ast.walk(module.tree)
+        if isinstance(node, ast.Dict)
+        for key in node.keys
+        if key is not None
+    ] + [
+        node.slice
+        for node in ast.walk(module.tree)
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, (ast.Constant, ast.Attribute))
+    ]
+    handled: set[int] = set()
+    for key in keys:
+        if (text := _constant_str(key)) is not None:
+            if text in project.offset_keys:
+                provider_key(key, f"'{text}'", project.offset_keys[text])
+        elif isinstance(key, ast.Attribute) and key.attr in ("value", "tag"):
+            if (declarations := value_of(key)) is not None:
+                provider_key(key, f"'{module.segment(key)}'", declarations)
+                handled.add(id(key))
+    for node in ast.walk(module.tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr == "value"
+            and isinstance(node.ctx, ast.Load)
+            and id(node) not in handled
+        ):
+            name = _dimension_name(node.value)
+            if name in project.dimension_names:
                 module.note(node, f"'{name}.value': a dimension's name is '{name}.tag' now.")
-            case ast.Call(
-                func=ast.Name(id="isinstance"), args=[_, ast.Attribute(attr="Dimension")]
-            ):
+            elif name in project.adopters:
                 module.note(
                     node,
-                    "'isinstance(..., Dimension)': a dimension is a class now; use"
-                    " 'isinstance(obj, gt4py.next.common.DimensionMeta)'.",
+                    f"'{name}.value': a local dimension has no name to find a table by any more;"
+                    f" the connectivity is the key ({keyed_by(project.adopters[name])}).",
                 )
+            elif name in project.connectivities or name in project.cartesian:
+                module.note(
+                    node,
+                    f"'{name}.value': an offset has no 'value' any more; the connectivity class"
+                    f" '{name}' stands for itself (its 'offset_tag' is its name in the IR).",
+                )
+            elif isinstance(node.value, ast.Attribute) and node.value.attr == "dim":
+                module.note(
+                    node,
+                    f"'{module.segment(node)}': if it is the name of a dimension, that is"
+                    " '.tag' now ('.value' of a dimension class raises).",
+                )
+        elif isinstance(node, ast.Call) and _callee_name(node) == ("", "isinstance"):
+            if len(node.args) == 2:
+                cls = node.args[1]
+                candidates = cls.elts if isinstance(cls, ast.Tuple) else [cls]
+                if any(
+                    (isinstance(c, ast.Attribute) and c.attr == "Dimension")
+                    or (isinstance(c, ast.Name) and gt4py_names.get(c.id) == "Dimension")
+                    for c in candidates
+                ):
+                    module.note(
+                        node,
+                        "'isinstance(..., Dimension)': a dimension is a class now; use"
+                        " 'isinstance(obj, gt4py.next.common.DimensionMeta)'.",
+                    )
 
 
 def _apply(module: Module) -> str:
     lines = module.lines
-    for edit in sorted(module.edits, key=lambda edit: edit.start, reverse=True):
+    applied_from = len(lines) + 1
+    for edit in sorted(module.edits, key=lambda edit: (edit.start, edit.end), reverse=True):
+        if edit.end > applied_from:
+            module.notes.append((edit.start + 1, "conflicting edits: not migrated."))
+            continue
         lines[edit.start : edit.end] = [edit.text] if edit.text else []
+        applied_from = edit.start
     return "".join(lines)
 
 
@@ -605,37 +918,26 @@ def migrate(sources: dict[pathlib.Path, str]) -> tuple[dict[pathlib.Path, str], 
     modules = [
         Module(path=path, source=source, tree=ast.parse(source)) for path, source in sources.items()
     ]
-    cartesian: dict[str, str] = {}
-    #: offset-provider keys that name a `FieldOffset`: its variable name and its tag, if different
-    offset_keys: dict[str, str] = {}
-    dimension_names: set[str] = set()
-    evidence = _classify_dimensions(modules)
-    for module in modules:
-        for _, name, call, _, kind_of_call in _declarations(module):
-            if kind_of_call == "Dimension":
-                dimension_names.add(name)
-                continue
-            offset_keys[name] = name
-            if call.args and isinstance(tag := call.args[0], ast.Constant):
-                offset_keys[str(tag.value)] = name
-        _migrate_declarations(module, cartesian, evidence)
-        _migrate_local_kind(module)
-        _migrate_imports(module)
+    project = _collect(modules)
 
     results: dict[pathlib.Path, str] = {}
     notes: list[str] = []
     for module in modules:
-        _report(module, offset_keys, cartesian, dimension_names)
-        migrated = _apply(module)
-        # Cartesian uses are rewritten on the migrated text, re-parsed, so that line numbers
-        # refer to what the declaration edits left.
-        second = Module(path=module.path, source=migrated, tree=ast.parse(migrated))
-        _migrate_cartesian_uses(second, cartesian)
-        rewritten = _apply(second)
-        third = Module(path=module.path, source=rewritten, tree=ast.parse(rewritten))
-        _migrate_renamed_names(third)
-        results[module.path] = third.source
-        notes += module.notes + second.notes + third.notes
+        # First the rewrites of expressions within lines, which keep the line numbers of the
+        # notes those of the given source, then the edits of whole lines (declarations, imports).
+        _report(module, project)
+        _migrate_cartesian_uses(module, project)
+        _migrate_renamed_names(module)
+        _migrate_unit_range(module)
+        module.source = _apply_rewrites(module.source, module.rewrites)
+        module.tree = ast.parse(module.source)
+        _migrate_declarations(module, project)
+        _migrate_imports(module)
+        results[module.path] = _apply(module)
+        notes += [
+            f"{module.path}:{line}: {message}" if line else f"{module.path}: {message}"
+            for line, message in sorted(set(module.notes))
+        ]
     return results, notes
 
 
@@ -645,6 +947,11 @@ def _python_files(paths: Iterable[pathlib.Path]) -> Iterator[pathlib.Path]:
             yield from sorted(path.rglob("*.py"))
         else:
             yield path
+
+
+@cli.callback()
+def _callback() -> None:
+    """Migrate gt4py.next user code to dimension and connectivity classes."""
 
 
 @cli.command()

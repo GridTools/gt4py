@@ -18,7 +18,7 @@ from next_tests.unit_tests.conftest import program_processor, run_processor
 from gt4py.next.iterator.embedded import StridedConnectivityField
 
 
-class Dummy(gtx.LocalDimensionIndex): ...
+class Dummy(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
 
 
 class LocA(gtx.DimensionIndex): ...
@@ -54,10 +54,8 @@ def test_strided_offset_provider(program_processor):
     program_processor, validate = program_processor
 
     LocA_size = 2
-    # the table's type as bound under its key: a table's own `__gt_type__()` is only structural
-    max_neighbors = common.offset_provider_to_type({"O": LocA2LocAB_offset_provider})[
-        "O"
-    ].max_neighbors
+    # a table's own `__gt_type__()` is only structural: the neighbor count is in its table type
+    max_neighbors = common.neighbor_table_type(LocA2LocAB_offset_provider).max_neighbors
     LocAB_size = LocA_size * max_neighbors
 
     rng = np.random.default_rng()

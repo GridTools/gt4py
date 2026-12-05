@@ -13,6 +13,7 @@ from gt4py.next.ffront import fbuiltins
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import domain_utils, ir_makers as im
 from gt4py.next import common, constructors
+from next_tests.toy_connectivity import E2VDim, Edge, V2EDim, V2VDim, Vertex
 
 
 class I(common.CartesianAxisIndex): ...
@@ -25,21 +26,6 @@ class J(common.CartesianAxisIndex): ...
 
 
 class K(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
-
-
-class Vertex(common.DimensionIndex): ...
-
-
-class Edge(common.DimensionIndex): ...
-
-
-class V2EDim(common.LocalDimensionIndex): ...
-
-
-class E2VDim(common.LocalDimensionIndex): ...
-
-
-class V2VDim(common.LocalDimensionIndex): ...
 
 
 a_range = domain_utils.SymbolicRange(0, 10)
@@ -134,7 +120,7 @@ def test_unstructured_translate_empty_range():
         [itir.OffsetLiteral(value=V2EDim.tag), itir.OffsetLiteral(value=0)], offset_provider
     )
     assert translated.empty()
-    assert set(translated.ranges.keys()) == {Edge}
+    assert set(translated.ranges.keys()) == {common.dimension_ref(Edge)}
 
 
 def test_domain_intersection():
@@ -168,7 +154,7 @@ def test_domain_intersection_empty_with_infinite_range():
 
     result = domain_utils.domain_intersection(empty, half_infinite)
     assert result.empty()
-    assert result.ranges[I].stop != itir.InfinityLiteral.POSITIVE
+    assert result.ranges[common.dimension_ref(I)].stop != itir.InfinityLiteral.POSITIVE
 
 
 def test_domain_union_then_intersection():
