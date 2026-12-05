@@ -131,6 +131,14 @@ def shift_by_a_neighbor_index(
     return a(V2E[0])
 
 
+def a_position_in_a_neighborhood() -> None:
+    position = gtx.MultiDimensionIndex(Vertex(3), V2E.Local(1))
+    typing.assert_type(position, gtx.MultiDimensionIndex[Vertex, V2E.Local])
+    vertex, neighbor = position
+    typing.assert_type(vertex, Vertex)
+    typing.assert_type(neighbor, V2E.Local)
+
+
 # -- Cartesian axis levels (ADR 0030). Each rejection carries a targeted ignore, and
 #    `reportUnnecessaryTypeIgnoreComment` turns any rejection that stops firing into an error.
 

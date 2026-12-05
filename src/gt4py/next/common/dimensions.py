@@ -811,6 +811,71 @@ class DimensionRange(NamedTuple, Generic[_RangeT_co]):
         return f"{self.dim.__qualname__}={self.value}"
 
 
+class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]):
+    """
+    A position in the product of a primary dimension and local dimensions.
+
+    For example `MultiDimensionIndex(Vertex(3), V2E.Local(1))`, the entry of the table of `V2E`
+    for the second neighbor of vertex 3. It is a tuple of indices, so it indexes a field or a
+    neighbor table directly, and it compares and hashes like the plain tuple; tuple operations
+    such as slicing return plain tuples. A typed convenience for users: nothing in the toolchain
+    requires it.
+
+    It starts with an index into a non-local dimension, followed by at least one index into a
+    local dimension, i.e. one of kind `DimensionKind.LOCAL`. Whether a local dimension runs over
+    the neighbors of the primary dimension is not checked: a local dimension does not know the
+    connectivities that index it (ADR 0031).
+
+    Examples:
+        >>> class Vertex(DimensionIndex): ...
+        >>> class Neighbor(LocalDimensionIndex): ...
+        >>> position = MultiDimensionIndex(Vertex(3), Neighbor(1))
+        >>> position
+        MultiDimensionIndex(Vertex=3, Neighbor=1)
+        >>> position == (Vertex(3), Neighbor(1))
+        True
+        >>> position.dims == (Vertex, Neighbor)
+        True
+    """
+
+    __slots__ = ()
+
+    def __new__(cls, index: D, *local_indices: *Ls) -> MultiDimensionIndex[D, *Ls]:
+        # NOTE: checked at run time, since a `TypeVarTuple` cannot have a bound
+        if not isinstance(index, DimensionIndex) or index.dim.kind is DimensionKind.LOCAL:
+            raise TypeError(
+                "'MultiDimensionIndex' starts with an index into a non-local dimension, got"
+                f" '{index!r}'."
+            )
+        if not local_indices:
+            raise TypeError(
+                "'MultiDimensionIndex' is a position in a product: it needs at least one index"
+                " into a local dimension."
+            )
+        for local_index in local_indices:
+            if (
+                not isinstance(local_index, DimensionIndex)
+                or local_index.dim.kind is not DimensionKind.LOCAL
+            ):
+                raise TypeError(
+                    "'MultiDimensionIndex' continues with indices into local dimensions, got"
+                    f" '{local_index!r}'."
+                )
+        return super().__new__(cls, (index, *local_indices))
+
+    def __getnewargs__(self) -> tuple[Any, ...]:
+        # NOTE: `tuple`'s own passes the elements as one tuple, which `__new__` does not take
+        return tuple(cast(tuple[Any, ...], self))
+
+    @property
+    def dims(self) -> tuple[Dimension, ...]:
+        """The dimensions of the indices, in order."""
+        return tuple(index.dim for index in cast(tuple[DimensionIndex, ...], self))
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({', '.join(map(repr, cast(tuple[Any, ...], self)))})"
+
+
 #: Name of the class attribute holding a declared axis's staggered partner.
 _STAGGERED_ATTR: Final = "_gt_staggered_"
 
