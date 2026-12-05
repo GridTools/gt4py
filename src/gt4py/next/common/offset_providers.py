@@ -515,7 +515,7 @@ def connectivity_key_over(
         key
         for key, value in offset_provider.items()
         if (table_local := _local_dimension_of_table(value)) is not None
-        # NOTE: by ref where there is one; the iterator-embedded sparse lists know only the tag
+        # NOTE: by ref where there is one, else by the tag
         and (table_local == local_ref if local_ref is not None else table_local.tag == local_tag)
     ]
     if not candidates:

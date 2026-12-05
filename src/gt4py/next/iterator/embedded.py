@@ -20,6 +20,7 @@ import typing
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import (
     Any,
+    Final,
     Generic,
     Literal,
     NoReturn,
@@ -75,9 +76,6 @@ FieldIndex: TypeAlias = (
 FieldIndices: TypeAlias = tuple[FieldIndex, ...]
 FieldIndexOrIndices: TypeAlias = FieldIndex | FieldIndices
 
-FieldAxis: TypeAlias = common.Dimension
-TupleAxis: TypeAlias = type[None]
-Axis: TypeAlias = Union[FieldAxis, TupleAxis]
 Scalar: TypeAlias = (
     SupportsInt
     | SupportsFloat
@@ -95,7 +93,19 @@ Scalar: TypeAlias = (
 )
 
 
-class SparseTag(Tag): ...
+@dataclasses.dataclass(frozen=True)
+class SparseAxis:
+    """The offset part that steps along a local dimension of the iterator's own field."""
+
+    #: The local dimension; a dimension class passed to the constructor is converted to its ref.
+    dim: common.DimensionRef
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "dim", common.dimension_ref(self.dim))
+
+
+#: The ref of the local dimension of a list made by `make_const_list`.
+_CONST_LIST: Final = common.dimension_ref(builtins.ConstList)
 
 
 # TODO(havogt): complete implementation and make available for fieldview embedded
@@ -181,25 +191,27 @@ class StridedConnectivityField(common.Connectivity):
 # Offsets
 # A cartesian shift can be passed as a `common.CartesianConnectivity` tag (carrying its source
 # axis, codomain, and integer offset); named offsets use a string `Tag` resolved via the offset
-# provider.
-OffsetPart: TypeAlias = Tag | common.CartesianConnectivity | common.IntIndex
-CompleteOffset: TypeAlias = tuple[Tag | common.CartesianConnectivity, common.IntIndex]
+# provider; a step along a local dimension of the iterator's own field is a `SparseAxis`.
+OffsetPart: TypeAlias = Tag | SparseAxis | common.CartesianConnectivity | common.IntIndex
+CompleteOffset: TypeAlias = tuple[Tag | SparseAxis | common.CartesianConnectivity, common.IntIndex]
 OffsetProviderElem: TypeAlias = common.OffsetProviderElem
 OffsetProvider: TypeAlias = common.OffsetProvider
 
 # Positions
+# NOTE: keyed by `DimensionRef`, as the types of the tables are. A class and its ref are never
+# equal, so classes, e.g. a field's dimensions, are converted where they meet a position.
 SparsePositionEntry = list[int]
 IncompleteSparsePositionEntry: TypeAlias = list[Optional[int]]
 PositionEntry: TypeAlias = SparsePositionEntry | common.IntIndex
 IncompletePositionEntry: TypeAlias = IncompleteSparsePositionEntry | common.IntIndex
-ConcretePosition: TypeAlias = dict[Tag, PositionEntry]
-IncompletePosition: TypeAlias = dict[Tag, IncompletePositionEntry]
+ConcretePosition: TypeAlias = dict[common.DimensionRef, PositionEntry]
+IncompletePosition: TypeAlias = dict[common.DimensionRef, IncompletePositionEntry]
 
 Position: TypeAlias = Union[ConcretePosition, IncompletePosition]
 #: A ``None`` position flags invalid not-a-neighbor results in neighbor-table lookups
 MaybePosition: TypeAlias = Optional[Position]
 
-NamedFieldIndices: TypeAlias = Mapping[Tag, FieldIndex | SparsePositionEntry]
+NamedFieldIndices: TypeAlias = Mapping[common.DimensionRef, FieldIndex | SparsePositionEntry]
 
 
 @runtime_checkable
@@ -370,7 +382,7 @@ def lift(stencil):
     return impl
 
 
-TaggedRange: TypeAlias = tuple[Tag | common.Dimension, range]
+TaggedRange: TypeAlias = tuple[common.Dimension, range]
 
 
 @builtins.cartesian_domain.register(EMBEDDED)
@@ -384,18 +396,18 @@ def unstructured_domain(*args: TaggedRange) -> runtime.UnstructuredDomain:
 
 
 Domain: TypeAlias = (
-    runtime.CartesianDomain | runtime.UnstructuredDomain | dict[str | common.Dimension, range]
+    runtime.CartesianDomain | runtime.UnstructuredDomain | dict[common.Dimension, range]
 )
 
 
 @builtins.named_range.register(EMBEDDED)
-def named_range(tag: Tag | common.Dimension, start: int, end: int) -> TaggedRange:
+def named_range(dim: common.Dimension, start: int, end: int) -> TaggedRange:
     # TODO revisit this pattern after the discussion of 0d-field vs scalar
     if isinstance(start, ConstantField):
         start = start.value
     if isinstance(end, ConstantField):
         end = end.value
-    return (tag, range(start, end))
+    return (dim, range(start, end))
 
 
 CompositeOfScalarOrField: TypeAlias = Scalar | common.Field | tuple["CompositeOfScalarOrField", ...]
@@ -459,11 +471,13 @@ for math_builtin_name in builtins.ARITHMETIC_BUILTINS | builtins.TYPE_BUILTINS:
     globals()[math_builtin_name] = decorator(impl)
 
 
-def _named_range(axis: str, range_: Iterable[int]) -> Iterable[tuple[Tag, common.IntIndex]]:
+def _named_range(
+    axis: common.DimensionRef, range_: Iterable[int]
+) -> Iterable[tuple[common.DimensionRef, common.IntIndex]]:
     return ((axis, i) for i in range_)
 
 
-def _domain_iterator(domain: dict[Tag, range]) -> Iterable[ConcretePosition]:
+def _domain_iterator(domain: dict[common.DimensionRef, range]) -> Iterable[ConcretePosition]:
     return (
         dict(elem)
         for elem in itertools.product(*(_named_range(axis, rang) for axis, rang in domain.items()))
@@ -472,14 +486,14 @@ def _domain_iterator(domain: dict[Tag, range]) -> Iterable[ConcretePosition]:
 
 def execute_shift(
     pos: Position,
-    tag: Tag | common.CartesianConnectivity,
+    tag: Tag | SparseAxis | common.CartesianConnectivity,
     index: common.IntIndex,
     *,
     offset_provider: OffsetProvider,
 ) -> MaybePosition:
     assert pos is not None
-    if isinstance(tag, SparseTag):
-        current_entry = pos[tag]
+    if isinstance(tag, SparseAxis):
+        current_entry = pos[tag.dim]
         assert isinstance(current_entry, list)
         new_entry = list(current_entry)
         assert None in new_entry
@@ -489,17 +503,17 @@ def execute_shift(
         for i, p in reversed(list(enumerate(new_entry))):
             # first shift applies to the last sparse dimensions of that axis type
             if p is None:
-                if tag == builtins.ConstList.tag:
+                if tag.dim == _CONST_LIST:
                     new_entry[i] = 0
                 else:
-                    # NOTE: the sparse tag is the local dimension's; the table over it may be
-                    # keyed by a connectivity sharing it (see `common.connectivity_key_over`).
+                    # NOTE: the table over the local dimension may be keyed by a connectivity
+                    # sharing it (see `common.connectivity_key_over`).
                     offset_implementation = common.get_offset(
-                        offset_provider, common.connectivity_key_over(offset_provider, tag)
+                        offset_provider, common.connectivity_key_over(offset_provider, tag.dim)
                     )
                     assert common.is_neighbor_table(offset_implementation)
                     source_dim = offset_implementation.__gt_type__().domain[0]
-                    cur_index = pos[source_dim.tag]
+                    cur_index = pos[source_dim]
                     assert common.is_int_index(cur_index)
                     if offset_implementation[cur_index, index].as_scalar() in [
                         None,
@@ -510,21 +524,22 @@ def execute_shift(
                     new_entry[i] = index
                 break
         # the assertions above confirm pos is incomplete casting here to avoid duplicating work in a type guard
-        return cast(IncompletePosition, pos) | {tag: new_entry}
+        return cast(IncompletePosition, pos) | {tag.dim: new_entry}
 
     if isinstance(tag, common.CartesianConnectivity):
         new_pos = copy.copy(pos)
-        value = new_pos.pop(tag.domain_dim.tag)
+        value = new_pos.pop(common.dimension_ref(tag.domain_dim))
         assert common.is_int_index(value)
-        new_pos[tag.codomain.tag] = value + index + tag.offset
+        new_pos[common.dimension_ref(tag.codomain)] = value + index + tag.offset
         return new_pos
     offset_implementation = common.get_offset(offset_provider, tag)
     if common.is_neighbor_table(offset_implementation):
-        source_dim = offset_implementation.__gt_type__().domain[0]
-        assert source_dim.tag in pos
+        table_type = offset_implementation.__gt_type__()
+        source_dim = table_type.domain[0]
+        assert source_dim in pos
         new_pos = pos.copy()
-        new_pos.pop(source_dim.tag)
-        cur_index = pos[source_dim.tag]
+        new_pos.pop(source_dim)
+        cur_index = pos[source_dim]
         assert common.is_int_index(cur_index)
         if offset_implementation[cur_index, index].as_scalar() in [
             None,
@@ -534,7 +549,7 @@ def execute_shift(
         else:
             new_index = offset_implementation[cur_index, index].as_scalar()
             assert new_index is not None
-            new_pos[offset_implementation.codomain.tag] = int(new_index)
+            new_pos[table_type.codomain] = int(new_index)
 
         return new_pos
 
@@ -545,7 +560,7 @@ def _is_list_of_complete_offsets(
     complete_offsets: list[tuple[Any, Any]],
 ) -> TypeGuard[list[CompleteOffset]]:
     return all(
-        isinstance(tag, (Tag, common.CartesianConnectivity))
+        isinstance(tag, (Tag, SparseAxis, common.CartesianConnectivity))
         and isinstance(offset, (int, np.integer))
         for tag, offset in complete_offsets
     )
@@ -697,7 +712,7 @@ def _get_axes(
 
 
 def _single_vertical_idx(
-    indices: NamedFieldIndices, column_axis: Tag, column_index: common.IntIndex
+    indices: NamedFieldIndices, column_axis: common.DimensionRef, column_index: common.IntIndex
 ) -> NamedFieldIndices:
     transformed = {
         axis: (index if axis != column_axis else index.start + column_index)  # type: ignore[union-attr] # trust me, `index` is range in case of `column_axis` # fmt: off
@@ -711,7 +726,7 @@ def _make_tuple(
     field_or_tuple: tuple[tuple | LocatedField, ...],  # arbitrary nesting of tuples of Field
     named_indices: NamedFieldIndices,
     *,
-    column_axis: Tag,
+    column_axis: common.DimensionRef,
 ) -> tuple[tuple | Column, ...]: ...
 
 
@@ -727,7 +742,10 @@ def _make_tuple(
 
 @overload
 def _make_tuple(
-    field_or_tuple: LocatedField, named_indices: NamedFieldIndices, *, column_axis: Tag
+    field_or_tuple: LocatedField,
+    named_indices: NamedFieldIndices,
+    *,
+    column_axis: common.DimensionRef,
 ) -> Column: ...
 
 
@@ -744,7 +762,7 @@ def _make_tuple(
     field_or_tuple: LocatedField | tuple[tuple | LocatedField, ...],
     named_indices: NamedFieldIndices,
     *,
-    column_axis: Optional[Tag] = None,
+    column_axis: Optional[common.DimensionRef] = None,
 ) -> Column | npt.DTypeLike | tuple[tuple | Column | npt.DTypeLike | Undefined, ...] | Undefined:
     if column_axis is None:
         if isinstance(field_or_tuple, tuple):
@@ -797,7 +815,7 @@ def _make_tuple(
 class MDIterator:
     field: LocatedField | tuple[LocatedField | tuple, ...]  # arbitrary nesting
     pos: MaybePosition
-    column_axis: Optional[Tag] = dataclasses.field(default=None, kw_only=True)
+    column_axis: Optional[common.DimensionRef] = dataclasses.field(default=None, kw_only=True)
 
     def shift(self, *offsets: OffsetPart) -> MDIterator:
         complete_offsets = group_offsets(*offsets)
@@ -823,9 +841,11 @@ class MDIterator:
         axes = _get_axes(self.field, ignore_zero_dims=True)
 
         if __debug__:
-            if not all(axis.tag in shifted_pos.keys() for axis in axes if axis is not None):
+            if not all(
+                common.dimension_ref(axis) in shifted_pos for axis in axes if axis is not None
+            ):
                 raise IndexError("Iterator position doesn't point to valid location for its field.")
-        slice_column = dict[Tag, range]()
+        slice_column = dict[common.DimensionRef, range]()
         if self.column_axis is not None:
             column_range = _get_column_range()
             assert column_range is not None
@@ -861,22 +881,21 @@ def make_in_iterator(
 ) -> ItIterator:
     inp = _wrap_field(inp_)
     axes = _get_axes(inp, ignore_zero_dims=True)
-    sparse_dimensions = _get_sparse_dimensions(axes)
+    sparse_dimensions = common.dimension_refs(_get_sparse_dimensions(axes))
     new_pos: Position = pos.copy()
     for sparse_dim in set(sparse_dimensions):
         init = [None] * sparse_dimensions.count(sparse_dim)
-        new_pos[sparse_dim.tag] = init  # type: ignore[assignment] # looks like mypy is confused
-    if column_dimension is not None:
+        new_pos[sparse_dim] = init  # type: ignore[assignment] # looks like mypy is confused
+    column_axis = common.dimension_ref(column_dimension) if column_dimension is not None else None
+    if column_axis is not None:
         column_range = _get_column_range().value
         # if we deal with column stencil the column position is just an offset by which the whole column needs to be shifted
         assert column_range is not None
-        new_pos[column_dimension.tag] = column_range.start
-    it = MDIterator(
-        inp, new_pos, column_axis=column_dimension.tag if column_dimension is not None else None
-    )
+        new_pos[column_axis] = column_range.start
+    it = MDIterator(inp, new_pos, column_axis=column_axis)
     if len(sparse_dimensions) >= 1:
         if len(sparse_dimensions) == 1:
-            return SparseListIterator(it, sparse_dimensions[0].tag)
+            return SparseListIterator(it, sparse_dimensions[0])
         else:
             raise NotImplementedError(
                 f"More than one local dimension is currently not supported, got {sparse_dimensions}."
@@ -902,7 +921,8 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
         self, _named_indices: NamedFieldIndices
     ) -> common.CanonicalAbsoluteIndexSequence:
         named_indices: Mapping[common.Dimension, FieldIndex | SparsePositionEntry] = {
-            d: _named_indices[d.tag] for d in self._ndarrayfield.__gt_domain__.dims
+            d: _named_indices[common.dimension_ref(d)]
+            for d in self._ndarrayfield.__gt_domain__.dims
         }
         domain_slice: list[common.DimensionRange | common.DimensionIndex] = []
         for d, v in named_indices.items():
@@ -925,14 +945,14 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
     def field_setitem(self, named_indices: NamedFieldIndices, value: Any):
         if isinstance(self._ndarrayfield, common.MutableField):
             if isinstance(value, _List):
-                local_tag = value.local_dim.tag
+                local_dim = value.local_dim
                 for i, v in enumerate(value):  # type:ignore[var-annotated, arg-type]
                     self._ndarrayfield[
-                        self._translate_named_indices({**named_indices, local_tag: i})
+                        self._translate_named_indices({**named_indices, local_dim: i})
                     ] = v
             elif isinstance(value, _ConstList):
                 self._ndarrayfield[
-                    self._translate_named_indices({**named_indices, builtins.ConstList.tag: 0})
+                    self._translate_named_indices({**named_indices, _CONST_LIST: 0})
                 ] = value.value
             else:
                 self._ndarrayfield[self._translate_named_indices(named_indices)] = value
@@ -942,41 +962,6 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
     @property
     def __gt_origin__(self) -> tuple[int, ...]:
         return self._ndarrayfield.__gt_origin__
-
-
-def _is_field_axis(axis: Axis) -> TypeGuard[FieldAxis]:
-    return isinstance(axis, common.DimensionMeta)
-
-
-def _is_tuple_axis(axis: Axis) -> TypeGuard[TupleAxis]:
-    return axis is None
-
-
-def _is_sparse_position_entry(
-    pos: FieldIndex | SparsePositionEntry,
-) -> TypeGuard[SparsePositionEntry]:
-    return isinstance(pos, list)
-
-
-def get_ordered_indices(axes: Iterable[Axis], pos: NamedFieldIndices) -> tuple[FieldIndex, ...]:
-    res: list[FieldIndex] = []
-    sparse_position_tracker: dict[Tag, int] = {}
-    for axis in axes:
-        if _is_tuple_axis(axis):
-            res.append(slice(None))
-        else:
-            assert _is_field_axis(axis)
-            assert axis.tag in pos
-            assert isinstance(axis.tag, str)
-            elem = pos[axis.tag]
-            if _is_sparse_position_entry(elem):
-                sparse_position_tracker.setdefault(axis.tag, 0)
-                res.append(elem[sparse_position_tracker[axis.tag]])
-                sparse_position_tracker[axis.tag] += 1
-            else:
-                assert isinstance(elem, (int, np.integer, slice, range))
-                res.append(elem)
-    return tuple(res)
 
 
 @overload
@@ -1458,19 +1443,20 @@ def reduce(fun, init):
 @dataclasses.dataclass(frozen=True)
 class SparseListIterator:
     it: ItIterator
-    list_offset: Tag
+    #: The local dimension of the iterator's field that the list runs along.
+    list_dim: common.DimensionRef
     offsets: Sequence[OffsetPart] = dataclasses.field(default_factory=list, kw_only=True)
 
     def deref(self) -> Any:
-        if self.list_offset == builtins.ConstList.tag:
+        if self.list_dim == _CONST_LIST:
             return _ConstList(
-                value=self.it.shift(*self.offsets, SparseTag(self.list_offset), 0).deref()
+                value=self.it.shift(*self.offsets, SparseAxis(self.list_dim), 0).deref()
             )
         offset_provider = embedded_context.get_offset_provider()
         assert offset_provider is not None
-        # NOTE: `list_offset` is the local dimension's tag; the table over it may be keyed by a
-        # connectivity sharing it (see `common.connectivity_key_over`).
-        connectivity_key = common.connectivity_key_over(offset_provider, self.list_offset)
+        # NOTE: the table over the local dimension may be keyed by a connectivity sharing it
+        # (see `common.connectivity_key_over`).
+        connectivity_key = common.connectivity_key_over(offset_provider, self.list_dim)
         connectivity = common.get_offset(offset_provider, connectivity_key)
         assert common.is_neighbor_table(connectivity)
         return _List(
@@ -1478,7 +1464,7 @@ class SparseListIterator:
                 shifted.deref()
                 for i in range(common.neighbor_table_type(connectivity).max_neighbors)
                 if (
-                    shifted := self.it.shift(*self.offsets, SparseTag(self.list_offset), i)
+                    shifted := self.it.shift(*self.offsets, SparseAxis(self.list_dim), i)
                 ).can_deref()
             ),
             offset=runtime.Offset(value=connectivity_key),
@@ -1488,7 +1474,7 @@ class SparseListIterator:
         return self.it.shift(*self.offsets).can_deref()
 
     def shift(self, *offsets: OffsetPart) -> SparseListIterator:
-        return SparseListIterator(self.it, self.list_offset, offsets=[*offsets, *self.offsets])
+        return SparseListIterator(self.it, self.list_dim, offsets=[*offsets, *self.offsets])
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1611,10 +1597,11 @@ def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.Dimensio
     return _Scan(scan_pass, is_forward, init, axis)
 
 
-def _dimension_to_tag(
+def _domain_as_dict(
     domain: runtime.CartesianDomain | runtime.UnstructuredDomain,
-) -> dict[Tag, range]:
-    return {k.tag: v for k, v in domain.items()}
+) -> dict[common.DimensionRef, range]:
+    """The ranges of `domain` keyed like a position, by the refs of its dimensions."""
+    return {common.dimension_ref(dim): range_ for dim, range_ in domain.items()}
 
 
 def _validate_domain(domain: Domain, table_types: common.TableTypes) -> None:
@@ -1689,12 +1676,11 @@ def _compute_at_position(
 
 
 def _extract_column_range(
-    domain: dict[Tag, range], sten: Callable
+    domain: dict[common.DimensionRef, range], sten: Callable
 ) -> common.DimensionRange | eve.NothingType:
-    if isinstance(sten, _Scan) and (column_axis := sten.axis).tag in domain:
+    if isinstance(sten, _Scan) and (column_axis := common.dimension_ref(sten.axis)) in domain:
         return common.DimensionRange(
-            column_axis,
-            common.UnitRange(domain[column_axis.tag].start, domain[column_axis.tag].stop),
+            sten.axis, common.UnitRange(domain[column_axis].start, domain[column_axis].stop)
         )
     return eve.NOTHING
 
@@ -1715,13 +1701,13 @@ def _get_output_type(
     domain_: runtime.CartesianDomain | runtime.UnstructuredDomain,
     args: tuple[Any, ...],
 ) -> ts.TypeSpec:
-    domain = _dimension_to_tag(domain_)
+    domain = _domain_as_dict(domain_)
     col_range = _extract_column_range(domain, fun)
 
     col_dim: Optional[common.Dimension] = None
     if isinstance(col_range, common.DimensionRange):
         col_dim = col_range.dim
-        del domain[col_range.dim.tag]
+        del domain[common.dimension_ref(col_range.dim)]
 
     # determine dtype by computing result at one point
     pos_in_domain = next(iter(_domain_iterator(domain)))
@@ -1736,7 +1722,7 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type == common.dimension_ref(builtins.ConstList):
+        if type_.offset_type == _CONST_LIST:
             return domain.insert(
                 len(domain), common.dimension_range((builtins.ConstList, 1))
             ), type_.element_type
@@ -1798,7 +1784,7 @@ def closure(
     assert embedded_context.within_valid_context()
     offset_provider = embedded_context.get_offset_provider()
     _validate_domain(domain_, common.offset_provider_to_type(offset_provider))
-    domain: dict[Tag, range] = _dimension_to_tag(domain_)
+    domain = _domain_as_dict(domain_)
     if not (isinstance(out, common.Field) or is_tuple_of_field(out)):
         raise TypeError("'Out' needs to be a located field.")
 
@@ -1807,7 +1793,7 @@ def closure(
     column_dim = None
     if isinstance(column_range, common.DimensionRange):
         column_dim = column_range.dim
-        del domain[column_range.dim.tag]
+        del domain[common.dimension_ref(column_range.dim)]
 
     out = as_tuple_field(out) if is_tuple_of_field(out) else _wrap_field(out)
     promoted_ins = [promote_scalars(inp) for inp in ins]
@@ -1822,8 +1808,9 @@ def closure(
             else:
                 column_range = cast(common.DimensionRange, column_range)
                 col_pos = pos.copy()
+                column_axis = common.dimension_ref(column_range.dim)
                 for k in column_range.value:
-                    col_pos[column_range.dim.tag] = k
+                    col_pos[column_axis] = k
                     assert _is_concrete_position(col_pos)
                     out.field_setitem(col_pos, res[k])  # type: ignore[index]
 
