@@ -912,7 +912,8 @@ class TestConnectivityKeyOver:
             common.connectivity_key_over(provider, common.dimension_ref(V2E.Local))
             == V2E.offset_tag
         )
-        assert common.connectivity_key_over(provider, V2E.Local.tag) == V2E.offset_tag
+        with pytest.raises(TypeError, match="Expected a dimension"):
+            common.connectivity_key_over(provider, V2E.Local.tag)
 
     def test_sharers_are_picked_independently_of_order(self):
         ns = _declare(
@@ -930,9 +931,23 @@ class TestConnectivityKeyOver:
         assert (
             common.connectivity_key_over(forward, V2E.Local)
             == common.connectivity_key_over(backward, V2E.Local)
-            == common.connectivity_key_over(forward, V2E.Local.tag)
+            == common.connectivity_key_over(backward, common.dimension_ref(V2E.Local))
             == min(a.offset_tag, b.offset_tag)
         )
+
+    def test_sharers_are_matched_by_the_full_ref(self):
+        shared = _declare(
+            """
+            class V2EShared(NeighborConnectivity[Vertex, Edge]):
+                Local: typing.TypeAlias = V2E.Local
+            """
+        )["V2EShared"]
+        provider = {shared.offset_tag: self._type(shared)}
+        local = common.dimension_ref(V2E.Local)
+        # the same tag with another kind is another dimension
+        other_kind = common.DimensionRef(local.module, local.qualname, DimensionKind.HORIZONTAL)
+        with pytest.raises(KeyError, match="No connectivity over the local dimension"):
+            common.connectivity_key_over(provider, other_kind)
 
     def test_tables_are_searched_too(self):
         table = constructors.as_connectivity(

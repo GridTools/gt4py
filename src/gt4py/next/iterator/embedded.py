@@ -97,11 +97,12 @@ Scalar: TypeAlias = (
 class SparseAxis:
     """The offset part that steps along a local dimension of the iterator's own field."""
 
-    #: The local dimension; a dimension class passed to the constructor is converted to its ref.
+    #: The local dimension, as positions are keyed: by its ref, not by its class.
     dim: common.DimensionRef
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "dim", common.dimension_ref(self.dim))
+        if not isinstance(self.dim, common.DimensionRef):
+            raise TypeError(f"'SparseAxis' takes a 'DimensionRef', got '{self.dim!r}'.")
 
 
 #: The ref of the local dimension of a list made by `make_const_list`.
@@ -382,16 +383,16 @@ def lift(stencil):
     return impl
 
 
-TaggedRange: TypeAlias = tuple[common.Dimension, range]
+NamedRange: TypeAlias = tuple[common.Dimension, range]
 
 
 @builtins.cartesian_domain.register(EMBEDDED)
-def cartesian_domain(*args: TaggedRange) -> runtime.CartesianDomain:
+def cartesian_domain(*args: NamedRange) -> runtime.CartesianDomain:
     return runtime.CartesianDomain(args)
 
 
 @builtins.unstructured_domain.register(EMBEDDED)
-def unstructured_domain(*args: TaggedRange) -> runtime.UnstructuredDomain:
+def unstructured_domain(*args: NamedRange) -> runtime.UnstructuredDomain:
     return runtime.UnstructuredDomain(args)
 
 
@@ -401,7 +402,7 @@ Domain: TypeAlias = (
 
 
 @builtins.named_range.register(EMBEDDED)
-def named_range(dim: common.Dimension, start: int, end: int) -> TaggedRange:
+def named_range(dim: common.Dimension, start: int, end: int) -> NamedRange:
     # TODO revisit this pattern after the discussion of 0d-field vs scalar
     if isinstance(start, ConstantField):
         start = start.value
@@ -486,14 +487,14 @@ def _domain_iterator(domain: dict[common.DimensionRef, range]) -> Iterable[Concr
 
 def execute_shift(
     pos: Position,
-    tag: Tag | SparseAxis | common.CartesianConnectivity,
+    offset: Tag | SparseAxis | common.CartesianConnectivity,
     index: common.IntIndex,
     *,
     offset_provider: OffsetProvider,
 ) -> MaybePosition:
     assert pos is not None
-    if isinstance(tag, SparseAxis):
-        current_entry = pos[tag.dim]
+    if isinstance(offset, SparseAxis):
+        current_entry = pos[offset.dim]
         assert isinstance(current_entry, list)
         new_entry = list(current_entry)
         assert None in new_entry
@@ -503,13 +504,13 @@ def execute_shift(
         for i, p in reversed(list(enumerate(new_entry))):
             # first shift applies to the last sparse dimensions of that axis type
             if p is None:
-                if tag.dim == _CONST_LIST:
+                if offset.dim == _CONST_LIST:
                     new_entry[i] = 0
                 else:
                     # NOTE: the table over the local dimension may be keyed by a connectivity
                     # sharing it (see `common.connectivity_key_over`).
                     offset_implementation = common.get_offset(
-                        offset_provider, common.connectivity_key_over(offset_provider, tag.dim)
+                        offset_provider, common.connectivity_key_over(offset_provider, offset.dim)
                     )
                     assert common.is_neighbor_table(offset_implementation)
                     source_dim = offset_implementation.__gt_type__().domain[0]
@@ -524,15 +525,15 @@ def execute_shift(
                     new_entry[i] = index
                 break
         # the assertions above confirm pos is incomplete casting here to avoid duplicating work in a type guard
-        return cast(IncompletePosition, pos) | {tag.dim: new_entry}
+        return cast(IncompletePosition, pos) | {offset.dim: new_entry}
 
-    if isinstance(tag, common.CartesianConnectivity):
+    if isinstance(offset, common.CartesianConnectivity):
         new_pos = copy.copy(pos)
-        value = new_pos.pop(common.dimension_ref(tag.domain_dim))
+        value = new_pos.pop(common.dimension_ref(offset.domain_dim))
         assert common.is_int_index(value)
-        new_pos[common.dimension_ref(tag.codomain)] = value + index + tag.offset
+        new_pos[common.dimension_ref(offset.codomain)] = value + index + offset.offset
         return new_pos
-    offset_implementation = common.get_offset(offset_provider, tag)
+    offset_implementation = common.get_offset(offset_provider, offset)
     if common.is_neighbor_table(offset_implementation):
         table_type = offset_implementation.__gt_type__()
         source_dim = table_type.domain[0]
@@ -581,9 +582,9 @@ def shift_position(
     if pos is None:
         return None
     new_pos = pos.copy()
-    for tag, index in complete_offsets:
+    for offset, index in complete_offsets:
         if (
-            shifted_pos := execute_shift(new_pos, tag, index, offset_provider=offset_provider)
+            shifted_pos := execute_shift(new_pos, offset, index, offset_provider=offset_provider)
         ) is not None:
             new_pos = shifted_pos
         else:

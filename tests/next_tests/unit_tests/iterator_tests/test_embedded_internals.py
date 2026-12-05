@@ -114,6 +114,8 @@ def test_sparse_axis_steps_along_a_local_dimension():
         assert sparse_iterator.list_dim == common.dimension_ref(V2EDim)
         # `SparseAxis` fills the sparse entry of the position, which is what derefing a
         # `SparseListIterator` does for each neighbor in turn
-        element = sparse_iterator.it.shift(embedded.SparseAxis(V2EDim), 2)
+        element = sparse_iterator.it.shift(embedded.SparseAxis(common.dimension_ref(V2EDim)), 2)
         assert element.deref() == v2e_arr[0][2]
         assert tuple(sparse_iterator.deref().values) == tuple(v2e_arr[0])
+    with pytest.raises(TypeError, match="DimensionRef"):
+        embedded.SparseAxis(V2EDim)

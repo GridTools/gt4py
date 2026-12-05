@@ -483,10 +483,10 @@ get_offset_type: Callable[[TableTypes, str], connectivities.NeighborTableType] =
 
 def connectivity_key_over(
     offset_provider: OffsetProvider | TableTypes,
-    local_dim: dimensions.Dimension | dimensions.DimensionRef | dimensions.Tag,
+    local_dim: dimensions.Dimension | dimensions.DimensionRef,
 ) -> str:
     """
-    The key of a bound table whose local dimension is `local_dim` (a dimension, a ref or a tag).
+    The key of a bound table whose local dimension is `local_dim` (a dimension class or a ref).
 
     Neighbor reductions and sparse fields know only their local dimension, and take the neighbor
     count and the skip values from a table over it. That is the table keyed by the local
@@ -497,26 +497,25 @@ def connectivity_key_over(
     so which one does not matter.
 
     The search is structural, on the local dimension of each table, and needs no declaration.
-    It checks that the tables over `local_dim` agree (see `check_shared_local_dimensions`), which
-    is also how embedded execution, which never types its offset provider, notices tables that
-    do not.
+    The table keyed by the local dimension's tag is taken as is; any other table is over
+    `local_dim` if its local dimension equals `local_dim` as a ref, i.e. with the same kind and
+    Cartesian-axis flag, not only the same tag. It checks that the tables over `local_dim` agree
+    (see `check_shared_local_dimensions`), which is also how embedded execution, which never
+    types its offset provider, notices tables that do not.
 
     Raises:
         KeyError: If no bound table has `local_dim` as its local dimension.
         ValueError: If the tables over `local_dim` disagree.
     """
-    local_ref = None if isinstance(local_dim, str) else dimensions.dimension_ref(local_dim)
-    local_tag = local_dim if local_ref is None else local_ref.tag
-    assert isinstance(local_tag, str)
+    local_ref = dimensions.dimension_ref(local_dim)
+    local_tag = local_ref.tag
     check_shared_local_dimensions(offset_provider, local_tag)
     if local_tag in offset_provider:
         return local_tag
     candidates = [
         key
         for key, value in offset_provider.items()
-        if (table_local := _local_dimension_of_table(value)) is not None
-        # NOTE: by ref where there is one, else by the tag
-        and (table_local == local_ref if local_ref is not None else table_local.tag == local_tag)
+        if _local_dimension_of_table(value) == local_ref
     ]
     if not candidates:
         raise KeyError(
