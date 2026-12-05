@@ -1021,3 +1021,65 @@ class TestFrontendIntegration:
         )
         with pytest.raises(ValueError, match="CARTESIAN"):
             transform_utils._deduce_grid_type(common.GridType.CARTESIAN, [V2E])
+
+
+class TestMultiDimensionIndex:
+    def test_indexes_a_neighbor_table(self):
+        position = common.MultiDimensionIndex(Vertex(1), V2E.Local(2))
+        assert position.dims == (Vertex, V2E.Local)
+        assert _table()[position].as_scalar() == 3
+
+    def test_indexes_a_sparse_field(self):
+        sparse = constructors.as_field([Vertex, V2E.Local], np.arange(8.0).reshape(2, 4))
+        assert sparse[common.MultiDimensionIndex(Vertex(1), V2E.Local(2))].as_scalar() == 6.0
+
+    def test_is_a_tuple_of_indices(self):
+        position = common.MultiDimensionIndex(Vertex(1), V2E.Local(2))
+        assert position == (Vertex(1), V2E.Local(2))
+        assert hash(position) == hash((Vertex(1), V2E.Local(2)))
+        assert type(position[:1]) is tuple
+
+    def test_pickle_and_copy(self):
+        import copy
+
+        position = common.MultiDimensionIndex(Vertex(1), V2E.Local(2))
+        for clone in (
+            pickle.loads(pickle.dumps(position)),
+            copy.copy(position),
+            copy.deepcopy(position),
+        ):
+            assert type(clone) is common.MultiDimensionIndex
+            assert clone == position
+
+    @pytest.mark.parametrize(
+        "indices",
+        [
+            (V2E.Local(0),),
+            (Vertex(0), Edge(1)),
+            (Vertex(0), 1),
+            (0,),
+            (Vertex(0),),  # a position in a product needs a local index
+            (LsqCoeff(0), V2E.Local(1)),  # the primary index is non-local
+        ],
+    )
+    def test_rejects_other_shapes(self, indices):
+        with pytest.raises(TypeError, match="MultiDimensionIndex"):
+            common.MultiDimensionIndex(*indices)
+
+    @pytest.mark.parametrize(
+        "local_dim",
+        [
+            LsqCoeff,  # declared on its own
+            KindLocal,  # local by its kind, not by `LocalDimensionIndex`
+            common.synthesize_dimension(common.dimension_ref(V2E.Local)),  # a stand-in
+        ],
+    )
+    def test_any_local_dimension(self, local_dim):
+        position = common.MultiDimensionIndex(Vertex(1), local_dim(2))
+        assert position.dims == (Vertex, local_dim)
+
+    def test_does_not_check_which_connectivity_indexes_the_local_dimension(self):
+        # A local dimension does not know its connectivities (ADR 0031), so `V2E.Local` is not
+        # known to run over the neighbors of a vertex.
+        position = common.MultiDimensionIndex(Edge(0), V2E.Local(1))
+        assert position.dims == (Edge, V2E.Local)

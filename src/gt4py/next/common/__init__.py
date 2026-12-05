@@ -78,6 +78,7 @@ from gt4py.next.common.dimensions import (
     FiniteDimensionRange as FiniteDimensionRange,
     IntIndex as IntIndex,
     LocalDimensionIndex as LocalDimensionIndex,
+    MultiDimensionIndex as MultiDimensionIndex,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
