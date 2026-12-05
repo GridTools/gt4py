@@ -684,6 +684,41 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
         type.__setattr__(cls, _STAGGERED_ATTR, _new_staggered(cls))
 
 
+class LocalDimensionIndex(DimensionIndex):
+    """
+    A local dimension: the axis that runs over the neighbors of one element.
+
+    A shorthand for a `DimensionIndex` of kind `DimensionKind.LOCAL`. A local dimension is
+    recognized by its kind, not by this class: one declared as `DimensionIndex` with
+    `kind=DimensionKind.LOCAL`, and the stand-in the toolchain makes from a ref
+    (`synthesize_dimension`), are local dimensions too.
+
+    A connectivity declares its local dimension as its nested `Local` class (see
+    `NeighborConnectivity`); a local axis that indexes no table, such as the coefficients of a
+    fixed-size stencil, is declared on its own.
+
+    Examples:
+        >>> class LsqCoeff(LocalDimensionIndex): ...
+        >>> LsqCoeff.kind
+        <DimensionKind.LOCAL: 'local'>
+        >>> str(LsqCoeff)
+        'LsqCoeff[local]'
+    """
+
+    __slots__ = ()
+
+    kind: ClassVar[DimensionKind] = DimensionKind.LOCAL
+
+    def __init_subclass__(cls, /, kind: Optional[DimensionKind] = None, **kwargs: Any) -> None:
+        # NOTE: the kind can also be set in the class body, which the keyword does not see
+        for given in (kind, cls.kind):
+            if given is not None and given is not DimensionKind.LOCAL:
+                raise TypeError(
+                    f"'{cls.__qualname__}' is a local dimension: its kind is 'local', got '{given}'."
+                )
+        super().__init_subclass__(**kwargs)
+
+
 _STAGGERED_TAG_RE: Final = re.compile(r"^(?P<owner>[^\[\]]+)\[(?P<base>.+)\]$")
 
 

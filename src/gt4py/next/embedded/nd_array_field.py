@@ -197,7 +197,9 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
 
     def premap(
         self: NdArrayField,
-        *connectivities: common.Connectivity | fbuiltins.FieldOffset,
+        *connectivities: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
     ) -> NdArrayField:
         """
         Rearrange the field content using the provided connectivities (index mappings).
@@ -272,7 +274,10 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         codomains_counter: collections.Counter[common.Dimension] = collections.Counter()
 
         for connectivity in connectivities:
-            # For neighbor reductions, a FieldOffset is passed instead of an actual Connectivity
+            # For neighbor reductions, a FieldOffset or a connectivity declaration is passed
+            # instead of an actual Connectivity
+            if isinstance(connectivity, common.ConnectivityMeta):
+                connectivity = fbuiltins.field_offset_of(connectivity)
             if not isinstance(connectivity, common.Connectivity):
                 assert isinstance(connectivity, fbuiltins.FieldOffset)
                 connectivity = connectivity.as_connectivity_field()
@@ -319,8 +324,10 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
 
     def __call__(
         self,
-        index_field: common.Connectivity | fbuiltins.FieldOffset,
-        *args: common.Connectivity | fbuiltins.FieldOffset,
+        index_field: common.Connectivity
+        | fbuiltins.FieldOffset
+        | type[common.NeighborConnectivity],
+        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
     ) -> common.Field:
         return functools.reduce(
             lambda field, current_index_field: field.premap(current_index_field),
@@ -1034,8 +1041,8 @@ def _make_reduction(
         current_offset_provider = embedded_context.get_offset_provider(None)
         assert current_offset_provider is not None
         offset_definition = common.get_offset(
-            current_offset_provider, axis.tag
-        )  # assumes offset and local dimension have same name
+            current_offset_provider, common.connectivity_key_over(current_offset_provider, axis)
+        )
         assert common.is_neighbor_table(offset_definition)
 
         assert isinstance(offset_definition, common.GatherConnectivity)

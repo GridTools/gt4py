@@ -7,11 +7,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import collections
-from typing import Any, Iterable, Optional
+from typing import Any, Final, Iterable, Optional
 
+from gt4py import eve
 from gt4py.next import common
-from gt4py.next.ffront import fbuiltins
+from gt4py.next.ffront import fbuiltins, field_operator_ast as foast
 from gt4py.next.ffront.gtcallable import GTCallable
+from gt4py.next.type_system import type_translation
 
 
 def _get_closure_vars_recursively(closure_vars: dict[str, Any]) -> dict[str, Any]:
@@ -47,7 +49,9 @@ def _filter_closure_vars_by_type(closure_vars: dict[str, Any], *types: type) -> 
 
 def _deduce_grid_type(
     requested_grid_type: Optional[common.GridType],
-    offsets_and_dimensions: Iterable[fbuiltins.FieldOffset | common.Dimension],
+    offsets_and_dimensions: Iterable[
+        fbuiltins.FieldOffset | type[common.NeighborConnectivity] | common.Dimension
+    ],
 ) -> common.GridType:
     """
     Derive grid type from actually occurring dimensions and check against optional user request.
@@ -59,7 +63,9 @@ def _deduce_grid_type(
 
     deduced_grid_type = common.GridType.CARTESIAN
     for o in offsets_and_dimensions:
-        if isinstance(o, fbuiltins.FieldOffset) and not fbuiltins.is_cartesian_offset(o):
+        if isinstance(o, common.ConnectivityMeta) or (
+            isinstance(o, fbuiltins.FieldOffset) and not fbuiltins.is_cartesian_offset(o)
+        ):
             deduced_grid_type = common.GridType.UNSTRUCTURED
             break
         if isinstance(o, common.DimensionMeta) and o.kind == common.DimensionKind.LOCAL:
@@ -75,3 +81,44 @@ def _deduce_grid_type(
         )
 
     return deduced_grid_type if requested_grid_type is None else requested_grid_type
+
+
+_MISSING: Final = object()
+
+
+def _python_value(node: foast.Expr) -> Any:
+    """The Python object a `Constant`, a namespace `Name` or an attribute chain on them names."""
+    match node:
+        case foast.Constant():
+            return node.value
+        case foast.Name(type=type_translation.NamespaceProxy() as proxy):
+            return proxy._object
+        case foast.Attribute():
+            base = _python_value(node.value)
+            return _MISSING if base is _MISSING else getattr(base, node.attr, _MISSING)
+    return _MISSING
+
+
+def _connectivity_declarations(
+    closure_vars: dict[str, Any], gt_callables: Iterable[GTCallable]
+) -> list[type[common.NeighborConnectivity]]:
+    """
+    The connectivity declarations a program references (ADR 0031).
+
+    Those among its closure variables, and those its field and scan operators reach through an
+    attribute of a module or another namespace, like `mesh.V2E`, which is not a closure variable.
+    """
+    found = list(_filter_closure_vars_by_type(closure_vars, common.ConnectivityMeta).values())
+    for gt_callable in gt_callables:
+        if (foast_stage := getattr(gt_callable, "foast_stage", None)) is None:
+            continue
+        for node in eve.walk_values(foast_stage.foast_node).if_isinstance(
+            foast.Attribute, foast.Constant
+        ):
+            if isinstance(value := _python_value(node), common.ConnectivityMeta):
+                found.append(value)
+    unique: dict[int, type[common.NeighborConnectivity]] = {}
+    for declaration in found:
+        if declaration is not common.NeighborConnectivity:
+            unique.setdefault(id(declaration), declaration)
+    return list(unique.values())

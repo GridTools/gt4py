@@ -1055,7 +1055,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         offset = node.args[0].value
         assert isinstance(offset, str)
         conn_type = self.subgraph_builder.get_offset_provider_type(offset)
-        assert isinstance(conn_type, gtx_common.NeighborConnectivityType)
+        assert isinstance(conn_type, gtx_common.NeighborTableType)
 
         it = self.visit(node.args[1])
         assert isinstance(it, IteratorExpr)
@@ -1068,8 +1068,8 @@ class LambdaToDataflow(eve.NodeVisitor):
             origin for dim, origin in it.field_domain if dim == conn_type.codomain
         )
         # make sure that the iterator can access the connectivity table
-        assert conn_type.source_dim in it.indices
-        conn_source_index = it.indices[conn_type.source_dim]
+        assert conn_type.domain[0] in it.indices
+        conn_source_index = it.indices[conn_type.domain[0]]
         assert isinstance(conn_source_index, SymbolExpr)
 
         # initially, the storage for the connectivty tables is created as transient;
@@ -1128,7 +1128,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         )
         neighbors_node = self.state.add_access(neighbors_temp)
         # the connectivity's own local dimension: an offset tag does not name a dimension
-        offset_type = conn_type.neighbor_dim
+        offset_type = conn_type.domain[1]
         neighbor_idx = gtir_to_sdfg_utils.get_map_variable(offset_type)
 
         index_connector = "__index"
@@ -1282,7 +1282,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         tasklet_expression = f"{output_connector} = {fun_python_code}"
 
         input_args = [self.visit(arg) for arg in node.args]
-        input_conn_types: dict[gtx_common.DimensionRef, gtx_common.NeighborConnectivityType] = {}
+        input_conn_types: dict[gtx_common.DimensionRef, gtx_common.NeighborTableType] = {}
         for input_arg in input_args:
             assert isinstance(input_arg.gt_dtype, ts.ListType)
             assert input_arg.gt_dtype.offset_type is not None
@@ -1290,8 +1290,10 @@ class LambdaToDataflow(eve.NodeVisitor):
             if offset_type == gtx_common.dimension_ref(gtir_builtins.ConstList):
                 # this input argument is the result of `make_const_list`
                 continue
-            offset_provider_t = self.subgraph_builder.get_offset_provider_type(offset_type.tag)
-            assert isinstance(offset_provider_t, gtx_common.NeighborConnectivityType)
+            offset_provider_t = self.subgraph_builder.get_offset_provider_type(
+                self.subgraph_builder.connectivity_key_over(offset_type)
+            )
+            assert isinstance(offset_provider_t, gtx_common.NeighborTableType)
             input_conn_types[offset_type] = offset_provider_t
 
         if len(input_conn_types) == 0:
@@ -1346,11 +1348,13 @@ class LambdaToDataflow(eve.NodeVisitor):
         if conn_type.has_skip_values:
             # In case the `map_list` input expressions contain skip values, we use
             # the connectivity-based offset provider as mask for map computation.
-            conn_data = gtx_dace_args.connectivity_identifier(offset_type.tag)
+            conn_data = gtx_dace_args.connectivity_identifier(
+                self.subgraph_builder.connectivity_key_over(offset_type)
+            )
             conn_desc = self.sdfg.arrays[conn_data]
             conn_desc.transient = False
 
-            origin_map_index = gtir_to_sdfg_utils.get_map_variable(conn_type.source_dim)
+            origin_map_index = gtir_to_sdfg_utils.get_map_variable(conn_type.domain[0])
 
             # The layout of connectivity tables is known.
             assert len(conn_type.domain) == 2
@@ -1409,9 +1413,9 @@ class LambdaToDataflow(eve.NodeVisitor):
     ) -> ValueExpr:
         assert list_type.offset_type is not None
         offset_provider_t = self.subgraph_builder.get_offset_provider_type(
-            list_type.offset_type.tag
+            self.subgraph_builder.connectivity_key_over(list_type.offset_type)
         )
-        assert isinstance(offset_provider_t, gtx_common.NeighborConnectivityType)
+        assert isinstance(offset_provider_t, gtx_common.NeighborTableType)
         local_size = offset_provider_t.max_neighbors
         map_index = gtir_to_sdfg_utils.get_map_variable(list_type.offset_type)
 
@@ -1449,8 +1453,10 @@ class LambdaToDataflow(eve.NodeVisitor):
             and input_expr.gt_dtype.offset_type is not None
         )
         offset_type = input_expr.gt_dtype.offset_type
-        offset_provider_type = self.subgraph_builder.get_offset_provider_type(offset_type.tag)
-        assert isinstance(offset_provider_type, gtx_common.NeighborConnectivityType)
+        offset_provider_type = self.subgraph_builder.get_offset_provider_type(
+            self.subgraph_builder.connectivity_key_over(offset_type)
+        )
+        assert isinstance(offset_provider_type, gtx_common.NeighborTableType)
 
         inp_conn = "_in"
         outp_conn = "_out"
@@ -1461,7 +1467,9 @@ class LambdaToDataflow(eve.NodeVisitor):
                 and input_expr.gt_dtype.offset_type is not None
             )
             offset_type = input_expr.gt_dtype.offset_type
-            connectivity = gtx_dace_args.connectivity_identifier(offset_type.tag)
+            connectivity = gtx_dace_args.connectivity_identifier(
+                self.subgraph_builder.connectivity_key_over(offset_type)
+            )
             self.sdfg.arrays[connectivity].transient = False
 
             reduce_node = gtx_library_nodes.ReduceWithSkipValues(
@@ -1476,7 +1484,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             )
             self.state.add_node(reduce_node)
 
-            origin_map_index = gtir_to_sdfg_utils.get_map_variable(offset_provider_type.source_dim)
+            origin_map_index = gtir_to_sdfg_utils.get_map_variable(offset_provider_type.domain[0])
             self._add_input_data_edge(
                 self.state.add_access(connectivity),
                 dace_subsets.Range.from_string(
@@ -1666,7 +1674,7 @@ class LambdaToDataflow(eve.NodeVisitor):
     def _make_unstructured_shift(
         self,
         it: IteratorExpr,
-        conn_type: gtx_common.NeighborConnectivityType,
+        conn_type: gtx_common.NeighborTableType,
         conn_node: dace_nodes.AccessNode,
         offset_expr: DataExpr,
     ) -> IteratorExpr:
@@ -1674,19 +1682,19 @@ class LambdaToDataflow(eve.NodeVisitor):
         # make sure that the field can be dereferenced with the given connectivity type
         assert any(dim == conn_type.codomain for dim, _ in it.field_domain)
         # make sure that the iterator can access the connectivity table
-        assert conn_type.source_dim in it.indices
-        conn_source_index = it.indices[conn_type.source_dim]
+        assert conn_type.domain[0] in it.indices
+        conn_source_index = it.indices[conn_type.domain[0]]
         assert isinstance(conn_source_index, SymbolExpr)
 
         shifted_indices = {
-            dim: idx for dim, idx in it.indices.items() if dim != conn_type.source_dim
+            dim: idx for dim, idx in it.indices.items() if dim != conn_type.domain[0]
         }
         if isinstance(offset_expr, SymbolExpr):
             # use memlet to retrieve the neighbor index
             shifted_indices[conn_type.codomain] = MemletExpr(
                 dc_node=conn_node,
                 gt_field=ts.FieldType(
-                    dims=[conn_type.source_dim],
+                    dims=[conn_type.domain[0]],
                     dtype=ts.ListType(
                         element_type=tt.from_dtype(conn_type.dtype),
                         offset_type=gtir_builtins.ConstList,
@@ -1728,7 +1736,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             offset_provider_type = self.subgraph_builder.get_offset_provider_type(
                 offset_provider_arg.value
             )
-            assert isinstance(offset_provider_type, gtx_common.NeighborConnectivityType)
+            assert isinstance(offset_provider_type, gtx_common.NeighborTableType)
             # a named offset → unstructured shift; the offset value may be a static
             # `OffsetLiteral` or a dynamic offset (handled by `_make_unstructured_shift`).
             # initially, the storage for the connectivity tables is created as transient;

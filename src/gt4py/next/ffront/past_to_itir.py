@@ -71,7 +71,7 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     """
     all_closure_vars = transform_utils._get_closure_vars_recursively(inp.data.closure_vars)
     offsets_and_dimensions = transform_utils._filter_closure_vars_by_type(
-        all_closure_vars, fbuiltins.FieldOffset, common.DimensionMeta
+        all_closure_vars, fbuiltins.FieldOffset, common.ConnectivityMeta, common.DimensionMeta
     )
     grid_type = transform_utils._deduce_grid_type(
         inp.data.grid_type, offsets_and_dimensions.values()
@@ -136,8 +136,13 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     }
     compile_time_args = dataclasses.replace(inp.args, args=args, kwargs=kwargs)
 
+    # The tables bound under the offset tag of a connectivity the program references are checked
+    # against its declaration (ADR 0031). The toolchain below types tables by their structure:
+    # it does not know the declarations.
+    declarations = transform_utils._connectivity_declarations(all_closure_vars, gt_callables)
+    table_types = common.offset_provider_to_type(compile_time_args.offset_provider, declarations)
     # Two different dimensions spelled with one tag would collide on every generated name.
-    ir_misc.check_program_dimension_refs(itir_program, compile_time_args.offset_provider_type)
+    ir_misc.check_program_dimension_refs(itir_program, table_types)
 
     if config.DEBUG or inp.data.debug:
         devtools.debug(itir_program)

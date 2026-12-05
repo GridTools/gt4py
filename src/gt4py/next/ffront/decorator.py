@@ -179,9 +179,9 @@ class _CompilableGTEntryPointMixin(Generic[ffront_stages.DSLDefinitionT]):
 
     def compile(
         self,
-        offset_provider: common.OffsetProviderType
+        offset_provider: common.TableTypes
         | common.OffsetProvider
-        | list[common.OffsetProviderType | common.OffsetProvider]
+        | list[common.TableTypes | common.OffsetProvider]
         | None = None,
         **static_args: list[xtyping.MaybeNestedInTuple[core_defs.Scalar]],
     ) -> Self:
@@ -218,8 +218,7 @@ class _CompilableGTEntryPointMixin(Generic[ffront_stages.DSLDefinitionT]):
             offset_provider = [offset_provider]
 
         assert all(
-            common.is_offset_provider(op) or common.is_offset_provider_type(op)
-            for op in offset_provider
+            common.is_offset_provider(op) or common.is_table_types(op) for op in offset_provider
         )
 
         self._compiled_programs.compile(offset_providers=offset_provider, **static_args)
