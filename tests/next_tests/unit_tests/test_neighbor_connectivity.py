@@ -10,6 +10,7 @@ import dataclasses
 import pickle
 import sys
 import textwrap
+import threading
 import types
 import typing
 
@@ -673,11 +674,16 @@ class TestOffsetProvider:
         provider = common.as_tag_keyed_offset_provider({V2E: v2e_table, sharer: shared_table})
         assert provider == {V2E.Local.tag: v2e_table, sharer.tag: shared_table}
 
-    def test_tag_keys_pass_through(self):
+    def test_tag_keys_pass_through_where_not_strict(self):
         provider = {V2E.offset_tag: _table()}
-        assert common.as_tag_keyed_offset_provider(provider) is provider
         assert common.as_tag_keyed_offset_provider(provider, strict=False) is provider
         assert common.as_tag_keyed_offset_provider({}) == {}
+
+    @pytest.mark.parametrize("key", [V2E.offset_tag, V2E.Local.tag, V2E.tag, "foo:bar"])
+    def test_tag_keys_are_rejected_where_strict(self, key):
+        # a tag is not resolved to the declaration it names, so its table could not be checked
+        with pytest.raises(TypeError, match="not by names or tags"):
+            common.as_tag_keyed_offset_provider({key: _table()})
 
     def test_bare_name_is_rejected_where_strict(self):
         with pytest.raises(TypeError, match=r"keyed by the 'NeighborConnectivity' declarations"):
@@ -708,7 +714,9 @@ class TestOffsetProvider:
 
     def test_binding_twice_is_rejected(self):
         with pytest.raises(ValueError, match="two tables under the offset tag"):
-            common.as_tag_keyed_offset_provider({V2E: _table(), V2E.offset_tag: _table()})
+            common.as_tag_keyed_offset_provider(
+                {V2E: _table(), V2E.offset_tag: _table()}, strict=False
+            )
 
     def test_tables_are_checked(self):
         with pytest.raises(ValueError, match="'V2E' does not match its declaration"):
@@ -737,7 +745,7 @@ class TestOffsetProvider:
 
     def test_tag_keys_are_not_checked(self):
         # a tag is not resolved to the declaration it names
-        common.as_tag_keyed_offset_provider({V2E.offset_tag: _table(codomain=Vertex)})
+        common.as_tag_keyed_offset_provider({V2E.offset_tag: _table(codomain=Vertex)}, strict=False)
 
     def test_sharers_are_checked(self):
         sharer = _sharer()
@@ -746,7 +754,7 @@ class TestOffsetProvider:
         # tables over one local dimension need one neighbor structure, also next to a tag key
         five = _table(data=((0, 1, 2, 3, 4), (1, 2, 3, 0, 4)))
         with pytest.raises(ValueError, match="4 and 5 neighbors per element"):
-            common.as_tag_keyed_offset_provider({V2E: _table(), "some:tag": five})
+            common.as_tag_keyed_offset_provider({V2E: _table(), "some:tag": five}, strict=False)
 
     def test_sharer_declarations_must_agree(self):
         sharer = _sharer("V2EFive", counts=", max_neighbors=5")
@@ -767,6 +775,11 @@ class TestOffsetProvider:
         provider = common.as_tag_keyed_offset_provider({V2E: owner, sharer: inconsistent})
         with pytest.raises(ValueError, match="skip values at different positions"):
             common.check_shared_skip_positions(provider)
+        three_rows = _table(data=((0, 1, 2, -1), (1, 2, 3, 0), (2, 3, 0, 1)))
+        with pytest.raises(ValueError, match=r"have the shapes \(2, 4\) and \(3, 4\)"):
+            common.check_shared_skip_positions(
+                {V2E.offset_tag: owner, sharer.offset_tag: three_rows}
+            )
 
     def test_a_checked_provider_is_remembered(self, monkeypatch):
         calls = []
@@ -793,17 +806,45 @@ class TestOffsetProvider:
         assert len(calls) == 4
 
     def test_a_table_at_a_reused_address_is_checked_anew(self):
+        V2E_REF = common.connectivity_ref(V2E)
         good = _table()
         common.as_tag_keyed_offset_provider({V2E: good})
         # the memo trusts an id only while that very table is alive
-        (ref,) = common.offset_providers._CHECKED_OFFSET_PROVIDERS[((V2E, id(good)),)]
+        (ref,) = common.offset_providers._CHECKED_OFFSET_PROVIDERS[(id(V2E_REF), id(good))]
         del good
         assert ref() is None
         # a mismatching table which happens to get the same id is not taken as checked
         bad = _table(codomain=Vertex)
-        common.offset_providers._CHECKED_OFFSET_PROVIDERS[((V2E, id(bad)),)] = (ref,)
+        common.offset_providers._CHECKED_OFFSET_PROVIDERS[(id(V2E_REF), id(bad))] = (ref,)
         with pytest.raises(ValueError, match="does not match its declaration"):
             common.as_tag_keyed_offset_provider({V2E: bad})
+
+    def test_checks_from_many_threads(self):
+        # more tables than the memo holds, so that threads evict each other's entries
+        tables = [
+            _table() for _ in range(common.offset_providers._CHECKED_OFFSET_PROVIDERS_MAX + 44)
+        ]
+        errors: list[BaseException] = []
+
+        def bind(seed: int) -> None:
+            rng = np.random.default_rng(seed)
+            try:
+                for _ in range(500):
+                    common.as_tag_keyed_offset_provider({V2E: tables[rng.integers(len(tables))]})
+            except BaseException as error:
+                errors.append(error)
+
+        switch_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            threads = [threading.Thread(target=bind, args=(seed,)) for seed in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            sys.setswitchinterval(switch_interval)
+        assert errors == []
 
     def test_a_redefined_declaration_is_checked_anew(self, monkeypatch):
         name = "_rechecked_connectivity_module"

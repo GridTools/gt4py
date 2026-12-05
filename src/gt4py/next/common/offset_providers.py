@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-import collections
+import threading
 import weakref
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Final, Optional, TypeAlias, TypeGuard, TypeVar, cast, overload
@@ -272,39 +272,52 @@ def as_tag_keyed_offset_provider(
     compiled. A provider with the same declarations and tables as one checked before is not
     checked again (see `_CHECKED_OFFSET_PROVIDERS`).
 
-    A string key is taken to be an offset tag already, as the IR names offsets, and its table is
-    not checked: a tag is not resolved to the declaration it may name.
-
     Args:
-        offset_provider: The tables, or their types, keyed by declarations or by offset tags.
-        strict: Reject string keys that are not tags (`module:qualname`): a bare name such as
-            `"V2E"` is the spelling of the removed `FieldOffset`. The user entry points are
-            strict; the hooks that take providers for hand-written IR are not.
+        offset_provider: The tables, or their types, keyed by declarations, or, if not `strict`,
+            also by offset tags.
+        strict: Reject string keys. The user entry points are strict: a provider is keyed by
+            the declarations, which is what lets its tables be checked; a string such as `"V2E"`
+            is the spelling of the removed `FieldOffset`, and an offset tag cannot be checked,
+            since nothing is resolved from a tag. The hooks that take providers for
+            hand-written IR are not strict: a string key is taken as an offset tag already,
+            and its table is not checked against a declaration.
 
     Returns:
-        `offset_provider` itself if every key is a string, else a new mapping keyed by tags.
+        `offset_provider` itself if every key is a string (and not `strict`), else a new mapping
+        keyed by tags.
 
     Raises:
         TypeError: For a key that is a dimension (e.g. `V2E.Local`), neither a declaration nor a
-            string, or, if `strict`, a string that is not a tag.
+            string, or, if `strict`, a string.
         ValueError: If two keys have the same offset tag, if a table does not match its
             declaration, or if declarations or tables over one local dimension disagree.
     """
-    if all(isinstance(key, str) for key in offset_provider):
-        if strict:
-            for key in offset_provider:
-                _check_tag_key(key)
+    if not strict and all(isinstance(key, str) for key in offset_provider):
         return offset_provider
     result: dict[dimensions.Tag, Any] = {}
+    #: Flat `key, table` pairs identifying the provider for `_CHECKED_OFFSET_PROVIDERS`: a
+    #: declaration by the id of its ref, which is interned and never freed, so the id names one
+    #: declaration (a redefined one with other dimensions or counts has another ref); a table by
+    #: its id, or a table type by itself. Only ints and strings, so hashing it stays cheap.
+    memo_items: list[Any] = []
+    #: The tables (not their types) in `memo_items`, to check that a remembered id is still theirs
+    tables: list[Any] = []
     declared = False
     for key, value in offset_provider.items():
-        if isinstance(key, connectivities.ConnectivityMeta):
-            tag = key.offset_tag
-            declared = True
-        elif isinstance(key, str):
+        if isinstance(key, str):
             if strict:
-                _check_tag_key(key)
+                raise TypeError(_invalid_key_message(key))
             tag = key
+            memo_items.append(key)
+        elif isinstance(key, connectivities.ConnectivityMeta):
+            # NOTE: `_ref_or_none` first, as this runs per entry on every call; `connectivity_ref`
+            # raises for the bare `NeighborConnectivity`, which has no ref
+            ref = key._ref_or_none() or connectivities.connectivity_ref(
+                cast(type[connectivities.NeighborConnectivity], key)
+            )
+            tag = ref.offset_tag
+            memo_items.append(id(ref))
+            declared = True
         else:
             raise TypeError(_invalid_key_message(key))
         if tag in result:
@@ -313,14 +326,15 @@ def as_tag_keyed_offset_provider(
                 f" one under the key '{key!r}'."
             )
         result[tag] = value
-    if declared:
-        _check_bound_tables(offset_provider)
+        if isinstance(value, connectivities.NeighborTableType):
+            memo_items.append(value)
+        else:
+            memo_items.append(id(value))
+            tables.append(value)
+    if not declared:
+        return offset_provider
+    _check_bound_tables(offset_provider, tuple(memo_items), tables)
     return result
-
-
-def _check_tag_key(key: str) -> None:
-    if ":" not in key:
-        raise TypeError(_invalid_key_message(key))
 
 
 def _invalid_key_message(key: Any) -> str:
@@ -339,8 +353,9 @@ def _invalid_key_message(key: Any) -> str:
     if isinstance(key, str):
         return (
             f"Invalid offset-provider key {key!r}: offset providers are keyed by the"
-            " 'NeighborConnectivity' declarations, e.g. '{V2E: v2e_table}'. A name such as"
-            " 'V2E' is the spelling of the removed 'FieldOffset' (see ADR 0031)."
+            " 'NeighborConnectivity' declarations, e.g. '{V2E: v2e_table}', not by names or"
+            " tags. A name such as 'V2E' is the spelling of the removed 'FieldOffset' (see"
+            " ADR 0031)."
         )
     return (
         f"Invalid offset-provider key '{key!r}': offset providers are keyed by the"
@@ -348,40 +363,33 @@ def _invalid_key_message(key: Any) -> str:
     )
 
 
-#: The offset providers that passed `_check_bound_tables`. The key has, for each entry, the key and
-#: the table's type (hashable) or the id of the table; the value has weak references to those
-#: tables, so a hit is taken only if each id is still the same live table: a table freed and
-#: replaced by another one at the same address is checked anew. It holds no tables, so it keeps
-#: nothing alive, nor anything of a trace (ADR 0029). Bounded, least recently used first out.
-_CHECKED_OFFSET_PROVIDERS: Final[
-    collections.OrderedDict[tuple[tuple[Any, Any], ...], tuple[weakref.ref, ...]]
-] = collections.OrderedDict()
+#: The offset providers that passed `_check_bound_tables`, keyed as `as_tag_keyed_offset_provider`
+#: identifies them (`memo_items`). The value has weak references to their tables, so a hit is
+#: taken only if each id is still the same live table: a table freed and replaced by another one
+#: at the same address is checked anew. It holds no tables, so it keeps nothing alive, nor
+#: anything of a trace (ADR 0029). Bounded, first in first out. Read without a lock (a single
+#: `dict.get`); written under `_CHECKED_LOCK`.
+_CHECKED_OFFSET_PROVIDERS: Final[dict[tuple[Any, ...], tuple[weakref.ref, ...]]] = {}
 _CHECKED_OFFSET_PROVIDERS_MAX: Final = 256
+_CHECKED_LOCK: Final = threading.Lock()
 
 
-def _check_bound_tables(offset_provider: OffsetProviderLike | TableTypesLike) -> None:
+def _check_bound_tables(
+    offset_provider: OffsetProviderLike | TableTypesLike,
+    memo_key: tuple[Any, ...],
+    tables: list[Any],
+) -> None:
     """Check the tables of a provider keyed (also) by declarations; see `as_tag_keyed_...`."""
-    # NOTE: a declaration key hashes by its ref, so a redefined declaration is checked anew
-    memo_key: Optional[tuple[tuple[Any, Any], ...]] = None
-    refs: list[weakref.ref] = []
     try:
-        items: list[tuple[Any, Any]] = []
-        for key, value in offset_provider.items():
-            if isinstance(value, connectivities.NeighborTableType):
-                items.append((key, value))
-            else:
-                refs.append(weakref.ref(value))
-                items.append((key, id(value)))
-        memo_key = tuple(items)
-    except TypeError:  # a value that is neither hashable nor weakly referenceable: not memoized
-        memo_key = None
-    if memo_key is not None and (known := _CHECKED_OFFSET_PROVIDERS.get(memo_key)) is not None:
-        if len(known) == len(refs) and all(
-            old() is not None and old() is new() for old, new in zip(known, refs)
-        ):
-            _CHECKED_OFFSET_PROVIDERS.move_to_end(memo_key)
-            return
-        del _CHECKED_OFFSET_PROVIDERS[memo_key]  # stale: an id reused by another table
+        known = _CHECKED_OFFSET_PROVIDERS.get(memo_key)
+    except TypeError:  # an unhashable table type: not remembered
+        known, memo_key = None, ()
+    if (
+        known is not None
+        and len(known) == len(tables)
+        and all(ref() is table for ref, table in zip(known, tables))
+    ):
+        return
 
     declarations = [
         cast(type[connectivities.NeighborConnectivity], key)
@@ -400,10 +408,16 @@ def _check_bound_tables(offset_provider: OffsetProviderLike | TableTypesLike) ->
             tag_keyed[key] = value
     check_shared_local_dimensions(tag_keyed)
 
-    if memo_key is not None:
-        _CHECKED_OFFSET_PROVIDERS[memo_key] = tuple(refs)
+    if not memo_key:
+        return
+    try:
+        refs = tuple(weakref.ref(table) for table in tables)
+    except TypeError:  # a table that cannot be weakly referenced: not remembered
+        return
+    with _CHECKED_LOCK:
+        _CHECKED_OFFSET_PROVIDERS[memo_key] = refs
         while len(_CHECKED_OFFSET_PROVIDERS) > _CHECKED_OFFSET_PROVIDERS_MAX:
-            _CHECKED_OFFSET_PROVIDERS.popitem(last=False)
+            del _CHECKED_OFFSET_PROVIDERS[next(iter(_CHECKED_OFFSET_PROVIDERS))]
 
 
 def check_shared_skip_positions(offset_provider: OffsetProvider | TableTypes) -> None:
@@ -429,10 +443,16 @@ def check_shared_skip_positions(offset_provider: OffsetProvider | TableTypes) ->
         if (first := by_local.setdefault(local, (key, table, is_skip)))[0] == key:
             continue
         first_key, first_table, first_is_skip = first
+        if first_table.ndarray.shape != table.ndarray.shape:
+            raise ValueError(
+                f"The tables bound under '{first_key}' and '{key}' are both over the local"
+                f" dimension '{local}', but have the shapes {tuple(first_table.ndarray.shape)}"
+                f" and {tuple(table.ndarray.shape)}. Connectivities sharing a local dimension"
+                " must have the same domain and the same neighbor structure: reductions and"
+                " sparse fields over it take the skip values from any of them."
+            )
         # NOTE: compared where the tables live, without copying device arrays to the host
-        if first_table.ndarray.shape != table.ndarray.shape or not bool(
-            (first_is_skip == is_skip).all()
-        ):
+        if not bool((first_is_skip == is_skip).all()):
             raise ValueError(
                 f"The tables bound under '{first_key}' and '{key}' are both over the local"
                 f" dimension '{local}', but have skip values at different positions."

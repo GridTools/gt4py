@@ -546,12 +546,12 @@ class ConnectivityRef(metaclass=_InternedConnectivityRefMeta):
     def __repr__(self) -> str:
         return f"ConnectivityRef({self.tag})"
 
-    @property
+    @functools.cached_property  # not a field: not pickled or fingerprinted
     def tag(self) -> dimensions.Tag:
         """The connectivity's identity: its qualified Python name, `module:qualname`."""
         return f"{self.module}:{self.qualname}"
 
-    @property
+    @functools.cached_property  # not a field: not pickled or fingerprinted
     def owns_local(self) -> bool:
         """
         Whether the connectivity declares its local dimension, as its nested `Local` class.
@@ -561,7 +561,7 @@ class ConnectivityRef(metaclass=_InternedConnectivityRefMeta):
         """
         return self.local.module == self.module and self.local.qualname == f"{self.qualname}.Local"
 
-    @property
+    @functools.cached_property  # not a field: not pickled or fingerprinted
     def offset_tag(self) -> dimensions.Tag:
         """
         The name of the connectivity in the IR, and its key in an offset provider.
