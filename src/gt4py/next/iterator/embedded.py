@@ -105,10 +105,6 @@ class SparseAxis:
             raise TypeError(f"'SparseAxis' takes a 'DimensionDefinition', got '{self.dim!r}'.")
 
 
-#: The definition of the local dimension of a list made by `make_const_list`.
-_CONST_LIST: Final = common.dimension_definition(builtins.ConstList)
-
-
 # TODO(havogt): complete implementation and make available for fieldview embedded
 @dataclasses.dataclass(frozen=True)
 class StridedConnectivityField(common.Connectivity):
@@ -214,6 +210,16 @@ Position: TypeAlias = Union[ConcretePosition, IncompletePosition]
 MaybePosition: TypeAlias = Optional[Position]
 
 NamedFieldIndices: TypeAlias = Mapping[common.DimensionDefinition, FieldIndex | SparsePositionEntry]
+
+
+# Magic local dimension for the result of a `make_const_list`.
+# A clean implementation will probably involve to tag the `make_const_list`
+# with the neighborhood it is meant to be used with.
+class _ConstListDim(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
+
+
+#: The definition of the local dimension of a list made by `make_const_list`.
+_CONST_LIST: Final = common.dimension_definition(_ConstListDim)
 
 
 @runtime_checkable
@@ -1371,7 +1377,7 @@ class _ConstList(Generic[DT]):
         assert isinstance(element_type, ts.DataType)
         return ts.ListType(
             element_type=element_type,
-            offset_type=builtins.ConstList,
+            offset_type=_ConstListDim,
         )
 
 
@@ -1737,7 +1743,7 @@ def _fieldspec_list_to_value(
     if isinstance(type_, ts.ListType):
         if type_.offset_type == _CONST_LIST:
             return domain.insert(
-                len(domain), common.dimension_range((builtins.ConstList, 1))
+                len(domain), common.dimension_range((_ConstListDim, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
