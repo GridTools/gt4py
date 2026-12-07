@@ -24,9 +24,9 @@ _AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer.AXIS_KIND_SUFFIX.items
 
 
 # `_UNICODE_NAME`, the name in an axis or offset literal, is that of a dimension or offset: a
-# Python identifier, Unicode included (a letter or `_`, then word characters). The literal's
-# suffix terminates it: the suffixes are word characters too, but cannot occur in an identifier,
-# which Python NFKC-normalizes (e.g. `ₕ` to `h`).
+# Python identifier, Unicode included (a letter or `_`, then word characters). The suffixes are
+# word characters too, but each literal is a single terminal, so its regular expression backtracks
+# and leaves the last character to the suffix.
 GRAMMAR = r"""
     start: fencil_definition
         | function_definition
