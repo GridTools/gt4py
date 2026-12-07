@@ -206,7 +206,10 @@ def _parse_gt_connectivities(
         if gtx_dace_args.is_connectivity_identifier(arg_name):
             # a missed table would keep a stale pointer on fast-call, so fail instead
             if (offset := offsets.get(arg_name)) is None:
-                raise ValueError(f"No offset-provider key for connectivity argument '{arg_name}'.")
+                raise ValueError(
+                    f"No offset-provider key for connectivity argument '{arg_name}': the translation"
+                    " step must list it in 'SDFGCodeSpec.connectivity_keys'."
+                )
             assert isinstance(arg_desc, dace.data.Array)
             assert len(arg_desc.shape) == 2
             assert gtx_dace_utils.is_compile_time_size(arg_desc.shape[1])

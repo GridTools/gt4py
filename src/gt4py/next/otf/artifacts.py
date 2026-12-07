@@ -61,7 +61,8 @@ class SDFGCodeSpec(SourceCodeSpec):
     source_language: str = "SDFG"
     file_extension: str = "sdfg"
     #: Offset-provider keys of the connectivity tables the SDFG takes as arguments, sorted. The
-    #: bindings look the tables up in the offset provider by these keys.
+    #: bindings look the tables up in the offset provider by these keys, so a translation step
+    #: must list every connectivity argument of the SDFG here.
     connectivity_keys: tuple[str, ...] = ()
 
 
