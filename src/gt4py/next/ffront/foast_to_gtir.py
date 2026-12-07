@@ -122,8 +122,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     def visit_ScanOperator(
         self, node: foast.ScanOperator, **kwargs: Any
     ) -> itir.FunctionDefinition:
-        # note: we don't need the axis here as this is handled by the program
-        #  decorator
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
 
         # We are lowering node.forward and node.init to iterators, but here we expect values -> `deref`.
@@ -144,7 +142,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
 
         definition = itir.Lambda(params=func_definition.params, expr=new_body)
 
-        body = im.as_fieldop(im.scan(definition, forward, init))(*stencil_args)
+        body = im.as_fieldop(im.scan(definition, forward, init, node.type.axis))(*stencil_args)
 
         return itir.FunctionDefinition(id=node.id, params=definition.params[1:], expr=body)
 
@@ -253,7 +251,10 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             return im.as_fieldop_deref_list_get(
                 node.index.args[0].value, self.visit(node.value, **kwargs)
             )
-        return im.tuple_get(foast_utils.expr_to_index(node.index), self.visit(node.value, **kwargs))
+        assert isinstance(node.value.type, ts.COLLECTION_TYPE_SPECS)
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = foast_utils.expr_to_index(node.index) % len(node.value.type.types)
+        return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_TupleExpr(self, node: foast.TupleExpr, **kwargs: Any) -> itir.Expr:
         return im.make_tuple(*[self.visit(el, **kwargs) for el in node.elts])

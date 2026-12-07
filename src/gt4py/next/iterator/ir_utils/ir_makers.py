@@ -663,9 +663,9 @@ def reduce(op, expr):
     return call(call("reduce")(op, expr))
 
 
-def scan(expr, forward, init):
+def scan(expr, forward, init, axis: itir.AxisLiteral | common.Dimension):
     """Create a `scan` call."""
-    return call("scan")(expr, forward, init)
+    return call("scan")(expr, forward, init, axis)
 
 
 def list_get(list_idx, list_):

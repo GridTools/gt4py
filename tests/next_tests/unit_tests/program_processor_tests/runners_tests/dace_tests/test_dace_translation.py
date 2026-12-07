@@ -76,7 +76,7 @@ def _translate_gtir_to_sdfg(
             auto_optimize_args=None,
             async_sdfg_call=async_sdfg_call,
             use_metrics=use_metrics,
-        ).generate_sdfg(ir, offset_provider=offset_provider, column_axis=None)
+        ).generate_sdfg(ir, offset_provider=offset_provider)
 
 
 def _make_unstructured_program(program_id: str) -> itir.Program:
@@ -213,7 +213,6 @@ def test_translation_unit_strides(grid_type, layout_mapper, expected_horizontal_
             args=tuple(param.type for param in ir.params),
             kwargs={},
             offset_provider=offset_provider,
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )
@@ -249,7 +248,6 @@ def test_translation_unit_strides_auto_optimize():
             args=tuple(param.type for param in ir.params),
             kwargs={},
             offset_provider=offset_provider,
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )
@@ -316,7 +314,7 @@ def test_find_constant_symbols_tuple_args(layout_mapper, disable_field_origin):
         use_metrics=False,
         disable_field_origin_on_program_arguments=disable_field_origin,
         layout_mapper=layout_mapper,
-    ).generate_sdfg(ir, offset_provider={}, column_axis=None)
+    ).generate_sdfg(ir, offset_provider={})
 
     constant_symbols = dace_wf_translation.find_constant_symbols(
         ir=ir,
@@ -777,7 +775,6 @@ def _make_simple_field_operator_compilable_program() -> otf_workflow.ConcreteArt
             args=tuple(param.type for param in ir.params),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )

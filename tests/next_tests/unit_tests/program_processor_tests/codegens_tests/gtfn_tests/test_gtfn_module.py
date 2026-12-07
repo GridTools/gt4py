@@ -107,7 +107,6 @@ def _make_compilable_program(
             args=tuple(param.type for param in program.params),
             kwargs={},
             offset_provider=offset_provider,
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )
@@ -160,12 +159,6 @@ def test_hash_and_diskcache(tmp_path):
     assert fingerprinting.strict_fingerprinter(
         compilable_program
     ) != fingerprinting.strict_fingerprinter(altered_program_offset_provider)
-
-    altered_program_column_axis = copy.deepcopy(compilable_program)
-    object.__setattr__(altered_program_column_axis.args, "column_axis", KDim)
-    assert fingerprinting.strict_fingerprinter(
-        compilable_program
-    ) != fingerprinting.strict_fingerprinter(altered_program_column_axis)
 
 
 def test_gtfn_file_cache():

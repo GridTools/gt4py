@@ -29,9 +29,9 @@ def test_funcall_to_op():
         op="+", lhs=gtfn_ir.SymRef(id="foo"), rhs=gtfn_ir.SymRef(id="bar")
     )
 
-    actual = it2gtfn.GTFN_lowering(
-        grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}, column_axis=None
-    ).visit(testee)
+    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}).visit(
+        testee
+    )
 
     assert expected == actual
 
@@ -40,9 +40,9 @@ def test_unapplied_funcall_to_function_object():
     testee = itir.SymRef(id="plus")
     expected = gtfn_ir.SymRef(id="plus")
 
-    actual = it2gtfn.GTFN_lowering(
-        grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}, column_axis=None
-    ).visit(testee)
+    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}).visit(
+        testee
+    )
 
     assert expected == actual
 
@@ -71,6 +71,37 @@ def test_unstructured_param_dimension_tag(dim, alias):
             )
         ],
     )
-    result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={}, column_axis=None)
+    result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={})
     aliases = {str(tag.name.id): tag.alias for tag in result.offset_definitions}
     assert aliases[dim.value] == alias
+
+
+def _scan_execution(axis: str, output: str) -> gtfn_ir.ScanExecution:
+    return gtfn_ir.ScanExecution(
+        backend=gtfn_ir.Backend(domain=gtfn_ir.SymRef(id="domain")),
+        scans=[
+            gtfn_ir.Scan(
+                function=gtfn_ir.SymRef(id="scan_pass"),
+                output=0,
+                inputs=[1],
+                init=gtfn_ir.Literal(value="0.0", type="float64"),
+            )
+        ],
+        args=[gtfn_ir.SymRef(id=output), gtfn_ir.SymRef(id="inp")],
+        axis=gtfn_ir.SymRef(id=axis),
+    )
+
+
+def test_merge_scans_on_same_axis():
+    merged = it2gtfn.GTFN_lowering._merge_scans(
+        [_scan_execution("K", "out_a"), _scan_execution("K", "out_b")]
+    )
+
+    assert len(merged) == 1
+    assert len(merged[0].scans) == 2
+
+
+def test_no_merge_of_scans_on_different_axes():
+    executions = [_scan_execution("K", "out_a"), _scan_execution("L", "out_b")]
+
+    assert it2gtfn.GTFN_lowering._merge_scans(executions) == executions

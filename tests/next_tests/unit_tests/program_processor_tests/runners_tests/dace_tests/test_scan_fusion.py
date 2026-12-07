@@ -53,6 +53,7 @@ def make_program(levels=17, forward=True, shift_axis=K):
         ),
         forward,
         im.make_tuple(1.0, 2.0),
+        K,
     )
     return ir.Program(
         id="scan_coefficient_fusion",
@@ -77,7 +78,7 @@ def translate(program, enabled, **extra_options):
         async_sdfg_call=False,
         use_metrics=False,
     )
-    return translator.generate_sdfg(program, offset_provider={}, column_axis=K)
+    return translator.generate_sdfg(program, offset_provider={})
 
 
 @pytest.mark.parametrize("enabled, expected_arrays", [(False, 2), (True, 0)])
@@ -89,9 +90,7 @@ def test_toolchain_scan_options_reach_lowering(enabled, expected_arrays):
             factory.make_dace_translator, auto_optimize_args=options, use_metrics=False
         ),
     )
-    graph = toolchain.executor.translation.generate_sdfg(
-        make_program(), offset_provider={}, column_axis=K
-    )
+    graph = toolchain.executor.translation.generate_sdfg(make_program(), offset_provider={})
     assert (
         sum(
             descriptor.transient
@@ -198,6 +197,7 @@ def make_staggered_program(input_dim, scan_dim, levels=80, forward=True, mixed=F
         ),
         forward,
         0.75,
+        scan_dim,
     )
     return ir.Program(
         id="staggered_scan_fusion",
@@ -227,7 +227,7 @@ def test_compiled_staggered_scan_fusion(tmp_path, input_dim, forward, mixed, lev
         auto_optimize_args={"fuse_scan_inputs": True},
         async_sdfg_call=False,
         use_metrics=False,
-    ).generate_sdfg(program, offset_provider={}, column_axis=scan_dim)
+    ).generate_sdfg(program, offset_provider={})
     graph.validate()
     assert not any(
         desc.transient and isinstance(desc, dace.data.Array) and len(desc.shape) == 2
@@ -574,7 +574,7 @@ def test_scan_fusion_is_disabled_with_auto_optimization(monkeypatch):
             auto_optimize_args={"fuse_scan_inputs": True, "scan_fusion_scope": "field_operator"},
             use_metrics=False,
         )
-    translator.generate_sdfg(make_program(), offset_provider={}, column_axis=K)
+    translator.generate_sdfg(make_program(), offset_provider={})
 
 
 def test_invalid_scan_fusion_scope_is_rejected():
