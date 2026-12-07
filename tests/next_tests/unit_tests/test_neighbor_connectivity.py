@@ -115,6 +115,9 @@ class TestLocalDimensionIndex:
         assert LocalDimensionIndex != LsqCoeff
         assert hash(LocalDimensionIndex) == hash(LocalDimensionIndex)
         assert pickle.loads(pickle.dumps(LocalDimensionIndex)) is LocalDimensionIndex
+        assert str(LocalDimensionIndex) == repr(LocalDimensionIndex)
+        assert fingerprinting.strict_fingerprinter(LocalDimensionIndex)
+        assert fingerprinting.strict_fingerprinter(type[LocalDimensionIndex])
 
     @pytest.mark.parametrize(
         "source",
