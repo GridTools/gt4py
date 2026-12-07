@@ -34,7 +34,7 @@ from dace.libraries import standard as dace_stdlib
 from gt4py import eve
 from gt4py.eve.xtyping import MaybeNestedInTuple, NestedTuple
 from gt4py.next import common as gtx_common, utils as gtx_utils
-from gt4py.next.iterator import builtins as gtir_builtins, ir as gtir
+from gt4py.next.iterator import ir as gtir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     ir_makers as im,
@@ -56,6 +56,10 @@ from gt4py.next.type_system import (
     type_specifications as ts,
     type_translation as tt,
 )
+
+
+# Magic local dimension used for list of values with length known at compile-time.
+class _ConstListDim(gtx_common.DimensionIndex, kind=gtx_common.DimensionKind.LOCAL): ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -588,7 +592,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         return ValueExpr(
             dc_node=temp_node,
             gt_dtype=(
-                ts.ListType(element_type=data_type, offset_type=gtir_builtins.ConstList)
+                ts.ListType(element_type=data_type, offset_type=_ConstListDim)
                 if use_array
                 else data_type
             ),
@@ -1114,7 +1118,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                     dims=[conn_type.domain[0]],
                     dtype=ts.ListType(
                         element_type=tt.from_dtype(conn_type.dtype),
-                        offset_type=gtir_builtins.ConstList,
+                        offset_type=_ConstListDim,
                     ),
                 ),
                 subset=dace_subsets.Range.from_string(
@@ -1289,7 +1293,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             assert isinstance(input_arg.gt_dtype, ts.ListType)
             assert input_arg.gt_dtype.offset_type is not None
             offset_type = input_arg.gt_dtype.offset_type
-            if offset_type == gtx_common.dimension_definition(gtir_builtins.ConstList):
+            if offset_type == gtx_common.dimension_definition(_ConstListDim):
                 # this input argument is the result of `make_const_list`
                 continue
             offset_provider_t = self.subgraph_builder.get_offset_provider_type(offset_type.tag)
@@ -1331,7 +1335,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             input_size = input_desc.shape[0]
             if input_size == 1:
                 assert input_arg.gt_dtype.offset_type == gtx_common.dimension_definition(
-                    gtir_builtins.ConstList
+                    _ConstListDim
                 )
                 input_memlets[conn] = dace.Memlet(data=input_node.data, subset="0")
             elif input_size == local_size:
@@ -1364,7 +1368,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                         dims=[conn_type.domain[0]],
                         dtype=ts.ListType(
                             element_type=tt.from_dtype(conn_type.dtype),
-                            offset_type=gtir_builtins.ConstList,
+                            offset_type=_ConstListDim,
                         ),
                     ),
                     subset=dace_subsets.Range.from_string(
@@ -1691,7 +1695,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                     dims=[conn_type.source_dim],
                     dtype=ts.ListType(
                         element_type=tt.from_dtype(conn_type.dtype),
-                        offset_type=gtir_builtins.ConstList,
+                        offset_type=_ConstListDim,
                     ),
                 ),
                 subset=dace_subsets.Range.from_string(
@@ -1897,7 +1901,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             and isinstance(result, (MemletExpr, ValueExpr))
             and isinstance(result.gt_dtype, ts.ListType)
             and result.gt_dtype.offset_type
-            == gtx_common.dimension_definition(gtir_builtins.ConstList)
+            == gtx_common.dimension_definition(_ConstListDim)
         ):
             result = self._broadcast_const_list(result, node.expr.type)
 
