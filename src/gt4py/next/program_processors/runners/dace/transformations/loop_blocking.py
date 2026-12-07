@@ -59,7 +59,6 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
     Args:
         blocking_size: The size of the block, denoted as `B` above.
         blocking_parameters: On which parameter should we block. Priority based on the order of the passed dimensions.
-            A single dimension or map variable name is accepted as well.
         require_independent_nodes: If `True` only apply loop blocking if the Map
             actually contains independent nodes. Defaults to `True`.
         promote_independent_memlets: If `True` then memlets with independent data are promoted to the outer map.
@@ -104,19 +103,16 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
     def __init__(
         self,
         blocking_size: Optional[int] = None,
-        blocking_parameters: Optional[
-            Union[gtx_common.Dimension, str, Sequence[Union[gtx_common.Dimension, str]]]
-        ] = None,
+        blocking_parameters: Optional[Sequence[Union[gtx_common.Dimension, str]]] = None,
         require_independent_nodes: Optional[bool] = None,
         promote_independent_memlets: Optional[bool] = None,
         independent_node_threshold: Optional[int] = None,
     ) -> None:
         super().__init__()
         if blocking_parameters is not None:
-            if isinstance(blocking_parameters, (gtx_common.Dimension, str)):
-                blocking_parameters = [blocking_parameters]
             self.blocking_parameters = [
-                gtx_dace_lowering.as_map_variable(p) for p in blocking_parameters
+                gtx_dace_lowering.get_map_variable(p) if isinstance(p, gtx_common.Dimension) else p
+                for p in blocking_parameters
             ]
         else:
             self.blocking_parameters = None
