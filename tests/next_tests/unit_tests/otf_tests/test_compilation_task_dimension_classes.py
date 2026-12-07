@@ -10,8 +10,8 @@
 Compilation tasks over dimensions that a worker cannot import.
 
 The `ProcessRunner` compiles in a spawn worker, which cannot import classes declared in an
-interactive `__main__` (a notebook). Below the frontend, dimensions are `DimensionRef` values;
-only the runtime offset provider still holds classes, and the runner ships those as their refs.
+interactive `__main__` (a notebook). Below the frontend, dimensions are `DimensionDefinition` values;
+only the runtime offset provider still holds classes, and the runner ships those as their definitions.
 """
 
 import io
@@ -125,11 +125,11 @@ def _unstructured_args():
     return (e, v), {"NbV2E": v2e}
 
 
-def test_unstructured_task_ships_connectivity_dimensions_as_refs(interactive_main):
+def test_unstructured_task_ships_connectivity_dimensions_as_definitions(interactive_main):
     """
     The runtime offset provider is still shipped (`CompileTimeArgs.offset_provider`, needed by
     the worker-side ITIR passes for domain sizes and `prune_empty_concat_where`), and a
-    connectivity's `domain` and `codomain` are dimension classes: they go as their refs.
+    connectivity's `domain` and `codomain` are dimension classes: they go as their definitions.
     """
     args, offset_provider = _unstructured_args()
     executor, compilable = _shipped(unstructured_program, *args, offset_provider=offset_provider)
@@ -144,7 +144,7 @@ def test_unstructured_task_ships_connectivity_dimensions_as_refs(interactive_mai
     blob, main_class = runners._dumps_for_worker((executor, compilable))
     assert main_class is None
 
-    # unpickled where `__main__` does not have them, as in a worker: stand-ins, same refs
+    # unpickled where `__main__` does not have them, as in a worker: stand-ins, same definitions
     monkeypatch_main = types.ModuleType("__main__")
     sys.modules["__main__"], saved = monkeypatch_main, sys.modules["__main__"]
     try:
@@ -153,9 +153,9 @@ def test_unstructured_task_ships_connectivity_dimensions_as_refs(interactive_mai
         sys.modules["__main__"] = saved
     connectivity = shipped_compilable.args.offset_provider["NbV2E"]
     assert connectivity.domain.dims[0] is not NbVertex
-    assert [common.dimension_ref(d) for d in connectivity.domain.dims] == [
-        common.dimension_ref(NbVertex),
-        common.dimension_ref(NbV2EDim),
+    assert [common.dimension_definition(d) for d in connectivity.domain.dims] == [
+        common.dimension_definition(NbVertex),
+        common.dimension_definition(NbV2EDim),
     ]
 
 
@@ -225,7 +225,7 @@ def first_vertex(v: gtx.Field[gtx.Dims[Vertex], gtx.float64]) -> gtx.Field[gtx.D
 
 def describe():
     dims = (Vertex, E2VDim, common.Staggered[KDim])
-    return [(common.dimension_ref(d), fingerprinting.strict_fingerprinter(d)) for d in dims]
+    return [(common.dimension_definition(d), fingerprinting.strict_fingerprinter(d)) for d in dims]
 
 
 if __name__ == "__main__":
@@ -233,7 +233,7 @@ if __name__ == "__main__":
     context = multiprocessing.get_context("spawn")
     with concurrent.futures.ProcessPoolExecutor(1, mp_context=context) as pool:
         assert pool.submit(describe).result() == describe()
-        assert pool.submit(common.dimension_ref, Vertex).result() is common.dimension_ref(Vertex)
+        assert pool.submit(common.dimension_definition, Vertex).result() is common.dimension_definition(Vertex)
 
     e2v = gtx.as_connectivity([Edge, E2VDim], Vertex, np.array([[1, 0], [2, 1]], np.int32))
     out = gtx.zeros({Edge: 2})
@@ -246,7 +246,7 @@ def test_dimensions_declared_in_a_script_compile_in_a_spawn_worker(tmp_path):
     """
     A spawn worker re-imports a script's `__main__` as `__mp_main__`: its dimensions are the same.
 
-    The IR holds refs made in the parent, the connectivity's classes are converted in the worker.
+    The IR holds definitions made in the parent, the connectivity's classes are converted in the worker.
     """
     script = tmp_path / "script.py"
     script.write_text(_GUARDED_SCRIPT)

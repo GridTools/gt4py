@@ -106,7 +106,7 @@ def reduction_if():
 def test_get_partial_local_dims(reduction, request):
     partial_local_dims = _get_partial_local_dims(request.getfixturevalue(reduction).args)
 
-    assert set(partial_local_dims) == {common.dimension_ref(Dim)}
+    assert set(partial_local_dims) == {common.dimension_definition(Dim)}
 
 
 def _expected(red, max_neighbors, has_skip_values, shifted_arg=0):

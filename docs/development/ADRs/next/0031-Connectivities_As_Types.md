@@ -82,7 +82,7 @@ neighbor count and no size. Everything a connectivity states -- its dimensions,
 its local dimension and its counts -- is on the declaration and on its ref:
 
 - `common.ConnectivityRef` is the immutable, interned description of a
-  declaration: its `module` and `qualname`, the `DimensionRef`s of its domain,
+  declaration: its `module` and `qualname`, the `DimensionDefinition`s of its domain,
   codomain and local dimension, and its counts. It is what type specifications,
   `NeighborTableType` and the backends carry; the classes stay at the Python
   edge, as for dimensions.
@@ -142,7 +142,7 @@ dimension, or conflicting declared counts are errors there.
 `DimensionKind.LOCAL`; declaring a subclass with another `kind=` is a
 `TypeError`. It is a convenience, not the test of localness: a dimension is
 local iff its `kind` is `LOCAL`, so `class L(DimensionIndex, kind=LOCAL)`, a
-`DimensionRef` of kind `LOCAL` and a stand-in synthesized from such a ref
+`DimensionDefinition` of kind `LOCAL` and a stand-in synthesized from such a ref
 (which subclasses `DimensionIndex` directly, ADR 0030) are all local. Library
 code never tests `issubclass(dim, LocalDimensionIndex)`.
 

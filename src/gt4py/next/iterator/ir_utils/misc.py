@@ -235,7 +235,7 @@ def grid_type_from_domain(domain: itir.FunCall) -> common.GridType:
         return common.GridType.UNSTRUCTURED
 
 
-def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.DimensionRef:
+def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.DimensionDefinition:
     return axis_literal.dim
 
 
@@ -285,41 +285,43 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
     return getattr(embedded, str(literal.type))(literal.value)
 
 
-def check_consistent_dimension_refs(refs: Iterable[common.DimensionRef]) -> None:
+def check_consistent_dimension_definitions(
+    definitions: Iterable[common.DimensionDefinition],
+) -> None:
     """
-    Reject two different refs spelled with the same tag.
+    Reject two different definitions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
     offset-provider keys). The base of a staggered dimension is checked as well.
     """
-    seen: dict[common.Tag, common.DimensionRef] = {}
-    for ref in (r for top in refs for r in (top, top.base) if r is not None):
-        if (other := seen.setdefault(ref.tag, ref)) != ref:
+    seen: dict[common.Tag, common.DimensionDefinition] = {}
+    for definition in (r for top in definitions for r in (top, top.base) if r is not None):
+        if (other := seen.setdefault(definition.tag, definition)) != definition:
             raise ValueError(
-                f"Two different dimensions share the tag '{ref.tag}': {other!r} and {ref!r}."
+                f"Two different dimensions share the tag '{definition.tag}': {other!r} and {definition!r}."
                 " Was a dimension redefined (e.g. a notebook cell re-run with another 'kind')?"
             )
 
 
-def check_program_dimension_refs(
+def check_program_dimension_definitions(
     program: itir.Program,
     offset_provider_type: common.TableTypes,
 ) -> None:
     """
-    Reject a program in which two different `DimensionRef`s share a tag.
+    Reject a program in which two different `DimensionDefinition`s share a tag.
 
-    Collects the refs of the parameter types, the axis literals and the offset-provider types;
-    see `check_consistent_dimension_refs`.
+    Collects the definitions of the parameter types, the axis literals and the offset-provider types;
+    see `check_consistent_dimension_definitions`.
     """
-    refs: list[common.DimensionRef] = [
+    definitions: list[common.DimensionDefinition] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
     ]
     for param in program.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
                 if isinstance(type_, ts.FieldType):
-                    refs.extend(type_.dims)
+                    definitions.extend(type_.dims)
     for conn_type in offset_provider_type.values():
         if isinstance(conn_type, (common.ConnectivityType, common.NeighborTableType)):
-            refs.extend((*conn_type.domain, conn_type.codomain))
-    check_consistent_dimension_refs(refs)
+            definitions.extend((*conn_type.domain, conn_type.codomain))
+    check_consistent_dimension_definitions(definitions)

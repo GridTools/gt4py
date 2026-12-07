@@ -101,14 +101,14 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
 
     @overload
     def __getitem__(
-        self, index: dimensions.Dimension | dimensions.DimensionRef
+        self, index: dimensions.Dimension | dimensions.DimensionDefinition
     ) -> dimensions.DimensionRange: ...
 
     def __getitem__(
-        self, index: int | slice | dimensions.Dimension | dimensions.DimensionRef
+        self, index: int | slice | dimensions.Dimension | dimensions.DimensionDefinition
     ) -> dimensions.DimensionRange | Domain:
-        if isinstance(index, (dimensions.DimensionMeta, dimensions.DimensionRef)):
-            # a ref (from a type specification) matches the class it describes
+        if isinstance(index, (dimensions.DimensionMeta, dimensions.DimensionDefinition)):
+            # a definition (from a type specification) matches the class it describes
             found = self.dim_index(index)
             if found is None:
                 raise KeyError(f"No Dimension of type '{index}' is present in the Domain.")
@@ -220,23 +220,29 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
 
     @overload
     def dim_index(
-        self, dim: dimensions.Dimension | dimensions.DimensionRef, *, allow_missing: Literal[False]
+        self,
+        dim: dimensions.Dimension | dimensions.DimensionDefinition,
+        *,
+        allow_missing: Literal[False],
     ) -> int: ...
 
     @overload
     def dim_index(
         self,
-        dim: dimensions.Dimension | dimensions.DimensionRef,
+        dim: dimensions.Dimension | dimensions.DimensionDefinition,
         *,
         allow_missing: Literal[True] = True,
     ) -> Optional[int]: ...
 
     def dim_index(
-        self, dim: dimensions.Dimension | dimensions.DimensionRef, *, allow_missing: bool = True
+        self,
+        dim: dimensions.Dimension | dimensions.DimensionDefinition,
+        *,
+        allow_missing: bool = True,
     ) -> Optional[int]:
-        if isinstance(dim, dimensions.DimensionRef):
+        if isinstance(dim, dimensions.DimensionDefinition):
             for i, d in enumerate(self.dims):
-                if dimensions.dimension_ref(d) == dim:
+                if dimensions.dimension_definition(d) == dim:
                     return i
         elif dim in self.dims:
             return self.dims.index(dim)

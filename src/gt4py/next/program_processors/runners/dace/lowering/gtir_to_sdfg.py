@@ -79,7 +79,7 @@ class DataflowBuilder(Protocol):
     def get_offset_provider_type(self, offset: str) -> gtx_common.NeighborTableType: ...
 
     @abc.abstractmethod
-    def connectivity_key_over(self, local_dim: gtx_common.DimensionRef) -> str:
+    def connectivity_key_over(self, local_dim: gtx_common.DimensionDefinition) -> str:
         """The offset of a connectivity over `local_dim`, see `common.connectivity_key_over`."""
         ...
 
@@ -559,7 +559,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
     def get_offset_provider_type(self, offset: str) -> gtx_common.NeighborTableType:
         return gtx_common.get_offset_type(self.offset_provider_type, offset)
 
-    def connectivity_key_over(self, local_dim: gtx_common.DimensionRef) -> str:
+    def connectivity_key_over(self, local_dim: gtx_common.DimensionDefinition) -> str:
         return gtx_common.connectivity_key_over(self.offset_provider_type, local_dim)
 
     def make_field(
@@ -818,7 +818,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         return f"{next(self.uids[lib_node_type])}"
 
     def _make_array_shape_and_strides(
-        self, name: str, dims: Sequence[gtx_common.DimensionRef]
+        self, name: str, dims: Sequence[gtx_common.DimensionDefinition]
     ) -> tuple[list[dace.symbolic.SymbolicType], list[dace.symbolic.SymbolicType]]:
         """
         Parse field dimensions and allocate symbols for array shape and strides.

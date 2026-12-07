@@ -40,14 +40,14 @@ def is_table_types(obj: Any) -> TypeGuard[TableTypes]:
     return all(isinstance(el, connectivities.NeighborTableType) for el in obj.values())
 
 
-def _dimension_tag_key(key: str | dimensions.Dimension | dimensions.DimensionRef) -> str:
+def _dimension_tag_key(key: str | dimensions.Dimension | dimensions.DimensionDefinition) -> str:
     """
     Normalize a key of a string-keyed configuration mapping that may name a dimension.
 
-    A dimension class or ref becomes its tag; a string is kept as is.
+    A dimension class or definition becomes its tag; a string is kept as is.
     """
-    if isinstance(key, (dimensions.DimensionMeta, dimensions.DimensionRef)):
-        return dimensions.dimension_ref(key).tag
+    if isinstance(key, (dimensions.DimensionMeta, dimensions.DimensionDefinition)):
+        return dimensions.dimension_definition(key).tag
     if not isinstance(key, str):
         raise TypeError(f"Expected a string or a dimension as key, got '{key!r}'.")
     return key
@@ -60,7 +60,7 @@ def normalize_symbolic_domain_sizes(
     sizes: Optional[Mapping[Any, _V]],
 ) -> Optional[dict[str, _V]]:
     """
-    Key `symbolic_domain_sizes` by dimension tag; dimension classes and refs are accepted.
+    Key `symbolic_domain_sizes` by dimension tag; dimension classes and definitions are accepted.
 
     Every key must name a dimension, so a string that is not a tag (`module:qualname`, e.g. a bare
     name like `"Cell"`) could never match and is rejected rather than silently ignored.
@@ -122,15 +122,15 @@ def offset_provider_to_type(
 
 def _neighbor_structure(
     value: Any,
-) -> Optional[tuple[dimensions.DimensionRef, dimensions.DimensionRef, int, bool]]:
+) -> Optional[tuple[dimensions.DimensionDefinition, dimensions.DimensionDefinition, int, bool]]:
     """The local dimension, domain, neighbor count and skip flag of a table or its type."""
     if isinstance(value, connectivities.NeighborTableType):
         return value.domain[1], value.domain[0], value.max_neighbors, value.has_skip_values
     if connectivities.is_neighbor_table(value):
         domain, local = value.domain.dims
         return (
-            dimensions.dimension_ref(local),
-            dimensions.dimension_ref(domain),
+            dimensions.dimension_definition(local),
+            dimensions.dimension_definition(domain),
             len(value.domain.ranges[1]),
             value.skip_value is not None,
         )
@@ -157,7 +157,7 @@ def check_shared_local_dimensions(
     Raises:
         ValueError: On the first two tables over one local dimension that disagree.
     """
-    seen: dict[dimensions.DimensionRef, tuple[str, tuple[Any, ...]]] = {}
+    seen: dict[dimensions.DimensionDefinition, tuple[str, tuple[Any, ...]]] = {}
     for key, value in offset_provider.items():
         if (structure := _neighbor_structure(value)) is None:
             continue
@@ -203,7 +203,7 @@ def _declarations_by_offset_tag(
     so this is checked here, for the declarations given, and not when they are declared.
     """
     by_offset_tag: dict[dimensions.Tag, connectivities.ConnectivityRef] = {}
-    by_local: dict[dimensions.DimensionRef, list[connectivities.ConnectivityRef]] = {}
+    by_local: dict[dimensions.DimensionDefinition, list[connectivities.ConnectivityRef]] = {}
     for connectivity in declarations:
         ref = connectivities.connectivity_ref(connectivity)
         if (other := by_offset_tag.get(ref.offset_tag)) is not None:
@@ -250,7 +250,7 @@ get_offset_type: Callable[[TableTypes, str], connectivities.NeighborTableType] =
 
 def connectivity_key_over(
     offset_provider: OffsetProvider | TableTypes,
-    local_dim: dimensions.Dimension | dimensions.DimensionRef | dimensions.Tag,
+    local_dim: dimensions.Dimension | dimensions.DimensionDefinition | dimensions.Tag,
 ) -> str:
     """
     The key of a bound table whose local dimension is `local_dim` (a dimension, a ref or a tag).
@@ -272,7 +272,7 @@ def connectivity_key_over(
         KeyError: If no bound table has `local_dim` as its local dimension.
         ValueError: If the tables over `local_dim` disagree.
     """
-    local_ref = None if isinstance(local_dim, str) else dimensions.dimension_ref(local_dim)
+    local_ref = None if isinstance(local_dim, str) else dimensions.dimension_definition(local_dim)
     local_tag = local_dim if local_ref is None else local_ref.tag
     assert isinstance(local_tag, str)
     check_shared_local_dimensions(offset_provider, local_tag)
@@ -293,11 +293,11 @@ def connectivity_key_over(
     return min(candidates)
 
 
-def _local_dimension_of_table(value: Any) -> Optional[dimensions.DimensionRef]:
+def _local_dimension_of_table(value: Any) -> Optional[dimensions.DimensionDefinition]:
     if isinstance(value, connectivities.NeighborTableType):
         return value.domain[1]
     if connectivities.is_neighbor_table(value):
-        return dimensions.dimension_ref(value.domain.dims[1])
+        return dimensions.dimension_definition(value.domain.dims[1])
     return None
 
 

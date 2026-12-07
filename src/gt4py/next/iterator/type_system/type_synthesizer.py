@@ -347,7 +347,7 @@ def lift(stencil: TypeSynthesizer) -> TypeSynthesizer:
         # we would need to look inside the stencil to find out where the resulting iterator
         # is defined, e.g. using trace shift, instead just use an empty list which means
         # everywhere
-        defined_dims: list[common.DimensionRef] = []
+        defined_dims: list[common.DimensionDefinition] = []
         return it_ts.IteratorType(
             position_dims=position_dims, defined_dims=defined_dims, element_type=stencil_return_type
         )
@@ -355,7 +355,7 @@ def lift(stencil: TypeSynthesizer) -> TypeSynthesizer:
     return apply_lift
 
 
-def _collect_and_check_dimensions(input_: ts.TypeSpec) -> list[common.DimensionRef]:
+def _collect_and_check_dimensions(input_: ts.TypeSpec) -> list[common.DimensionDefinition]:
     """
     Extracts dimensions from non-zero-dimensional field inputs and ensures they match.
     """
@@ -415,7 +415,7 @@ def _canonicalize_nb_fields(
     ...     dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64),
     ... )
     >>> _canonicalize_nb_fields(input_field)
-    FieldType(dims=[DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:Vertex, horizontal)], dtype=ListType(element_type=ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None), offset_type=DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:V2E, local)))
+    FieldType(dims=[DimensionDefinition(gt4py.next.iterator.type_system.type_synthesizer:Vertex, horizontal)], dtype=ListType(element_type=ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None), offset_type=DimensionDefinition(gt4py.next.iterator.type_system.type_synthesizer:V2E, local)))
     """
     match input_:
         case tuple() | ts.TupleType():
@@ -449,10 +449,10 @@ def _canonicalize_nb_fields(
 
 
 def _resolve_dimensions(
-    input_dims: list[common.DimensionRef],
+    input_dims: list[common.DimensionDefinition],
     shift_tuple: tuple[itir.OffsetLiteral | itir.CartesianOffset, ...],
     offset_provider_type: common.TableTypes,
-) -> list[common.DimensionRef]:
+) -> list[common.DimensionDefinition]:
     """
     Resolves the final dimensions by applying shifts from the given shift tuple.
 
@@ -508,9 +508,9 @@ def _resolve_dimensions(
         ...     ),
         ... }
         >>> _resolve_dimensions(
-        ...     common.dimension_refs(input_dims), shift_tuple, offset_provider_type
+        ...     common.dimension_definitions(input_dims), shift_tuple, offset_provider_type
         ... )
-        [DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:Cell, horizontal), DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:K, vertical, cartesian_axis)]
+        [DimensionDefinition(gt4py.next.iterator.type_system.type_synthesizer:Cell, horizontal), DimensionDefinition(gt4py.next.iterator.type_system.type_synthesizer:K, vertical, cartesian_axis)]
         >>> from gt4py.next.iterator.ir_utils import ir_makers as im
         >>> class IDim(common.CartesianAxisIndex): ...
         >>> IHalfDim = common.flip_staggered(IDim)
@@ -530,9 +530,9 @@ def _resolve_dimensions(
         ...     itir.OffsetLiteral(value=0),
         ... )
         >>> _resolve_dimensions(
-        ...     common.dimension_refs(input_dims), shift_tuple, offset_provider_type
+        ...     common.dimension_definitions(input_dims), shift_tuple, offset_provider_type
         ... )
-        [DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:JDim, horizontal, cartesian_axis), DimensionRef(gt4py.next.iterator.type_system.type_synthesizer:IDim, horizontal, cartesian_axis)]
+        [DimensionDefinition(gt4py.next.iterator.type_system.type_synthesizer:JDim, horizontal, cartesian_axis), DimensionDefinition(gt4py.next.iterator.type_system.type_synthesizer:IDim, horizontal, cartesian_axis)]
 
     """
     resolved_dims = []
@@ -574,7 +574,7 @@ def as_fieldop(
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
         shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral, ...]]] | None,
-        scan_axis: common.DimensionRef | None = None,
+        scan_axis: common.DimensionDefinition | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(
             isinstance(el, ts.DeferredType)
@@ -588,7 +588,7 @@ def as_fieldop(
 
         if not domain:
             deduced_domain = None
-            output_dims: list[common.DimensionRef] = []
+            output_dims: list[common.DimensionDefinition] = []
             if offset_provider_type is not None and shift_sequences_per_param is not None:
                 for field, shift_sequences in zip(
                     new_fields, shift_sequences_per_param, strict=True
@@ -603,7 +603,9 @@ def as_fieldop(
                                 ),
                             )
 
-                        assert all(isinstance(dim, common.DimensionRef) for dim in output_dims)
+                        assert all(
+                            isinstance(dim, common.DimensionDefinition) for dim in output_dims
+                        )
                         deduced_domain = ts.DomainType(dims=output_dims)
 
             if deduced_domain and scan_axis is not None:
@@ -742,13 +744,13 @@ def shift(*offset_literals, offset_provider_type: common.TableTypes) -> TypeSynt
         assert isinstance(it, it_ts.IteratorType)
         if it.position_dims == "unknown":  # nothing to do here
             return it
-        new_position_dims: list[common.DimensionRef] | str
+        new_position_dims: list[common.DimensionDefinition] | str
         if offset_provider_type:
             new_position_dims = [*it.position_dims]
             assert len(offset_literals) % 2 == 0
             for offset_axis, _ in zip(offset_literals[:-1:2], offset_literals[1::2], strict=True):
-                source_dim: common.DimensionRef
-                target_dim: common.DimensionRef
+                source_dim: common.DimensionDefinition
+                target_dim: common.DimensionDefinition
                 if isinstance(offset_axis, it_ts.CartesianOffsetType):
                     source_dim, target_dim = offset_axis.domain, offset_axis.codomain
                 else:
