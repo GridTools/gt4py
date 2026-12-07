@@ -289,15 +289,15 @@ def test_axis_literal_without_header_is_printed_in_full():
     assert PrettyPrinter().visit(ir.AxisLiteral(dim=IDim), prec=0) == [f"{IDim.tag}ₕᵃ"]
 
 
-def test_axis_literal_of_unimportable_spec():
-    # printing never imports: the literal carries its spec
-    spec = common.DimensionSpec(
+def test_axis_literal_of_unimportable_definition():
+    # printing never imports: the literal carries its definition
+    definition = common.DimensionDefinition(
         module="not.loaded",
         qualname="KDim",
         kind=common.DimensionKind.VERTICAL,
         is_cartesian_axis=True,
     )
-    assert pformat(ir.AxisLiteral(dim=spec)) == "dim KDim = not.loaded:KDimᵥᵃ;\nKDimᵥ"
+    assert pformat(ir.AxisLiteral(dim=definition)) == "dim KDim = not.loaded:KDimᵥᵃ;\nKDimᵥ"
 
 
 def test_named_range_horizontal():
@@ -323,27 +323,33 @@ def test_dimension_header_is_printed_once_at_the_root():
     assert pformat(testee) == expected
 
 
-def _spec(
+def _definition(
     module: str,
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
-) -> common.DimensionSpec:
-    return common.DimensionSpec(module, qualname, kind, is_cartesian_axis)
+) -> common.DimensionDefinition:
+    return common.DimensionDefinition(module, qualname, kind, is_cartesian_axis)
 
 
 def test_short_names_are_qualnames_if_unique():
-    names = pretty_printer.short_dimension_names([_spec("a.b", "Vertex"), _spec("a.b", "Edge")])
-    assert names == {_spec("a.b", "Vertex"): "Vertex", _spec("a.b", "Edge"): "Edge"}
+    names = pretty_printer.short_dimension_names(
+        [_definition("a.b", "Vertex"), _definition("a.b", "Edge")]
+    )
+    assert names == {_definition("a.b", "Vertex"): "Vertex", _definition("a.b", "Edge"): "Edge"}
 
 
 def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
-    dims = [_spec("pkg.x.dims", "Vertex"), _spec("pkg.y.dims", "Vertex"), _spec("dims", "Vertex")]
+    dims = [
+        _definition("pkg.x.dims", "Vertex"),
+        _definition("pkg.y.dims", "Vertex"),
+        _definition("dims", "Vertex"),
+    ]
     names = pretty_printer.short_dimension_names(dims)
     assert names == {
-        _spec("dims", "Vertex"): "dims.Vertex",
-        _spec("pkg.x.dims", "Vertex"): "x.dims.Vertex",
-        _spec("pkg.y.dims", "Vertex"): "y.dims.Vertex",
+        _definition("dims", "Vertex"): "dims.Vertex",
+        _definition("pkg.x.dims", "Vertex"): "x.dims.Vertex",
+        _definition("pkg.y.dims", "Vertex"): "y.dims.Vertex",
     }
     # deterministic: independent of the order the dimensions are met in
     assert pretty_printer.short_dimension_names(reversed(dims)) == names
@@ -352,10 +358,11 @@ def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
 def test_colliding_staggered_short_names_are_told_apart_by_their_base():
     vertical = common.DimensionKind.VERTICAL
     k1, k2 = (
-        _spec(module, "K", vertical, is_cartesian_axis=True) for module in ("pkg.one", "pkg.two")
+        _definition(module, "K", vertical, is_cartesian_axis=True)
+        for module in ("pkg.one", "pkg.two")
     )
     k1_half, k2_half = (
-        common.DimensionSpec.from_tag(
+        common.DimensionDefinition.from_tag(
             f"gt4py.next.common.dimensions:Staggered[{k.tag}]", vertical, is_cartesian_axis=True
         )
         for k in (k1, k2)
@@ -368,7 +375,8 @@ def test_colliding_staggered_short_names_are_told_apart_by_their_base():
 
 def test_colliding_short_names_in_the_header():
     testee = im.make_tuple(
-        ir.AxisLiteral(dim=_spec("pkg.dims", "I")), ir.AxisLiteral(dim=_spec("other.dims", "I"))
+        ir.AxisLiteral(dim=_definition("pkg.dims", "I")),
+        ir.AxisLiteral(dim=_definition("other.dims", "I")),
     )
     assert pformat(testee) == (
         "dim other.dims.I = other.dims:Iₕ;\ndim pkg.dims.I = pkg.dims:Iₕ;\n"
@@ -378,8 +386,8 @@ def test_colliding_short_names_in_the_header():
 
 def test_dimensions_sharing_their_tag_are_printed_in_full():
     # equal tags, different kinds: no short name tells them apart
-    horizontal = _spec("pkg", "X")
-    vertical = _spec("pkg", "X", common.DimensionKind.VERTICAL)
+    horizontal = _definition("pkg", "X")
+    vertical = _definition("pkg", "X", common.DimensionKind.VERTICAL)
     testee = im.make_tuple(ir.AxisLiteral(dim=horizontal), ir.AxisLiteral(dim=vertical))
     assert pformat(testee) == "{pkg:Xₕ, pkg:Xᵥ}"
 
@@ -393,7 +401,8 @@ def test_str_displays_short_names_without_header():
 
 def test_str_displays_disambiguated_short_names():
     testee = im.make_tuple(
-        ir.AxisLiteral(dim=_spec("pkg.dims", "I")), ir.AxisLiteral(dim=_spec("other.dims", "I"))
+        ir.AxisLiteral(dim=_definition("pkg.dims", "I")),
+        ir.AxisLiteral(dim=_definition("other.dims", "I")),
     )
     assert str(testee) == "{pkg.dims.Iₕ, other.dims.Iₕ}"
 

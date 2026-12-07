@@ -161,8 +161,8 @@ def _extract_accessed_domains(
 
 def _filter_domain_dimensions(
     domain: domain_utils.SymbolicDomain,
-    dims: list[common.DimensionSpec],
-    additional_dims: Optional[dict[common.DimensionSpec, domain_utils.SymbolicRange]] = None,
+    dims: list[common.DimensionDefinition],
+    additional_dims: Optional[dict[common.DimensionDefinition, domain_utils.SymbolicRange]] = None,
 ) -> domain_utils.SymbolicDomain:
     assert isinstance(domain, domain_utils.SymbolicDomain)
     retained = {dim: domain.ranges[dim] for dim in dims if dim in domain.ranges}
@@ -172,8 +172,8 @@ def _filter_domain_dimensions(
 
 
 def _extract_scan_axis(
-    domain: domain_utils.SymbolicDomain, axis: common.DimensionSpec
-) -> dict[common.DimensionSpec, domain_utils.SymbolicRange]:
+    domain: domain_utils.SymbolicDomain, axis: common.DimensionDefinition
+) -> dict[common.DimensionDefinition, domain_utils.SymbolicRange]:
     assert isinstance(domain, domain_utils.SymbolicDomain)
     return {axis: domain.ranges[axis]} if axis in domain.ranges else {}
 

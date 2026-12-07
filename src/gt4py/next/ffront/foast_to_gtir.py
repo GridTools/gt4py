@@ -312,7 +312,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 case foast.BinOp(
                     op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
                     left=foast.LocatedNode(
-                        type=ts.DimensionType(dim=common.DimensionSpec() as dim)
+                        type=ts.DimensionType(dim=common.DimensionDefinition() as dim)
                     ),
                     right=foast.Constant(value=offset_index),
                 ):

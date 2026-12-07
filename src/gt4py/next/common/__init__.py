@@ -15,7 +15,7 @@ enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
 and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
-2. `dimensions`: dimension classes (`DimensionIndex`, `Dimension`) and their specs, kinds
+2. `dimensions`: dimension classes (`DimensionIndex`, `Dimension`) and their definitions, kinds
    and tags, ordering and promotion of dimensions, staggered dimensions, dimension ranges
    and indices.
 3. `domains`: `Domain` and `GridType`.
@@ -54,6 +54,7 @@ from gt4py.next.common.dimensions import (
     CanonicalAbsoluteIndexSequence as CanonicalAbsoluteIndexSequence,
     CartesianAxisIndex as CartesianAxisIndex,
     Dimension as Dimension,
+    DimensionDefinition as DimensionDefinition,
     DimensionIndex as DimensionIndex,
     DimensionKind as DimensionKind,
     DimensionLike as DimensionLike,
@@ -61,7 +62,6 @@ from gt4py.next.common.dimensions import (
     DimensionRange as DimensionRange,
     DimensionSelection as DimensionSelection,
     DimensionSlice as DimensionSlice,
-    DimensionSpec as DimensionSpec,
     Dims as Dims,
     DimsT as DimsT,
     DimT as DimT,
@@ -80,9 +80,9 @@ from gt4py.next.common.dimensions import (
     cartesian_shift as cartesian_shift,
     check_dims as check_dims,
     codegen_name as codegen_name,
+    dimension_definition as dimension_definition,
+    dimension_definitions as dimension_definitions,
     dimension_range as dimension_range,
-    dimension_spec as dimension_spec,
-    dimension_specs as dimension_specs,
     flip_staggered as flip_staggered,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,

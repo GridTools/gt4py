@@ -222,7 +222,7 @@ _COMMON_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
         *((member.name, member.value) for member in obj),
         state=b"enum_class\0" + eve_utils.get_fully_qualified_name(obj).encode(),
     ),
-    # `Staggered[K]` is a dimension like any other (its spec holds its base); the bare `Staggered`
+    # `Staggered[K]` is a dimension like any other (its definition holds its base); the bare `Staggered`
     # base is an ordinary class.
     common.StaggeredMeta: lambda obj: (
         _dimension_deconstruction(obj)
@@ -334,14 +334,14 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
 
 
 def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
-    # NOTE: by its spec -- the qualified name, `kind`, whether it is a Cartesian axis and the base
+    # NOTE: by its definition -- the qualified name, `kind`, whether it is a Cartesian axis and the base
     # of a staggered one -- without resolving the name: a compile worker may only have a stand-in
-    # with the same spec (`common.synthesize_dimension`). `kind` and the axis flag decide a field's
+    # with the same definition (`common.synthesize_dimension`). `kind` and the axis flag decide a field's
     # layout order (`order_dimensions`), the scan axis and whether there is index arithmetic, so a
     # dimension redefined with other ones (a re-run notebook cell) must not reuse cached stages or
     # artifacts. See ADR 0030.
     return Deconstruction.from_pieces(
-        common.dimension_spec(cast(common.Dimension, obj)), state=b"dimension"
+        common.dimension_definition(cast(common.Dimension, obj)), state=b"dimension"
     )
 
 

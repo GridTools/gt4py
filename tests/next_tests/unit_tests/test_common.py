@@ -1125,57 +1125,57 @@ class TestStaggered:
         assert pickle.loads(pickle.dumps(field)).domain.dims == (staggered,)
 
 
-class TestDimensionSpec:
+class TestDimensionDefinition:
     def test_tag_format(self):
         assert IDim.tag == f"{__name__}:IDim"
         assert common.Staggered[KDim].tag == f"gt4py.next.common.dimensions:Staggered[{KDim.tag}]"
 
     def test_computed_once_per_class(self):
-        assert common.dimension_spec(IDim) is common.dimension_spec(IDim)
+        assert common.dimension_definition(IDim) is common.dimension_definition(IDim)
 
     def test_fields(self):
-        spec = common.dimension_spec(common.Staggered[KDim])
-        assert spec.kind is common.DimensionKind.VERTICAL
-        assert spec.is_cartesian_axis is True
-        assert spec.base == common.dimension_spec(KDim)
-        assert common.dimension_spec(ECDim).is_cartesian_axis is False
+        definition = common.dimension_definition(common.Staggered[KDim])
+        assert definition.kind is common.DimensionKind.VERTICAL
+        assert definition.is_cartesian_axis is True
+        assert definition.base == common.dimension_definition(KDim)
+        assert common.dimension_definition(ECDim).is_cartesian_axis is False
 
-    def test_staggered_helpers_on_specs(self):
-        k = common.dimension_spec(KDim)
-        assert common.flip_staggered(k) == common.dimension_spec(common.Staggered[KDim])
+    def test_staggered_helpers_on_definitions(self):
+        k = common.dimension_definition(KDim)
+        assert common.flip_staggered(k) == common.dimension_definition(common.Staggered[KDim])
         assert common.flip_staggered(common.flip_staggered(k)) == k
         assert common.as_non_staggered(common.flip_staggered(k)) == k
         with pytest.raises(TypeError, match="is not a declared Cartesian axis"):
-            common.flip_staggered(common.dimension_spec(ECDim))
+            common.flip_staggered(common.dimension_definition(ECDim))
 
     def test_from_tag_roundtrip(self):
         for dim in (IDim, common.Staggered[KDim], ECDim):
-            spec = common.dimension_spec(dim)
+            definition = common.dimension_definition(dim)
             assert (
-                common.DimensionSpec.from_tag(
-                    spec.tag, spec.kind, is_cartesian_axis=spec.is_cartesian_axis
+                common.DimensionDefinition.from_tag(
+                    definition.tag, definition.kind, is_cartesian_axis=definition.is_cartesian_axis
                 )
-                == spec
+                == definition
             )
 
     def test_pickles_by_value(self):
-        spec = common.dimension_spec(common.Staggered[KDim])
-        data = pickle.dumps(spec)
+        definition = common.dimension_definition(common.Staggered[KDim])
+        data = pickle.dumps(definition)
         assert __name__.encode() in data  # the tag is a string in the stream...
-        assert pickle.loads(data) == spec
+        assert pickle.loads(data) == definition
 
         class _NoGlobals(pickle.Unpickler):
             def find_class(self, module, name):
-                # ...and no class other than the spec's own machinery is referenced
+                # ...and no class other than the definition's own machinery is referenced
                 assert module.startswith("gt4py.") or module in ("builtins", "copyreg"), module
                 return super().find_class(module, name)
 
-        assert _NoGlobals(io.BytesIO(data)).load() == spec
+        assert _NoGlobals(io.BytesIO(data)).load() == definition
 
     def test_is_cartesian_axis(self):
         assert common.is_cartesian_axis(IDim)
-        assert common.is_cartesian_axis(common.dimension_spec(IDim))
-        assert not common.is_cartesian_axis(common.dimension_spec(V2E))
+        assert common.is_cartesian_axis(common.dimension_definition(IDim))
+        assert not common.is_cartesian_axis(common.dimension_definition(V2E))
 
     def test_a_cartesian_axis_is_not_local(self):
         with pytest.raises(TypeError, match="cannot have kind 'local'"):
@@ -1263,7 +1263,7 @@ class TestDimensionEquality:
         assert IDim != JDim and not IDim == JDim
         assert IDim != common.Staggered[IDim]
 
-    def test_pickled_as_its_spec(self):
+    def test_pickled_as_its_definition(self):
         # the loaded class where there is one, also for a staggered or nested dimension
         for dim in (IDim, common.Staggered[IDim], V2E):
             assert pickle.loads(pickle.dumps(dim)) is dim
@@ -1276,16 +1276,16 @@ class TestDimensionEquality:
         field = gtx.as_field([second], np.arange(3.0))
         assert pickle.loads(pickle.dumps(field)).domain == field.domain
 
-    def test_a_class_does_not_hash_like_its_spec(self):
-        # a class and its spec are not interchangeable: caches keyed by both keep them apart
-        assert hash(IDim) != hash(common.dimension_spec(IDim))
-        assert common.dimension_spec(IDim) not in {IDim}
+    def test_a_class_does_not_hash_like_its_definition(self):
+        # a class and its definition are not interchangeable: caches keyed by both keep them apart
+        assert hash(IDim) != hash(common.dimension_definition(IDim))
+        assert common.dimension_definition(IDim) not in {IDim}
 
     def test_repr_is_distinct_from_the_class(self):
-        spec = common.dimension_spec(IDim)
-        assert repr(spec) == f"DimensionSpec({IDim.tag}, horizontal, cartesian_axis)"
-        assert repr(spec) != repr(IDim)
-        assert str(spec) == str(IDim) == "IDim[horizontal]"  # the display form is shared
+        definition = common.dimension_definition(IDim)
+        assert repr(definition) == f"DimensionDefinition({IDim.tag}, horizontal, cartesian_axis)"
+        assert repr(definition) != repr(IDim)
+        assert str(definition) == str(IDim) == "IDim[horizontal]"  # the display form is shared
 
     @pytest.mark.parametrize(
         "comparison",
@@ -1299,36 +1299,46 @@ class TestDimensionEquality:
     )
     def test_ref_vs_class_comparison_raises(self, comparison):
         with pytest.raises(TypeError, match="missing a conversion"):
-            comparison(common.dimension_spec(IDim), IDim)
+            comparison(common.dimension_definition(IDim), IDim)
 
     def test_hash_based_lookups_cannot_be_guarded(self):
         # documented limitation: the hashes differ, so `__eq__` is never consulted
-        spec = common.dimension_spec(IDim)
-        assert IDim not in {spec}
-        assert {spec: 1}.get(IDim) is None
+        definition = common.dimension_definition(IDim)
+        assert IDim not in {definition}
+        assert {definition: 1}.get(IDim) is None
 
     def test_interned(self):
-        spec = common.dimension_spec(common.Staggered[KDim])
-        fields = {f.name: getattr(spec, f.name) for f in dataclasses.fields(spec)}
-        assert common.DimensionSpec(**fields) is spec
-        assert pickle.loads(pickle.dumps(spec)) is spec
-        assert common.DimensionSpec.from_tag(spec.tag, spec.kind, is_cartesian_axis=True) is spec
-        assert dataclasses.replace(spec) is spec
+        definition = common.dimension_definition(common.Staggered[KDim])
+        fields = {f.name: getattr(definition, f.name) for f in dataclasses.fields(definition)}
+        assert common.DimensionDefinition(**fields) is definition
+        assert pickle.loads(pickle.dumps(definition)) is definition
+        assert (
+            common.DimensionDefinition.from_tag(
+                definition.tag, definition.kind, is_cartesian_axis=True
+            )
+            is definition
+        )
+        assert dataclasses.replace(definition) is definition
 
     def test_rejected_construction_leaves_the_interned_ref_intact(self):
-        spec = common.dimension_spec(IDim)
+        definition = common.dimension_definition(IDim)
         # a string kind is coerced *before* the lookup: same interned object, still an enum
-        assert common.DimensionSpec(spec.module, spec.qualname, "horizontal", True) is spec
-        assert spec.kind is common.DimensionKind.HORIZONTAL
+        assert (
+            common.DimensionDefinition(definition.module, definition.qualname, "horizontal", True)
+            is definition
+        )
+        assert definition.kind is common.DimensionKind.HORIZONTAL
         with pytest.raises(ValueError):
-            common.DimensionSpec(spec.module, spec.qualname, "sideways", True)
+            common.DimensionDefinition(definition.module, definition.qualname, "sideways", True)
         with pytest.raises(ValueError, match="cannot have kind 'local'"):
-            common.DimensionSpec(spec.module, spec.qualname, "local", True)
+            common.DimensionDefinition(definition.module, definition.qualname, "local", True)
         with pytest.raises(TypeError, match="must be a 'bool'"):
-            common.DimensionSpec(spec.module, spec.qualname, "horizontal", "cartesian_axis")
-        assert spec.kind is common.DimensionKind.HORIZONTAL
-        assert spec.is_cartesian_axis is True
-        assert common.dimension_spec(IDim) is spec
+            common.DimensionDefinition(
+                definition.module, definition.qualname, "horizontal", "cartesian_axis"
+            )
+        assert definition.kind is common.DimensionKind.HORIZONTAL
+        assert definition.is_cartesian_axis is True
+        assert common.dimension_definition(IDim) is definition
 
     def test_interning_under_contention(self):
         import concurrent.futures
@@ -1336,46 +1346,48 @@ class TestDimensionEquality:
 
         barrier = threading.Barrier(8)
 
-        def build(i: int) -> common.DimensionSpec:
+        def build(i: int) -> common.DimensionDefinition:
             barrier.wait()
-            return common.DimensionSpec(
+            return common.DimensionDefinition(
                 "contention_mod", f"Dim{i // 8}", "horizontal"
             )  # 8 threads race on each name
 
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            specs = list(pool.map(build, range(8 * 50)))
-        for i in range(0, len(specs), 8):
-            assert all(r is specs[i] for r in specs[i : i + 8])
+            definitions = list(pool.map(build, range(8 * 50)))
+        for i in range(0, len(definitions), 8):
+            assert all(r is definitions[i] for r in definitions[i : i + 8])
 
     def test_hash_is_not_pickled_or_fingerprinted(self):
         from gt4py.next import fingerprinting
 
-        spec = common.dimension_spec(IDim)
-        assert [f.name for f in dataclasses.fields(spec)] == [
+        definition = common.dimension_definition(IDim)
+        assert [f.name for f in dataclasses.fields(definition)] == [
             "module",
             "qualname",
             "kind",
             "is_cartesian_axis",
             "base",
         ]
-        assert b"_hash" not in pickle.dumps(spec)
-        assert hash(spec) == hash(pickle.loads(pickle.dumps(spec)))
-        assert fingerprinting.make_fingerprinter()(spec)  # deterministic, by fields
+        assert b"_hash" not in pickle.dumps(definition)
+        assert hash(definition) == hash(pickle.loads(pickle.dumps(definition)))
+        assert fingerprinting.make_fingerprinter()(definition)  # deterministic, by fields
 
     def test_content_hash_does_not_depend_on_construction(self):
         from gt4py.eve import utils as eve_utils
         from gt4py.next.type_system import type_specifications as ts
 
         dtype = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
-        spec = common.dimension_spec(IDim)
-        parsed = common.DimensionSpec.from_tag(spec.tag, spec.kind, is_cartesian_axis=True)
-        assert eve_utils.content_hash([ts.FieldType(dims=[IDim], dtype=dtype), spec]) == (
+        definition = common.dimension_definition(IDim)
+        parsed = common.DimensionDefinition.from_tag(
+            definition.tag, definition.kind, is_cartesian_axis=True
+        )
+        assert eve_utils.content_hash([ts.FieldType(dims=[IDim], dtype=dtype), definition]) == (
             eve_utils.content_hash([ts.FieldType(dims=[parsed], dtype=dtype), parsed])
         )
 
     def test_from_tag_only_staggered_is_parametrized(self):
         with pytest.raises(ValueError, match="only 'Staggered' is parametrized"):
-            common.DimensionSpec.from_tag(
+            common.DimensionDefinition.from_tag(
                 f"pkg:Other[{KDim.tag}]",
                 common.DimensionKind.VERTICAL,
                 is_cartesian_axis=True,
@@ -1390,10 +1402,10 @@ class TestDimensionEquality:
         ],
     )
     def test_staggered_ref_is_validated_against_its_base(self, change):
-        spec = common.dimension_spec(common.Staggered[KDim])
-        fields = {f.name: getattr(spec, f.name) for f in dataclasses.fields(spec)}
+        definition = common.dimension_definition(common.Staggered[KDim])
+        fields = {f.name: getattr(definition, f.name) for f in dataclasses.fields(definition)}
         with pytest.raises(ValueError, match="is not the staggered dimension"):
-            common.DimensionSpec(**(fields | change))
+            common.DimensionDefinition(**(fields | change))
 
 
 class TestCodegenName:
@@ -1455,7 +1467,7 @@ class TestDimensionKeyedConfiguration:
 
     def test_symbolic_domain_sizes_accept_dimensions(self):
         sizes = common.normalize_symbolic_domain_sizes(
-            {ECDim: "n_cells", common.dimension_spec(IDim): "n_i", KDim.tag: "n_k"}
+            {ECDim: "n_cells", common.dimension_definition(IDim): "n_i", KDim.tag: "n_k"}
         )
         assert sizes == {ECDim.tag: "n_cells", IDim.tag: "n_i", KDim.tag: "n_k"}
 
@@ -1505,7 +1517,7 @@ class TestCartesianAxisIndex:
         assert (ECDim == 3) == Domain(dims=(ECDim,), ranges=(UnitRange(3, 4),))
 
 
-def test_a_dimension_fingerprint_includes_its_spec():
+def test_a_dimension_fingerprint_includes_its_definition():
     # `kind` sets the layout order and a Cartesian axis allows index arithmetic, so a dimension
     # redefined under the same name with another one (a re-run notebook cell) must not reuse
     # cached stages or artifacts; a staggered dimension follows its base.

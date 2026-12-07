@@ -652,7 +652,7 @@ class TestWorkerPickling:
     """
     A spawn worker cannot import what an interactive `__main__` (a notebook, the REPL) declares.
 
-    Dimension classes go as their specs, so they never keep a task in the calling thread; any other
+    Dimension classes go as their definitions, so they never keep a task in the calling thread; any other
     class from an interactive `__main__` does.
     """
 
@@ -685,7 +685,7 @@ class TestWorkerPickling:
         self._interactive_main(monkeypatch)
         assert runners._dumps_for_worker([dataclasses.dataclass, int])[1] is None
 
-    def test_dimension_classes_go_as_specs(self, monkeypatch):
+    def test_dimension_classes_go_as_definitions(self, monkeypatch):
         main = self._interactive_main(monkeypatch)
         dim = common.DimensionMeta(
             "NotebookDim",

@@ -140,11 +140,11 @@ def _is_full_tag(name: str) -> bool:
     return ":" in name
 
 
-def _full_dimension_spec(text: str) -> common.DimensionSpec:
-    # NOTE: the tag and the suffixes rebuild the `DimensionSpec` without importing the declaring
+def _full_dimension_definition(text: str) -> common.DimensionDefinition:
+    # NOTE: the tag and the suffixes rebuild the `DimensionDefinition` without importing the declaring
     # module.
     tag, kind, is_cartesian_axis = _split_axis_literal(text)
-    return common.DimensionSpec.from_tag(tag, kind, is_cartesian_axis=is_cartesian_axis)
+    return common.DimensionDefinition.from_tag(tag, kind, is_cartesian_axis=is_cartesian_axis)
 
 
 def _bare_literal(value: str) -> ir.Literal:
@@ -154,7 +154,7 @@ def _bare_literal(value: str) -> ir.Literal:
 
 @lark_visitors.v_args(inline=True)
 class ToIrTransformer(lark_visitors.Transformer):
-    def __init__(self, dimensions: Mapping[str, common.DimensionSpec]) -> None:
+    def __init__(self, dimensions: Mapping[str, common.DimensionDefinition]) -> None:
         """
         Args:
             dimensions: The short dimension names the header declares.
@@ -217,7 +217,7 @@ class ToIrTransformer(lark_visitors.Transformer):
     def AXIS_LITERAL(self, value: lark_lexer.Token) -> ir.AxisLiteral:
         name, kind, is_cartesian_axis = _split_axis_literal(value.value)
         if _is_full_tag(name):
-            return ir.AxisLiteral(dim=_full_dimension_spec(value.value))
+            return ir.AxisLiteral(dim=_full_dimension_definition(value.value))
         if (dim := self.dimensions.get(name)) is None:
             raise ValueError(
                 f"Dimension '{name}' is not declared. A short dimension name needs a header entry"
@@ -386,8 +386,8 @@ class ToIrTransformer(lark_visitors.Transformer):
         return root
 
 
-def _dimension_header(tree: lark_tree.Tree) -> dict[str, common.DimensionSpec]:
-    dimensions: dict[str, common.DimensionSpec] = {}
+def _dimension_header(tree: lark_tree.Tree) -> dict[str, common.DimensionDefinition]:
+    dimensions: dict[str, common.DimensionDefinition] = {}
     for decl in tree.children:
         if not (isinstance(decl, lark_tree.Tree) and decl.data == "dim_decl"):
             continue
@@ -400,7 +400,7 @@ def _dimension_header(tree: lark_tree.Tree) -> dict[str, common.DimensionSpec]:
             )
         if name in dimensions:
             raise ValueError(f"Dimension '{name}' is declared twice.")
-        dimensions[name] = _full_dimension_spec(literal)
+        dimensions[name] = _full_dimension_definition(literal)
     return dimensions
 
 

@@ -126,7 +126,7 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
             raise ValueError("Specified both 'unit_strides_dims' and 'unit_strides_kind'.")
         elif unit_strides_dims is not None:
             if isinstance(
-                unit_strides_dims, (gtx_common.DimensionMeta, gtx_common.DimensionSpec, str)
+                unit_strides_dims, (gtx_common.DimensionMeta, gtx_common.DimensionDefinition, str)
             ):
                 unit_strides_dims = [unit_strides_dims]
             self.unit_strides_dims = [

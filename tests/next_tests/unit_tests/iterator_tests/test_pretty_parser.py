@@ -266,14 +266,14 @@ def test_named_range_horizontal():
 
 
 def test_axis_literal_spec_from_suffixes_without_import():
-    # the tag and the suffixes rebuild the spec, and nothing is
+    # the tag and the suffixes rebuild the definition, and nothing is
     # imported (the module does not exist)
     testee = "not.imported:Outer.Localₗ: [x, y["
     expected = ir.FunCall(
         fun=ir.SymRef(id="named_range"),
         args=[
             ir.AxisLiteral(
-                dim=common.DimensionSpec(
+                dim=common.DimensionDefinition(
                     module="not.imported",
                     qualname="Outer.Local",
                     kind=common.DimensionKind.LOCAL,
@@ -293,13 +293,15 @@ def test_axis_literal_spec_from_suffixes_without_import():
         (
             "maillage.géo:Δxₕ",
             ir.AxisLiteral(
-                dim=common.DimensionSpec("maillage.géo", "Δx", common.DimensionKind.HORIZONTAL)
+                dim=common.DimensionDefinition(
+                    "maillage.géo", "Δx", common.DimensionKind.HORIZONTAL
+                )
             ),
         ),
         (
             "maillage.géo:_Ñ1ₗ",
             ir.AxisLiteral(
-                dim=common.DimensionSpec("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL)
+                dim=common.DimensionDefinition("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL)
             ),
         ),
         ("Ωzₒ", ir.OffsetLiteral(value="Ωz")),

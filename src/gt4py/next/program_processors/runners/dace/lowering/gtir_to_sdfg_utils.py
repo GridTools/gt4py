@@ -55,7 +55,7 @@ def as_map_variable(param: gtx_common.DimensionLike | str) -> str:
 
     A dimension becomes its map variable (see `get_map_variable`), a string is already one.
     """
-    if isinstance(param, (gtx_common.DimensionMeta, gtx_common.DimensionSpec)):
+    if isinstance(param, (gtx_common.DimensionMeta, gtx_common.DimensionDefinition)):
         return get_map_variable(param)
     return param
 

@@ -30,11 +30,17 @@ IDim(0)  # an index into it -- annotated `IDim`
 so `gtx.Field[gtx.Dims[IDim], gtx.float64]` is valid for any PEP 484 checker with
 no GT4Py mypy plugin.
 
+The class statement is the DSL form of one `DimensionDefinition`, the value the toolchain
+works with: each declaration defines exactly one, and the class adds nothing to it. As
+with any Python symbol, the same name in another module is a different dimension. The rest
+of this ADR (equality, pickling, the declaration rules) only keeps this correspondence
+true where Python alone would break it, such as a re-run notebook cell.
+
 A dimension is identified by its **qualified Python name**, the `tag`
 `f"{cls.__module__}:{cls.__qualname__}"` (a staggered dimension embeds its base's full
 tag), together with its `kind` and whether it is a Cartesian axis. The tag is also the
 string that crosses into the IR and the generated code. Below the frontend a dimension is
-a `DimensionSpec` value holding these (see *Two levels* below). Dimensions on a Cartesian
+a `DimensionDefinition` value holding these (see *Two levels* below). Dimensions on a Cartesian
 axis, with index arithmetic and a staggered partner, subclass `CartesianAxisIndex`; mesh
 locations subclass `DimensionIndex` directly.
 
@@ -59,12 +65,12 @@ names into one declaration (a follow-up ADR covers the connectivity half).
 
 ## Decision
 
-### Identity is the qualified name; classes compare by spec
+### Identity is the qualified name; classes compare by definition
 
-Two dimension classes are the same dimension if and only if their specs are equal: the same
+Two dimension classes are the same dimension if and only if their definitions are equal: the same
 qualified name, `kind`, Cartesian axis flag and staggered base. Usually that is one class.
 It is also a class and its redefinition (a re-run notebook cell, `importlib.reload`), and a
-class and the stand-in the toolchain makes from its spec (consequence 1). One rule then holds
+class and the stand-in the toolchain makes from its definition (consequence 1). One rule then holds
 from user code to the backends, in embedded and compiled execution alike: a field built
 before a dimension was redefined works with a program declared after.
 
@@ -82,16 +88,16 @@ different dimensions. This guards against accidents only: a caller that sets `__
 itself passes, as the toolchain's stand-ins do.
 
 The body of a dimension class is empty, apart from a docstring and `kind`: methods,
-attributes and annotations are rejected. A dimension is what its spec holds, and a class
-rebuilt from the spec has nothing else. For the same reason, anything a later keyword of the
-class statement adds to a dimension has to go into the spec.
+attributes and annotations are rejected. A dimension is what its definition holds, and a class
+rebuilt from the definition has nothing else. For the same reason, anything a later keyword of the
+class statement adds to a dimension has to go into the definition.
 
 Two alternatives were considered and rejected:
 
-- **Class identity** (`==` is `is`). The toolchain compares specs, so compiled backends
+- **Class identity** (`==` is `is`). The toolchain compares definitions, so compiled backends
   accept a field built on the old class after a re-run. Rejecting it in user code as well
   needs a separate check at every program call, which has to find the class behind every
-  spec of the program and of its arguments. Without that check embedded execution fails
+  definition of the program and of its arguments. Without that check embedded execution fails
   where compiled execution works.
 - **`(name, kind)` equality on the unqualified name, with an interning registry.**
   Dimensions declared independently in two modules under the same name would be
@@ -99,36 +105,36 @@ Two alternatives were considered and rejected:
   inside another declaration a unique name without further convention, which the
   connectivity work requires.
 
-One cost of comparing by spec: `typing` caches `Field[Dims[I]]`, so after `I` is redefined
+One cost of comparing by definition: `typing` caches `Field[Dims[I]]`, so after `I` is redefined
 it returns the alias holding the old class. Type checkers never see this, and the two
 classes are the same dimension.
 
-### Two levels: classes in user code, `DimensionSpec` values in the toolchain
+### Two levels: classes in user code, `DimensionDefinition` values in the toolchain
 
 User code, embedded execution and program calls work on classes. Type specifications, the
-IR and the backends instead carry a `DimensionSpec`: an immutable, interned value with the
+IR and the backends instead carry a `DimensionDefinition`: an immutable, interned value with the
 class's module, qualname,
 `kind`, whether it is a Cartesian axis and, for a staggered dimension, its base. The
 conversion happens once per class, where classes enter the toolchain (type translation
 of annotations and arguments, offset providers, scan axes).
 
-Below the frontend, two specs are equal if all their fields are: the same qualified
+Below the frontend, two definitions are equal if all their fields are: the same qualified
 name, `kind`, Cartesian axis flag and staggered base is the same dimension. The IR is therefore
 self-contained. Only the connectivities of the offset provider still hold dimension
-classes, and a compile task pickles those as specs (consequence 3).
+classes, and a compile task pickles those as definitions (consequence 3).
 
 ### Consequences of the tag being a qualified name
 
-1. **Nothing is imported from a tag.** Where the toolchain needs a class for a spec, it
-   synthesizes one with that spec, which is equal to the class the spec came from. The
+1. **Nothing is imported from a tag.** Where the toolchain needs a class for a definition, it
+   synthesizes one with that definition, which is equal to the class the definition came from. The
    roundtrip backend does so to run the generated program embedded. Fingerprints use only
-   the spec, so the stand-in and the class agree.
+   the definition, so the stand-in and the class agree.
 
 2. **Dimensions are declared at module level.** `__init_subclass__` rejects a `<locals>`
    qualname, so that a tag names one declaration.
 
-3. **A dimension class is pickled as its spec.** Loading gives the loaded class with that
-   spec if there is one, and else a synthesized, equal one. So a dimension does not have to
+3. **A dimension class is pickled as its definition.** Loading gives the loaded class with that
+   definition if there is one, and else a synthesized, equal one. So a dimension does not have to
    be importable where it is loaded: one declared in an **interactive `__main__`** (a
    notebook, the REPL, `python -c`) reaches a compile worker, or any other process, like
    every other. It needs no registry. Picklers that rebuild a class by value, like
@@ -152,7 +158,7 @@ classes, and a compile task pickles those as specs (consequence 3).
    `Staggered[KDim]` is a **real class**, built once when `KDim` is declared and kept on
    it (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
    dimension, so it does not subclass `KDim` and only inherits its `kind`. It keeps its
-   base, and its tag is `<owner tag>[<base tag>]`, so its spec is rebuilt from the tag
+   base, and its tag is `<owner tag>[<base tag>]`, so its definition is rebuilt from the tag
    without importing anything.
 
 ### Cartesian axes are a level of the hierarchy
@@ -207,10 +213,10 @@ User-facing diagnostics use `cls.__qualname__` by default, so a field reads like
 
 ### `==` between dimensions
 
-`I == J` is `True` for classes with equal specs (see Decision). With an integer, `I == 5`
-builds a `Domain` instead, for `concat_where`. A class and a `DimensionSpec` are never
+`I == J` is `True` for classes with equal definitions (see Decision). With an integer, `I == 5`
+builds a `Domain` instead, for `concat_where`. A class and a `DimensionDefinition` are never
 equal: comparing them is a missed conversion and raises `TypeError`, and a class hashes
-differently from its spec.
+differently from its definition.
 
 ## Alternatives considered
 

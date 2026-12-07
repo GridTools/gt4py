@@ -122,8 +122,8 @@ class StridedConnectivityField(common.Connectivity):
 
     def __gt_type__(self) -> common.NeighborConnectivityType:
         return common.NeighborConnectivityType(
-            domain=tuple(common.dimension_specs(self.domain_dims)),
-            codomain=common.dimension_spec(self.codomain_dim),
+            domain=tuple(common.dimension_definitions(self.domain_dims)),
+            codomain=common.dimension_definition(self.codomain_dim),
             max_neighbors=self._max_neighbors,
             skip_value=self.skip_value,
             dtype=self.dtype,
@@ -1710,20 +1710,20 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type == common.dimension_spec(builtins.ConstList):
+        if type_.offset_type == common.dimension_definition(builtins.ConstList):
             return domain.insert(
                 len(domain), common.dimension_range((builtins.ConstList, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
             offset_type = type_.offset_type
-            assert isinstance(offset_type, common.DimensionSpec)
+            assert isinstance(offset_type, common.DimensionDefinition)
             connectivity = common.get_offset(offset_provider, offset_type.tag)
             assert common.is_neighbor_table(connectivity)
-            # NOTE: the type carries a spec; the embedded field needs the class, which the
+            # NOTE: the type carries a definition; the embedded field needs the class, which the
             # connectivity (a runtime object) has.
             local_dim = connectivity.domain.dims[1]
-            assert common.dimension_spec(local_dim) == offset_type
+            assert common.dimension_definition(local_dim) == offset_type
             return domain.insert(
                 len(domain),
                 common.dimension_range((local_dim, connectivity.__gt_type__().max_neighbors)),

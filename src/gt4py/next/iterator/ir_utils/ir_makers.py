@@ -16,7 +16,7 @@ from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
 ExprLike: TypeAlias = Union[
-    str, core_defs.Scalar, common.Dimension, common.DimensionSpec, itir.Expr
+    str, core_defs.Scalar, common.Dimension, common.DimensionDefinition, itir.Expr
 ]
 
 
@@ -92,7 +92,7 @@ def ensure_expr(expr_like: ExprLike) -> itir.Expr:
         return ref(expr_like)
     elif core_defs.is_scalar_type(expr_like):
         return literal_from_value(expr_like)
-    elif isinstance(expr_like, (common.DimensionMeta, common.DimensionSpec)):
+    elif isinstance(expr_like, (common.DimensionMeta, common.DimensionDefinition)):
         return axis_literal(expr_like)
     assert isinstance(expr_like, itir.Expr), expr_like
     return expr_like
@@ -494,11 +494,13 @@ def get_field_domain(
     field: str | itir.Expr,
     dims: Iterable[common.DimensionLike] | None = None,
 ) -> itir.Expr:
-    specs = None if dims is None else common.dimension_specs(dims)
+    definitions = None if dims is None else common.dimension_definitions(dims)
     if isinstance(field, itir.Expr) and isinstance(field.type, ts.FieldType):
-        assert specs is None or all(d1 == d2 for d1, d2 in zip(field.type.dims, specs, strict=True))
-        specs = field.type.dims
-    elif specs is None:
+        assert definitions is None or all(
+            d1 == d2 for d1, d2 in zip(field.type.dims, definitions, strict=True)
+        )
+        definitions = field.type.dims
+    elif definitions is None:
         raise ValueError("Field expression must be typed if 'dims' is not given.")
 
     return domain(
@@ -508,7 +510,7 @@ def get_field_domain(
                 tuple_get(0, call("get_domain_range")(field, dim)),
                 tuple_get(1, call("get_domain_range")(field, dim)),
             )
-            for dim in specs
+            for dim in definitions
         },
     )
 

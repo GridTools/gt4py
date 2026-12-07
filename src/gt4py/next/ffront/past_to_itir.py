@@ -137,7 +137,9 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     compile_time_args = dataclasses.replace(inp.args, args=args, kwargs=kwargs)
 
     # Two different dimensions spelled with one tag would collide on every generated name.
-    ir_misc.check_program_dimension_specs(itir_program, compile_time_args.offset_provider_type)
+    ir_misc.check_program_dimension_definitions(
+        itir_program, compile_time_args.offset_provider_type
+    )
 
     if config.DEBUG or inp.data.debug:
         devtools.debug(itir_program)
@@ -377,7 +379,7 @@ class ProgramLowering(
                 )
 
             if dim.kind == common.DimensionKind.LOCAL:
-                raise ValueError(f"common.DimensionSpec '{dim.qualname}' must not be local.")
+                raise ValueError(f"common.DimensionDefinition '{dim.qualname}' must not be local.")
             domain_args.append(
                 itir.FunCall(
                     fun=itir.SymRef(id="named_range"),
@@ -399,7 +401,7 @@ class ProgramLowering(
         )
 
     def _construct_itir_initialized_domain_arg(
-        self, dim_i: int, dim: common.DimensionSpec, node_domain: past.Dict
+        self, dim_i: int, dim: common.DimensionDefinition, node_domain: past.Dict
     ) -> list[itir.FunCall]:
         assert len(node_domain.values_[dim_i].elts) == 2
         keys_dims_types = cast(ts.DimensionType, node_domain.keys_[dim_i].type).dim
