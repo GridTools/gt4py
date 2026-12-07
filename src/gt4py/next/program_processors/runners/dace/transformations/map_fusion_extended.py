@@ -214,8 +214,7 @@ def gt_vertical_map_split_fusion(
             `check_fusion_callback` is not used.
         single_use_data: Precomputed single use data.
         allow_shared_output: Allow splitting pointwise external outputs while
-            preserving their stores. Without a split callback, competing readers
-            are considered in the producer's output edge order.
+            preserving their stores.
         shared_output_data: If given, restrict shared-output splitting to candidates
             connected through these arrays. `None` allows any eligible array; an empty
             sequence disables shared-output splitting. Requires `allow_shared_output=True`.
@@ -225,7 +224,8 @@ def gt_vertical_map_split_fusion(
         run_map_fusion: Also run `MapFusionVertical`. Note that it acts on the entire SDFG.
             This call uses `check_fusion_callback`.
         check_split_callback: Use this as callback for the split transformation, see
-            `VerticalMapSplitCallback` for more information.
+            `VerticalMapSplitCallback` for more information. Without a callback, prefer
+            a legal reader with fewer indirect reads, falling back to output edge order.
         check_fusion_callback: Use this as callback for `MapFusionVertical`.
         split_maps_with_nested_sdfg: If `False` do not split Maps that contain a
             nested SDFG, see `SplitMapRange` for more.
@@ -244,11 +244,7 @@ def gt_vertical_map_split_fusion(
         single_use_data = find_single_use_data.apply_pass(sdfg, None)
 
     # An explicit split hook can change the options for each match.
-    split_type = (
-        _OrderedSharedOutputSplit
-        if allow_shared_output and check_split_callback is None
-        else VerticalSplitMapRange
-    )
+    split_type = _OrderedVerticalSplit if check_split_callback is None else VerticalSplitMapRange
     transformations = [
         split_type(
             only_toplevel_maps=True,
@@ -1153,7 +1149,7 @@ def _read_cost(graph: dace.SDFGState, entry: dace_nodes.MapEntry) -> _ReadCost:
     return _ReadCost(worst, total, complete)
 
 
-class _OrderedSharedOutputSplit(VerticalSplitMapRange):
+class _OrderedVerticalSplit(VerticalSplitMapRange):
     """Prefer a consumer with fewer input-dependent indices when its score is decisive."""
 
     def __init__(self, **options: Any) -> None:
@@ -1161,14 +1157,12 @@ class _OrderedSharedOutputSplit(VerticalSplitMapRange):
         self._options = options
 
     def apply(self, graph: Union[dace.SDFGState, dace.SDFG], sdfg: dace.SDFG) -> None:
-        if self.access_node.desc(sdfg).transient:
-            return super().apply(graph, sdfg)
-
         producer = self.first_map_exit
         readers = dict.fromkeys(
             read.dst
             for write in graph.out_edges(producer)
-            if isinstance(write.dst, dace_nodes.AccessNode) and not write.dst.desc(sdfg).transient
+            if isinstance(write.dst, dace_nodes.AccessNode)
+            and (self.allow_shared_output or write.dst.desc(sdfg).transient)
             for read in graph.out_edges(write.dst)
             if isinstance(read.dst, dace_nodes.MapEntry)
         )
@@ -1180,12 +1174,11 @@ class _OrderedSharedOutputSplit(VerticalSplitMapRange):
             _first: dace_nodes.MapExit,
             _second: dace_nodes.MapEntry,
             _state: dace.SDFGState,
-            owner: dace.SDFG,
+            _owner: dace.SDFG,
         ) -> bool:
             return (
                 match.first_map_exit is producer
                 and match.second_map_entry is not self.second_map_entry
-                and not match.access_node.desc(owner).transient
             )
 
         # Only rank consumers that pass the existing split safety checks.

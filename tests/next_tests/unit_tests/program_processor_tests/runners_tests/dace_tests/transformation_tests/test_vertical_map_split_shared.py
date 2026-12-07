@@ -240,6 +240,30 @@ def test_shared_output_consumer_order(
     assert expected_remainder in {str(map_.range) for map_ in maps}
 
 
+@pytest.mark.parametrize("indexed_reader", ["lower", "upper"])
+def test_temporary_consumer_order(indexed_reader, monkeypatch):
+    sdfg, _, _, _, _, readers = _make_sdfg(upper_start=7, indexed_reader=indexed_reader)
+    sdfg.arrays["theta"].transient = True
+    applied = []
+    apply = map_fusion_extended.VerticalSplitMapRange.apply
+
+    def record_split(transformation, graph, sdfg):
+        applied.append(transformation.second_map_entry)
+        return apply(transformation, graph, sdfg)
+
+    # Both readers can eventually fuse, so the final map count cannot tell us which went first.
+    monkeypatch.setattr(map_fusion_extended.VerticalSplitMapRange, "apply", record_split)
+    gtx_transformations.gt_vertical_map_split_fusion(
+        sdfg,
+        run_simplify=False,
+        run_map_fusion=False,
+        consolidate_edges_only_if_not_extending=True,
+        fuse_map_fragments=True,
+        validate_all=True,
+    )
+    assert applied[0] is (readers[1] if indexed_reader == "lower" else readers[0])
+
+
 def test_shared_output_split_can_be_selected_by_optimizer_hook():
     sdfg, state, _, _, _, _ = _make_sdfg()
     selected = []
