@@ -7,7 +7,7 @@ tags: []
 - **Status**: accepted
 - **Authors**: Enrique González Paredes (@egparedes)
 - **Created**: 2026-09-18
-- **Updated**: 2026-12-04
+- **Updated**: 2026-12-07
 
 A concrete dimension becomes a **class**, and an index along it an **instance** of
 that class — the shape `enum.Enum` uses, where the class is the collection and
@@ -33,8 +33,9 @@ no GT4Py mypy plugin.
 The class statement is the DSL form of one `DimensionDefinition`, the value the toolchain
 works with: each declaration defines exactly one, and the class adds nothing to it. As
 with any Python symbol, the same name in another module is a different dimension. The rest
-of this ADR (equality, pickling, the declaration rules) only keeps this correspondence
-true where Python alone would break it, such as a re-run notebook cell.
+of this ADR (equality, pickling, the declaration rules) only aims to keep this
+correspondence clear and true in cases where the most heavily dynamic features of the
+Python language may break it at runtime (such as re-running notebook cells).
 
 A dimension is identified by its **qualified Python name**, the `tag`
 `f"{cls.__module__}:{cls.__qualname__}"` (a staggered dimension embeds its base's full
@@ -54,25 +55,26 @@ dedicated mypy plugin that substituted at most four distinct placeholders per ru
 made `TypeVar`s over dimensions impossible, and served only mypy — no other checker.
 See #2503.
 
-**Names are load-bearing in too many places.** A neighbor connectivity is
-currently spread over four independently authored strings that must agree by
-string equality and are never checked against each other at declaration time: the
-`FieldOffset` tag, the Python variable it is bound to, the local `Dimension`'s
-name, and the `offset_provider` key. Whichever one reaches
-`common.get_offset` depends on the execution path and the operation. Making a
-dimension a Python type with a qualified name is the prerequisite for collapsing those
-names into one declaration (a follow-up ADR covers the connectivity half).
+**Names need to agree in too many places.** A neighbor connectivity is currently
+spread over four independently authored strings that have to match by string equality and
+are never checked against each other at declaration time: the `FieldOffset` tag, the
+Python variable it is bound to, the local `Dimension`'s name, and the `offset_provider`
+key. Whichever one reaches `common.get_offset` depends on the execution path and the
+operation. Making a dimension a Python type with a qualified name is the prerequisite
+for collapsing those names into one declaration (a follow-up ADR covers the connectivity
+half).
 
 ## Decision
 
 ### Identity is the qualified name; classes compare by definition
 
-Two dimension classes are the same dimension if and only if their definitions are equal: the same
-qualified name, `kind`, Cartesian axis flag and staggered base. Usually that is one class.
-It is also a class and its redefinition (a re-run notebook cell, `importlib.reload`), and a
-class and the stand-in the toolchain makes from its definition (consequence 1). One rule then holds
-from user code to the backends, in embedded and compiled execution alike: a field built
-before a dimension was redefined works with a program declared after.
+Two dimension classes are the same dimension if and only if their definitions are equal:
+the same qualified name, `kind`, Cartesian axis flag and staggered base. Usually that is
+one class. It is also a class and its redefinition (a re-run notebook cell,
+`importlib.reload`), and a class and the stand-in the toolchain makes from its definition
+(consequence 1). One rule then holds from user code to the backends, in embedded and
+compiled execution alike: a field built before a dimension class was redefined, with
+exactly the same definition, works with a program declared after.
 
 Python compares classes by identity, so this rule needs the metaclass: `==`, `!=` and `hash`
 between dimension classes follow it, and so do dict and set lookups. `is`, `isinstance`,
