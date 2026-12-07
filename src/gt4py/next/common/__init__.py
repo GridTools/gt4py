@@ -16,7 +16,7 @@ and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
 2. `dimensions`: `Dimension` and its kinds, ordering and promotion of dimensions,
-   staggered dimensions, named ranges and indices.
+   staggered dimensions, dimension ranges and indices.
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
 5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.
@@ -52,16 +52,16 @@ from gt4py.next.common.dimensions import (
     AnyIndexSpec as AnyIndexSpec,
     Dimension as Dimension,
     DimensionKind as DimensionKind,
+    DimensionRange as DimensionRange,
+    DimensionSlice as DimensionSlice,
     Dims as Dims,
     DimsT as DimsT,
     DimT as DimT,
     DimT_co as DimT_co,
     DomainDimT as DomainDimT,
-    FiniteNamedRange as FiniteNamedRange,
+    FiniteDimensionRange as FiniteDimensionRange,
     IntIndex as IntIndex,
     NamedIndex as NamedIndex,
-    NamedRange as NamedRange,
-    NamedSlice as NamedSlice,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
@@ -70,15 +70,15 @@ from gt4py.next.common.dimensions import (
     as_non_staggered as as_non_staggered,
     cartesian_shift as cartesian_shift,
     check_dims as check_dims,
+    dimension_range as dimension_range,
     flip_staggered as flip_staggered,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
-    is_finite_named_range as is_finite_named_range,
+    is_dimension_slice as is_dimension_slice,
+    is_finite_dimension_range as is_finite_dimension_range,
     is_int_index as is_int_index,
-    is_named_slice as is_named_slice,
     is_relative_index_sequence as is_relative_index_sequence,
     is_staggered as is_staggered,
-    named_range as named_range,
     order_dimensions as order_dimensions,
     promote_dims as promote_dims,
 )
