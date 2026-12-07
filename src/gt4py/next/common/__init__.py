@@ -15,7 +15,7 @@ enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
 and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
-2. `dimensions`: dimension classes (`DimensionIndex`, `Dimension`) and their refs, kinds
+2. `dimensions`: dimension classes (`DimensionIndex`, `Dimension`) and their specs, kinds
    and tags, ordering and promotion of dimensions, staggered dimensions, dimension ranges
    and indices.
 3. `domains`: `Domain` and `GridType`.
@@ -59,9 +59,9 @@ from gt4py.next.common.dimensions import (
     DimensionLike as DimensionLike,
     DimensionMeta as DimensionMeta,
     DimensionRange as DimensionRange,
-    DimensionRef as DimensionRef,
     DimensionSelection as DimensionSelection,
     DimensionSlice as DimensionSlice,
+    DimensionSpec as DimensionSpec,
     Dims as Dims,
     DimsT as DimsT,
     DimT as DimT,
@@ -81,8 +81,8 @@ from gt4py.next.common.dimensions import (
     check_dims as check_dims,
     codegen_name as codegen_name,
     dimension_range as dimension_range,
-    dimension_ref as dimension_ref,
-    dimension_refs as dimension_refs,
+    dimension_spec as dimension_spec,
+    dimension_specs as dimension_specs,
     flip_staggered as flip_staggered,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,

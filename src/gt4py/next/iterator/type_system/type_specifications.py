@@ -14,7 +14,7 @@ from gt4py.next.type_system import type_specifications as ts
 
 
 class NamedRangeType(ts.TypeSpec):
-    dim: common.DimensionRef = ts.dimension_field()
+    dim: common.DimensionSpec = ts.dimension_field()
 
 
 class OffsetLiteralType(ts.TypeSpec):
@@ -22,15 +22,15 @@ class OffsetLiteralType(ts.TypeSpec):
 
 
 class CartesianOffsetType(ts.TypeSpec):
-    domain: common.DimensionRef = ts.dimension_field()
-    codomain: common.DimensionRef = ts.dimension_field()
+    domain: common.DimensionSpec = ts.dimension_field()
+    codomain: common.DimensionSpec = ts.dimension_field()
 
 
 class IteratorType(ts.DataType, ts.CallableType):
-    position_dims: list[common.DimensionRef] | Literal["unknown"] = eve_datamodels.field(
-        converter=lambda dims: dims if dims == "unknown" else common.dimension_refs(dims)
+    position_dims: list[common.DimensionSpec] | Literal["unknown"] = eve_datamodels.field(
+        converter=lambda dims: dims if dims == "unknown" else common.dimension_specs(dims)
     )
-    defined_dims: list[common.DimensionRef] = ts.dimension_list_field()
+    defined_dims: list[common.DimensionSpec] = ts.dimension_list_field()
     element_type: ts.DataType
 
 

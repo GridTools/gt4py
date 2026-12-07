@@ -86,7 +86,7 @@ def _field_symbol(
     sym: Literal["size", "stride"],
     offset_provider_type: gtx_common.OffsetProviderType | None,
 ) -> dace.symbol:
-    dim = gtx_common.dimension_ref(dim)  # a class or a ref
+    dim = gtx_common.dimension_spec(dim)  # a class or a spec
     if CONNECTIVITY_INDENTIFIER_RE.match(field_name) is None:
         name = f"__{field_name}_{gtx_common.codegen_name(dim.tag)}_{sym}"
     else:  # a connectivity field

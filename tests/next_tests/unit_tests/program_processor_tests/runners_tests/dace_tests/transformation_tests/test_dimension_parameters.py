@@ -6,7 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Dimension-valued options of the DaCe transformations accept classes, refs and map variables."""
+"""Dimension-valued options of the DaCe transformations accept classes, specs and map variables."""
 
 from __future__ import annotations
 
@@ -31,10 +31,10 @@ _K_VAR = gtx_dace_lowering.get_map_variable(KDim)
 
 
 @pytest.mark.parametrize(
-    "param", [IDim, gtx_common.dimension_ref(IDim), _I_VAR], ids=["class", "ref", "map_variable"]
+    "param", [IDim, gtx_common.dimension_spec(IDim), _I_VAR], ids=["class", "spec", "map_variable"]
 )
 def test_loop_blocking_parameter(param):
-    # a ref must be converted too, or blocking is silently disabled
+    # a spec must be converted too, or blocking is silently disabled
     assert gtx_transformations.LoopBlocking(blocking_parameters=[param]).blocking_parameters == [
         _I_VAR
     ]
@@ -44,10 +44,10 @@ def test_loop_blocking_parameter(param):
 
 
 @pytest.mark.parametrize(
-    "param", [KDim, gtx_common.dimension_ref(KDim), _K_VAR], ids=["class", "ref", "map_variable"]
+    "param", [KDim, gtx_common.dimension_spec(KDim), _K_VAR], ids=["class", "spec", "map_variable"]
 )
 def test_map_iteration_order_parameter(param):
-    # a single ref used not to be wrapped in a list
+    # a single spec used not to be wrapped in a list
     assert gtx_transformations.MapIterationOrder(unit_strides_dims=param).unit_strides_dims == [
         _K_VAR
     ]

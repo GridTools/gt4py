@@ -66,7 +66,7 @@ class GTFNTranslationStep(
     # No default: the device must agree with the other steps of the pipeline, so
     # forgetting to pass it must fail instead of silently targeting the CPU.
     device_type: core_defs.DeviceType = dataclasses.field(kw_only=True)
-    #: Keyed by dimension (class, ref or tag); normalized to tags.
+    #: Keyed by dimension (class, spec or tag); normalized to tags.
     symbolic_domain_sizes: dict[str, itir.Expr] | None = None
     use_max_domain_range_on_unstructured_shift: bool | None = None
 

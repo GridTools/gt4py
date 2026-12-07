@@ -128,12 +128,12 @@ class IDim(gtx.CartesianAxisIndex): ...
 class JDim(gtx.CartesianAxisIndex): ...
 
 
-def test_check_consistent_dimension_refs_rejects_a_shared_tag():
-    ref = common.dimension_ref(IDim)
-    redefined = dataclasses.replace(ref, kind=common.DimensionKind.VERTICAL)
-    misc.check_consistent_dimension_refs([ref, ref, common.dimension_ref(JDim)])
+def test_check_consistent_dimension_specs_rejects_a_shared_tag():
+    spec = common.dimension_spec(IDim)
+    redefined = dataclasses.replace(spec, kind=common.DimensionKind.VERTICAL)
+    misc.check_consistent_dimension_specs([spec, spec, common.dimension_spec(JDim)])
     with pytest.raises(ValueError, match="share the tag"):
-        misc.check_consistent_dimension_refs([ref, redefined])
+        misc.check_consistent_dimension_specs([spec, redefined])
     # a staggered dimension refers to its base, also where the base itself is absent
-    with pytest.raises(ValueError, match=f"share the tag '{ref.tag}'"):
-        misc.check_consistent_dimension_refs([common.flip_staggered(ref), redefined])
+    with pytest.raises(ValueError, match=f"share the tag '{spec.tag}'"):
+        misc.check_consistent_dimension_specs([common.flip_staggered(spec), redefined])

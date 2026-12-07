@@ -27,15 +27,15 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class ConnectivityType:  # TODO(havogt): would better live in type_specifications but would have to solve a circular import
-    #: Dimension refs; dimension classes passed to the constructor are converted.
-    domain: tuple[dimensions.DimensionRef, ...]
-    codomain: dimensions.DimensionRef
+    #: Dimension specs; dimension classes passed to the constructor are converted.
+    domain: tuple[dimensions.DimensionSpec, ...]
+    codomain: dimensions.DimensionSpec
     skip_value: Optional[core_defs.IntegralScalar]
     dtype: core_defs.DType
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "domain", tuple(dimensions.dimension_refs(self.domain)))
-        object.__setattr__(self, "codomain", dimensions.dimension_ref(self.codomain))
+        object.__setattr__(self, "domain", tuple(dimensions.dimension_specs(self.domain)))
+        object.__setattr__(self, "codomain", dimensions.dimension_spec(self.codomain))
 
     @property
     def has_skip_values(self) -> bool:
@@ -48,11 +48,11 @@ class NeighborConnectivityType(ConnectivityType):
     max_neighbors: int
 
     @property
-    def source_dim(self) -> dimensions.DimensionRef:
+    def source_dim(self) -> dimensions.DimensionSpec:
         return self.domain[0]
 
     @property
-    def neighbor_dim(self) -> dimensions.DimensionRef:
+    def neighbor_dim(self) -> dimensions.DimensionSpec:
         return self.domain[1]
 
 
@@ -77,16 +77,16 @@ class Connectivity(
     def __gt_type__(self) -> ConnectivityType:
         if is_neighbor_table(self):
             return NeighborConnectivityType(
-                domain=tuple(dimensions.dimension_refs(self.domain.dims)),
-                codomain=dimensions.dimension_ref(self.codomain),
+                domain=tuple(dimensions.dimension_specs(self.domain.dims)),
+                codomain=dimensions.dimension_spec(self.codomain),
                 dtype=self.dtype,
                 skip_value=self.skip_value,
                 max_neighbors=self.ndarray.shape[1],
             )
         else:
             return ConnectivityType(
-                domain=tuple(dimensions.dimension_refs(self.domain.dims)),
-                codomain=dimensions.dimension_ref(self.codomain),
+                domain=tuple(dimensions.dimension_specs(self.domain.dims)),
+                codomain=dimensions.dimension_spec(self.codomain),
                 dtype=self.dtype,
                 skip_value=self.skip_value,
             )

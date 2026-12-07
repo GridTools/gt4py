@@ -58,7 +58,7 @@ def test_rerun_module_with_roundtrip(tmp_path, monkeypatch):
     first_kdim, first_prog = module.KDim, module.prog.with_backend(roundtrip.default)
     assert np.allclose(_run(first_kdim, first_prog), [1, 2, 3, 4])
 
-    module = importlib.reload(module)  # the notebook re-run: a new `KDim` class, same ref
+    module = importlib.reload(module)  # the notebook re-run: a new `KDim` class, same spec
     assert module.KDim is not first_kdim
     second_prog = module.prog.with_backend(roundtrip.default)
     assert np.allclose(_run(module.KDim, second_prog), [1, 2, 3, 4])

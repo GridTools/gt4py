@@ -10,7 +10,7 @@
 A redefined dimension is the same dimension: old and new classes can be mixed in a call.
 
 A notebook cell re-run redefines a dimension with the same kind, so the new class has a
-`DimensionRef` equal to the old one and compares equal to it. Arguments built on the old class are
+`DimensionSpec` equal to the old one and compares equal to it. Arguments built on the old class are
 accepted by operators declared on the new one, in embedded and compiled mode alike. The dimensions
 come from another module, `_redefinable_dims`, which is reloaded (the "re-run") after the arguments
 of the first run were built.
@@ -35,7 +35,7 @@ old_i = gtx.as_field([old_classes["IDim"]], np.ones(4))
 old_k = gtx.as_field([old_classes["KDim"]], np.ones(4))
 old_i_half = gtx.as_field([common.Staggered[old_classes["IDim"]]], np.ones(4))
 
-# --- the re-run: new classes, equal refs; everything below is declared on them
+# --- the re-run: new classes, equal specs; everything below is declared on them
 dims = importlib.reload(dims)
 IDim, KDim, Vertex, Edge, V2EDim = dims.IDim, dims.KDim, dims.Vertex, dims.Edge, dims.V2EDim
 V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
@@ -110,7 +110,7 @@ BACKENDS = pytest.mark.parametrize(
 def test_redefinition_is_the_same_dimension():
     assert old_classes["IDim"] is not IDim
     assert old_classes["IDim"] == IDim
-    assert common.dimension_ref(old_classes["IDim"]) == common.dimension_ref(IDim)
+    assert common.dimension_spec(old_classes["IDim"]) == common.dimension_spec(IDim)
 
 
 @pytest.mark.parametrize(

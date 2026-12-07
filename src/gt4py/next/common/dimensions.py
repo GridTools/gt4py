@@ -93,15 +93,15 @@ class DimensionKind(StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
-#: Interned refs: equal refs are the identical object. `pickle` memoizes objects by identity, so
-#: two equal but distinct refs would give different `pickle`-based content hashes
+#: Interned specs: equal specs are the identical object. `pickle` memoizes objects by identity, so
+#: two equal but distinct specs would give different `pickle`-based content hashes
 #: (`eve.utils.content_hash`) for equal IR.
-_DIMENSION_REF_INTERN: Final[dict[tuple[Any, ...], DimensionRef]] = {}
+_DIMENSION_SPEC_INTERN: Final[dict[tuple[Any, ...], DimensionSpec]] = {}
 
 
-class _InternedDimensionRefMeta(type):
+class _InternedDimensionSpecMeta(type):
     """
-    Makes `DimensionRef(...)` an interning factory, also for `dataclasses.replace` and unpickling.
+    Makes `DimensionSpec(...)` an interning factory, also for `dataclasses.replace` and unpickling.
     """
 
     def __call__(  # a factory with the dataclass's signature
@@ -110,41 +110,41 @@ class _InternedDimensionRefMeta(type):
         qualname: str,
         kind: DimensionKind | str,
         is_cartesian_axis: bool = False,
-        base: Optional[DimensionRef] = None,
-    ) -> DimensionRef:
+        base: Optional[DimensionSpec] = None,
+    ) -> DimensionSpec:
         if not isinstance(module, str) or not isinstance(qualname, str):
             raise TypeError(f"Invalid dimension module or qualname: {module!r}, {qualname!r}.")
         if not isinstance(is_cartesian_axis, bool):
             raise TypeError(f"'is_cartesian_axis' must be a 'bool', got {is_cartesian_axis!r}.")
-        if base is not None and not isinstance(base, DimensionRef):
+        if base is not None and not isinstance(base, DimensionSpec):
             raise TypeError(f"Invalid staggered base: {base!r}.")
         key = (module, qualname, DimensionKind(kind), is_cartesian_axis, base)
-        if (ref := _DIMENSION_REF_INTERN.get(key)) is None:
-            # validates in `__post_init__`; `setdefault`, so that racing threads get the same ref
-            ref = _DIMENSION_REF_INTERN.setdefault(key, super().__call__(*key))
-        return ref
+        if (spec := _DIMENSION_SPEC_INTERN.get(key)) is None:
+            # validates in `__post_init__`; `setdefault`, so that racing threads get the same spec
+            spec = _DIMENSION_SPEC_INTERN.setdefault(key, super().__call__(*key))
+        return spec
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
-class DimensionRef(metaclass=_InternedDimensionRefMeta):
+class DimensionSpec(metaclass=_InternedDimensionSpecMeta):
     """
     An immutable, interned value referring to a dimension, for everything below the frontend.
 
     Type specifications, the IR and the backends carry it instead of the class, so they do not
-    need to import the module that declared the dimension. `dimension_ref(cls)` creates it.
+    need to import the module that declared the dimension. `dimension_spec(cls)` creates it.
 
-    A ref never compares equal to a dimension class: such a comparison is a missed conversion
-    and raises `TypeError`. Hash-based lookups (`cls in {ref}`) cannot be checked and are simply
+    A spec never compares equal to a dimension class: such a comparison is a missed conversion
+    and raises `TypeError`. Hash-based lookups (`cls in {spec}`) cannot be checked and are simply
     misses.
 
     Examples:
         >>> class I(CartesianAxisIndex): ...
-        >>> ref = dimension_ref(I)
-        >>> ref
-        DimensionRef(gt4py.next.common.dimensions:I, horizontal, cartesian_axis)
-        >>> str(ref)  # the display form, same as the class's
+        >>> spec = dimension_spec(I)
+        >>> spec
+        DimensionSpec(gt4py.next.common.dimensions:I, horizontal, cartesian_axis)
+        >>> str(spec)  # the display form, same as the class's
         'I[horizontal]'
-        >>> flip_staggered(ref) is dimension_ref(Staggered[I])
+        >>> flip_staggered(spec) is dimension_spec(Staggered[I])
         True
     """
 
@@ -155,7 +155,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     #: `Staggered[...]`. Not derivable from `kind`: `IDim` and `Cell` are both `HORIZONTAL`.
     is_cartesian_axis: bool = False
     #: The base dimension of a staggered dimension, `None` otherwise.
-    base: Optional[DimensionRef] = None
+    base: Optional[DimensionSpec] = None
 
     def __post_init__(self) -> None:
         if self.is_cartesian_axis and self.kind is DimensionKind.LOCAL:
@@ -175,8 +175,8 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
                 raise ValueError(f"'{self!r}' is not the staggered dimension of '{base!r}'.")
 
     def __reduce__(self) -> tuple[Any, ...]:
-        # By value, through the constructor, so an unpickled ref is interned too.
-        return (DimensionRef, self._identity_key())
+        # By value, through the constructor, so an unpickled spec is interned too.
+        return (DimensionSpec, self._identity_key())
 
     @property
     def tag(self) -> Tag:
@@ -194,12 +194,12 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     def __eq__(self, other: object) -> bool:
         if self is other:
             return True
-        if isinstance(other, DimensionRef):
+        if isinstance(other, DimensionSpec):
             return self._identity_key() == other._identity_key()
         if isinstance(other, DimensionMeta):
             raise TypeError(
                 f"Comparing {self!r} with the dimension class {other!r}: missing a conversion"
-                " to 'DimensionRef'? (use 'common.dimension_ref(cls)')."
+                " to 'DimensionSpec'? (use 'common.dimension_spec(cls)')."
             )
         return NotImplemented
 
@@ -207,7 +207,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
         result = self.__eq__(other)
         return result if result is NotImplemented else not result
 
-    # Cached, since refs are hashed often. Not a dataclass field, so it is left out of the
+    # Cached, since specs are hashed often. Not a dataclass field, so it is left out of the
     # pickle (see `__reduce__`) and of the fingerprint.
     @functools.cached_property
     def _hash(self) -> int:
@@ -223,7 +223,7 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     def __repr__(self) -> str:
         # distinct from the class's repr (`pkg:IDim[horizontal]`)
         axis = ", cartesian_axis" if self.is_cartesian_axis else ""
-        return f"DimensionRef({self.tag}, {self.kind}{axis})"
+        return f"DimensionSpec({self.tag}, {self.kind}{axis})"
 
     def __copy__(self) -> Self:
         return self
@@ -234,9 +234,9 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
     @classmethod
     def from_tag(
         cls, tag: Tag, kind: DimensionKind, *, is_cartesian_axis: bool = False
-    ) -> DimensionRef:
+    ) -> DimensionSpec:
         """
-        Rebuild a ref from its properties.
+        Rebuild a spec from its properties.
         """
         if (parts := split_parametrized_tag(tag)) is not None:
             owner_tag, base_tag = parts
@@ -245,15 +245,15 @@ class DimensionRef(metaclass=_InternedDimensionRefMeta):
                     f"'{tag}' is not a dimension tag: only 'Staggered' is parametrized."
                 )
             base = cls.from_tag(base_tag, kind, is_cartesian_axis=True)
-            return _staggered_ref(base)
+            return _staggered_spec(base)
         module, sep, qualname = tag.partition(":")
         if not sep or not module or not qualname or ":" in qualname:
             raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
         return cls(module=module, qualname=qualname, kind=kind, is_cartesian_axis=is_cartesian_axis)
 
 
-def _staggered_ref(base: DimensionRef) -> DimensionRef:
-    return DimensionRef(
+def _staggered_spec(base: DimensionSpec) -> DimensionSpec:
+    return DimensionSpec(
         module=Staggered.__module__,
         qualname=f"Staggered[{base.qualname}]",
         kind=base.kind,
@@ -262,41 +262,41 @@ def _staggered_ref(base: DimensionRef) -> DimensionRef:
     )
 
 
-#: Name of the class attribute holding a dimension class's ref.
-_REF_ATTR: Final = "_gt_dimension_ref_"
+#: Name of the class attribute holding a dimension class's spec.
+_REF_ATTR: Final = "_gt_dimension_spec_"
 #: Name of the class attribute caching a dimension class's hash.
 _HASH_ATTR: Final = "_gt_dimension_hash_"
 
 
-def dimension_ref(dim: Dimension | DimensionRef) -> DimensionRef:
+def dimension_spec(dim: Dimension | DimensionSpec) -> DimensionSpec:
     """
-    Return the value referring to `dim` (a dimension class or already a ref).
+    Return the value referring to `dim` (a dimension class or already a spec).
     """
     # TODO(egparedes): accept only dimension classes. First split the helpers that both embedded
-    # execution (classes) and type inference (refs) call, such as `promote_dims`,
-    # `is_cartesian_axis` and `dimension_refs`, and convert explicitly where type specifications
+    # execution (classes) and type inference (specs) call, such as `promote_dims`,
+    # `is_cartesian_axis` and `dimension_specs`, and convert explicitly where type specifications
     # and IR nodes are built from classes.
-    if isinstance(dim, DimensionRef):
+    if isinstance(dim, DimensionSpec):
         return dim
     if not isinstance(dim, DimensionMeta):
         raise TypeError(f"Expected a dimension, got '{dim!r}'.")
-    if (ref := dim.__dict__.get(_REF_ATTR)) is None:
+    if (spec := dim.__dict__.get(_REF_ATTR)) is None:
         if "base" in dim.__dict__:  # a staggered dimension, see `is_staggered`
-            ref = _staggered_ref(dimension_ref(dim.base))  # type: ignore[attr-defined] # staggered
+            spec = _staggered_spec(dimension_spec(dim.base))  # type: ignore[attr-defined] # staggered
         else:
-            ref = DimensionRef(
+            spec = DimensionSpec(
                 module=dim.__module__,
                 qualname=dim.__qualname__,
                 kind=dim.kind,
                 is_cartesian_axis=issubclass(dim, AnyCartesianAxisIndex),
             )
-        type.__setattr__(dim, _REF_ATTR, ref)
-    return ref
+        type.__setattr__(dim, _REF_ATTR, spec)
+    return spec
 
 
-def dimension_refs(dims: Iterable[Dimension | DimensionRef]) -> list[DimensionRef]:
-    """`dimension_ref` over a sequence; a converter for type-specification fields."""
-    return [dimension_ref(dim) for dim in dims]
+def dimension_specs(dims: Iterable[Dimension | DimensionSpec]) -> list[DimensionSpec]:
+    """`dimension_spec` over a sequence; a converter for type-specification fields."""
+    return [dimension_spec(dim) for dim in dims]
 
 
 #: The names a dimension declaration may have in its class body, besides those Python sets.
@@ -321,7 +321,7 @@ class DimensionMeta(type):
     """
     Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I < 5`.
 
-    Python compares classes by identity. Dimension classes compare by ref instead (ADR 0030):
+    Python compares classes by identity. Dimension classes compare by spec instead (ADR 0030):
     `==`, `!=` and `hash` say whether two classes are the same dimension, which also holds for
     a class and its redefinition. `is`, `isinstance`, `issubclass` and `match` keep Python's
     meaning, so compare dimensions with `==`. With an integer, `==` and `!=` build a `Domain`,
@@ -343,7 +343,7 @@ class DimensionMeta(type):
                 f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
                 " tag is its qualified name, which has to name one declaration."
             )
-        # NOTE: a dimension is what its ref holds, and a class rebuilt from the ref (after
+        # NOTE: a dimension is what its spec holds, and a class rebuilt from the spec (after
         # pickling, or by the toolchain) has nothing else. `tag` and `at` have their own errors.
         if namespace.get("__module__") != __name__ and (
             extra := namespace.keys() - _DECLARATION_NAMES - {"tag", "at"}
@@ -357,12 +357,12 @@ class DimensionMeta(type):
         return super().__new__(mcs, name, bases, namespace, **kwargs)
 
     def __hash__(cls) -> int:
-        # NOTE: not the hash of the ref: a class and its ref are not interchangeable, and caches
-        # keyed by both must not look one up with the other (see `DimensionRef.__eq__`).
+        # NOTE: not the hash of the spec: a class and its spec are not interchangeable, and caches
+        # keyed by both must not look one up with the other (see `DimensionSpec.__eq__`).
         try:
             return cls.__dict__[_HASH_ATTR]
         except KeyError:
-            hash_ = hash((DimensionMeta, dimension_ref(cast(Dimension, cls))))
+            hash_ = hash((DimensionMeta, dimension_spec(cast(Dimension, cls))))
             type.__setattr__(cls, _HASH_ATTR, hash_)
             return hash_
 
@@ -373,7 +373,7 @@ class DimensionMeta(type):
 
         Use `__qualname__` for display, see `__str__`.
         """
-        return dimension_ref(cast(Dimension, cls)).tag
+        return dimension_spec(cast(Dimension, cls)).tag
 
     @property
     def value(cls) -> NoReturn:
@@ -500,12 +500,12 @@ class DimensionMeta(type):
         cls: Dimension, value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
         if isinstance(value, DimensionMeta):
-            # Two classes with equal refs are the same dimension (ADR 0030), e.g. a dimension and
+            # Two classes with equal specs are the same dimension (ADR 0030), e.g. a dimension and
             # its redefinition by a re-run notebook cell.
             # The (cached) hashes are compared first: most comparisons are of different dimensions
             return cls is value or (
                 hash(cls) == hash(value)
-                and dimension_ref(cls) == dimension_ref(cast(Dimension, value))
+                and dimension_spec(cls) == dimension_spec(cast(Dimension, value))
             )
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             return domains.Domain(dims=(cls,), ranges=(ranges.UnitRange(value, value + 1),))
@@ -553,7 +553,7 @@ class DimensionIndex(metaclass=DimensionMeta):
         >>> I(0).dim is I, I(0).value
         (True, 0)
 
-        Two dimension classes are the same dimension if their refs are equal (the qualified
+        Two dimension classes are the same dimension if their specs are equal (the qualified
         name, the kind, whether it is a Cartesian axis and the staggered base). Unlike other
         Python classes, which compare by identity, a redefined dimension is equal to the
         class it replaces:
@@ -614,7 +614,7 @@ class DimensionIndex(metaclass=DimensionMeta):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, DimensionIndex):
-            # NOTE: `==`, not `is`: two classes with equal refs are the same dimension (ADR 0030)
+            # NOTE: `==`, not `is`: two classes with equal specs are the same dimension (ADR 0030)
             return self.dim == other.dim and self.value == other.value
         return NotImplemented
 
@@ -635,8 +635,8 @@ class DimensionIndex(metaclass=DimensionMeta):
 type Dimension = type[DimensionIndex]
 
 
-#: A dimension class (in user code) or its `DimensionRef` (in the toolchain).
-type DimensionLike = Dimension | DimensionRef
+#: A dimension class (in user code) or its `DimensionSpec` (in the toolchain).
+type DimensionLike = Dimension | DimensionSpec
 
 
 class AnyCartesianAxisIndex(DimensionIndex):
@@ -857,26 +857,26 @@ def _new_staggered(base: Dimension) -> Dimension:
 
 
 @functools.cache
-def synthesize_dimension(ref: DimensionRef) -> Dimension:
+def synthesize_dimension(spec: DimensionSpec) -> Dimension:
     """
-    Make a dimension class with the ref `ref`, without importing the class it was made from.
+    Make a dimension class with the spec `spec`, without importing the class it was made from.
 
-    The class is equal to the one the ref was made from, and the same ref always gives the same
+    The class is equal to the one the spec was made from, and the same spec always gives the same
     class.
     """
-    if ref.base is not None:
-        return flip_staggered(synthesize_dimension(ref.base))
+    if spec.base is not None:
+        return flip_staggered(synthesize_dimension(spec.base))
     return types.new_class(
-        ref.qualname.rpartition(".")[2],
-        (CartesianAxisIndex if ref.is_cartesian_axis else DimensionIndex,),
-        {"kind": ref.kind},
-        lambda ns: ns.update(__module__=ref.module, __qualname__=ref.qualname),
+        spec.qualname.rpartition(".")[2],
+        (CartesianAxisIndex if spec.is_cartesian_axis else DimensionIndex,),
+        {"kind": spec.kind},
+        lambda ns: ns.update(__module__=spec.module, __qualname__=spec.qualname),
     )
 
 
 def _reduce_dimension(cls: DimensionMeta) -> Any:
     """
-    Pickle a dimension class as its ref, so that it does not have to be importable where it is
+    Pickle a dimension class as its spec, so that it does not have to be importable where it is
     loaded (e.g. one declared in a notebook) and `Staggered[K]` needs no name of its own.
 
     The base classes declared in this module are pickled by reference.
@@ -884,20 +884,20 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     dim = cast(Dimension, cls)
     if dim.__module__ == __name__ and not is_staggered(dim):
         return dim.__qualname__
-    return (_dimension_from_ref, (dimension_ref(dim),))
+    return (_dimension_from_spec, (dimension_spec(dim),))
 
 
-def _dimension_from_ref(ref: DimensionRef) -> Dimension:
-    """The loaded class with the ref `ref` if there is one, else a synthesized one."""
-    if ref.base is not None:
-        return flip_staggered(_dimension_from_ref(ref.base))
+def _dimension_from_spec(spec: DimensionSpec) -> Dimension:
+    """The loaded class with the spec `spec` if there is one, else a synthesized one."""
+    if spec.base is not None:
+        return flip_staggered(_dimension_from_spec(spec.base))
     # NOTE: looked up, not imported: nothing is imported from a tag (ADR 0030)
-    obj: Any = sys.modules.get(ref.module)
-    for name in ref.qualname.split("."):
+    obj: Any = sys.modules.get(spec.module)
+    for name in spec.qualname.split("."):
         obj = getattr(obj, name, None)
-    if isinstance(obj, DimensionMeta) and dimension_ref(cast(Dimension, obj)) == ref:
+    if isinstance(obj, DimensionMeta) and dimension_spec(cast(Dimension, obj)) == spec:
         return cast(Dimension, obj)
-    return synthesize_dimension(ref)
+    return synthesize_dimension(spec)
 
 
 # `copyreg` looks the reduction up by the exact metaclass
@@ -905,27 +905,27 @@ copyreg.pickle(DimensionMeta, _reduce_dimension)
 copyreg.pickle(StaggeredMeta, _reduce_dimension)
 
 
-_AnyDimT = TypeVar("_AnyDimT", bound="Dimension | DimensionRef")
+_AnyDimT = TypeVar("_AnyDimT", bound="Dimension | DimensionSpec")
 
 
-def is_staggered(dim: Dimension | DimensionRef) -> bool:
+def is_staggered(dim: Dimension | DimensionSpec) -> bool:
     """
-    Return whether `dim` (a class or a ref) is a staggered dimension.
+    Return whether `dim` (a class or a spec) is a staggered dimension.
 
     Not `issubclass(dim, Staggered)`, which is also true for the bare `Staggered`.
     """
-    if isinstance(dim, DimensionRef):
+    if isinstance(dim, DimensionSpec):
         return dim.base is not None
     return "base" in dim.__dict__
 
 
 @overload
-def flip_staggered(dim: DimensionRef) -> DimensionRef: ...
+def flip_staggered(dim: DimensionSpec) -> DimensionSpec: ...
 @overload
 def flip_staggered(dim: Dimension) -> Dimension: ...
-def flip_staggered(dim: Dimension | DimensionRef) -> Dimension | DimensionRef:
-    """Return the staggered counterpart of `dim` (a class or a ref, answered in kind)."""
-    if isinstance(dim, DimensionRef):
+def flip_staggered(dim: Dimension | DimensionSpec) -> Dimension | DimensionSpec:
+    """Return the staggered counterpart of `dim` (a class or a spec, answered in kind)."""
+    if isinstance(dim, DimensionSpec):
         if dim.base is not None:
             return dim.base
         if not dim.is_cartesian_axis:
@@ -933,41 +933,41 @@ def flip_staggered(dim: Dimension | DimensionRef) -> Dimension | DimensionRef:
                 f"'{dim.qualname}' is not a declared Cartesian axis and cannot be staggered:"
                 " only a dimension declared as 'CartesianAxisIndex' has a staggered partner."
             )
-        return _staggered_ref(dim)
+        return _staggered_spec(dim)
     if is_staggered(dim):
         return cast(Dimension, dim.base)  # type: ignore[attr-defined] # guarded by is_staggered
     return Staggered[dim]  # type: ignore[valid-type] # runtime subscription
 
 
 @overload
-def as_non_staggered(dim: DimensionRef) -> DimensionRef: ...
+def as_non_staggered(dim: DimensionSpec) -> DimensionSpec: ...
 @overload
 def as_non_staggered(dim: Dimension) -> Dimension: ...
-def as_non_staggered(dim: Dimension | DimensionRef) -> Dimension | DimensionRef:
+def as_non_staggered(dim: Dimension | DimensionSpec) -> Dimension | DimensionSpec:
     """Return the non-staggered base dimension of `dim` (`dim` itself if already non-staggered)."""
     if is_staggered(dim):
         return flip_staggered(dim)
     return dim
 
 
-def is_cartesian_axis(dim: Dimension | DimensionRef) -> bool:
-    """Return whether `dim` (a class or a ref) is either cell class of a Cartesian axis."""
-    return dimension_ref(dim).is_cartesian_axis
+def is_cartesian_axis(dim: Dimension | DimensionSpec) -> bool:
+    """Return whether `dim` (a class or a spec) is either cell class of a Cartesian axis."""
+    return dimension_spec(dim).is_cartesian_axis
 
 
 @overload
-def cartesian_shift(dim: DimensionRef, offset: int | float) -> tuple[int, DimensionRef]: ...
+def cartesian_shift(dim: DimensionSpec, offset: int | float) -> tuple[int, DimensionSpec]: ...
 @overload
 def cartesian_shift(dim: Dimension, offset: int | float) -> tuple[int, Dimension]: ...
 def cartesian_shift(
-    dim: Dimension | DimensionRef, offset: int | float
-) -> tuple[int, Dimension | DimensionRef]:
+    dim: Dimension | DimensionSpec, offset: int | float
+) -> tuple[int, Dimension | DimensionSpec]:
     """
     Return the integral index offset and the codomain of shifting `dim` by `offset`.
 
     An integer `offset` shifts within `dim` (the codomain stays `dim`). A half-integer `offset`
     (fractional part `0.5`) shifts to the staggered counterpart of `dim` (the codomain becomes
-    `flip_staggered(dim)`). Works on a class or a ref alike (answered in kind).
+    `flip_staggered(dim)`). Works on a class or a spec alike (answered in kind).
 
     The half-integer case encodes the convention that a staggered index sits half a cell *below*
     its base index (see ADR 0026): `IHalf(0)` is the edge below `I(0)`. Because of this asymmetry,
@@ -994,32 +994,32 @@ def cartesian_shift(
         return int(integral_offset), dim
 
 
-def _dimension_order_key(dim: Dimension | DimensionRef) -> tuple[int, str, str]:
+def _dimension_order_key(dim: Dimension | DimensionSpec) -> tuple[int, str, str]:
     # NOTE: `qualname` first, not `tag`: moving a declaration to another module must not reorder a
     # field's dimensions. `tag` only breaks ties between same-named dimensions.
-    base = as_non_staggered(dimension_ref(dim))
+    base = as_non_staggered(dimension_spec(dim))
     return (_DIM_KIND_ORDER[base.kind], base.qualname, base.tag)
 
 
 def order_dimensions(dims: Iterable[_AnyDimT]) -> list[_AnyDimT]:
-    """Find the canonical ordering of the dimensions in `dims` (classes or refs)."""
+    """Find the canonical ordering of the dimensions in `dims` (classes or specs)."""
     if sum(1 for dim in dims if dim.kind == DimensionKind.LOCAL) > 1:
         raise ValueError("There are more than one dimension with DimensionKind 'LOCAL'.")
     return sorted(dims, key=_dimension_order_key)
 
 
-def check_dims(dims: Sequence[Dimension] | Sequence[DimensionRef]) -> None:
+def check_dims(dims: Sequence[Dimension] | Sequence[DimensionSpec]) -> None:
     _check_dims(tuple(dims))
 
 
 @functools.cache
-def _check_dims(dims: tuple[Dimension, ...] | tuple[DimensionRef, ...]) -> None:
+def _check_dims(dims: tuple[Dimension, ...] | tuple[DimensionSpec, ...]) -> None:
     # A dimension and its staggered counterpart (i.e. sharing the same non-staggered base dimension)
     # denote different grid locations and must not appear together in the same field/domain: mixing
     # them is ambiguous (it makes `order_dimensions` non-total and produces duplicate backend tags).
-    seen: dict[DimensionRef, Dimension | DimensionRef] = {}
+    seen: dict[DimensionSpec, Dimension | DimensionSpec] = {}
     for dim in dims:
-        base = as_non_staggered(dimension_ref(dim))
+        base = as_non_staggered(dimension_spec(dim))
         if base in seen:
             raise ValueError(
                 f"Dimensions '{seen[base]}' and '{dim}' cannot be combined: a dimension and its "

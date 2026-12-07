@@ -49,35 +49,35 @@ class VoidType(TypeSpec):
     """
 
 
-# NOTE: type specifications store only `common.DimensionRef` values. The constructors accept
+# NOTE: type specifications store only `common.DimensionSpec` values. The constructors accept
 # dimension classes too and convert them, so that user code can pass what it has.
 def dimension_field() -> typing.Any:
-    """A datamodel field holding a `common.DimensionRef`, converting a dimension class."""
-    return eve_datamodels.field(converter=common.dimension_ref)
+    """A datamodel field holding a `common.DimensionSpec`, converting a dimension class."""
+    return eve_datamodels.field(converter=common.dimension_spec)
 
 
-def _optional_dimension_ref(
-    dim: Optional[common.Dimension | common.DimensionRef],
-) -> Optional[common.DimensionRef]:
-    return None if dim is None else common.dimension_ref(dim)
+def _optional_dimension_spec(
+    dim: Optional[common.Dimension | common.DimensionSpec],
+) -> Optional[common.DimensionSpec]:
+    return None if dim is None else common.dimension_spec(dim)
 
 
 def dimension_list_field() -> typing.Any:
-    """A datamodel field holding a list of `common.DimensionRef`, converting dimension classes."""
+    """A datamodel field holding a list of `common.DimensionSpec`, converting dimension classes."""
     return eve_datamodels.field(converter=_dims_list)
 
 
 def _dims_list(dims: typing.Any) -> typing.Any:
     # NOTE: `FieldType.dims` may be `...` (see `FieldType.__str__`), which passes through.
-    return dims if dims is Ellipsis else common.dimension_refs(dims)
+    return dims if dims is Ellipsis else common.dimension_specs(dims)
 
 
-def _dims_tuple(dims: typing.Iterable[common.Dimension | common.DimensionRef]) -> tuple:
-    return tuple(common.dimension_refs(dims))
+def _dims_tuple(dims: typing.Iterable[common.Dimension | common.DimensionSpec]) -> tuple:
+    return tuple(common.dimension_specs(dims))
 
 
 class DimensionType(TypeSpec):
-    dim: common.DimensionRef = dimension_field()
+    dim: common.DimensionSpec = dimension_field()
 
     def __str__(self) -> str:
         return str(self.dim)
@@ -88,7 +88,7 @@ class IndexType(TypeSpec):
     Represents the type of an index into a dimension.
     """
 
-    dim: common.DimensionRef = dimension_field()
+    dim: common.DimensionSpec = dimension_field()
 
     def __str__(self) -> str:
         return f"Index[{self.dim}]"
@@ -96,8 +96,8 @@ class IndexType(TypeSpec):
 
 class OffsetType(TypeSpec):
     # TODO(havogt): replace by ConnectivityType
-    source: common.DimensionRef = dimension_field()
-    target: tuple[common.DimensionRef] | tuple[common.DimensionRef, common.DimensionRef] = (
+    source: common.DimensionSpec = dimension_field()
+    target: tuple[common.DimensionSpec] | tuple[common.DimensionSpec, common.DimensionSpec] = (
         eve_datamodels.field(converter=_dims_tuple)
     )
     #: The offset-provider key; `None` for the untagged Cartesian `Dim + offset`.
@@ -147,13 +147,13 @@ class ListType(DataType):
     #: which is how it spells the result of `make_const_list`; embedded execution and the DaCe
     #: lowering use `iterator.builtins.ConstList` for the same thing.
     #: TODO(egparedes): use `iterator.builtins.ConstList` in type inference too, and drop `None`.
-    offset_type: common.DimensionRef | None = eve_datamodels.field(
-        converter=_optional_dimension_ref
+    offset_type: common.DimensionSpec | None = eve_datamodels.field(
+        converter=_optional_dimension_spec
     )
 
 
 class FieldType(DataType, CallableType):
-    dims: list[common.DimensionRef] = dimension_list_field()
+    dims: list[common.DimensionSpec] = dimension_list_field()
     dtype: ScalarType | ListType
 
     def __str__(self) -> str:
@@ -164,7 +164,7 @@ class FieldType(DataType, CallableType):
 
     @eve_datamodels.validator("dims")
     def _dims_validator(
-        self, attribute: eve_datamodels.Attribute, dims: list[common.DimensionRef]
+        self, attribute: eve_datamodels.Attribute, dims: list[common.DimensionSpec]
     ) -> None:
         common.check_dims(dims)
 
@@ -264,4 +264,4 @@ class ConstructorType(CallableType):
 
 
 class DomainType(DataType):
-    dims: list[common.DimensionRef] = dimension_list_field()
+    dims: list[common.DimensionSpec] = dimension_list_field()

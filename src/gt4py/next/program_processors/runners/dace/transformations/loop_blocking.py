@@ -114,7 +114,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         super().__init__()
         if blocking_parameters is not None:
             if isinstance(blocking_parameters, (str, gtx_common.DimensionMeta)) or isinstance(
-                blocking_parameters, gtx_common.DimensionRef
+                blocking_parameters, gtx_common.DimensionSpec
             ):
                 blocking_parameters = [blocking_parameters]
             self.blocking_parameters = [

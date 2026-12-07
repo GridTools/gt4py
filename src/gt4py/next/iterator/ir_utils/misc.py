@@ -235,7 +235,7 @@ def grid_type_from_domain(domain: itir.FunCall) -> common.GridType:
         return common.GridType.UNSTRUCTURED
 
 
-def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.DimensionRef:
+def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.DimensionSpec:
     return axis_literal.dim
 
 
@@ -285,41 +285,41 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
     return getattr(embedded, str(literal.type))(literal.value)
 
 
-def check_consistent_dimension_refs(refs: Iterable[common.DimensionRef]) -> None:
+def check_consistent_dimension_specs(specs: Iterable[common.DimensionSpec]) -> None:
     """
-    Reject two different refs spelled with the same tag.
+    Reject two different specs spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
     offset-provider keys). The base of a staggered dimension is checked as well.
     """
-    seen: dict[common.Tag, common.DimensionRef] = {}
-    for ref in (r for top in refs for r in (top, top.base) if r is not None):
-        if (other := seen.setdefault(ref.tag, ref)) != ref:
+    seen: dict[common.Tag, common.DimensionSpec] = {}
+    for spec in (r for top in specs for r in (top, top.base) if r is not None):
+        if (other := seen.setdefault(spec.tag, spec)) != spec:
             raise ValueError(
-                f"Two different dimensions share the tag '{ref.tag}': {other!r} and {ref!r}."
+                f"Two different dimensions share the tag '{spec.tag}': {other!r} and {spec!r}."
                 " Was a dimension redefined (e.g. a notebook cell re-run with another 'kind')?"
             )
 
 
-def check_program_dimension_refs(
+def check_program_dimension_specs(
     program: itir.Program,
     offset_provider_type: common.OffsetProviderType,
 ) -> None:
     """
-    Reject a program in which two different `DimensionRef`s share a tag.
+    Reject a program in which two different `DimensionSpec`s share a tag.
 
-    Collects the refs of the parameter types, the axis literals and the offset-provider types;
-    see `check_consistent_dimension_refs`.
+    Collects the specs of the parameter types, the axis literals and the offset-provider types;
+    see `check_consistent_dimension_specs`.
     """
-    refs: list[common.DimensionRef] = [
+    specs: list[common.DimensionSpec] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
     ]
     for param in program.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
                 if isinstance(type_, ts.FieldType):
-                    refs.extend(type_.dims)
+                    specs.extend(type_.dims)
     for conn_type in offset_provider_type.values():
         if isinstance(conn_type, common.ConnectivityType):
-            refs.extend((*conn_type.domain, conn_type.codomain))
-    check_consistent_dimension_refs(refs)
+            specs.extend((*conn_type.domain, conn_type.codomain))
+    check_consistent_dimension_specs(specs)
