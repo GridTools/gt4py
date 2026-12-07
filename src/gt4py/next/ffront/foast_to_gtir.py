@@ -315,13 +315,11 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 ):
                     if arg.op == dialect_ast_enums.BinaryOperator.SUB:
                         offset_index *= -1
-                    conn = common.connectivity_for_cartesian_shift(dim, offset_index)
+                    shift_offset, codomain = common.cartesian_shift(dim, offset_index)
                     current_expr = im.as_fieldop(
                         im.lambda_("__it")(
                             im.deref(
-                                im.shift(
-                                    im.cartesian_offset(conn.domain_dim, conn.codomain), conn.offset
-                                )("__it")
+                                im.shift(im.cartesian_offset(dim, codomain), shift_offset)("__it")
                             )
                         )
                     )(current_expr)

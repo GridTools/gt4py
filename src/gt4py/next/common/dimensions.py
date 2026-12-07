@@ -186,6 +186,39 @@ def as_non_staggered(dim: Dimension) -> Dimension:
     return dim
 
 
+def cartesian_shift(dim: Dimension, offset: int | float) -> tuple[int, Dimension]:
+    """
+    Return the integral index offset and the codomain of shifting `dim` by `offset`.
+
+    An integer `offset` shifts within `dim` (the codomain stays `dim`). A half-integer `offset`
+    (fractional part `0.5`) shifts to the staggered counterpart of `dim` (the codomain becomes
+    `flip_staggered(dim)`).
+
+    The half-integer case encodes the convention that a staggered index sits half a cell *below*
+    its base index (see ADR 0026): `IHalf(0)` is the edge below `I(0)`. Because of this asymmetry,
+    shifting out of a non-staggered dimension needs a `+1` index correction that shifting out of a
+    staggered dimension does not, e.g. `I + 0.5` maps `I(i)` to `IHalf(i+1)` (position `i+½`) while
+    `IHalf + 0.5` maps `IHalf(i)` to `I(i)`.
+
+    Examples:
+        >>> I = Dimension("I")
+        >>> cartesian_shift(I, 2)
+        (2, Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>))
+        >>> cartesian_shift(I, 0.5)
+        (1, Dimension(value='_StaggeredI', kind=<DimensionKind.HORIZONTAL: 'horizontal'>))
+        >>> cartesian_shift(flip_staggered(I), 0.5)
+        (0, Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>))
+    """
+    integral_offset, staggered_offset = divmod(offset, 1)
+    if staggered_offset == 0.5:
+        if not is_staggered(dim):
+            integral_offset += 1
+        return int(integral_offset), flip_staggered(dim)
+    else:
+        assert staggered_offset == 0
+        return int(integral_offset), dim
+
+
 def order_dimensions(dims: Iterable[Dimension]) -> list[Dimension]:
     """Find the canonical ordering of the dimensions in `dims`."""
     if sum(1 for dim in dims if dim.kind == DimensionKind.LOCAL) > 1:
@@ -265,12 +298,12 @@ def _promote_dims(dims_list: tuple[tuple[Dimension, ...], ...]) -> tuple[Dimensi
     return tuple(promoted_dims)
 
 
-class NamedRange(NamedTuple, Generic[ranges._Rng]):
+class DimensionRange(NamedTuple, Generic[ranges._Rng]):
     dim: Dimension
-    unit_range: ranges._Rng
+    value: ranges._Rng
 
     def __str__(self) -> str:
-        return f"{self.dim}={self.unit_range}"
+        return f"{self.dim}={self.value}"
 
 
 IntIndex: TypeAlias = int | core_defs.IntegralScalar
@@ -284,12 +317,12 @@ class NamedIndex(NamedTuple):
         return f"{self.dim}={self.value}"
 
 
-FiniteNamedRange: TypeAlias = NamedRange[ranges.FiniteUnitRange]
+FiniteDimensionRange: TypeAlias = DimensionRange[ranges.FiniteUnitRange]
 RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
-NamedSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex, NamedIndex, Literal[1]], see https://peps.python.org/pep-0696/
-AbsoluteIndexElement: TypeAlias = NamedIndex | NamedRange | NamedSlice
+DimensionSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex | None, NamedIndex | None, Literal[1] | None], see https://peps.python.org/pep-0696/
+AbsoluteIndexElement: TypeAlias = NamedIndex | DimensionRange | DimensionSlice
 AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
-AbsoluteIndexSequence: TypeAlias = Sequence[NamedRange | NamedIndex]
+AbsoluteIndexSequence: TypeAlias = Sequence[DimensionRange | NamedIndex]
 RelativeIndexSequence: TypeAlias = tuple[
     slice | IntIndex | types.EllipsisType, ...
 ]  # is a tuple but called Sequence for symmetry
@@ -303,22 +336,31 @@ def is_int_index(p: Any) -> TypeGuard[IntIndex]:
     return isinstance(p, (int, core_defs.INTEGRAL_TYPES))
 
 
-def is_finite_named_range(v: NamedRange) -> TypeGuard[FiniteNamedRange]:
-    return ranges.UnitRange.is_finite(v.unit_range)
+def is_finite_dimension_range(v: DimensionRange) -> TypeGuard[FiniteDimensionRange]:
+    return ranges.UnitRange.is_finite(v.value)
 
 
-def is_named_slice(obj: AnyIndexSpec) -> TypeGuard[slice]:
-    return isinstance(obj, slice) and (
-        isinstance(obj.start, NamedIndex) and isinstance(obj.stop, NamedIndex)
+def is_dimension_slice(obj: object) -> TypeGuard[DimensionSlice]:
+    """
+    Check whether `obj` is a `DimensionSlice`.
+
+    That is a slice whose bounds are named indices (or `None` for an open bound, but not
+    both) and whose step is `None` or 1.
+    """
+    if not isinstance(obj, slice) or obj.step not in (None, 1):
+        return False
+    bounds = (obj.start, obj.stop)
+    return any(isinstance(b, NamedIndex) for b in bounds) and all(
+        b is None or isinstance(b, NamedIndex) for b in bounds
     )
 
 
 def is_any_index_element(v: AnyIndexSpec) -> TypeGuard[AnyIndexElement]:
-    return is_int_index(v) or isinstance(v, (NamedRange, NamedIndex, slice)) or v is Ellipsis
+    return is_int_index(v) or isinstance(v, (DimensionRange, NamedIndex, slice)) or v is Ellipsis
 
 
 def is_absolute_index_sequence(v: AnyIndexSequence) -> TypeGuard[AbsoluteIndexSequence]:
-    return isinstance(v, Sequence) and all(isinstance(e, (NamedRange, NamedIndex)) for e in v)
+    return isinstance(v, Sequence) and all(isinstance(e, (DimensionRange, NamedIndex)) for e in v)
 
 
 def is_relative_index_sequence(v: AnyIndexSequence) -> TypeGuard[RelativeIndexSequence]:
@@ -332,7 +374,7 @@ def as_any_index_sequence(index: AnyIndexSpec) -> AnyIndexSequence:
     return cast(AnyIndexSequence, (index,) if is_any_index_element(index) else index)
 
 
-def named_range(v: tuple[Dimension, ranges.RangeLike]) -> NamedRange:
-    if isinstance(v, NamedRange):
+def dimension_range(v: tuple[Dimension, ranges.RangeLike]) -> DimensionRange:
+    if isinstance(v, DimensionRange):
         return v
-    return NamedRange(v[0], ranges.unit_range(v[1]))
+    return DimensionRange(v[0], ranges.unit_range(v[1]))
