@@ -68,6 +68,10 @@ class Domain(Sequence[dimensions.DimensionRange[ranges_._Rng]], Generic[ranges_.
             object.__setattr__(self, "dims", tuple(dims))
             object.__setattr__(self, "ranges", tuple(ranges))
 
+        if any(dimensions.is_declaration_base(dim) for dim in self.dims):
+            raise ValueError(
+                f"Domain dimensions must be declared dimensions, not their base classes: '{self.dims}'."
+            )
         if len(set(self.dims)) != len(self.dims):
             raise NotImplementedError(f"Domain dimensions must be unique, not '{self.dims}'.")
 

@@ -67,9 +67,7 @@ def program_call_context(
     """
     Hook called at the beginning and end of a program call.
 
-    `offset_provider` is passed as the user gave it: its keys may still be dimension classes
-    (normalization to tags happens later, in the compiled-program pool or before embedded
-    execution).
+    `offset_provider` is passed as the user gave it.
     """
     return ProgramCallMetricsCollector()
 

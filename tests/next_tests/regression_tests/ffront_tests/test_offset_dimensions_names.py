@@ -14,10 +14,10 @@ checked against the others at declaration time:
 
     N1  the `FieldOffset` tag              `FieldOffset("V2E", ...)`
     N2  the Python variable it is bound to  `V2E = FieldOffset(...)`
-    N3  the local dimension's name          `Dimension("V2E", kind=LOCAL)`
+    N3  the local dimension's name          `class V2E(DimensionIndex, kind=LOCAL)`
     N4  the offset-provider key             `offset_provider={"V2E": ...}`
 
-The `V2EDim = Dimension("V2E")` convention makes all four equal, which hides
+Naming the local dimension after the offset makes all four equal, which hides
 which one each execution path actually uses. These tests break the convention
 deliberately, one name at a time, so the real requirement is visible.
 """
