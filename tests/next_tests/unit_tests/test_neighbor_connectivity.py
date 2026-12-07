@@ -112,7 +112,8 @@ class TestLocalDimensionIndex:
     def test_is_not_a_dimension(self):
         with pytest.raises(TypeError, match="not a dimension"):
             common.dimension_definition(LocalDimensionIndex)
-        assert LocalDimensionIndex != LsqCoeff and hash(LocalDimensionIndex) == hash(LocalDimensionIndex)
+        assert LocalDimensionIndex != LsqCoeff
+        assert hash(LocalDimensionIndex) == hash(LocalDimensionIndex)
         assert pickle.loads(pickle.dumps(LocalDimensionIndex)) is LocalDimensionIndex
 
     @pytest.mark.parametrize(

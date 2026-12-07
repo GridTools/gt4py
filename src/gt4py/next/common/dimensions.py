@@ -268,9 +268,20 @@ _DEFINITION_ATTR: Final = "_gt_dimension_definition_"
 _HASH_ATTR: Final = "_gt_dimension_hash_"
 
 
+_DECLARATION_BASE_NAMES: Final = frozenset(
+    {
+        "DimensionIndex",
+        "LocalDimensionIndex",
+        "AnyCartesianAxisIndex",
+        "CartesianAxisIndex",
+        "Staggered",
+    }
+)
+
+
 def is_declaration_base(dim: DimensionMeta) -> bool:
     """Whether `dim` is one of the classes of this module that dimensions are declared from."""
-    return dim.__module__ == __name__ and "base" not in dim.__dict__
+    return dim.__module__ == __name__ and dim.__qualname__ in _DECLARATION_BASE_NAMES
 
 
 def dimension_definition(dim: Dimension | DimensionDefinition) -> DimensionDefinition:
@@ -482,7 +493,7 @@ class DimensionMeta(type):
         cls: type[AnyCartesianAxisIndex],
         offset: int | float,
     ) -> connectivities.Connectivity:
-        if not issubclass(cls, AnyCartesianAxisIndex):
+        if not issubclass(cls, AnyCartesianAxisIndex) or is_declaration_base(cls):
             raise TypeError(
                 f"'{cls.__qualname__}' is not a Cartesian axis: only a dimension declared as"
                 " 'CartesianAxisIndex' (or its 'Staggered[...]' partner) has index arithmetic."
@@ -622,9 +633,12 @@ class DimensionIndex(metaclass=DimensionMeta):
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
             # fingerprint must be the same as in the parent process.
             cls.__module__ = "__main__"
-        if cls.__module__ != __name__ and not (
+        if not (is_declaration_base(cls) or "base" in cls.__dict__) and not (
             len(cls.__bases__) == 1
-            and any(cls.__bases__[0] is base for base in (DimensionIndex, LocalDimensionIndex, CartesianAxisIndex))
+            and any(
+                cls.__bases__[0] is base
+                for base in (DimensionIndex, LocalDimensionIndex, CartesianAxisIndex)
+            )
         ):
             # A dimension is what its definition holds: other bases would add to it.
             raise TypeError(
