@@ -139,9 +139,7 @@ classes, and a compile task pickles those as definitions (consequence 3).
    definition if there is one, and else a synthesized, equal one. So a dimension does not have to
    be importable where it is loaded: one declared in an **interactive `__main__`** (a
    notebook, the REPL, `python -c`) reaches a compile worker, or any other process, like
-   every other. It needs no registry. Picklers that rebuild a class by value, like
-   `cloudpickle`, bypass this and cannot rebuild a dimension: one that travels through
-   them (Dask, Ray, joblib) has to be declared in an importable module.
+   every other. It needs no registry.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
    qualified name, `kind` and Cartesian axis flag (a staggered one through its base), so
