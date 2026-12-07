@@ -343,12 +343,13 @@ connectivities that index it, and finding the declaration around a nested
 `Local` by its qualified name would miss shared and adopted local dimensions and
 stand-ins, and go stale when the declaration is redefined.
 
-The iterator-level embedded execution keys its positions by `DimensionDefinition`, as
-the IR and the types of the tables name dimensions, and converts the dimension
-classes of fields and domains where they meet a position: a class and its ref
-are never equal, so a dictionary keyed by one silently misses the other.
-Positions match on the full ref, its `kind` and Cartesian-axis flag included,
-not only on the tag, so a hand-built ref without the axis flag does not match.
+The iterator-level embedded execution keys its positions by
+`DimensionDefinition`, as the IR and the types of the tables name dimensions,
+and converts the dimension classes of fields and domains where they meet a
+position: a class and its definition are never equal, so a dictionary keyed by
+one silently misses the other. Positions match on the full definition, its
+`kind` and Cartesian-axis flag included, not only on the tag, so a hand-built
+definition without the axis flag does not match.
 It steps along a field's local dimension with an explicit `SparseAxis(dim)`
 offset part. Named offsets still arrive as offset tags and find their tables in
 the tag-keyed provider.

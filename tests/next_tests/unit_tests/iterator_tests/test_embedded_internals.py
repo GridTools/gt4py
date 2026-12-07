@@ -83,8 +83,8 @@ def test_domain_axes_must_be_dimensions():
         embedded._domain_as_dict(runtime.CartesianDomain([(I.tag, range(3))]))
 
 
-def test_neighbor_shift_keys_the_position_by_refs():
-    """A shift takes the dimensions from the table's type (refs) and meets a field's (classes)."""
+def test_neighbor_shift_keys_the_position_by_definitions():
+    """A shift's dimensions come from the table's type (definitions), a field's are classes."""
     import gt4py.next as gtx
 
     from next_tests.toy_connectivity import V2E, Edge, Vertex, v2e_arr, v2e_conn

@@ -488,7 +488,8 @@ def connectivity_key_over(
     local_dim: dimensions.Dimension | dimensions.DimensionDefinition,
 ) -> str:
     """
-    The key of a bound table whose local dimension is `local_dim` (a dimension class or a ref).
+    The key of a bound table whose local dimension is `local_dim` (a dimension class or its
+    definition).
 
     Neighbor reductions and sparse fields know only their local dimension, and take the neighbor
     count and the skip values from a table over it. That is the table keyed by the local
@@ -500,24 +501,24 @@ def connectivity_key_over(
 
     The search is structural, on the local dimension of each table, and needs no declaration.
     The table keyed by the local dimension's tag is taken as is; any other table is over
-    `local_dim` if its local dimension equals `local_dim` as a ref, i.e. with the same kind and
-    Cartesian-axis flag, not only the same tag. It checks that the tables over `local_dim` agree
-    (see `check_shared_local_dimensions`), which is also how embedded execution, which never
-    types its offset provider, notices tables that do not.
+    `local_dim` if its local dimension equals `local_dim` as a definition, i.e. with the same
+    kind and Cartesian-axis flag, not only the same tag. It checks that the tables over
+    `local_dim` agree (see `check_shared_local_dimensions`), which is also how embedded
+    execution, which never types its offset provider, notices tables that do not.
 
     Raises:
         KeyError: If no bound table has `local_dim` as its local dimension.
         ValueError: If the tables over `local_dim` disagree.
     """
-    local_ref = dimensions.dimension_definition(local_dim)
-    local_tag = local_ref.tag
+    local_definition = dimensions.dimension_definition(local_dim)
+    local_tag = local_definition.tag
     check_shared_local_dimensions(offset_provider, local_tag)
     if local_tag in offset_provider:
         return local_tag
     candidates = [
         key
         for key, value in offset_provider.items()
-        if _local_dimension_of_table(value) == local_ref
+        if _local_dimension_of_table(value) == local_definition
     ]
     if not candidates:
         raise KeyError(

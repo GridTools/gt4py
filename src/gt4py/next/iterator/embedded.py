@@ -97,7 +97,7 @@ Scalar: TypeAlias = (
 class SparseAxis:
     """The offset part that steps along a local dimension of the iterator's own field."""
 
-    #: The local dimension, as positions are keyed: by its ref, not by its class.
+    #: The local dimension, as positions are keyed: by its definition, not by its class.
     dim: common.DimensionDefinition
 
     def __post_init__(self) -> None:
@@ -105,7 +105,7 @@ class SparseAxis:
             raise TypeError(f"'SparseAxis' takes a 'DimensionDefinition', got '{self.dim!r}'.")
 
 
-#: The ref of the local dimension of a list made by `make_const_list`.
+#: The definition of the local dimension of a list made by `make_const_list`.
 _CONST_LIST: Final = common.dimension_definition(builtins.ConstList)
 
 
@@ -199,8 +199,9 @@ OffsetProviderElem: TypeAlias = common.OffsetProviderElem
 OffsetProvider: TypeAlias = common.OffsetProvider
 
 # Positions
-# NOTE: keyed by `DimensionDefinition`, as the types of the tables are. A class and its ref are never
-# equal, so classes, e.g. a field's dimensions, are converted where they meet a position.
+# NOTE: keyed by `DimensionDefinition`, as the types of the tables are. A class and its
+# definition are never equal, so classes, e.g. a field's dimensions, are converted where they
+# meet a position.
 SparsePositionEntry = list[int]
 IncompleteSparsePositionEntry: TypeAlias = list[Optional[int]]
 PositionEntry: TypeAlias = SparsePositionEntry | common.IntIndex
@@ -1609,7 +1610,7 @@ def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.Dimensio
 def _domain_as_dict(
     domain: runtime.CartesianDomain | runtime.UnstructuredDomain,
 ) -> dict[common.DimensionDefinition, range]:
-    """The ranges of `domain` keyed like a position, by the refs of its dimensions."""
+    """The ranges of `domain` keyed like a position, by the definitions of its dimensions."""
     return {common.dimension_definition(dim): range_ for dim, range_ in domain.items()}
 
 

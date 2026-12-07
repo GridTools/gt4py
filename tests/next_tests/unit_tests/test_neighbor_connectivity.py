@@ -935,7 +935,7 @@ class TestConnectivityKeyOver:
             == min(a.offset_tag, b.offset_tag)
         )
 
-    def test_sharers_are_matched_by_the_full_ref(self):
+    def test_sharers_are_matched_by_the_full_definition(self):
         shared = _declare(
             """
             class V2EShared(NeighborConnectivity[Vertex, Edge]):
