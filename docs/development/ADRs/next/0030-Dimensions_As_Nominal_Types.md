@@ -92,7 +92,9 @@ itself passes, as the toolchain's stand-ins do.
 The body of a dimension class is empty, apart from a docstring and `kind`: methods,
 attributes and annotations are rejected. A dimension is what its definition holds, and a class
 rebuilt from the definition has nothing else. For the same reason, anything a later keyword of the
-class statement adds to a dimension has to go into the definition.
+class statement adds to a dimension has to go into the definition, a dimension subclasses
+exactly one of `DimensionIndex` and `CartesianAxisIndex` (which are not dimensions
+themselves), and its `kind` cannot be changed after the declaration.
 
 Two alternatives were considered and rejected:
 
