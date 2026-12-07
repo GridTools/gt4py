@@ -282,6 +282,23 @@ def test_dimension_range_like(dimension_range_like):
     assert dimension_range(dimension_range_like) == (IDim, UnitRange(2, 4))
 
 
+@pytest.mark.parametrize(
+    "obj, expected",
+    [
+        (slice(IDim(1), IDim(3)), True),
+        (slice(IDim(1), IDim(3), 1), True),
+        (slice(IDim(1), None), True),
+        (slice(None, IDim(3)), True),
+        (slice(None, None), False),
+        (slice(IDim(1), 7), False),
+        (slice(IDim(1), IDim(3), 2), False),
+        (IDim(1), False),
+    ],
+)
+def test_is_named_slice(obj, expected):
+    assert common.is_named_slice(obj) is expected
+
+
 def test_domain_length(a_domain):
     assert len(a_domain) == 3
 
@@ -806,6 +823,19 @@ class TestBufferInfo:
         assert _buffer_info(array) == core_ndarray_utils.BufferInfo.from_dlpack(array)
 
 
+#: `(dim, offset, expected codomain, expected index offset)` of Cartesian shifts.
+_CARTESIAN_SHIFT_CASES = [
+    (IDim, 3, IDim, 3),
+    (IDim, 2.0, IDim, 2),
+    (IDim, 0.5, IHalfDim, 1),
+    (IDim, -0.5, IHalfDim, 0),
+    (IDim, 1.5, IHalfDim, 2),
+    (IDim, -1.5, IHalfDim, -1),
+    (IHalfDim, 0.5, IDim, 0),
+    (IHalfDim, -0.5, IDim, -1),
+]
+
+
 class TestCartesianConnectivity:
     def test_for_translation(self):
         offset = 5
@@ -827,28 +857,19 @@ class TestCartesianConnectivity:
         assert result.codomain == I
         assert result.offset == 0
 
-    @pytest.mark.parametrize(
-        "dim, offset, exp_codomain, exp_offset",
-        [
-            (IDim, 3, IDim, 3),
-            (IDim, 2.0, IDim, 2),
-            (IDim, 0.5, IHalfDim, 1),
-            (IDim, -0.5, IHalfDim, 0),
-            (IDim, 1.5, IHalfDim, 2),
-            (IDim, -1.5, IHalfDim, -1),
-            (IHalfDim, 0.5, IDim, 0),
-            (IHalfDim, -0.5, IDim, -1),
-        ],
-    )
+    @pytest.mark.parametrize("dim, offset, exp_codomain, exp_offset", _CARTESIAN_SHIFT_CASES)
     def test_connectivity_for_cartesian_shift(self, dim, offset, exp_codomain, exp_offset):
         conn = common.connectivity_for_cartesian_shift(dim, offset)
         assert conn.domain_dim == dim
         assert conn.codomain == exp_codomain
         assert conn.offset == exp_offset
 
-        shift_offset, codomain = common.cartesian_shift(dim, offset)
-        assert codomain == exp_codomain
-        assert shift_offset == exp_offset and type(shift_offset) is int
+
+@pytest.mark.parametrize("dim, offset, exp_codomain, exp_offset", _CARTESIAN_SHIFT_CASES)
+def test_cartesian_shift(dim, offset, exp_codomain, exp_offset):
+    shift_offset, codomain = common.cartesian_shift(dim, offset)
+    assert codomain == exp_codomain
+    assert shift_offset == exp_offset and type(shift_offset) is int
 
 
 class TestDimensionComparisonOperators:
