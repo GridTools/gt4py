@@ -170,7 +170,11 @@ def _make_cartesian_program(program_id: str) -> itir.Program:
     "grid_type", [gtx_common.GridType.CARTESIAN, gtx_common.GridType.UNSTRUCTURED]
 )
 def test_translation_grid_type(grid_type):
-    """The emitted SDFG has unit stride on the horizontal dimension only for unstructured programs."""
+    """
+    The emitted SDFG has unit stride on the horizontal dimension only for unstructured programs.
+
+    The code spec lists the offset-provider keys of the connectivity tables the SDFG takes.
+    """
     if grid_type == gtx_common.GridType.UNSTRUCTURED:
         ir = _make_unstructured_program("translation_grid_type_unstructured")
         offset_provider = cases_utils.ir_level(skip_value_mesh(None)).offset_provider
