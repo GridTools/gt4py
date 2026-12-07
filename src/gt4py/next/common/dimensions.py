@@ -624,13 +624,13 @@ class DimensionIndex(metaclass=DimensionMeta):
             cls.__module__ = "__main__"
         if cls.__module__ != __name__ and not (
             len(cls.__bases__) == 1
-            and (cls.__bases__[0] is DimensionIndex or cls.__bases__[0] is CartesianAxisIndex)
+            and any(cls.__bases__[0] is base for base in (DimensionIndex, LocalDimensionIndex, CartesianAxisIndex))
         ):
             # A dimension is what its definition holds: other bases would add to it.
             raise TypeError(
-                f"'{cls.__qualname__}' must subclass exactly one of 'DimensionIndex' and"
-                " 'CartesianAxisIndex': a dimension cannot derive from another dimension or"
-                " from other classes."
+                f"'{cls.__qualname__}' must subclass exactly one of 'DimensionIndex',"
+                " 'LocalDimensionIndex' and 'CartesianAxisIndex': a dimension cannot derive from"
+                " another dimension or from other classes."
             )
         type.__setattr__(cls, "kind", DimensionKind(cls.kind if kind is None else kind))
         if cls.kind is DimensionKind.LOCAL and issubclass(cls, AnyCartesianAxisIndex):
@@ -746,7 +746,7 @@ class LocalDimensionIndex(DimensionIndex):
     def __init_subclass__(cls, /, kind: Optional[DimensionKind] = None, **kwargs: Any) -> None:
         # NOTE: the kind can also be set in the class body, which the keyword does not see
         for given in (kind, cls.kind):
-            if given is not None and given is not DimensionKind.LOCAL:
+            if given is not None and DimensionKind(given) is not DimensionKind.LOCAL:
                 raise TypeError(
                     f"'{cls.__qualname__}' is a local dimension: its kind is 'local', got '{given}'."
                 )
