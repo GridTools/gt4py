@@ -269,7 +269,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return cls(offset_provider_type=offset_provider_type, grid_type=grid_type).visit(node)
 
     def visit_Sym(self, node: itir.Sym, **kwargs: Any) -> Sym:
-        return Sym(id=cpp_utils.program_symbol(node.id))
+        return Sym(id=cpp_utils.cpp_name(node.id))
 
     def visit_SymRef(
         self,
@@ -290,7 +290,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             return SymRef(id=fun_id)
         if node.id in itir_builtins.BUILTINS and node.id not in kwargs["symtable"]:
             return SymRef(id=node.id)
-        return SymRef(id=cpp_utils.program_symbol(node.id))
+        return SymRef(id=cpp_utils.cpp_name(node.id))
 
     def visit_Lambda(
         self,
@@ -459,7 +459,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         self, node: itir.FunctionDefinition, **kwargs: Any
     ) -> FunctionDefinition:
         return FunctionDefinition(
-            id=cpp_utils.program_symbol(node.id),
+            id=cpp_utils.cpp_name(node.id),
             params=self.visit(node.params, **kwargs),
             expr=self.visit(node.expr, **kwargs),
         )
@@ -624,7 +624,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             _collect_tag_definitions(node, self.grid_type, self.offset_provider_type)
         )
         return Program(
-            id=SymbolName(cpp_utils.program_symbol(node.id)),
+            id=SymbolName(cpp_utils.cpp_name(node.id)),
             params=self.visit(node.params),
             executions=executions,
             grid_type=self.grid_type,
@@ -647,7 +647,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
 
         assert node.dtype
         return TemporaryAllocation(
-            id=SymbolName(cpp_utils.program_symbol(node.id)),
+            id=SymbolName(cpp_utils.cpp_name(node.id)),
             dtype=dtype_to_cpp(node.dtype),
             domain=self.visit(node.domain, **kwargs),
         )

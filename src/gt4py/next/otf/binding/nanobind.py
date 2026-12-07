@@ -254,7 +254,7 @@ def create_bindings(
         )
     wrapper_name = program_source.entry_point.name + "_wrapper"
     # Wrapper locals are `_gt_*` but never `_gt_p_*`, so parameters cannot clash with them.
-    params = [(f"_gt_p_{p.name}", p.type_) for p in program_source.entry_point.parameters]
+    params = [(cpp_utils.cpp_name(p.name), p.type_) for p in program_source.entry_point.parameters]
 
     Stmt = ReturnStmt if program_source.entry_point.returns else ExprStmt
     file_binding = BindingFile(

@@ -18,7 +18,7 @@ PROGRAM_SYMBOL_PREFIX: Final = "_gt_p_"
 DIMENSION_TAG_PREFIX: Final = "_gt_d_"
 
 
-def program_symbol(name: str) -> str:
+def cpp_name(name: str) -> str:
     return f"{PROGRAM_SYMBOL_PREFIX}{name}"
 
 

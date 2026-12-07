@@ -21,14 +21,13 @@ from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import pass_manager
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import cpp_interface, interface
-from gt4py.next.otf.cpp_utils import dimension_tag, program_symbol
+from gt4py.next.otf.cpp_utils import cpp_name, dimension_tag
 from gt4py.next.program_processors.codegens.gtfn.codegen import GTFNCodegen
 from gt4py.next.program_processors.codegens.gtfn.itir_to_gtfn_ir import GTFN_lowering
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
 GENERATED_CONNECTIVITY_PARAM_PREFIX = "_gt_conn_"
-ENTRY_POINT_NAMESPACE = "gt4py_entry"
 
 
 def get_param_description(name: str, type_: Any) -> interface.Parameter:
@@ -96,8 +95,8 @@ class GTFNTranslationStep(
             parameter = get_param_description(program_param.id, arg_type)
             parameters.append(parameter)
 
-            cpp_name = program_symbol(parameter.name)
-            arg = f"std::forward<decltype({cpp_name})>({cpp_name})"
+            param_name = cpp_name(parameter.name)
+            arg = f"std::forward<decltype({param_name})>({param_name})"
 
             if isinstance(parameter.type_, ts.FieldType):
                 for dim in parameter.type_.dims:
@@ -130,9 +129,10 @@ class GTFNTranslationStep(
                     )
 
                 # parameter
+                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + name
                 parameters.append(
                     interface.Parameter(
-                        name=GENERATED_CONNECTIVITY_PARAM_PREFIX + name,
+                        name=param_name,
                         type_=ts.FieldType(
                             dims=list(connectivity_type.domain),
                             dtype=type_translation.from_dtype(connectivity_type.dtype),
@@ -146,7 +146,7 @@ class GTFNTranslationStep(
                     f"generated::{dimension_tag(connectivity_type.domain[0].value)}_t, "
                     f"generated::{dimension_tag(connectivity_type.domain[1].value)}_t, "
                     f"{connectivity_type.max_neighbors}"
-                    f">(std::forward<decltype({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name})>({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name}))"
+                    f">(std::forward<decltype({cpp_name(param_name)})>({cpp_name(param_name)}))"
                 )
                 arg_exprs.append(
                     f"gridtools::hymap::keys<generated::{dimension_tag(name)}_t>::make_values({nbtbl})"
@@ -213,25 +213,12 @@ class GTFNTranslationStep(
         backend_arg = self._backend_type()
         args_expr: list[str] = [backend_arg, *regular_args_expr]
 
-        cpp_function = interface.Function(
-            program_symbol(program.id),
-            tuple(dataclasses.replace(p, name=program_symbol(p.name)) for p in regular_parameters)
-            + tuple(connectivity_parameters),
-        )
-        function = interface.Function(
-            program.id,
-            tuple(parameters),
-            cpp_name=f"::{ENTRY_POINT_NAMESPACE}::{cpp_function.name}",
-        )
+        function = interface.Function(program.id, tuple(parameters))
         decl_body = (
-            f"return generated::{cpp_function.name}("
+            f"return generated::{cpp_name(program.id)}("
             f"{', '.join(connectivity_args_expr)})({', '.join(args_expr)});"
         )
-        decl_src = (
-            f"namespace {ENTRY_POINT_NAMESPACE} {{\n"
-            f"{cpp_interface.render_function_declaration(cpp_function, body=decl_body)}\n"
-            "}"
-        )
+        decl_src = cpp_interface.render_function_declaration(function, body=decl_body)
         stencil_src = self.generate_stencil_source(program, inp.args.offset_provider)
         source_code = "\n".join(
             [
