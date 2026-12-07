@@ -52,8 +52,8 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
     func = cpp_interface.render_function_declaration(
         entry_point,
         """\
-        const auto xdim = gridtools::at_key<generated::_gt_d_I_t>(sid_get_upper_bounds(_gt_p_buf));
-        const auto ydim = gridtools::at_key<generated::_gt_d_J_t>(sid_get_upper_bounds(_gt_p_buf));
+        const auto xdim = gridtools::at_key<generated::_gt_dt_I_t>(sid_get_upper_bounds(_gt_p_buf));
+        const auto ydim = gridtools::at_key<generated::_gt_dt_J_t>(sid_get_upper_bounds(_gt_p_buf));
         return xdim * ydim * _gt_p_sc;\
         """,
     )
@@ -62,8 +62,8 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
         #include <gridtools/fn/cartesian.hpp>
         #include <gridtools/fn/unstructured.hpp>
         namespace generated {
-        struct _gt_d_I_t {} constexpr inline _gt_d_I;
-        struct _gt_d_J_t {} constexpr inline _gt_d_J;
+        struct _gt_dt_I_t {} constexpr inline _gt_d_I;
+        struct _gt_dt_J_t {} constexpr inline _gt_d_J;
         }
         {{func}}\
         """

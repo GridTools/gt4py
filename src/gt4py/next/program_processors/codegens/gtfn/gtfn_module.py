@@ -21,7 +21,7 @@ from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import pass_manager
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import cpp_interface, interface
-from gt4py.next.otf.cpp_utils import cpp_name, dimension_tag
+from gt4py.next.otf.cpp_utils import cpp_name, dimension_tag_type
 from gt4py.next.program_processors.codegens.gtfn.codegen import GTFNCodegen
 from gt4py.next.program_processors.codegens.gtfn.itir_to_gtfn_ir import GTFN_lowering
 from gt4py.next.type_system import type_specifications as ts, type_translation
@@ -111,7 +111,7 @@ class GTFNTranslationStep(
                         connectivity = common.get_offset_type(offset_provider_type, dim_name)
                         assert isinstance(connectivity, common.NeighborConnectivityType)
                         size = connectivity.max_neighbors
-                        arg = f"gridtools::sid::dimension_to_tuple_like<generated::{dimension_tag(dim_name)}_t, {size}>({arg})"
+                        arg = f"gridtools::sid::dimension_to_tuple_like<generated::{dimension_tag_type(dim_name)}, {size}>({arg})"
             arg_exprs.append(arg)
         return parameters, arg_exprs
 
@@ -143,13 +143,13 @@ class GTFNTranslationStep(
                 # connectivity argument expression
                 nbtbl = (
                     f"gridtools::fn::sid_neighbor_table::as_neighbor_table<"
-                    f"generated::{dimension_tag(connectivity_type.domain[0].value)}_t, "
-                    f"generated::{dimension_tag(connectivity_type.domain[1].value)}_t, "
+                    f"generated::{dimension_tag_type(connectivity_type.domain[0].value)}, "
+                    f"generated::{dimension_tag_type(connectivity_type.domain[1].value)}, "
                     f"{connectivity_type.max_neighbors}"
                     f">(std::forward<decltype({cpp_name(param_name)})>({cpp_name(param_name)}))"
                 )
                 arg_exprs.append(
-                    f"gridtools::hymap::keys<generated::{dimension_tag(name)}_t>::make_values({nbtbl})"
+                    f"gridtools::hymap::keys<generated::{dimension_tag_type(name)}>::make_values({nbtbl})"
                 )
             else:
                 raise AssertionError(

@@ -197,7 +197,7 @@ class BindingCodeGenerator(TemplatedGenerator):
     Tuple = as_jinja("""gridtools::fn::make_tuple({{','.join(elems)}})""")
 
     def visit_DimensionSpec(self, node: DimensionSpec, **kwargs: Any) -> str:
-        return f"generated::{cpp_utils.dimension_tag(node.name)}_t"
+        return f"generated::{cpp_utils.dimension_tag_type(node.name)}"
 
 
 def _tuple_get(index: int, var: str) -> str:

@@ -15,6 +15,11 @@ from gt4py.next.otf import cpp_utils
 from gt4py.next.program_processors.codegens.gtfn import gtfn_ir
 
 
+def _tag_type(tag: str) -> str:
+    assert tag.startswith(cpp_utils.DIMENSION_TAG_PREFIX)
+    return cpp_utils.dimension_tag_type(tag.removeprefix(cpp_utils.DIMENSION_TAG_PREFIX))
+
+
 class GTFNCodegen(codegen.TemplatedGenerator):
     _grid_type_str: Final = {
         common.GridType.CARTESIAN: "cartesian",
@@ -135,7 +140,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         tags = self.visit(node.tags)
         values = self.visit(node.values)
         if self.is_cartesian:
-            return f"::gridtools::hymap::keys<{','.join(t + '_t' for t in tags)}>::make_values({','.join(values)})"
+            return f"::gridtools::hymap::keys<{','.join(_tag_type(t) for t in tags)}>::make_values({','.join(values)})"
         else:
             return f"::gridtools::tuple({','.join(values)})"
 
@@ -218,20 +223,16 @@ class GTFNCodegen(codegen.TemplatedGenerator):
     """
     )
 
-    TagDefinition = as_mako(
-        """
-        %if _this_node.alias:
-            %if isinstance(_this_node.alias, str):
-                using ${name}_t = ${alias};
-            %else:
-                using ${name}_t = ${alias}_t;
-            %endif
-        %else:
-            struct ${name}_t{};
-        %endif
-        constexpr inline ${name}_t ${name}{};
-        """
-    )
+    def visit_TagDefinition(self, node: gtfn_ir.TagDefinition, **kwargs: Any) -> str:
+        name = self.visit(node.name)
+        type_ = _tag_type(name)
+        if node.alias is None:
+            definition = f"struct {type_}{{}};"
+        elif isinstance(node.alias, str):
+            definition = f"using {type_} = {node.alias};"
+        else:
+            definition = f"using {type_} = {_tag_type(self.visit(node.alias))};"
+        return f"{definition}\nconstexpr inline {type_} {name}{{}};"
 
     def visit_TemporaryAllocation(self, node: gtfn_ir.TemporaryAllocation, **kwargs: Any) -> str:
         assert isinstance(node.domain, (gtfn_ir.CartesianDomain, gtfn_ir.UnstructuredDomain))
@@ -317,7 +318,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
             dims = [tag for tag in offset_definitions if tag.alias is None]
             block_sizes = [32, 8] + [1] * (len(dims) - 2)
             block_dims = [
-                f"gridtools::meta::list<{tag.name.id}_t, "
+                f"gridtools::meta::list<{_tag_type(tag.name.id)}, "
                 f"gridtools::integral_constant<int, {block_size}>>"
                 for tag, block_size in zip(dims, block_sizes)
             ]

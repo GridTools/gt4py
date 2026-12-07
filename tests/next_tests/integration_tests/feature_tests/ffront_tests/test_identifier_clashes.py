@@ -113,6 +113,25 @@ def test_dimension_names(cartesian_case, name):
     cases.verify(cartesian_case, testee, a, out=out, ref=a.asnumpy() + 1.0)
 
 
+def test_dimension_names_differing_by_type_suffix(cartesian_case):
+    X = gtx.Dimension("X")
+    X_t = gtx.Dimension("X_t")
+    Field = gtx.Field[gtx.Dims[X, X_t], float64]
+
+    @gtx.field_operator
+    def testee_op(a: Field) -> Field:
+        return a + 1.0
+
+    @gtx.program
+    def testee(a: Field, out: Field):
+        testee_op(a, out=out)
+
+    a = gtx.as_field([X, X_t], np.arange(12.0).reshape(3, 4), allocator=cartesian_case.allocator)
+    out = gtx.zeros({X: 3, X_t: 4}, allocator=cartesian_case.allocator)
+
+    cases.verify(cartesian_case, testee, a, out=out, ref=a.asnumpy() + 1.0)
+
+
 def test_program_names(cartesian_case):
     @gtx.field_operator
     def testee_op(a: cases.IFloatField) -> cases.IFloatField:
