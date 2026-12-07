@@ -51,6 +51,7 @@ class ProgramBackendId(_PythonObjectIdMixin, str, enum.Enum):
     ROUNDTRIP = "gt4py.next.program_processors.runners.roundtrip.default"
     ROUNDTRIP_NO_TRANSFORMS = "gt4py.next.program_processors.runners.roundtrip.no_transforms"
     GTIR_EMBEDDED = "gt4py.next.program_processors.runners.roundtrip.gtir"
+    ROUNDTRIP_WITH_TEMPORARIES = "gt4py.next.program_processors.runners.roundtrip.with_temporaries"
     DOUBLE_ROUNDTRIP = "gt4py.next.program_processors.runners.double_roundtrip.backend"
 
 
@@ -336,6 +337,8 @@ BACKEND_SKIP_TEST_MATRIX = {
     ProgramFormatterId.LISP_FORMATTER: DOMAIN_INFERENCE_SKIP_LIST,
     ProgramBackendId.ROUNDTRIP: ROUNDTRIP_SKIP_LIST,
     ProgramBackendId.DOUBLE_ROUNDTRIP: ROUNDTRIP_SKIP_LIST,
+    ProgramBackendId.ROUNDTRIP_WITH_TEMPORARIES: ROUNDTRIP_SKIP_LIST
+    + [(USES_STRIDED_NEIGHBOR_OFFSET, XFAIL, UNSUPPORTED_MESSAGE)],
     ProgramBackendId.GTIR_EMBEDDED: GTIR_EMBEDDED_SKIP_LIST,
 }
 
