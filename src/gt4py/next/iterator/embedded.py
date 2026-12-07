@@ -207,6 +207,12 @@ MaybePosition: TypeAlias = Optional[Position]
 NamedFieldIndices: TypeAlias = Mapping[Tag, FieldIndex | SparsePositionEntry]
 
 
+# Magic local dimension for the result of a `make_const_list`.
+# A clean implementation will probably involve to tag the `make_const_list`
+# with the neighborhood it is meant to be used with.
+class _ConstListDim(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
+
+
 @runtime_checkable
 class ItIterator(Protocol):
     """
@@ -494,7 +500,7 @@ def execute_shift(
         for i, p in reversed(list(enumerate(new_entry))):
             # first shift applies to the last sparse dimensions of that axis type
             if p is None:
-                if tag == builtins.ConstList.tag:
+                if tag == _ConstListDim.tag:
                     new_entry[i] = 0
                 else:
                     # NOTE: the sparse tag is the local dimension's; the table over it may be
@@ -937,7 +943,7 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
                     ] = v
             elif isinstance(value, _ConstList):
                 self._ndarrayfield[
-                    self._translate_named_indices({**named_indices, builtins.ConstList.tag: 0})
+                    self._translate_named_indices({**named_indices, _ConstListDim.tag: 0})
                 ] = value.value
             else:
                 self._ndarrayfield[self._translate_named_indices(named_indices)] = value
@@ -1376,7 +1382,7 @@ class _ConstList(Generic[DT]):
         assert isinstance(element_type, ts.DataType)
         return ts.ListType(
             element_type=element_type,
-            offset_type=builtins.ConstList,
+            offset_type=_ConstListDim,
         )
 
 
@@ -1460,7 +1466,7 @@ class SparseListIterator:
     offsets: Sequence[OffsetPart] = dataclasses.field(default_factory=list, kw_only=True)
 
     def deref(self) -> Any:
-        if self.list_offset == builtins.ConstList.tag:
+        if self.list_offset == _ConstListDim.tag:
             return _ConstList(
                 value=self.it.shift(*self.offsets, SparseTag(self.list_offset), 0).deref()
             )
@@ -1734,9 +1740,9 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type == common.dimension_definition(builtins.ConstList):
+        if type_.offset_type == common.dimension_definition(_ConstListDim):
             return domain.insert(
-                len(domain), common.dimension_range((builtins.ConstList, 1))
+                len(domain), common.dimension_range((_ConstListDim, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
