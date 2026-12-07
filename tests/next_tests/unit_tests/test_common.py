@@ -1276,6 +1276,8 @@ class TestDimensionDefinition:
     def test_declaration_bases_cannot_be_staggered(self):
         with pytest.raises(TypeError, match="cannot be staggered"):
             common.Staggered[CartesianAxisIndex]
+        with pytest.raises(TypeError, match="not a Cartesian axis"):
+            CartesianAxisIndex + 1
 
 
 def _redeclare(source: str = "class Redeclared(CartesianAxisIndex): ...") -> common.Dimension:
