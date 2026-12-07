@@ -624,9 +624,9 @@ def test_domain_dim_index():
     ranges = [UnitRange(0, 1), UnitRange(0, 1), UnitRange(0, 1)]
     domain = Domain(dims=dims, ranges=ranges)
 
-    domain.dim_index(Y) == 1
+    assert domain.dim_index(Y) == 1
 
-    domain.dim_index(Foo) == None
+    assert domain.dim_index(Foo) is None
 
 
 def test_domain_pop():
@@ -634,11 +634,11 @@ def test_domain_pop():
     ranges = [UnitRange(0, 1), UnitRange(0, 1), UnitRange(0, 1)]
     domain = Domain(dims=dims, ranges=ranges)
 
-    domain.pop(X) == Domain(dims=dims[1:], ranges=ranges[1:])
+    assert domain.pop(X) == Domain(dims=dims[1:], ranges=ranges[1:])
 
-    domain.pop(0) == Domain(dims=dims[1:], ranges=ranges[1:])
+    assert domain.pop(0) == Domain(dims=dims[1:], ranges=ranges[1:])
 
-    domain.pop(-1) == Domain(dims=dims[:-1], ranges=ranges[:-1])
+    assert domain.pop(-1) == Domain(dims=dims[:-1], ranges=ranges[:-1])
 
 
 @pytest.mark.parametrize(
@@ -1244,6 +1244,39 @@ class TestDimensionDefinition:
         )
         assert dim.kind is common.DimensionKind.VERTICAL
 
+    def test_kind_is_normalized_and_fixed(self):
+        dim = _redeclare("class Redeclared(DimensionIndex, kind='local'): ...")
+        assert dim.kind is common.DimensionKind.LOCAL
+        with pytest.raises(ValueError, match="not a valid DimensionKind"):
+            _redeclare("class Redeclared(DimensionIndex, kind='diagonal'): ...")
+        with pytest.raises(AttributeError, match="cannot be changed"):
+            dim.kind = common.DimensionKind.VERTICAL
+
+    @pytest.mark.parametrize(
+        "bases",
+        ["IDim", "Mixin, DimensionIndex", "AnyCartesianAxisIndex", "Staggered"],
+    )
+    def test_must_subclass_one_declaration_base(self, bases):
+        with pytest.raises(
+            TypeError, match="must subclass exactly one|cannot subclass a staggered"
+        ):
+            _redeclare(f"class Mixin: ...\nclass Redeclared({bases}): ...")
+
+    @pytest.mark.parametrize(
+        "base", [DimensionIndex, common.AnyCartesianAxisIndex, CartesianAxisIndex, common.Staggered]
+    )
+    def test_declaration_bases_are_not_dimensions(self, base):
+        with pytest.raises(TypeError, match="not a dimension"):
+            common.dimension_definition(base)
+        with pytest.raises(ValueError, match="not their base classes"):
+            Domain(dims=(base,), ranges=(UnitRange(0, 3),))
+        assert base == base and base != IDim and hash(base) == hash(base)
+        assert pickle.loads(pickle.dumps(base)) is base
+
+    def test_declaration_bases_cannot_be_staggered(self):
+        with pytest.raises(TypeError, match="cannot be staggered"):
+            common.Staggered[CartesianAxisIndex]
+
 
 def _redeclare(source: str = "class Redeclared(CartesianAxisIndex): ...") -> common.Dimension:
     """Declare `Redeclared` as a re-run notebook cell would: a new class each time, same tag."""
@@ -1252,6 +1285,9 @@ def _redeclare(source: str = "class Redeclared(CartesianAxisIndex): ...") -> com
         "CartesianAxisIndex": CartesianAxisIndex,
         "DimensionIndex": DimensionIndex,
         "DimensionKind": common.DimensionKind,
+        "AnyCartesianAxisIndex": common.AnyCartesianAxisIndex,
+        "Staggered": common.Staggered,
+        "IDim": IDim,
     }
     exec(source, namespace)
     return namespace["Redeclared"]
