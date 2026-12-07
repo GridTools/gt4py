@@ -99,9 +99,21 @@ class TestLocalDimensionIndex:
         assert issubclass(V2E.Local, DimensionIndex)
         assert str(LsqCoeff) == "LsqCoeff[local]"
 
-    def test_explicit_local_kind(self):
-        ns = _declare("class L(LocalDimensionIndex, kind=DimensionKind.LOCAL): ...")
+    @pytest.mark.parametrize("kind", ["DimensionKind.LOCAL", "'local'"])
+    def test_explicit_local_kind(self, kind):
+        ns = _declare(f"class L(LocalDimensionIndex, kind={kind}): ...")
         assert ns["L"].kind is DimensionKind.LOCAL
+
+    @pytest.mark.parametrize("bases", ["LsqCoeff", "V2E.Local", "Mixin, LocalDimensionIndex"])
+    def test_must_subclass_one_declaration_base(self, bases):
+        with pytest.raises(TypeError, match="must subclass exactly one"):
+            _declare(f"class Mixin: ...\nclass L({bases}): ...")
+
+    def test_is_not_a_dimension(self):
+        with pytest.raises(TypeError, match="not a dimension"):
+            common.dimension_definition(LocalDimensionIndex)
+        assert LocalDimensionIndex != LsqCoeff and hash(LocalDimensionIndex) == hash(LocalDimensionIndex)
+        assert pickle.loads(pickle.dumps(LocalDimensionIndex)) is LocalDimensionIndex
 
     @pytest.mark.parametrize(
         "source",
