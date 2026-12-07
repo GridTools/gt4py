@@ -77,7 +77,7 @@ def test_domain_axes_must_be_dimensions():
     from gt4py.next.iterator import runtime
 
     assert embedded._domain_as_dict(runtime.CartesianDomain({I: range(3)})) == {
-        common.dimension_ref(I): range(3)
+        common.dimension_definition(I): range(3)
     }
     with pytest.raises(TypeError, match="Expected a dimension"):
         embedded._domain_as_dict(runtime.CartesianDomain([(I.tag, range(3))]))
@@ -92,10 +92,10 @@ def test_neighbor_shift_keys_the_position_by_refs():
     edge_field = gtx.as_field([Edge], np.arange(18))
     with embedded_context.update(offset_provider={V2E.offset_tag: v2e_conn}):
         it = embedded.make_in_iterator(
-            edge_field, {common.dimension_ref(Vertex): 1}, column_dimension=None
+            edge_field, {common.dimension_definition(Vertex): 1}, column_dimension=None
         )
         shifted = it.shift(V2E.offset_tag, 2)
-        assert shifted.pos == {common.dimension_ref(Edge): v2e_arr[1][2]}
+        assert shifted.pos == {common.dimension_definition(Edge): v2e_arr[1][2]}
         assert shifted.deref() == v2e_arr[1][2]
 
 
@@ -108,14 +108,16 @@ def test_sparse_axis_steps_along_a_local_dimension():
     sparse = gtx.as_field([Vertex, V2EDim], v2e_arr)
     with embedded_context.update(offset_provider={V2E.offset_tag: v2e_conn}):
         sparse_iterator = embedded.make_in_iterator(
-            sparse, {common.dimension_ref(Vertex): 0}, column_dimension=None
+            sparse, {common.dimension_definition(Vertex): 0}, column_dimension=None
         )
         assert isinstance(sparse_iterator, embedded.SparseListIterator)
-        assert sparse_iterator.list_dim == common.dimension_ref(V2EDim)
+        assert sparse_iterator.list_dim == common.dimension_definition(V2EDim)
         # `SparseAxis` fills the sparse entry of the position, which is what derefing a
         # `SparseListIterator` does for each neighbor in turn
-        element = sparse_iterator.it.shift(embedded.SparseAxis(common.dimension_ref(V2EDim)), 2)
+        element = sparse_iterator.it.shift(
+            embedded.SparseAxis(common.dimension_definition(V2EDim)), 2
+        )
         assert element.deref() == v2e_arr[0][2]
         assert tuple(sparse_iterator.deref().values) == tuple(v2e_arr[0])
-    with pytest.raises(TypeError, match="DimensionRef"):
+    with pytest.raises(TypeError, match="DimensionDefinition"):
         embedded.SparseAxis(V2EDim)

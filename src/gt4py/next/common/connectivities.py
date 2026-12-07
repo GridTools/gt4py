@@ -42,15 +42,15 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class ConnectivityType:  # TODO(havogt): would better live in type_specifications but would have to solve a circular import
-    #: Dimension refs; dimension classes passed to the constructor are converted.
-    domain: tuple[dimensions.DimensionRef, ...]
-    codomain: dimensions.DimensionRef
+    #: Dimension definitions; dimension classes passed to the constructor are converted.
+    domain: tuple[dimensions.DimensionDefinition, ...]
+    codomain: dimensions.DimensionDefinition
     skip_value: Optional[core_defs.IntegralScalar]
     dtype: core_defs.DType
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "domain", tuple(dimensions.dimension_refs(self.domain)))
-        object.__setattr__(self, "codomain", dimensions.dimension_ref(self.codomain))
+        object.__setattr__(self, "domain", tuple(dimensions.dimension_definitions(self.domain)))
+        object.__setattr__(self, "codomain", dimensions.dimension_definition(self.codomain))
 
     @property
     def has_skip_values(self) -> bool:
@@ -103,14 +103,14 @@ class NeighborTableType:
                 )
 
     @property
-    def domain(self) -> tuple[dimensions.DimensionRef, dimensions.DimensionRef]:
+    def domain(self) -> tuple[dimensions.DimensionDefinition, dimensions.DimensionDefinition]:
         if isinstance(self.connectivity, ConnectivityType):
             first, second = self.connectivity.domain
             return (first, second)
         return (self.connectivity.domain, self.connectivity.local)
 
     @property
-    def codomain(self) -> dimensions.DimensionRef:
+    def codomain(self) -> dimensions.DimensionDefinition:
         return self.connectivity.codomain
 
     @property
@@ -140,8 +140,8 @@ class Connectivity(
         # NOTE: structural, also for a neighbor table: a table cannot tell which declaration it is
         # bound to (see `NeighborTableType`), and `neighbor_table_type` adds its neighbor count.
         return ConnectivityType(
-            domain=tuple(dimensions.dimension_refs(self.domain.dims)),
-            codomain=dimensions.dimension_ref(self.codomain),
+            domain=tuple(dimensions.dimension_definitions(self.domain.dims)),
+            codomain=dimensions.dimension_definition(self.codomain),
             dtype=self.dtype,
             skip_value=self.skip_value,
         )
@@ -418,7 +418,7 @@ def neighbor_table_type(table: NeighborTable) -> NeighborTableType:
 # -- Connectivity declarations (ADR 0031) --
 
 
-#: Interned refs: equal refs are the identical object (see `dimensions.DimensionRef`).
+#: Interned refs: equal refs are the identical object (see `dimensions.DimensionDefinition`).
 _CONNECTIVITY_REF_INTERN: Final[dict[tuple[Any, ...], ConnectivityRef]] = {}
 
 
@@ -429,9 +429,9 @@ class _InternedConnectivityRefMeta(type):
         cls,
         module: str,
         qualname: str,
-        domain: dimensions.DimensionRef,
-        codomain: dimensions.DimensionRef,
-        local: dimensions.DimensionRef,
+        domain: dimensions.DimensionDefinition,
+        codomain: dimensions.DimensionDefinition,
+        local: dimensions.DimensionDefinition,
         max_neighbors: Optional[int] = None,
         min_neighbors: Optional[int] = None,
     ) -> ConnectivityRef:
@@ -450,7 +450,7 @@ class ConnectivityRef(metaclass=_InternedConnectivityRefMeta):
     An immutable, interned value referring to a `NeighborConnectivity` declaration.
 
     What type specifications, `NeighborTableType` and the backends carry instead of the class,
-    as `dimensions.DimensionRef` is for a dimension. `connectivity_ref(cls)` creates it. Two
+    as `dimensions.DimensionDefinition` is for a dimension. `connectivity_ref(cls)` creates it. Two
     declarations with equal refs are the same connectivity.
 
     Examples:
@@ -461,16 +461,16 @@ class ConnectivityRef(metaclass=_InternedConnectivityRefMeta):
         >>> ref = connectivity_ref(V2E)
         >>> ref.tag, ref.offset_tag
         ('gt4py.next.common.connectivities:V2E', 'gt4py.next.common.connectivities:V2E.Local')
-        >>> ref.local == dimensions.dimension_ref(V2E.Local), ref.max_neighbors
+        >>> ref.local == dimensions.dimension_definition(V2E.Local), ref.max_neighbors
         (True, 6)
     """
 
     module: str
     qualname: str
-    domain: dimensions.DimensionRef
-    codomain: dimensions.DimensionRef
+    domain: dimensions.DimensionDefinition
+    codomain: dimensions.DimensionDefinition
     #: The local dimension, which the connectivity declares (nested) or shares.
-    local: dimensions.DimensionRef
+    local: dimensions.DimensionDefinition
     #: Number of entries per element, i.e. the table's second extent, if declared.
     max_neighbors: Optional[int] = None
     #: Least number of *valid* neighbors of any element, if declared. Fewer than `max_neighbors`
@@ -479,12 +479,12 @@ class ConnectivityRef(metaclass=_InternedConnectivityRefMeta):
 
     def __post_init__(self) -> None:
         for role, dim in (("domain", self.domain), ("codomain", self.codomain)):
-            if not isinstance(dim, dimensions.DimensionRef) or (
+            if not isinstance(dim, dimensions.DimensionDefinition) or (
                 dim.kind is dimensions.DimensionKind.LOCAL
             ):
                 raise TypeError(f"'{self.qualname}': its {role} must be a non-local dimension.")
         if (
-            not isinstance(self.local, dimensions.DimensionRef)
+            not isinstance(self.local, dimensions.DimensionDefinition)
             or self.local.kind is not dimensions.DimensionKind.LOCAL
         ):
             raise TypeError(f"'{self.qualname}': '{self.local}' is not a local dimension.")
@@ -526,7 +526,7 @@ class ConnectivityRef(metaclass=_InternedConnectivityRefMeta):
         result = self.__eq__(other)
         return result if result is NotImplemented else not result
 
-    # Cached, as for `DimensionRef`; not a field, so not pickled or fingerprinted.
+    # Cached, as for `DimensionDefinition`; not a field, so not pickled or fingerprinted.
     @functools.cached_property
     def _hash(self) -> int:
         return hash(self._identity_key())
@@ -753,7 +753,7 @@ class NeighborConnectivity[Domain: dimensions.DimensionIndex, Codomain: dimensio
 
     `V2E.domain` and `V2E.codomain` are *equal* to the classes in the bases, not necessarily
     identical: the subscription `NeighborConnectivity[Vertex, Edge]` is cached by `typing`, so a
-    redefined `Vertex` with the same ref gets the alias holding the old class (ADR 0030).
+    redefined `Vertex` with the same definition gets the alias holding the old class (ADR 0030).
 
     Examples:
         >>> class Vertex(dimensions.DimensionIndex): ...
@@ -820,9 +820,9 @@ class NeighborConnectivity[Domain: dimensions.DimensionIndex, Codomain: dimensio
         ref = ConnectivityRef(
             module=cls.__module__,
             qualname=name,
-            domain=dimensions.dimension_ref(cast(dimensions.Dimension, domain)),
-            codomain=dimensions.dimension_ref(cast(dimensions.Dimension, codomain)),
-            local=dimensions.dimension_ref(cast(dimensions.Dimension, local)),
+            domain=dimensions.dimension_definition(cast(dimensions.Dimension, domain)),
+            codomain=dimensions.dimension_definition(cast(dimensions.Dimension, codomain)),
+            local=dimensions.dimension_definition(cast(dimensions.Dimension, local)),
             max_neighbors=max_neighbors,
             min_neighbors=min_neighbors,
         )

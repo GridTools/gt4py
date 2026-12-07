@@ -133,13 +133,15 @@ def _unstructured_translate_range_statically(
 @dataclasses.dataclass(frozen=True)
 class SymbolicDomain:
     grid_type: common.GridType
-    #: Keyed by `DimensionRef`; dimension classes passed to the constructor are converted.
-    ranges: dict[common.DimensionRef, SymbolicRange]
+    #: Keyed by `DimensionDefinition`; dimension classes passed to the constructor are converted.
+    ranges: dict[common.DimensionDefinition, SymbolicRange]
 
     def __post_init__(self) -> None:
-        if not all(isinstance(dim, common.DimensionRef) for dim in self.ranges):
+        if not all(isinstance(dim, common.DimensionDefinition) for dim in self.ranges):
             object.__setattr__(
-                self, "ranges", {common.dimension_ref(dim): r for dim, r in self.ranges.items()}
+                self,
+                "ranges",
+                {common.dimension_definition(dim): r for dim, r in self.ranges.items()},
             )
 
     def __hash__(self) -> int:
@@ -156,7 +158,7 @@ class SymbolicDomain:
     def from_expr(cls, node: itir.Node) -> SymbolicDomain:
         assert cpm.is_call_to(node, ("unstructured_domain", "cartesian_domain"))
 
-        ranges: dict[common.DimensionRef, SymbolicRange] = {}
+        ranges: dict[common.DimensionDefinition, SymbolicRange] = {}
         for named_range in node.args:
             assert cpm.is_call_to(named_range, "named_range")
             axis_literal, lower_bound, upper_bound = named_range.args
@@ -218,8 +220,8 @@ class SymbolicDomain:
                 connectivity: common.NeighborTable | common.NeighborTableType
                 if common.is_offset_provider(offset_provider):
                     connectivity = common.get_offset(offset_provider, off.value)
-                    old_dim = common.dimension_ref(connectivity.domain.dims[0])
-                    new_dim = common.dimension_ref(connectivity.codomain)
+                    old_dim = common.dimension_definition(connectivity.domain.dims[0])
+                    new_dim = common.dimension_definition(connectivity.codomain)
                 else:
                     assert common.is_table_types(offset_provider)
                     connectivity = common.get_offset_type(offset_provider, off.value)
@@ -348,7 +350,7 @@ def promote_domain(
     domain: SymbolicDomain, target_dims: Iterable[common.DimensionLike]
 ) -> SymbolicDomain:
     """Return a domain that is extended with the dimensions of target_dims."""
-    target_dims = common.dimension_refs(target_dims)
+    target_dims = common.dimension_definitions(target_dims)
     assert set(domain.ranges.keys()).issubset(target_dims)
     dims_dict = {
         dim: domain.ranges[dim]

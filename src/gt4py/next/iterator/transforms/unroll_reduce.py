@@ -40,7 +40,9 @@ def _get_neighbors_args(reduce_args: Iterable[itir.Expr]) -> Iterator[itir.FunCa
     return filter(_is_neighbors_or_lifted_and_neighbors, flat_reduce_args)
 
 
-def _get_partial_local_dims(reduce_args: Iterable[itir.Expr]) -> Iterable[common.DimensionRef]:
+def _get_partial_local_dims(
+    reduce_args: Iterable[itir.Expr],
+) -> Iterable[common.DimensionDefinition]:
     assert all(isinstance(arg.type, ts.ListType) for arg in reduce_args)
 
     return [

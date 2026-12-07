@@ -82,7 +82,7 @@ def _field_symbol(
     sym: Literal["size", "stride"],
     table_types: gtx_common.TableTypes | None,
 ) -> dace.symbol:
-    dim = gtx_common.dimension_ref(dim)  # a class or a ref
+    dim = gtx_common.dimension_definition(dim)  # a class or a definition
     if CONNECTIVITY_INDENTIFIER_RE.match(field_name) is None:
         name = f"__{field_name}_{gtx_common.codegen_name(dim.tag)}_{sym}"
     else:  # a connectivity field
@@ -128,7 +128,7 @@ def local_dimension_size(
     `dim`: normally the one keyed by `dim`'s tag, but a connectivity sharing `dim` with another
     one (see `NeighborConnectivity`) is keyed by its own tag, and may be the only one bound.
     """
-    dim = gtx_common.dimension_ref(dim)  # a class or a ref
+    dim = gtx_common.dimension_definition(dim)  # a class or a definition
     if (offset := _connectivity_offset(field_name, neighbor_table_types)) is not None:
         own_type = neighbor_table_types[offset]
         if own_type.domain[1] == dim:
