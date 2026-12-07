@@ -264,7 +264,7 @@ def test_generic_variadic_dims(value, expected_dims):
     else:
         assert type_translation.from_type_hint(
             gtx.Field[value, np.int32]
-        ).dims == common.dimension_refs(expected_dims)
+        ).dims == common.dimension_definitions(expected_dims)
 
 
 @pytest.mark.parametrize(

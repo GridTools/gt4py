@@ -1348,7 +1348,7 @@ class _List(Generic[DT]):
         return ts.ListType(element_type=element_type, offset_type=self.local_dim)
 
     @property
-    def local_dim(self) -> common.DimensionRef:
+    def local_dim(self) -> common.DimensionDefinition:
         """
         The local dimension the list runs along.
 
@@ -1736,22 +1736,22 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type == common.dimension_ref(builtins.ConstList):
+        if type_.offset_type == common.dimension_definition(builtins.ConstList):
             return domain.insert(
                 len(domain), common.dimension_range((builtins.ConstList, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
             offset_type = type_.offset_type
-            assert isinstance(offset_type, common.DimensionRef)
+            assert isinstance(offset_type, common.DimensionDefinition)
             connectivity = common.get_offset(
                 offset_provider, common.connectivity_key_over(offset_provider, offset_type)
             )
             assert common.is_neighbor_table(connectivity)
-            # NOTE: the type carries a ref; the embedded field needs the class, which the
+            # NOTE: the type carries a definition; the embedded field needs the class, which the
             # connectivity (a runtime object) has.
             local_dim = connectivity.domain.dims[1]
-            assert common.dimension_ref(local_dim) == offset_type
+            assert common.dimension_definition(local_dim) == offset_type
             return domain.insert(
                 len(domain),
                 common.dimension_range(

@@ -311,7 +311,9 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 # `field(Dim + idx)` (where `idx` is integer or half integer)
                 case foast.BinOp(
                     op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
-                    left=foast.LocatedNode(type=ts.DimensionType(dim=common.DimensionRef() as dim)),
+                    left=foast.LocatedNode(
+                        type=ts.DimensionType(dim=common.DimensionDefinition() as dim)
+                    ),
                     right=foast.Constant(value=offset_index),
                 ):
                     if arg.op == dialect_ast_enums.BinaryOperator.SUB:

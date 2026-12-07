@@ -115,7 +115,7 @@ class TestLocalDimensionIndex:
             _declare(source)
 
     def test_stand_in_is_local_and_equal(self):
-        stand_in = common.synthesize_dimension(common.dimension_ref(V2E.Local))
+        stand_in = common.synthesize_dimension(common.dimension_definition(V2E.Local))
         assert stand_in == V2E.Local
         assert stand_in.kind is DimensionKind.LOCAL
         # a stand-in is a plain `DimensionIndex`: localness is the kind, not the class
@@ -141,9 +141,9 @@ class TestDeclaration:
         assert ref == ConnectivityRef(
             module=__name__,
             qualname="V2E",
-            domain=common.dimension_ref(Vertex),
-            codomain=common.dimension_ref(Edge),
-            local=common.dimension_ref(V2E.Local),
+            domain=common.dimension_definition(Vertex),
+            codomain=common.dimension_definition(Edge),
+            local=common.dimension_definition(V2E.Local),
             max_neighbors=4,
             min_neighbors=3,
         )
@@ -512,10 +512,10 @@ class TestNeighborTableType:
         table_type = common.check_neighbor_table(V2E, self._v2e_shaped_table())
         assert table_type.connectivity == common.connectivity_ref(V2E)
         assert table_type.domain == (
-            common.dimension_ref(Vertex),
-            common.dimension_ref(V2E.Local),
+            common.dimension_definition(Vertex),
+            common.dimension_definition(V2E.Local),
         )
-        assert table_type.codomain == common.dimension_ref(Edge)
+        assert table_type.codomain == common.dimension_definition(Edge)
         assert table_type.max_neighbors == 4 and table_type.has_skip_values
 
     def test_a_declaration_class_is_converted_to_its_ref(self):
@@ -573,7 +573,7 @@ class TestNeighborTableType:
         assert table_types[V2E.offset_tag].connectivity == common.connectivity_ref(V2E)
         assert table_types[sharer.offset_tag].connectivity == common.connectivity_ref(sharer)
         assert table_types[sharer.offset_tag].domain == table_types[V2E.offset_tag].domain
-        assert table_types[sharer.offset_tag].codomain == common.dimension_ref(Vertex)
+        assert table_types[sharer.offset_tag].codomain == common.dimension_definition(Vertex)
         # a key no declaration answers to leaves the table typed by its structure
         assert table_types["undeclared"].connectivity == v2e_table.__gt_type__()
         assert table_types["undeclared"].domain == table_types[V2E.offset_tag].domain
@@ -699,7 +699,7 @@ class TestOffsetProvider:
         "key, match",
         [
             (V2E.Local, "it is a local dimension"),
-            (common.dimension_ref(V2E.Local), "it is a local dimension"),
+            (common.dimension_definition(V2E.Local), "it is a local dimension"),
             (Vertex, "it is a dimension"),
             (1, "keyed by the 'NeighborConnectivity' declarations"),
         ],
@@ -909,7 +909,7 @@ class TestConnectivityKeyOver:
         provider = {shared.offset_tag: self._type(shared), V2E.offset_tag: self._type(V2E)}
         assert common.connectivity_key_over(provider, V2E.Local) == V2E.offset_tag
         assert (
-            common.connectivity_key_over(provider, common.dimension_ref(V2E.Local))
+            common.connectivity_key_over(provider, common.dimension_definition(V2E.Local))
             == V2E.offset_tag
         )
         assert common.connectivity_key_over(provider, V2E.Local.tag) == V2E.offset_tag

@@ -81,7 +81,7 @@ def _is_tuple_of_ref_or_literal(expr: itir.Expr) -> bool:
     return False
 
 
-def _dimension_tag(dim: common.DimensionRef, grid_type: common.GridType) -> TagDefinition:
+def _dimension_tag(dim: common.DimensionDefinition, grid_type: common.GridType) -> TagDefinition:
     alias = None
     if grid_type == common.GridType.UNSTRUCTURED:
         alias = {
@@ -97,7 +97,7 @@ def _collect_tag_definitions(
     table_types: common.TableTypes,
 ) -> dict[str, TagDefinition]:
     """Collect dimension and offset tags from parameters, domains, shifts and connectivities."""
-    dims: OrderedSet[common.DimensionRef] = OrderedSet()
+    dims: OrderedSet[common.DimensionDefinition] = OrderedSet()
     for param in node.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
@@ -120,15 +120,19 @@ def _collect_tag_definitions(
 
 def _collect_staggered_bases(node: itir.Program) -> dict[str, str]:
     """Map the tag of every staggered dimension in `node` to the tag of its base."""
-    refs: set[common.DimensionRef] = {
+    definitions: set[common.DimensionDefinition] = {
         axis.dim for axis in node.walk_values().if_isinstance(itir.AxisLiteral)
     }
     for param in node.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
                 if isinstance(type_, ts.FieldType):
-                    refs.update(type_.dims)
-    return {ref.tag: ref.base.tag for ref in refs if ref.base is not None}
+                    definitions.update(type_.dims)
+    return {
+        definition.tag: definition.base.tag
+        for definition in definitions
+        if definition.base is not None
+    }
 
 
 def _add_staggered_aliases(
@@ -138,7 +142,7 @@ def _add_staggered_aliases(
     result: dict[str, TagDefinition] = {}
     aliases: dict[str, TagDefinition] = {}
     for name, tag_def in offset_definitions.items():
-        # NOTE: this dict mixes dimension tags with offset tags; only dimension refs found in
+        # NOTE: this dict mixes dimension tags with offset tags; only dimension definitions found in
         # the program (which carry their staggered base) are looked up.
         if tag_def.alias is None and (base_name := staggered_bases.get(name)) is not None:
             # ensure the base tag exists (as alias target and loop dimension) in this position
