@@ -286,6 +286,7 @@ markers = [
   'uses_concat_where: tests that use the concat_where builtin',
   'embedded_concat_where_infinite_domain: tests with concat_where resulting in an infinite domain',
   'embedded_concat_where_non_contiguous_domain: tests with concat_where on non-contiguous domains',
+  'uses_concat_where_non_contiguous_dynamic_domain: tests with concat_where on non-contiguous domains with runtime bounds',
   'uses_program_metrics: tests that require backend support for program metrics',
   'uses_program_with_sliced_out_arguments: tests that use a sliced argument which is not supported for non-mutable arrays, e.g. JAX',
   'uses_scalar_in_control_flow: tests that branch in Python on a scalar argument',

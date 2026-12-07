@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common, constructors
+from gt4py.next import common, config, constructors
 
 # Skip definitions
 XFAIL = pytest.xfail
@@ -187,6 +187,7 @@ USES_SCALAR_IN_DOMAIN_AND_FO = "uses_scalar_in_domain_and_fo"
 USES_CONCAT_WHERE = "uses_concat_where"
 EMBEDDED_CONCAT_WHERE_INFINITE_DOMAIN = "embedded_concat_where_infinite_domain"
 EMBEDDED_CONCAT_WHERE_NON_CONTIGUOUS_DOMAIN = "embedded_concat_where_non_contiguous_domain"
+USES_CONCAT_WHERE_NON_CONTIGUOUS_DYNAMIC_DOMAIN = "uses_concat_where_non_contiguous_dynamic_domain"
 USES_PROGRAM_WITH_SLICED_OUT_ARGUMENTS = "uses_program_with_sliced_out_arguments"
 USES_SCALAR_IN_CONTROL_FLOW = "uses_scalar_in_control_flow"
 USES_SCALAR_IN_DOMAIN = "uses_scalar_in_domain"
@@ -252,6 +253,27 @@ DACE_SKIP_TEST_LIST = (
             OFFSET_TAG_DIFFERING_FROM_LOCAL_DIM_MESSAGE,
         ),
     ]
+)
+#: With runtime domain bounds, domain inference merges the pieces of a non-contiguous
+#: `concat_where` domain into their convex hull, so the branches read their arguments
+#: out of bounds. This happens on all backends and the values read out of bounds are
+#: overwritten, but with the backend allocator layout DaCe lowers the copy to
+#: `cudaMemcpy2DAsync`, which rejects the out-of-range pointer and skips the copy.
+#: TODO(edopao): follow up on the fix in https://github.com/GridTools/gt4py/pull/2673.
+CONCAT_WHERE_NON_CONTIGUOUS_DYNAMIC_DOMAIN_MESSAGE = (
+    "'{marker}': convex hull of the 'concat_where' domain leads to an out-of-bounds"
+    " 'cudaMemcpy2DAsync' in '{backend}'"
+)
+DACE_GPU_SKIP_TEST_LIST = DACE_SKIP_TEST_LIST + (
+    [
+        (
+            USES_CONCAT_WHERE_NON_CONTIGUOUS_DYNAMIC_DOMAIN,
+            XFAIL,
+            CONCAT_WHERE_NON_CONTIGUOUS_DYNAMIC_DOMAIN_MESSAGE,
+        )
+    ]
+    if config.USE_BACKEND_ALLOCATOR_LAYOUT
+    else []
 )
 EMBEDDED_SKIP_LIST = [
     (CHECKS_SPECIFIC_ERROR, XFAIL, UNSUPPORTED_MESSAGE),
@@ -327,7 +349,7 @@ BACKEND_SKIP_TEST_MATRIX = {
     EmbeddedIds.TORCH_EXECUTION: EMBEDDED_SKIP_LIST,
     EmbeddedIds.TORCH_CUDA_EXECUTION: EMBEDDED_SKIP_LIST,
     OptionalProgramBackendId.DACE_CPU: DACE_SKIP_TEST_LIST,
-    OptionalProgramBackendId.DACE_GPU: DACE_SKIP_TEST_LIST,
+    OptionalProgramBackendId.DACE_GPU: DACE_GPU_SKIP_TEST_LIST,
     OptionalProgramBackendId.DACE_CPU_NO_OPT: DACE_SKIP_TEST_LIST,
     OptionalProgramBackendId.JAX_JIT: JAX_JIT_SKIP_LIST,
     OptionalProgramBackendId.TORCH_COMPILE: [(ALL, SKIP, TORCH_COMPILE_CPU_MESSAGE)],
