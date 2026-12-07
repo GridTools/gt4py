@@ -709,9 +709,9 @@ class VerticalSplitMapRange(SplitMapRange):
             None if shared_output_data is None else frozenset(shared_output_data)
         )
         self._shared_output_split_parameter = (
-            None
-            if shared_output_split_dimension is None
-            else gtx_dace_lowering.as_map_variable(shared_output_split_dimension)
+            gtx_dace_lowering.get_map_variable(shared_output_split_dimension)
+            if isinstance(shared_output_split_dimension, gtx_common.Dimension)
+            else shared_output_split_dimension
         )
         self._single_use_data = single_use_data
         super().__init__(*args, **kwargs)

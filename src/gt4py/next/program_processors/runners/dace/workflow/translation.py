@@ -521,15 +521,6 @@ class DaCeTranslator(
 
         arg_types = inp.args.args
 
-        connectivity_keys = tuple(
-            sorted(
-                offset
-                for offset in inp.args.offset_provider
-                if (conn_id := gtx_dace_args.connectivity_identifier(offset)) in sdfg.arrays
-                and not sdfg.arrays[conn_id].transient
-            )
-        )
-
         program_parameters = tuple(
             interface.Parameter(param.id, arg_type)
             for param, arg_type in zip(program.params, arg_types)
@@ -539,6 +530,6 @@ class DaCeTranslator(
             entry_point=interface.Function(program.id, program_parameters),
             source_code=gtx_wfdcommon.serialize_sdfg_as_json(sdfg),  # type: ignore[arg-type] # The source code is typed as a `str`, but we assign a JSON dictionary.
             library_deps=tuple(),
-            code_spec=artifacts.SDFGCodeSpec(connectivity_keys=connectivity_keys),
+            code_spec=artifacts.SDFGCodeSpec(),
         )
         return module
