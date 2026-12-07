@@ -111,7 +111,8 @@ class GTFNTranslationStep(
                         # `generated::<name>_t` tag type.
                         dim_name = dim.tag
                         connectivity = common.get_offset_type(
-                            offset_provider_type, common.connectivity_key_over(offset_provider_type, dim)
+                            offset_provider_type,
+                            common.connectivity_key_over(offset_provider_type, dim),
                         )
                         assert isinstance(connectivity, common.NeighborTableType)
                         size = connectivity.max_neighbors

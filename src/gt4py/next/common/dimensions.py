@@ -635,7 +635,10 @@ class DimensionIndex(metaclass=DimensionMeta):
             cls.__module__ = "__main__"
         if not (is_declaration_base(cls) or "base" in cls.__dict__) and not (
             len(cls.__bases__) == 1
-            and any(cls.__bases__[0] is base for base in (DimensionIndex, LocalDimensionIndex, CartesianAxisIndex))
+            and any(
+                cls.__bases__[0] is base
+                for base in (DimensionIndex, LocalDimensionIndex, CartesianAxisIndex)
+            )
         ):
             # A dimension is what its definition holds: other bases would add to it.
             raise TypeError(
