@@ -295,8 +295,8 @@ def test_dimension_range_like(dimension_range_like):
         (IDim(1), False),
     ],
 )
-def test_is_named_slice(obj, expected):
-    assert common.is_named_slice(obj) is expected
+def test_is_dimension_slice(obj, expected):
+    assert common.is_dimension_slice(obj) is expected
 
 
 def test_domain_length(a_domain):
