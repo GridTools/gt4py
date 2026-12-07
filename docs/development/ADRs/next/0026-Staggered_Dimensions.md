@@ -60,7 +60,7 @@ Symmetrically, let `ihalf_field` be defined on `I − ½` (i.e. on `IHalf`). The
 example above, `IHalf(0)` therefore sits at `0 − ½ = −½`, i.e. it is the index of
 the edge just below the cell `I(0)`. The memory layout is identical to any normal
 field; the "half" is purely how the index is interpreted geometrically. This
-index arithmetic is encoded in `common.connectivity_for_cartesian_shift`.
+index arithmetic is encoded in `common.cartesian_shift`.
 
 ## Encoding
 
@@ -103,7 +103,7 @@ same type.
 
 The reason is that gtfn lowers a shift to an integer offset along a SID axis, and
 a half-integer shift produces exactly such an offset (see
-`connectivity_for_cartesian_shift`). But a staggered shift also *relocates* the
+`cartesian_shift`). But a staggered shift also *relocates* the
 field onto the staggered dimension, a different axis identity. If the staggered
 dimension had its own tag, reproducing that would require not just shifting the
 SID but also *renaming* its axis from the base tag to the staggered tag — which
