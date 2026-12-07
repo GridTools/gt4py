@@ -420,6 +420,8 @@ class DimensionMeta(type):
 
     def __str__(cls) -> str:
         # the unqualified name, for readable diagnostics; `repr` has the full tag
+        if is_declaration_base(cls):
+            return type.__repr__(cls)
         return f"{cls.__qualname__}[{cls.kind}]"
 
     # The self-type is an unbounded `TypeVar` (as in typeshed's `EnumMeta.__iter__`), because mypy
