@@ -282,6 +282,23 @@ def test_named_range_like(named_rng_like):
     assert named_range(named_rng_like) == (IDim, UnitRange(2, 4))
 
 
+@pytest.mark.parametrize(
+    "obj, expected",
+    [
+        (slice(IDim(1), IDim(3)), True),
+        (slice(IDim(1), IDim(3), 1), True),
+        (slice(IDim(1), None), True),
+        (slice(None, IDim(3)), True),
+        (slice(None, None), False),
+        (slice(IDim(1), 7), False),
+        (slice(IDim(1), IDim(3), 2), False),
+        (IDim(1), False),
+    ],
+)
+def test_is_named_slice(obj, expected):
+    assert common.is_named_slice(obj) is expected
+
+
 def test_domain_length(a_domain):
     assert len(a_domain) == 3
 
