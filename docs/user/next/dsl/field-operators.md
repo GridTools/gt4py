@@ -302,6 +302,13 @@ operators created by it with different captured operators is rejected. Scalars
 inside a tuple, a `NamedTuple` or a dataclass are rejected as well, even if the
 collection is constant.
 
+```{note}
+From Python 3.14 on, a notebook keeps only the annotations of the statement it
+ran last, so earlier `Final` globals are no longer recognized as constants. Put
+`from __future__ import annotations` in the first cell of a notebook that
+defines `Final` globals.
+```
+
 ```{important}
 The compiled backends **inline the values of the constants** in the generated
 code when the operator is compiled. This is why they have to be immutable: a
