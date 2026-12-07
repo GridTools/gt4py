@@ -269,10 +269,7 @@ def test_core(
         extras.append("jax")
         if _session_runs_torch(session, device):
             extras.append("torch")
-        else:
-            markers.append("not requires_torch")
-    else:
-        markers += ["not requires_jax", "not requires_torch"]
+    markers += [f"not requires_{extra}" for extra in ("jax", "torch") if extra not in extras]
 
     install_session_venv(session, extras=extras, groups=["test"])
 
