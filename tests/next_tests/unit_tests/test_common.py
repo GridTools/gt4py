@@ -1266,11 +1266,18 @@ class TestDimensionDefinition:
         "base", [DimensionIndex, common.AnyCartesianAxisIndex, CartesianAxisIndex, common.Staggered]
     )
     def test_declaration_bases_are_not_dimensions(self, base):
+        from gt4py.next import fingerprinting
+
         with pytest.raises(TypeError, match="not a dimension"):
             common.dimension_definition(base)
         with pytest.raises(ValueError, match="not their base classes"):
             Domain(dims=(base,), ranges=(UnitRange(0, 3),))
         assert base == base and base != IDim and hash(base) == hash(base)
+        assert str(base) == repr(base) == f"<class '{base.__module__}.{base.__qualname__}'>"
+        # e.g. in an annotation of a fingerprinted function
+        assert fingerprinting.strict_fingerprinter(base)
+        assert fingerprinting.strict_fingerprinter(type[base])
+        assert fingerprinting.strict_fingerprinter(list[type[base]])
         assert pickle.loads(pickle.dumps(base)) is base
 
     def test_declaration_bases_cannot_be_staggered(self):

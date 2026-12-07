@@ -426,6 +426,8 @@ class DimensionMeta(type):
 
     def __str__(cls) -> str:
         # the unqualified name, for readable diagnostics; `repr` has the full tag
+        if is_declaration_base(cls):
+            return type.__repr__(cls)
         return f"{cls.__qualname__}[{cls.kind}]"
 
     # The self-type is an unbounded `TypeVar` (as in typeshed's `EnumMeta.__iter__`), because mypy
@@ -964,7 +966,7 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     The base classes declared in this module are pickled by reference.
     """
     dim = cast(Dimension, cls)
-    if dim.__module__ == __name__ and not is_staggered(dim):
+    if is_declaration_base(dim):
         return dim.__qualname__
     return (_dimension_from_definition, (dimension_definition(dim),))
 
