@@ -718,8 +718,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                         )
                     ],
                 )
-            conn = common.connectivity_for_cartesian_shift(left.type.dim, offset_index)
-            return ts.OffsetType(source=conn.codomain, target=(conn.domain_dim,))
+            _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            return ts.OffsetType(source=codomain, target=(left.type.dim,))
         else:
             raise errors.DSLError(node.location, err_msg)
 

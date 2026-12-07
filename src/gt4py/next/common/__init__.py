@@ -68,6 +68,7 @@ from gt4py.next.common.dimensions import (
     Tag as Tag,
     as_any_index_sequence as as_any_index_sequence,
     as_non_staggered as as_non_staggered,
+    cartesian_shift as cartesian_shift,
     check_dims as check_dims,
     flip_staggered as flip_staggered,
     is_absolute_index_sequence as is_absolute_index_sequence,
