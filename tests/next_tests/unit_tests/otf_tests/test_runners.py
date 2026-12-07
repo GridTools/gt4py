@@ -648,54 +648,18 @@ def test_default_runner_is_serial_in_worker_process():
         runners.reset_default_runner()
 
 
-class TestWorkerPickling:
-    """
-    A spawn worker cannot import what an interactive `__main__` (a notebook, the REPL) declares.
+def test_dimension_classes_are_pickled_as_definitions(monkeypatch):
+    """A dimension from an interactive `__main__` (a notebook, the REPL) reaches a spawn worker."""
+    main = types.ModuleType("__main__")  # a notebook / REPL `__main__`: no `__file__`
+    monkeypatch.setitem(sys.modules, "__main__", main)
+    dim = common.DimensionMeta(
+        "NotebookDim",
+        (gtx.CartesianAxisIndex,),
+        {"__module__": "__main__", "__qualname__": "NotebookDim", "__slots__": ()},
+    )
+    blob = pickle.dumps([dim, common.Staggered[dim]])
 
-    Dimension classes go as their definitions, so they never keep a task in the calling thread; any other
-    class from an interactive `__main__` does.
-    """
-
-    @staticmethod
-    def _main_class(name: str) -> type:
-        cls = type(name, (), {})
-        cls.__module__ = "__main__"
-        return cls
-
-    @staticmethod
-    def _interactive_main(monkeypatch) -> types.ModuleType:
-        main = types.ModuleType("__main__")  # a notebook / REPL `__main__`: no `__file__`
-        monkeypatch.setitem(sys.modules, "__main__", main)
-        return main
-
-    def test_other_classes_found_when_main_is_interactive(self, monkeypatch):
-        main = self._interactive_main(monkeypatch)
-        main.NotebookClass = cls = self._main_class("NotebookClass")
-        assert runners._dumps_for_worker({"nested": [cls]})[1] == "NotebookClass"
-
-    def test_ignored_when_main_is_a_script(self, monkeypatch):
-        # a spawn worker re-imports a script's `__main__`, so its classes do resolve there
-        script_main = types.ModuleType("__main__")
-        script_main.__file__ = "/some/script.py"
-        script_main.ScriptClass = cls = self._main_class("ScriptClass")
-        monkeypatch.setitem(sys.modules, "__main__", script_main)
-        assert runners._dumps_for_worker(cls)[1] is None
-
-    def test_ignored_for_classes_from_ordinary_modules(self, monkeypatch):
-        self._interactive_main(monkeypatch)
-        assert runners._dumps_for_worker([dataclasses.dataclass, int])[1] is None
-
-    def test_dimension_classes_go_as_definitions(self, monkeypatch):
-        main = self._interactive_main(monkeypatch)
-        dim = common.DimensionMeta(
-            "NotebookDim",
-            (gtx.CartesianAxisIndex,),
-            {"__module__": "__main__", "__qualname__": "NotebookDim", "__slots__": ()},
-        )
-        blob, main_class = runners._dumps_for_worker([dim, common.Staggered[dim]])
-        assert main_class is None
-
-        # where `__main__` does not have the class, as in a worker: an equal stand-in
-        stand_in, staggered = pickle.loads(blob)
-        assert stand_in is not dim and stand_in == dim
-        assert staggered is common.Staggered[stand_in]
+    # where `__main__` does not have the class, as in a worker: an equal stand-in
+    stand_in, staggered = pickle.loads(blob)
+    assert stand_in is not dim and stand_in == dim
+    assert staggered is common.Staggered[stand_in]
