@@ -20,6 +20,7 @@ from .exceptions import (
     MissingParameterAnnotationError,
     NonConstantClosureVariableError,
     UndefinedSymbolError,
+    UnsupportedClosureVariableError,
     UnsupportedPythonFeatureError,
 )
 
@@ -35,5 +36,6 @@ __all__ = [
     "MissingParameterAnnotationError",
     "NonConstantClosureVariableError",
     "UndefinedSymbolError",
+    "UnsupportedClosureVariableError",
     "UnsupportedPythonFeatureError",
 ]

@@ -168,6 +168,32 @@ class NonConstantClosureVariableError(DSLError):
         self.sym_name = name
 
 
+class UnsupportedClosureVariableError(DSLError):
+    code: ClassVar[str] = "unsupported-closure-variable"
+
+    sym_name: str
+
+    def __init__(self, location: Optional[SourceLocation], name: str, type_name: str) -> None:
+        super().__init__(
+            location,
+            f"Closure variable '{name}' of type '{type_name}' holds scalars, which is not supported.",
+            label="referenced here",
+            notes=[
+                (
+                    "Scalars from the enclosing scope are folded into the compiled code, which "
+                    "is done only for a scalar on its own or in a 'FrozenNamespace' or an 'Enum'."
+                )
+            ],
+            hints=[
+                (
+                    "Group the constants in a 'FrozenNamespace' or an 'Enum', or pass the value "
+                    "as an argument."
+                )
+            ],
+        )
+        self.sym_name = name
+
+
 class MissingAttributeError(DSLError):
     attr_name: str
 

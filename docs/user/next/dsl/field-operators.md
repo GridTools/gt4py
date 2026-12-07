@@ -298,7 +298,9 @@ A single global scalar is accepted if it is annotated as `typing.Final`
 (`GRAVITY: Final = 9.80665`), and so is a scalar captured from an enclosing
 function, for example a parameter of a function that creates operators. Such a
 function may not capture another operator, though: a program that uses two
-operators created by it with different captured operators is rejected.
+operators created by it with different captured operators is rejected. Scalars
+inside a tuple, a `NamedTuple` or a dataclass are rejected as well, even if the
+collection is constant.
 
 ```{important}
 The compiled backends **inline the values of the constants** in the generated

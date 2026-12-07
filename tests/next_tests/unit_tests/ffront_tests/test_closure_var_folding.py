@@ -6,8 +6,9 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import dataclasses
 import types
-from typing import Final
+from typing import Final, NamedTuple
 
 import numpy as np
 import pytest
@@ -38,13 +39,30 @@ helpers.helper = helper
 more_helpers = types.ModuleType("more_helpers")
 more_helpers.also_helper = helper
 constants = types.ModuleType("constants")
-exec("from typing import Final\nFINAL: Final = 2.0\nPLAIN = 3.0\n", vars(constants))
+exec(
+    "from typing import Final\nFINAL: Final = 2.0\nPLAIN = 3.0\nFINAL_PAIR: Final = (2.0, 3.0)\n",
+    vars(constants),
+)
 
 FINAL_SCALAR: Final = 2.0
 FINAL_STOP: Final = 5
 QUOTED_FINAL_SCALAR: "Final[float]" = 3.0
 PLAIN_SCALAR = 4.0
 PLAIN_STOP = 5
+
+
+class Params(NamedTuple):
+    x: float
+
+
+@dataclasses.dataclass(frozen=True)
+class Config:
+    x: float
+
+
+FINAL_PAIR: Final = (2.0, 3.0)
+FINAL_PARAMS: Final = Params(x=2.0)
+FINAL_CONFIG: Final = Config(x=2.0)
 
 
 def _parse(func):
@@ -170,6 +188,62 @@ def test_third_party_module_scalar_attribute_is_rejected():
 
     with pytest.raises(errors.NonConstantClosureVariableError, match="'numpy.pi'"):
         _parse(testee)
+
+
+def test_scalar_in_tuple_is_rejected():
+    def testee(a: IField) -> IField:
+        return a * FINAL_PAIR[0]
+
+    with pytest.raises(
+        errors.UnsupportedClosureVariableError, match="'FINAL_PAIR' of type 'tuple'"
+    ):
+        _parse(testee)
+
+
+def test_scalar_in_named_tuple_is_rejected():
+    def testee(a: IField) -> IField:
+        return a * FINAL_PARAMS.x
+
+    with pytest.raises(
+        errors.UnsupportedClosureVariableError, match="'FINAL_PARAMS' of type 'Params'"
+    ):
+        _parse(testee)
+
+
+def test_scalar_in_dataclass_is_rejected():
+    def testee(a: IField) -> IField:
+        return a * FINAL_CONFIG.x
+
+    with pytest.raises(
+        errors.UnsupportedClosureVariableError, match="'FINAL_CONFIG' of type 'Config'"
+    ):
+        _parse(testee)
+
+
+def test_scalar_in_captured_tuple_is_rejected():
+    captured = (2.0, 3.0)
+
+    def testee(a: IField) -> IField:
+        return a * captured[0]
+
+    with pytest.raises(errors.UnsupportedClosureVariableError, match="'captured'"):
+        _parse(testee)
+
+
+def test_scalar_in_module_tuple_attribute_is_rejected():
+    def testee(a: IField) -> IField:
+        return a * constants.FINAL_PAIR[0]
+
+    with pytest.raises(errors.UnsupportedClosureVariableError, match="'constants.FINAL_PAIR'"):
+        _parse(testee)
+
+
+def test_program_scalar_in_tuple_is_rejected():
+    def testee(a: IField, out: IField):
+        helper(a, out=out, domain={I: (0, FINAL_PAIR[0])})
+
+    with pytest.raises(errors.UnsupportedClosureVariableError, match="'FINAL_PAIR'"):
+        ProgramParser.apply_to_function(testee)
 
 
 def test_program_final_global_scalar_is_folded():

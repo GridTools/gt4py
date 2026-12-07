@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 
 from gt4py._core import definitions as core_defs
 from gt4py.eve import NodeTranslator, concepts, traits
-from gt4py.next import errors
+from gt4py.next import errors, named_collections
 from gt4py.next.ffront import dialect_ast_enums, experimental, fbuiltins, gtcallable, source_utils
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
 from gt4py.next.type_system import type_translation
@@ -30,6 +30,23 @@ _MISSING = object()
 
 def _builtin_name(value: Any) -> str | None:
     return next((name for name, builtin in _BUILTINS.items() if builtin is value), None)
+
+
+def _holds_scalar(value: Any) -> bool:
+    if core_defs.is_scalar_type(value):
+        return True
+    if named_collections.is_named_collection_type(type(value)):
+        elements = (
+            value
+            if isinstance(value, tuple)
+            else (getattr(value, field.name) for field in dataclasses.fields(value))
+        )
+        return any(_holds_scalar(element) for element in elements)
+    return False
+
+
+def _reference_name(node: Any, namespace: Any) -> str:
+    return node.id if namespace is None else f"{namespace.__name__}.{node.attr}"
 
 
 def _operator_name(value: Any) -> str | None:
@@ -121,6 +138,10 @@ class ClosureVarFolding(NodeTranslator, traits.VisitorWithSymbolTableTrait):
         if core_defs.is_scalar_type(value):
             self._check_constant(node, namespace)
             return self._constant(value, node.location)
+        if _holds_scalar(value) and (namespace is None or isinstance(namespace, types.ModuleType)):
+            raise errors.UnsupportedClosureVariableError(
+                node.location, _reference_name(node, namespace), type(value).__name__
+            )
         return self._fold_other(node, value, namespace)
 
     def _check_constant(self, node: Any, namespace: Any) -> None:
@@ -130,7 +151,7 @@ class ClosureVarFolding(NodeTranslator, traits.VisitorWithSymbolTableTrait):
         elif isinstance(namespace, types.ModuleType):
             if not source_utils.is_final(vars(namespace), node.attr):
                 raise errors.NonConstantClosureVariableError(
-                    node.location, f"{namespace.__name__}.{node.attr}"
+                    node.location, _reference_name(node, namespace)
                 )
 
     def _constant(self, value: Any, location: concepts.SourceLocation) -> Any:
