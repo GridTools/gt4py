@@ -1900,8 +1900,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             and node.expr.type.offset_type is not None
             and isinstance(result, (MemletExpr, ValueExpr))
             and isinstance(result.gt_dtype, ts.ListType)
-            and result.gt_dtype.offset_type
-            == gtx_common.dimension_definition(_ConstListDim)
+            and result.gt_dtype.offset_type == gtx_common.dimension_definition(_ConstListDim)
         ):
             result = self._broadcast_const_list(result, node.expr.type)
 
