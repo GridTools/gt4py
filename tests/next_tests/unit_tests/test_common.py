@@ -817,6 +817,19 @@ class TestBufferInfo:
         assert _buffer_info(array) == core_ndarray_utils.BufferInfo.from_dlpack(array)
 
 
+#: `(dim, offset, expected codomain, expected index offset)` of Cartesian shifts.
+_CARTESIAN_SHIFT_CASES = [
+    (IDim, 3, IDim, 3),
+    (IDim, 2.0, IDim, 2),
+    (IDim, 0.5, IHalfDim, 1),
+    (IDim, -0.5, IHalfDim, 0),
+    (IDim, 1.5, IHalfDim, 2),
+    (IDim, -1.5, IHalfDim, -1),
+    (IHalfDim, 0.5, IDim, 0),
+    (IHalfDim, -0.5, IDim, -1),
+]
+
+
 class TestCartesianConnectivity:
     def test_for_translation(self):
         offset = 5
@@ -838,28 +851,19 @@ class TestCartesianConnectivity:
         assert result.codomain == I
         assert result.offset == 0
 
-    @pytest.mark.parametrize(
-        "dim, offset, exp_codomain, exp_offset",
-        [
-            (IDim, 3, IDim, 3),
-            (IDim, 2.0, IDim, 2),
-            (IDim, 0.5, IHalfDim, 1),
-            (IDim, -0.5, IHalfDim, 0),
-            (IDim, 1.5, IHalfDim, 2),
-            (IDim, -1.5, IHalfDim, -1),
-            (IHalfDim, 0.5, IDim, 0),
-            (IHalfDim, -0.5, IDim, -1),
-        ],
-    )
+    @pytest.mark.parametrize("dim, offset, exp_codomain, exp_offset", _CARTESIAN_SHIFT_CASES)
     def test_connectivity_for_cartesian_shift(self, dim, offset, exp_codomain, exp_offset):
         conn = common.connectivity_for_cartesian_shift(dim, offset)
         assert conn.domain_dim == dim
         assert conn.codomain == exp_codomain
         assert conn.offset == exp_offset
 
-        shift_offset, codomain = common.cartesian_shift(dim, offset)
-        assert codomain == exp_codomain
-        assert shift_offset == exp_offset and type(shift_offset) is int
+
+@pytest.mark.parametrize("dim, offset, exp_codomain, exp_offset", _CARTESIAN_SHIFT_CASES)
+def test_cartesian_shift(dim, offset, exp_codomain, exp_offset):
+    shift_offset, codomain = common.cartesian_shift(dim, offset)
+    assert codomain == exp_codomain
+    assert shift_offset == exp_offset and type(shift_offset) is int
 
 
 class TestDimensionComparisonOperators:
