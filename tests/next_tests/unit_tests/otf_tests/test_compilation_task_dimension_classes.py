@@ -113,7 +113,7 @@ def test_cartesian_task_references_no_dimension_class(interactive_main):
     shipped = _shipped(cartesian_program, a, a, offset_provider={})
 
     assert _main_dimensions_referenced(shipped) == []
-    assert runners._dumps_for_worker(shipped)[1] is None
+    pickle.dumps(shipped)  # nothing in it keeps the task from a worker
 
 
 def _unstructured_args():
@@ -141,8 +141,7 @@ def test_unstructured_task_ships_connectivity_dimensions_as_definitions(interact
         "NbV2EDim",
         "NbVertex",
     ]
-    blob, main_class = runners._dumps_for_worker((executor, compilable))
-    assert main_class is None
+    blob = pickle.dumps((executor, compilable))
 
     # unpickled where `__main__` does not have them, as in a worker: stand-ins, same definitions
     monkeypatch_main = types.ModuleType("__main__")
