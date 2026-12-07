@@ -253,7 +253,8 @@ def connectivity_key_over(
     local_dim: dimensions.Dimension | dimensions.DimensionDefinition | dimensions.Tag,
 ) -> str:
     """
-    The key of a bound table whose local dimension is `local_dim` (a dimension, a ref or a tag).
+    The key of a bound table whose local dimension is `local_dim` (a dimension, its definition or
+    a tag).
 
     Neighbor reductions and sparse fields know only their local dimension, and take the neighbor
     count and the skip values from a table over it. That is the table keyed by the local
@@ -272,8 +273,10 @@ def connectivity_key_over(
         KeyError: If no bound table has `local_dim` as its local dimension.
         ValueError: If the tables over `local_dim` disagree.
     """
-    local_ref = None if isinstance(local_dim, str) else dimensions.dimension_definition(local_dim)
-    local_tag = local_dim if local_ref is None else local_ref.tag
+    local_definition = (
+        None if isinstance(local_dim, str) else dimensions.dimension_definition(local_dim)
+    )
+    local_tag = local_dim if local_definition is None else local_definition.tag
     assert isinstance(local_tag, str)
     check_shared_local_dimensions(offset_provider, local_tag)
     if local_tag in offset_provider:
@@ -282,8 +285,13 @@ def connectivity_key_over(
         key
         for key, value in offset_provider.items()
         if (table_local := _local_dimension_of_table(value)) is not None
-        # NOTE: by ref where there is one; the iterator-embedded sparse lists know only the tag
-        and (table_local == local_ref if local_ref is not None else table_local.tag == local_tag)
+        # NOTE: by definition where there is one; the iterator-embedded sparse lists know only
+        # the tag
+        and (
+            table_local == local_definition
+            if local_definition is not None
+            else table_local.tag == local_tag
+        )
     ]
     if not candidates:
         raise KeyError(

@@ -692,7 +692,7 @@ class LocalDimensionIndex(DimensionIndex):
 
     A shorthand for a `DimensionIndex` of kind `DimensionKind.LOCAL`. A local dimension is
     recognized by its kind, not by this class: one declared as `DimensionIndex` with
-    `kind=DimensionKind.LOCAL`, and the stand-in the toolchain makes from a ref
+    `kind=DimensionKind.LOCAL`, and the stand-in the toolchain makes from a definition
     (`synthesize_dimension`), are local dimensions too.
 
     A connectivity declares its local dimension as its nested `Local` class (see

@@ -752,7 +752,7 @@ class NeighborConnectivity[Domain: dimensions.DimensionIndex, Codomain: dimensio
 
     `V2E.domain` and `V2E.codomain` are *equal* to the classes in the bases, not necessarily
     identical: the subscription `NeighborConnectivity[Vertex, Edge]` is cached by `typing`, so a
-    redefined `Vertex` with the same ref gets the alias holding the old class (ADR 0030).
+    redefined `Vertex` with the same definition gets the alias holding the old class (ADR 0030).
 
     Examples:
         >>> class Vertex(dimensions.DimensionIndex): ...
