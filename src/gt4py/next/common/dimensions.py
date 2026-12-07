@@ -964,7 +964,7 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     The base classes declared in this module are pickled by reference.
     """
     dim = cast(Dimension, cls)
-    if dim.__module__ == __name__ and not is_staggered(dim):
+    if is_declaration_base(dim):
         return dim.__qualname__
     return (_dimension_from_definition, (dimension_definition(dim),))
 
