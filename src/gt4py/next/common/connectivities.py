@@ -289,7 +289,8 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
 
     @property
     def dtype(self) -> core_defs.DType[core_defs.IntegralScalar]:
-        return core_defs.Int32DType()
+        # `DType` is invariant, so the concrete `Int32DType` does not match statically
+        return cast(core_defs.DType[core_defs.IntegralScalar], core_defs.Int32DType())
 
     # This is a workaround to make this class concrete, since `codomain` is an
     # abstract property of the `Connectivity` Protocol.

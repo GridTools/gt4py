@@ -142,7 +142,8 @@ class StridedConnectivityField(common.Connectivity):
 
     @property
     def dtype(self) -> core_defs.DType[core_defs.IntegralScalar]:
-        return core_defs.Int32DType()
+        # `DType` is invariant, so the concrete `Int32DType` does not match statically
+        return cast(core_defs.DType[core_defs.IntegralScalar], core_defs.Int32DType())
 
     @property
     def ndarray(self) -> core_defs.NDArrayObject:
@@ -925,7 +926,7 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
                 domain_slice.append(d(v[0]))
             else:
                 assert common.is_int_index(v)
-                domain_slice.append(d(v))
+                domain_slice.append(d(int(v)))
         return tuple(domain_slice)
 
     def field_getitem(self, named_indices: NamedFieldIndices) -> Any:
