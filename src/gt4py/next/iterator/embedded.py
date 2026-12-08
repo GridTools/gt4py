@@ -1254,58 +1254,66 @@ class ConstantField(common.Field[Any, core_defs.ScalarT]):
     def __ne__(self, other: Any) -> common.Field:  # type: ignore[override] # mypy wants return `bool`
         raise NotImplementedError()
 
-    def __add__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __add__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __radd__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __radd__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __sub__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __sub__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __rsub__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __rsub__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __mul__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __mul__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __rmul__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __rmul__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __floordiv__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __floordiv__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __rfloordiv__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __rfloordiv__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __truediv__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __truediv__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __rtruediv__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __rtruediv__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __pow__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __pow__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __lt__(self, other: common.Field | core_defs.ScalarT) -> common.Field[common.Dims, bool]:
+    def __lt__(
+        self, other: common.Field | core_defs.ScalarT | int
+    ) -> common.Field[common.Dims, bool]:
         raise NotImplementedError()
 
-    def __le__(self, other: common.Field | core_defs.ScalarT) -> common.Field[common.Dims, bool]:
+    def __le__(
+        self, other: common.Field | core_defs.ScalarT | int
+    ) -> common.Field[common.Dims, bool]:
         raise NotImplementedError()
 
-    def __gt__(self, other: common.Field | core_defs.ScalarT) -> common.Field[common.Dims, bool]:
+    def __gt__(
+        self, other: common.Field | core_defs.ScalarT | int
+    ) -> common.Field[common.Dims, bool]:
         raise NotImplementedError()
 
-    def __ge__(self, other: common.Field | core_defs.ScalarT) -> common.Field[common.Dims, bool]:
+    def __ge__(
+        self, other: common.Field | core_defs.ScalarT | int
+    ) -> common.Field[common.Dims, bool]:
         raise NotImplementedError()
 
-    def __and__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __and__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __or__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __or__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
-    def __xor__(self, other: common.Field | core_defs.ScalarT) -> common.Field:
+    def __xor__(self, other: common.Field | core_defs.ScalarT | int) -> common.Field:
         raise NotImplementedError()
 
 
