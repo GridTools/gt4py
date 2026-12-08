@@ -281,9 +281,9 @@ def get_default_runner() -> Runner:
     """Return the process-wide runner, creating it from `gt4py.next.config` on first use.
 
     Created lazily so that merely importing gt4py never spins up multiprocessing
-    machinery (which would leak into unrelated host processes, e.g. mypy loading
-    the gt4py mypy plugin). In a worker process the default is always serial:
-    nested worker pools must not spawn recursively.
+    machinery (which would leak into unrelated host processes, e.g. a type checker
+    or documentation tool importing gt4py). In a worker process the default is
+    always serial: nested worker pools must not spawn recursively.
     """
     global _default_runner
     with _default_runner_lock:
