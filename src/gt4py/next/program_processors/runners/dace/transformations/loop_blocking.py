@@ -57,7 +57,10 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
     Thus these operations will only be performed once, per outer loop iteration.
 
     Args:
-        blocking_size: The size of the block, denoted as `B` above.
+        blocking_size: The size of the block, denoted as `B` above. Must be either
+            a positive integer or `LoopBlocking.FULL_BLOCKING` (`-1`). In the
+            latter case the whole range of the blocked dimension forms a single
+            block, i.e. `B` is the size `N` of that range.
         blocking_parameters: On which parameter should we block. Priority based on the order of the passed dimensions.
         require_independent_nodes: If `True` only apply loop blocking if the Map
             actually contains independent nodes. Defaults to `True`.
@@ -67,6 +70,13 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
     Todo:
         - Modify the inner map such that it always starts at zero.
         - Allow more than one parameter on which we block.
+
+    Note:
+        With `blocking_size == LoopBlocking.FULL_BLOCKING` the blocked dimension
+        of the outer Map is replaced by `__coarse_I = 0:1`, i.e. a single
+        iteration, and the inner sequential Map iterates over the original
+        range `I = 0:N`. The inner Map is never. These values are set directly instead 
+        of being computed through the formulas above with `B = N`.
     """
 
     blocking_size = dace_properties.Property(
@@ -89,10 +99,6 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         dtype=int,
         default=0,
     )
-    full_column_threshold = dace_properties.Property(
-        dtype=int,
-        default=0,
-    )
 
     # Set of nodes that are independent of the blocking parameter.
     _independent_nodes: Optional[OrderedSet[dace_nodes.AccessNode]]
@@ -103,6 +109,8 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
 
     # Buffer size limit for promotion of memlet to an AccessNode in the outer map
     BUFFER_SIZE_LIMIT: Final[int] = 100
+    # Value of `blocking_size` that enables full blocking.
+    FULL_BLOCKING: Final[int] = -1
 
     def __init__(
         self,
@@ -111,7 +119,6 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         require_independent_nodes: Optional[bool] = None,
         promote_independent_memlets: Optional[bool] = None,
         independent_node_threshold: Optional[int] = None,
-        full_column_threshold: Optional[int] = None,
     ) -> None:
         super().__init__()
         if blocking_parameters is not None:
@@ -129,8 +136,6 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             self.promote_independent_memlets = promote_independent_memlets
         if independent_node_threshold is not None:
             self.independent_node_threshold = independent_node_threshold
-        if full_column_threshold is not None:
-            self.full_column_threshold = full_column_threshold
         self._independent_nodes = None
         self._dependent_nodes = None
         self._memlet_to_promote = None
@@ -159,10 +164,8 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
                 return p
         return None
 
-    def _is_full_column(self, size) -> bool:
-        if not self.full_column_threshold:
-            return False
-        return (size >= self.full_column_threshold) == True 
+    def _is_full_blocking(self) -> bool:
+        return self.blocking_size == self.FULL_BLOCKING
 
     def _effective_blocking_size(self, size) -> int:
         if not self._is_full_column(size):
@@ -186,8 +189,13 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         """
         if not self.blocking_parameters:
             raise ValueError("No blocking parameters were specified.")
-        elif not self.blocking_size and not self.full_column_threshold:
-            raise ValueError("Neither a blocking size nor a full-column threshold was specified.")
+        elif not self.blocking_size:
+            raise ValueError("The blocking size was not specified.")
+        elif self.blocking_size < 0 and not self._is_full_blocking():
+            raise ValueError(
+                f"Invalid blocking size {self.blocking_size}, expected a positive"
+                f" integer or {self.FULL_BLOCKING} (full blocking)."
+            )
             
 
         outer_entry: dace_nodes.MapEntry = self.outer_entry
@@ -224,14 +232,12 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         #                    For example: if we want to have grid_size[block_var_idx] > 5, block_var_range = 35
         #                    and block_size = 8, then the blocking_size should be lowered to 7 instead of disabling
         #                    the transformation.
-        size = map_range_size[block_var_idx]
-        full_column = self._is_full_column(size)
-
-        if not full_column:
-            if not self.blocking_size:
-                return False
-            if (size <= self.blocking_size) == True:  # noqa: E712 [true-false-comparison]
-                return False
+        # TODO(amherz): When full blocking the block is the whole range, so we only
+        #   require that there is more than one iteration. Maybe it could be good
+        #   to specify a minimum here?
+        min_range_size = 1 if self._is_full_blocking() else self.blocking_size
+        if (map_range_size[block_var_idx] <= min_range_size) == True:  # noqa: E712 [true-false-comparison]  # SymPy Fancy comparison.
+            return False
 
         if not self.partition_map_output(matched_blocking_var, graph, sdfg, outer_entry):
             return False
@@ -239,20 +245,19 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         if self.promote_independent_memlets:
             # Partition must be computer first
             self._populate_memlet_to_promote(matched_blocking_var, graph, outer_entry)
-        if not full_column:
-            if (
-                not self._independent_nodes
-                and self.require_independent_nodes
-                and (
-                    not self.promote_independent_memlets
-                    or (self._memlet_to_promote is not None and len(self._memlet_to_promote) == 0)
-                )
-            ):
-                return False
+        if (
+            not self._independent_nodes
+            and self.require_independent_nodes
+            and (
+                not self.promote_independent_memlets
+                or (self._memlet_to_promote is not None and len(self._memlet_to_promote) == 0)
+            )
+        ):
+            return False
 
-            # Check if the blocking is a good idea.
-            if not self._check_if_blocking_can_promote_anything(state=graph):
-                return False
+        # Check if the blocking is a good idea.
+        if not self._check_if_blocking_can_promote_anything(state=graph):
+            return False
 
         # Disable by default scans because there is `ScanLoopUnrolling` for them
         #  (if the blocking is done in the same dimension as the scan).
@@ -280,8 +285,6 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         map_params: list[str] = outer_entry.map.params
         matched_blocking_var: str | None = self._get_blocking_parameter(map_params)
         assert matched_blocking_var is not None
-        size = outer_entry.map.range.size()[map_params.index(matched_blocking_var)]
-        block_size = self._effective_blocking_size(size)
 
         # Now compute the partitions of the nodes.
         self.partition_map_output(matched_blocking_var, graph, sdfg, outer_entry)
@@ -291,7 +294,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
 
         # Modify the outer map and create the inner map.
         (outer_entry, outer_exit), (inner_entry, inner_exit) = self._prepare_inner_outer_maps(
-            matched_blocking_var, graph, outer_entry, block_size    
+            matched_blocking_var, graph, outer_entry    
         )
 
         # Reconnect the edges
@@ -303,13 +306,13 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             state=graph,
             sdfg=sdfg,
         )
-        # inner_entry.map.unroll = True
+
         # TODO(iomaganaris): By default unroll the inner loop with the blocking size, but it might be interesting to have this as a separate parameter.
-        # inner_entry.map.unroll_factor = self.blocking_size
-        # I am not sure whether we really want to unroll here?
-        if self.blocking_size:
+        # NOTE: When full blocking we never unroll
+        if not self._is_full_blocking():
             inner_entry.map.unroll = True
             inner_entry.map.unroll_factor = self.blocking_size
+
         self._independent_nodes = None
         self._dependent_nodes = None
         self._memlet_to_promote = None
@@ -318,8 +321,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         self,
         matched_blocking_var: str,
         state: dace.SDFGState,
-        outer_entry: dace_nodes.MapEntry,
-        block_size: int,
+        outer_entry: dace_nodes.MapEntry
     ) -> tuple[
         tuple[dace_nodes.MapEntry, dace_nodes.MapExit],
         tuple[dace_nodes.MapEntry, dace_nodes.MapExit],
@@ -359,12 +361,19 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         rng_start = outer_range[blocking_parameter_dim][0]
         rng_stop = outer_range[blocking_parameter_dim][1]
         inner_label = f"inner_{outer_map.label}"
-        inner_range = {
-            matched_blocking_var: dace_subsets.Range.from_string(
-                f"(({rng_start}) + ({coarse_block_var}) * ({block_size})):"
-                f"min(({rng_start}) + ({coarse_block_var} + 1) * ({block_size}), ({rng_stop}) + 1)"
-            )
-        }
+        if self._is_full_blocking():
+            inner_range = {
+                matched_blocking_var: dace_subsets.Range(
+                    [copy.deepcopy(outer_range[blocking_parameter_dim])]
+                )
+            }
+        else:
+            inner_range = {
+                matched_blocking_var: dace_subsets.Range.from_string(
+                    f"(({rng_start}) + ({coarse_block_var}) * ({self.blocking_size})):"
+                    f"min(({rng_start}) + ({coarse_block_var} + 1) * ({self.blocking_size}), ({rng_stop}) + 1)"
+                )
+            }
         inner_entry, inner_exit = state.add_map(
             name=inner_label,
             ndrange=inner_range,
@@ -375,9 +384,12 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         # TODO(phimuell): Investigate if we want to prevent unrolling here
 
         # Now we modify the properties of the outer map.
-        coarse_block_range = dace_subsets.Range.from_string(
-            f"0:int_ceil((({rng_stop}) + 1) - ({rng_start}), ({block_size}))"
-        ).ranges[0]
+        if self._is_full_blocking():
+            coarse_block_range = dace_subsets.Range.from_string("0").ranges[0]
+        else:
+            coarse_block_range = dace_subsets.Range.from_string(
+                f"0:int_ceil((({rng_stop}) + 1) - ({rng_start}), ({self.blocking_size}))"
+            ).ranges[0]
         outer_map.params[blocking_parameter_dim] = coarse_block_var
         outer_map.range[blocking_parameter_dim] = coarse_block_range
 

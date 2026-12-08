@@ -89,10 +89,6 @@ def make_dace_translator(
             without an external workspace in `cfg`.
     """
     optimization_args = dict(auto_optimize_args or {})
-    if cfg.auto_optimize and config.DACE_BLOCKING_FULL_COLUMN_THRESHOLD > 0:
-        optimization_args.setdefault(
-            "blocking_full_column_threshold", config.DACE_BLOCKING_FULL_COLUMN_THRESHOLD
-        )
     if optimization_args and not cfg.auto_optimize:
         warnings.warn(
             "Optimizations args given, but auto-optimize is disabled.",

@@ -175,7 +175,6 @@ def gt_auto_optimize(
     vertical_split_allow_shared_output: bool = False,
     vertical_split_shared_output_data: Optional[Sequence[str]] = None,
     vertical_split_shared_output_dimension: Optional[Union[gtx_common.Dimension, str]] = None,
-    blocking_full_column_threshold: Optional[int] = None,
     **kwargs: Any,
 ) -> dace.SDFG:
     """Performs GT4Py specific optimizations on the SDFG in place.
@@ -219,7 +218,10 @@ def gt_auto_optimize(
             1, 2 and 3 dimension Maps individually. See the `gpu_block_size_spec`
             argument of `gt_gpu_transformation()` for more.
         blocking_dims: On which dimensions blocking should be applied. Priority based on the order of the passed dimensions.
-        blocking_size: How many elements each block should process.
+        blocking_size: How many elements each block should process. A value of `-1` 
+            (see LoopBlocking.FULL_BLOCKING)  blocks the whole range of the blocking
+            dimension, i.e. every blocked Map gets a single block whose size is the 
+            size of its own range (and is executed sequentially).
         blocking_only_if_independent_nodes: If `True`, the default, only apply loop
             blocking if there are independent nodes in the Map, see the
             `require_independent_nodes` option of the `LoopBlocking` transformation.
@@ -385,7 +387,6 @@ def gt_auto_optimize(
             blocking_only_if_independent_nodes=blocking_only_if_independent_nodes,
             promote_independent_memlets_for_blocking=promote_independent_memlets_for_blocking,
             blocking_independent_node_threshold=blocking_independent_node_threshold,
-            blocking_full_column_threshold=blocking_full_column_threshold,
             scan_loop_unrolling=scan_loop_unrolling,
             scan_loop_unrolling_factor=scan_loop_unrolling_factor,
             fuse_tasklets=fuse_tasklets,
@@ -787,7 +788,6 @@ def _gt_auto_process_dataflow_inside_maps(
     blocking_only_if_independent_nodes: Optional[bool],
     promote_independent_memlets_for_blocking: Optional[bool],
     blocking_independent_node_threshold: Optional[int],
-    blocking_full_column_threshold: Optional[int],
     scan_loop_unrolling: bool,
     scan_loop_unrolling_factor: int,
     fuse_tasklets: bool,
@@ -809,7 +809,9 @@ def _gt_auto_process_dataflow_inside_maps(
     # Separate Tasklets into dependent and independent parts to promote data
     #  reusability. It is important that this step has to be performed before
     #  `TaskletFusion` is used.
-    if blocking_dims is not None and (blocking_size > 0 or blocking_full_column_threshold):
+    if blocking_dims is not None and (
+        blocking_size > 0 or blocking_size == gtx_transformations.LoopBlocking.FULL_BLOCKING
+    ):
         sdfg.apply_transformations_once_everywhere(
             gtx_transformations.LoopBlocking(
                 blocking_size=blocking_size,
@@ -817,7 +819,6 @@ def _gt_auto_process_dataflow_inside_maps(
                 require_independent_nodes=blocking_only_if_independent_nodes,
                 promote_independent_memlets=promote_independent_memlets_for_blocking,
                 independent_node_threshold=blocking_independent_node_threshold,
-                full_column_threshold=blocking_full_column_threshold,
             ),
             validate=False,
             validate_all=validate_all,

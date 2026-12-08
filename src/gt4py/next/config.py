@@ -226,7 +226,3 @@ if _dump_metrics_at_exit_env is not None:
 #: The default for whether to allow jit-compilation for a compiled program.
 #: This default can be overriden per program.
 ENABLE_JIT_DEFAULT: bool = env_flag_to_bool("GT4PY_ENABLE_JIT_DEFAULT", default=True)
-
-DACE_BLOCKING_FULL_COLUMN_THRESHOLD: int = env_flag_to_int(
-    "GT4PY_DACE_BLOCKING_FULL_COLUMN_THRESHOLD", default=0
-)
