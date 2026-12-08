@@ -431,9 +431,9 @@ class DimensionMeta(type):
     @overload
     def at(
         cls, start: Optional[IntIndex], stop: Optional[IntIndex], /
-    ) -> DimensionRange[ranges.UnitRange]: ...
+    ) -> IndexRange[ranges.UnitRange]: ...
     @overload
-    def at(cls, range_: ranges.UnitRange | range, /) -> DimensionRange[ranges.UnitRange]: ...
+    def at(cls, range_: ranges.UnitRange | range, /) -> IndexRange[ranges.UnitRange]: ...
     def at(cls, *args: Any) -> Any:
         """
         Select a point or a range on this dimension, in absolute coordinates.
@@ -447,7 +447,7 @@ class DimensionMeta(type):
                 or `None`), or one `UnitRange` or `range` with step 1.
 
         Returns:
-            The point `cls(value)`, or a `DimensionRange` on `cls`.
+            The point `cls(value)`, or an `IndexRange` on `cls`.
 
         Raises:
             TypeError: If the arguments are none of the forms above.
@@ -469,9 +469,9 @@ class DimensionMeta(type):
             case (value,) if is_int_index(value):
                 return dim(int(value))
             case (ranges.UnitRange() | range() as rng,):
-                return DimensionRange(dim, ranges.unit_range(rng))
+                return IndexRange(dim, ranges.unit_range(rng))
             case (start, stop) if all(b is None or is_int_index(b) for b in args):
-                return DimensionRange(
+                return IndexRange(
                     dim,
                     ranges.UnitRange(
                         ranges.Infinity.NEGATIVE if start is None else start,
@@ -775,7 +775,7 @@ def codegen_name(tag: Tag) -> str:
     )
 
 
-#: The range of a `DimensionRange`: any `UnitRange` (a `Domain` narrows it to an `_Rng`).
+#: The range of an `IndexRange`: any `UnitRange` (a `Domain` narrows it to an `_Rng`).
 _RangeT_co = TypeVar("_RangeT_co", bound="ranges.UnitRange", covariant=True)
 
 
@@ -788,7 +788,7 @@ class DimensionSelection(Protocol[_SelectionValueT_co]):
 
     `dim` is the dimension and `value` the selection on it: an `int` for a point (a
     `DimensionIndex` instance, e.g. `IDim(3)`) or a `UnitRange` for a range (a
-    `DimensionRange`, e.g. `IDim.at(0, 10)`).
+    `IndexRange`, e.g. `IDim.at(0, 10)`).
 
     This unifies *access*, not semantics: indexing a field with a point removes the
     dimension, while indexing it with a range keeps it.
@@ -801,7 +801,7 @@ class DimensionSelection(Protocol[_SelectionValueT_co]):
     def value(self) -> _SelectionValueT_co: ...
 
 
-class DimensionRange(NamedTuple, Generic[_RangeT_co]):
+class IndexRange(NamedTuple, Generic[_RangeT_co]):
     """
     A range on one dimension, in absolute coordinates.
 
@@ -1119,7 +1119,7 @@ def _promote_dims(dims_list: tuple[tuple[_AnyDimT, ...], ...]) -> tuple[_AnyDimT
 IntIndex: TypeAlias = int | core_defs.IntegralScalar
 
 
-FiniteDimensionRange: TypeAlias = DimensionRange[ranges.FiniteUnitRange]
+FiniteIndexRange: TypeAlias = IndexRange[ranges.FiniteUnitRange]
 
 
 RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
@@ -1127,24 +1127,24 @@ RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
 
 #: Slice syntax for a range on a dimension, `field[I(5):I(10)]`; a missing bound is open, and
 #: the only step is 1. Evaluated lazily, because `slice` is not subscriptable at runtime.
-type DimensionSlice[D: DimensionIndex] = (
+type IndexSlice[D: DimensionIndex] = (
     slice[D, D, Literal[1] | None]
     | slice[D, None, Literal[1] | None]
     | slice[None, D, Literal[1] | None]
 )
 
 
-AbsoluteIndexElement: TypeAlias = DimensionSelection | DimensionSlice
+AbsoluteIndexElement: TypeAlias = DimensionSelection | IndexSlice
 
 
 AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
 
 
-AbsoluteIndexSequence: TypeAlias = Sequence[DimensionRange | DimensionIndex | DimensionSlice]
+AbsoluteIndexSequence: TypeAlias = Sequence[IndexRange | DimensionIndex | IndexSlice]
 
 
 #: An absolute index after `embedded.common.canonicalize_any_index_sequence`: no slices.
-CanonicalAbsoluteIndexSequence: TypeAlias = Sequence[DimensionRange | DimensionIndex]
+CanonicalAbsoluteIndexSequence: TypeAlias = Sequence[IndexRange | DimensionIndex]
 
 
 RelativeIndexSequence: TypeAlias = tuple[
@@ -1164,13 +1164,13 @@ def is_int_index(p: Any) -> TypeGuard[IntIndex]:
     return isinstance(p, (int, core_defs.INTEGRAL_TYPES))
 
 
-def is_finite_dimension_range(v: DimensionRange) -> TypeGuard[FiniteDimensionRange]:
+def is_finite_index_range(v: IndexRange) -> TypeGuard[FiniteIndexRange]:
     return ranges.UnitRange.is_finite(v.value)
 
 
-def is_dimension_slice(obj: object) -> TypeIs[DimensionSlice[DimensionIndex]]:
+def is_index_slice(obj: object) -> TypeIs[IndexSlice[DimensionIndex]]:
     """
-    Check whether `obj` is a `DimensionSlice`.
+    Check whether `obj` is an `IndexSlice`.
 
     That is a slice whose bounds are dimension indices (or `None` for an open bound, but not
     both) and whose step is `None` or 1.
@@ -1184,15 +1184,11 @@ def is_dimension_slice(obj: object) -> TypeIs[DimensionSlice[DimensionIndex]]:
 
 
 def is_any_index_element(v: AnyIndexSpec) -> TypeGuard[AnyIndexElement]:
-    return (
-        is_int_index(v) or isinstance(v, (DimensionRange, DimensionIndex, slice)) or v is Ellipsis
-    )
+    return is_int_index(v) or isinstance(v, (IndexRange, DimensionIndex, slice)) or v is Ellipsis
 
 
 def is_absolute_index_sequence(v: AnyIndexSequence) -> TypeGuard[CanonicalAbsoluteIndexSequence]:
-    return isinstance(v, Sequence) and all(
-        isinstance(e, (DimensionRange, DimensionIndex)) for e in v
-    )
+    return isinstance(v, Sequence) and all(isinstance(e, (IndexRange, DimensionIndex)) for e in v)
 
 
 def is_relative_index_sequence(v: AnyIndexSequence) -> TypeGuard[RelativeIndexSequence]:
@@ -1206,7 +1202,7 @@ def as_any_index_sequence(index: AnyIndexSpec) -> AnyIndexSequence:
     return cast(AnyIndexSequence, (index,) if is_any_index_element(index) else index)
 
 
-def dimension_range(v: tuple[Dimension, ranges.RangeLike]) -> DimensionRange:
-    if isinstance(v, DimensionRange):
+def index_range(v: tuple[Dimension, ranges.RangeLike]) -> IndexRange:
+    if isinstance(v, IndexRange):
         return v
-    return DimensionRange(v[0], ranges.unit_range(v[1]))
+    return IndexRange(v[0], ranges.unit_range(v[1]))

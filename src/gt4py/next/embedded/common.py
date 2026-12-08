@@ -33,7 +33,7 @@ def sub_domain(domain: common.Domain, index: common.AnyIndexSpec) -> common.Doma
 def _relative_sub_domain(
     domain: common.Domain, index: common.RelativeIndexSequence
 ) -> common.Domain:
-    dimension_ranges: list[common.DimensionRange] = []
+    index_ranges: list[common.IndexRange] = []
 
     expanded = _expand_ellipsis(index, len(domain))
     if len(domain) < len(expanded):
@@ -45,7 +45,7 @@ def _relative_sub_domain(
         if isinstance(idx, slice):
             try:
                 sliced = _slice_range(rng, idx)
-                dimension_ranges.append(common.DimensionRange(dim, sliced))
+                index_ranges.append(common.IndexRange(dim, sliced))
             except IndexError as ex:
                 raise embedded_exceptions.IndexOutOfBounds(
                     domain=domain, indices=index, index=idx, dim=dim
@@ -60,13 +60,13 @@ def _relative_sub_domain(
                     domain=domain, indices=index, index=idx, dim=dim
                 )
 
-    return common.Domain(*dimension_ranges)
+    return common.Domain(*index_ranges)
 
 
 def _absolute_sub_domain(
     domain: common.Domain, index: common.CanonicalAbsoluteIndexSequence
 ) -> common.Domain:
-    dimension_ranges: list[common.DimensionRange] = []
+    index_ranges: list[common.IndexRange] = []
     for i, (dim, rng) in enumerate(domain):
         if (pos := _find_index_of_dim(dim, index)) is not None:
             named_idx = index[pos]
@@ -78,7 +78,7 @@ def _absolute_sub_domain(
                         domain=domain, indices=index, index=named_idx, dim=dim
                     )
 
-                dimension_ranges.append(common.DimensionRange(dim, clipped))
+                index_ranges.append(common.IndexRange(dim, clipped))
             else:
                 # not in new domain
                 assert common.is_int_index(idx)
@@ -88,9 +88,9 @@ def _absolute_sub_domain(
                     )
         else:
             # dimension not mentioned in slice
-            dimension_ranges.append(common.DimensionRange(dim, domain.ranges[i]))
+            index_ranges.append(common.IndexRange(dim, domain.ranges[i]))
 
-    return common.Domain(*dimension_ranges)
+    return common.Domain(*index_ranges)
 
 
 def _clip_open_bounds(
@@ -100,7 +100,7 @@ def _clip_open_bounds(
     Replace the open (infinite) sides of `selection` by the corresponding sides of `bounds`.
 
     Indexing a field with an open bound selects up to the field's own bound on that side. Every
-    infinite side is an open bound, also that of an infinite `Domain` or `DimensionRange` used as an
+    infinite side is an open bound, also that of an infinite `Domain` or `IndexRange` used as an
     index.
 
     Returns:
@@ -209,7 +209,7 @@ def _slice_range(input_range: common.UnitRange, slice_obj: slice) -> common.Unit
 
 def _find_index_of_dim(
     dim: common.Dimension,
-    domain_slice: common.Domain | Sequence[common.DimensionRange | common.DimensionIndex | Any],
+    domain_slice: common.Domain | Sequence[common.IndexRange | common.DimensionIndex | Any],
 ) -> Optional[int]:
     for i, elem in enumerate(domain_slice):
         if dim == elem.dim:
@@ -219,25 +219,25 @@ def _find_index_of_dim(
 
 def canonicalize_any_index_sequence(index: common.AnyIndexSpec) -> common.AnyIndexSpec:
     """
-    Replace each dimension slice in `index` by the equivalent `DimensionRange`.
+    Replace each index slice in `index` by the equivalent `IndexRange`.
 
-    A dimension slice (e.g. `I(1):I(3)`, `I(1):` or `:I(3)`) is only input syntax for an absolute
-    index: a missing bound is open and becomes an infinite side of the `DimensionRange`, which
-    indexing then clips to the field's own bound. An index without dimension slices is returned
+    An index slice (e.g. `I(1):I(3)`, `I(1):` or `:I(3)`) is only input syntax for an absolute
+    index: a missing bound is open and becomes an infinite side of the `IndexRange`, which
+    indexing then clips to the field's own bound. An index without index slices is returned
     unchanged.
 
     Raises:
-        IndexError: If a dimension slice is malformed (bounds on different dimensions, a bound
+        IndexError: If an index slice is malformed (bounds on different dimensions, a bound
             that is not a `DimensionIndex`, a step other than 1) or is mixed with relative indices.
     """
     elements = index if isinstance(index, tuple) else (index,)
     if not any(_is_slice_with_dimension_bound(e) for e in elements):
         return index
-    result: list[common.DimensionRange | common.DimensionIndex] = []
+    result: list[common.IndexRange | common.DimensionIndex] = []
     for e in elements:
         if _is_slice_with_dimension_bound(e):
-            result.append(_dimension_slice_to_range(e))
-        elif isinstance(e, (common.DimensionRange, common.DimensionIndex)):
+            result.append(_index_slice_to_range(e))
+        elif isinstance(e, (common.IndexRange, common.DimensionIndex)):
             result.append(e)
         else:
             raise IndexError(f"Cannot mix relative index '{e}' with absolute indices in '{index}'.")
@@ -250,10 +250,10 @@ def _is_slice_with_dimension_bound(idx: object) -> TypeGuard[slice]:
     )
 
 
-def _dimension_slice_to_range(idx: slice) -> common.DimensionRange:
+def _index_slice_to_range(idx: slice) -> common.IndexRange:
     if idx.step not in (None, 1):
         raise IndexError(f"Invalid slice '{idx}': only a step of 1 is supported.")
-    if not common.is_dimension_slice(idx):
+    if not common.is_index_slice(idx):
         raise IndexError(
             f"Invalid slice '{idx}': both bounds must be indices on one dimension, or 'None' for"
             " an open bound."
@@ -265,7 +265,7 @@ def _dimension_slice_to_range(idx: slice) -> common.DimensionRange:
             f" '{start.dim.__qualname__}' and '{stop.dim.__qualname__}'."
         )
     bound = start if start is not None else stop
-    assert bound is not None  # `is_dimension_slice` requires at least one bound
+    assert bound is not None  # `is_index_slice` requires at least one bound
     return bound.dim.at(
         None if start is None else start.value, None if stop is None else stop.value
     )

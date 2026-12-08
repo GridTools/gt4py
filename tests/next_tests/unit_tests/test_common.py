@@ -26,11 +26,11 @@ from gt4py.next.common import (
     Dimension,
     DimensionIndex,
     DimensionKind,
-    DimensionRange,
+    IndexRange,
     Domain,
     Infinity,
     UnitRange,
-    dimension_range,
+    index_range,
     domain,
     promote_dims,
     unit_range,
@@ -95,9 +95,9 @@ IHalfDim = common.flip_staggered(IDim)
 @pytest.fixture
 def a_domain():
     return Domain(
-        DimensionRange(IDim, UnitRange(0, 10)),
-        DimensionRange(JDim, UnitRange(5, 15)),
-        DimensionRange(KDim, UnitRange(20, 30)),
+        IndexRange(IDim, UnitRange(0, 10)),
+        IndexRange(JDim, UnitRange(5, 15)),
+        IndexRange(KDim, UnitRange(20, 30)),
     )
 
 
@@ -326,10 +326,10 @@ def test_range_comparison(op, rng1, rng2, expected):
 
 
 @pytest.mark.parametrize(
-    "dimension_range_like", [(IDim, (2, 4)), (IDim, range(2, 4)), (IDim, UnitRange(2, 4))]
+    "index_range_like", [(IDim, (2, 4)), (IDim, range(2, 4)), (IDim, UnitRange(2, 4))]
 )
-def test_dimension_range_like(dimension_range_like):
-    assert dimension_range(dimension_range_like) == (IDim, UnitRange(2, 4))
+def test_index_range_like(index_range_like):
+    assert index_range(index_range_like) == (IDim, UnitRange(2, 4))
 
 
 @pytest.mark.parametrize(
@@ -372,7 +372,7 @@ class TestDimensionAt:
         ],
     )
     def test_range(self, args, expected):
-        assert IDim.at(*args) == DimensionRange(IDim, expected)
+        assert IDim.at(*args) == IndexRange(IDim, expected)
 
     @pytest.mark.parametrize("args", [(), (0, 1, 2), (slice(0, 1),), ("0",), (1.0,), (0, "1")])
     def test_invalid_arguments(self, args):
@@ -403,21 +403,21 @@ class TestDimensionSelection:
     def test_dim_and_value(self, selection, value):
         assert selection.dim is IDim and selection.value == value
 
-    def test_dimension_slice(self):
-        assert common.is_dimension_slice(slice(IDim(0), IDim(10)))
-        assert common.is_dimension_slice(slice(IDim(0), None))
-        assert common.is_dimension_slice(slice(None, IDim(10)))
-        assert common.is_dimension_slice(slice(IDim(0), IDim(10), 1))
-        assert not common.is_dimension_slice(slice(IDim(0), IDim(10), 2))
-        assert not common.is_dimension_slice(slice(0, 10))
-        assert not common.is_dimension_slice(slice(None))
-        assert not common.is_dimension_slice(slice(IDim(0), 10))
-        assert not common.is_dimension_slice(IDim(0))
+    def test_index_slice(self):
+        assert common.is_index_slice(slice(IDim(0), IDim(10)))
+        assert common.is_index_slice(slice(IDim(0), None))
+        assert common.is_index_slice(slice(None, IDim(10)))
+        assert common.is_index_slice(slice(IDim(0), IDim(10), 1))
+        assert not common.is_index_slice(slice(IDim(0), IDim(10), 2))
+        assert not common.is_index_slice(slice(0, 10))
+        assert not common.is_index_slice(slice(None))
+        assert not common.is_index_slice(slice(IDim(0), 10))
+        assert not common.is_index_slice(IDim(0))
 
-    def test_dimension_slice_alias_is_lazy(self):
+    def test_index_slice_alias_is_lazy(self):
         # `slice` is not subscriptable at runtime, so the alias must never be evaluated
-        assert common.DimensionSlice.__name__ == "DimensionSlice"
-        assert common.DimensionSlice[IDim] is not None
+        assert common.IndexSlice.__name__ == "IndexSlice"
+        assert common.IndexSlice[IDim] is not None
 
 
 @pytest.mark.parametrize(
@@ -433,8 +433,8 @@ class TestDimensionSelection:
         (IDim(1), False),
     ],
 )
-def test_is_dimension_slice(obj, expected):
-    assert common.is_dimension_slice(obj) is expected
+def test_is_index_slice(obj, expected):
+    assert common.is_index_slice(obj) is expected
 
 
 def test_domain_length(a_domain):
@@ -445,14 +445,14 @@ def test_domain_length(a_domain):
     "empty_domain, expected",
     [
         (Domain(), False),
-        (Domain(DimensionRange(IDim, UnitRange(0, 10))), False),
-        (Domain(DimensionRange(IDim, UnitRange(0, 0))), True),
+        (Domain(IndexRange(IDim, UnitRange(0, 10))), False),
+        (Domain(IndexRange(IDim, UnitRange(0, 0))), True),
         (
-            Domain(DimensionRange(IDim, UnitRange(0, 0)), DimensionRange(JDim, UnitRange(0, 1))),
+            Domain(IndexRange(IDim, UnitRange(0, 0)), IndexRange(JDim, UnitRange(0, 1))),
             True,
         ),
         (
-            Domain(DimensionRange(IDim, UnitRange(0, 1)), DimensionRange(JDim, UnitRange(0, 0))),
+            Domain(IndexRange(IDim, UnitRange(0, 1)), IndexRange(JDim, UnitRange(0, 0))),
             True,
         ),
     ],
@@ -480,7 +480,7 @@ def test_domain_iteration(a_domain):
     assert iterated_values == list(zip(a_domain.dims, a_domain.ranges))
 
 
-def test_domain_contains_dimension_range(a_domain):
+def test_domain_contains_index_range(a_domain):
     assert (IDim, UnitRange(0, 10)) in a_domain
     assert (IDim, UnitRange(-5, 5)) not in a_domain
 
@@ -587,26 +587,26 @@ def test_domain_dims_ranges_length_mismatch():
 def test_domain_slice_at():
     # Create a sample domain
     domain = Domain(
-        DimensionRange(IDim, UnitRange(0, 10)),
-        DimensionRange(JDim, UnitRange(5, 15)),
-        DimensionRange(KDim, UnitRange(20, 30)),
+        IndexRange(IDim, UnitRange(0, 10)),
+        IndexRange(JDim, UnitRange(5, 15)),
+        IndexRange(KDim, UnitRange(20, 30)),
     )
 
     # Test indexing with slices
     result = domain.slice_at[slice(2, 5), slice(5, 7), slice(7, 10)]
     expected_result = Domain(
-        DimensionRange(IDim, UnitRange(2, 5)),
-        DimensionRange(JDim, UnitRange(10, 12)),
-        DimensionRange(KDim, UnitRange(27, 30)),
+        IndexRange(IDim, UnitRange(2, 5)),
+        IndexRange(JDim, UnitRange(10, 12)),
+        IndexRange(KDim, UnitRange(27, 30)),
     )
     assert result == expected_result
 
     # Test indexing with out-of-range slices
     result = domain.slice_at[slice(2, 15), slice(5, 7), slice(7, 10)]
     expected_result = Domain(
-        DimensionRange(IDim, UnitRange(2, 10)),
-        DimensionRange(JDim, UnitRange(10, 12)),
-        DimensionRange(KDim, UnitRange(27, 30)),
+        IndexRange(IDim, UnitRange(2, 10)),
+        IndexRange(JDim, UnitRange(10, 12)),
+        IndexRange(KDim, UnitRange(27, 30)),
     )
     assert result == expected_result
 
@@ -642,111 +642,111 @@ def test_domain_pop():
 
 
 @pytest.mark.parametrize(
-    "index, dimension_ranges, domain, expected",
+    "index, index_ranges, domain, expected",
     [
-        # Valid index and dimension ranges
+        # Valid indices and index ranges
         (
             0,
-            [DimensionRange(X, UnitRange(100, 110))],
+            [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
             Domain(
-                DimensionRange(X, UnitRange(100, 110)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(X, UnitRange(100, 110)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
         ),
         (
             1,
-            [DimensionRange(X, UnitRange(100, 110))],
+            [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(X, UnitRange(100, 110)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(X, UnitRange(100, 110)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
         ),
         (
             -1,
-            [DimensionRange(X, UnitRange(100, 110))],
+            [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(X, UnitRange(100, 110)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(X, UnitRange(100, 110)),
             ),
         ),
         (
             J,
             [
-                DimensionRange(X, UnitRange(100, 110)),
-                DimensionRange(Z, UnitRange(100, 110)),
+                IndexRange(X, UnitRange(100, 110)),
+                IndexRange(Z, UnitRange(100, 110)),
             ],
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(X, UnitRange(100, 110)),
-                DimensionRange(Z, UnitRange(100, 110)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(X, UnitRange(100, 110)),
+                IndexRange(Z, UnitRange(100, 110)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
         ),
         # Invalid indices
         (
             3,
-            [DimensionRange(X, UnitRange(100, 110))],
+            [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
             IndexError,
         ),
         (
             -4,
-            [DimensionRange(X, UnitRange(100, 110))],
+            [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
             IndexError,
         ),
         (
             Foo,
-            [DimensionRange(X, UnitRange(100, 110))],
+            [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                DimensionRange(I, UnitRange(0, 10)),
-                DimensionRange(J, UnitRange(0, 10)),
-                DimensionRange(K, UnitRange(0, 10)),
+                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(K, UnitRange(0, 10)),
             ),
             ValueError,
         ),
     ],
 )
-def test_domain_replace(index, dimension_ranges, domain, expected):
+def test_domain_replace(index, index_ranges, domain, expected):
     if expected is ValueError:
         with pytest.raises(ValueError):
-            domain.replace(index, *dimension_ranges)
+            domain.replace(index, *index_ranges)
     elif expected is IndexError:
         with pytest.raises(IndexError):
-            domain.replace(index, *dimension_ranges)
+            domain.replace(index, *index_ranges)
     else:
-        new_domain = domain.replace(index, *dimension_ranges)
+        new_domain = domain.replace(index, *index_ranges)
         assert new_domain == expected
 
 
