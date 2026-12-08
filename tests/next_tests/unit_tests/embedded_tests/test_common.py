@@ -13,7 +13,7 @@ from typing import Sequence
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import UnitRange, DimensionIndex
+from gt4py.next.common import UnitRange, Index
 from gt4py.next.embedded import exceptions as embedded_exceptions
 from gt4py.next.embedded.common import (
     _slice_range,
@@ -39,16 +39,16 @@ def test_slice_range(rng, slce, expected):
     assert result == expected
 
 
-class I(common.CartesianAxisIndex): ...
+class I(common.CartesianIndex): ...
 
 
-class J(common.CartesianAxisIndex): ...
+class J(common.CartesianIndex): ...
 
 
-class K(common.CartesianAxisIndex): ...
+class K(common.CartesianIndex): ...
 
 
-class KV(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
+class KV(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
 
 
 @pytest.mark.parametrize(

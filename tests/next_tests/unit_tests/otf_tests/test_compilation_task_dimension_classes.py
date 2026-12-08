@@ -37,11 +37,11 @@ def _notebook_dim(name: str, base: type, **kwargs) -> gtx.Dimension:
     )
 
 
-NbIDim = _notebook_dim("NbIDim", gtx.CartesianAxisIndex)
-NbKDim = _notebook_dim("NbKDim", gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL)
-NbVertex = _notebook_dim("NbVertex", gtx.DimensionIndex)
-NbEdge = _notebook_dim("NbEdge", gtx.DimensionIndex)
-NbV2EDim = _notebook_dim("NbV2EDim", gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL)
+NbIDim = _notebook_dim("NbIDim", gtx.CartesianIndex)
+NbKDim = _notebook_dim("NbKDim", gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL)
+NbVertex = _notebook_dim("NbVertex", gtx.Index)
+NbEdge = _notebook_dim("NbEdge", gtx.Index)
+NbV2EDim = _notebook_dim("NbV2EDim", gtx.Index, kind=gtx.DimensionKind.LOCAL)
 NbKHalfDim = common.Staggered[NbKDim]
 
 # a declaration adopting `NbV2EDim`, so named by its own tag
@@ -215,13 +215,13 @@ import gt4py.next as gtx
 from gt4py.next import common, fingerprinting
 
 
-class Vertex(gtx.DimensionIndex): ...
-class Edge(gtx.DimensionIndex): ...
-class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class Vertex(gtx.Index): ...
+class Edge(gtx.Index): ...
+class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 class E2V(gtx.NeighborConnectivity[Edge, Vertex]):
-    class Local(gtx.LocalDimensionIndex): ...
+    class Local(gtx.LocalIndex): ...
 
 
 E2VDim = E2V.Local

@@ -4,7 +4,7 @@
       import typing
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -16,7 +16,7 @@
     main: |
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator(grid_type=None, backend=None)
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -26,7 +26,7 @@
     main: |
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator(grid_type=None)
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -36,7 +36,7 @@
     main: |
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.scan_operator(axis=KDim)
       def somescanop(
@@ -49,7 +49,7 @@
     main: |
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
       def somescanop(
@@ -64,7 +64,7 @@
       import typing
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -85,7 +85,7 @@
       import typing
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -106,7 +106,7 @@
       import typing
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -127,8 +127,8 @@
       import typing
       from gt4py import next as gtx
 
-      class CellDim(gtx.DimensionIndex, kind=gtx.DimensionKind.HORIZONTAL): ...
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class CellDim(gtx.Index, kind=gtx.DimensionKind.HORIZONTAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
       T = typing.TypeVar("T", float, gtx.float32, gtx.float64, bool, gtx.int32, gtx.int64)
       CellKField: typing.TypeAlias = gtx.Field[gtx.Dims[CellDim, KDim], T]
 
@@ -145,8 +145,8 @@
       import typing
       from gt4py import next as gtx
 
-      class CellDim(gtx.DimensionIndex, kind=gtx.DimensionKind.HORIZONTAL): ...
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class CellDim(gtx.Index, kind=gtx.DimensionKind.HORIZONTAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
       T = typing.TypeVar("T", float, gtx.float32, gtx.float64, bool, gtx.int32, gtx.int64)
       CellKField: typing.TypeAlias = gtx.Field[gtx.Dims[CellDim, KDim], T]
       CKTuple: typing.TypeAlias = tuple[CellKField[T], CellKField[T]]
@@ -163,8 +163,8 @@
       from gt4py import next as gtx
       from gt4py.next import where
 
-      class CellDim(gtx.DimensionIndex, kind=gtx.DimensionKind.HORIZONTAL): ...
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class CellDim(gtx.Index, kind=gtx.DimensionKind.HORIZONTAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
       T = typing.TypeVar("T", float, gtx.float32, gtx.float64, bool, gtx.int32, gtx.int64)
       CellField: typing.TypeAlias = gtx.Field[gtx.Dims[CellDim], T]
       CellKField: typing.TypeAlias = gtx.Field[gtx.Dims[CellDim, KDim], T]
@@ -205,7 +205,7 @@
       import typing
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -218,7 +218,7 @@
     main: |
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.scan_operator(axis=KDim)
       def somescanop(
@@ -236,7 +236,7 @@
       import typing
       from gt4py import next as gtx
 
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator
       def foo(a: gtx.Field[gtx.Dims[KDim], gtx.int32]) -> gtx.Field[gtx.Dims[KDim], gtx.int32]:
@@ -260,8 +260,8 @@
       import typing
       from gt4py import next as gtx
 
-      class CDim(gtx.DimensionIndex, kind=gtx.DimensionKind.HORIZONTAL): ...
-      class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class CDim(gtx.Index, kind=gtx.DimensionKind.HORIZONTAL): ...
+      class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
       @gtx.field_operator
       def foo(
@@ -280,11 +280,11 @@
     main: |
       from gt4py import next as gtx
 
-      class K(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
-      class C(gtx.DimensionIndex): ...
+      class K(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+      class C(gtx.Index): ...
 
       def any_dimension(d: gtx.Dimension) -> None: ...
-      def any_axis(d: type[gtx.AnyCartesianAxisIndex]) -> None: ...
+      def any_axis(d: type[gtx.AnyCartesianIndex]) -> None: ...
 
       any_dimension(gtx.Staggered[K])
       any_axis(gtx.Staggered[K])
@@ -297,30 +297,30 @@
       bad_shift = C + 1
       bad_shift_back = C - 1
     out: |
-      main:14:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[AnyCartesianAxisIndex]"  [arg-type]
-      main:15:46: error: Type argument "Staggered[K]" of "Staggered" must be a subtype of "CartesianAxisIndex"  [type-var]
-      main:16:48: error: Type argument "C" of "Staggered" must be a subtype of "CartesianAxisIndex"  [type-var]
+      main:14:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[AnyCartesianIndex]"  [arg-type]
+      main:15:46: error: Type argument "Staggered[K]" of "Staggered" must be a subtype of "CartesianIndex"  [type-var]
+      main:16:48: error: Type argument "C" of "Staggered" must be a subtype of "CartesianIndex"  [type-var]
       main:17:13: error: Unsupported operand types for + ("type[C]" and "int")  [operator]
       main:18:18: error: Unsupported operand types for - ("type[C]" and "int")  [operator]
 
-  - case: dimension_selection
+  - case: index_selection
     main: |
       import numpy as np
       from gt4py import next as gtx
       from gt4py.next import common
 
-      class I(gtx.CartesianAxisIndex): ...
-      class J(gtx.CartesianAxisIndex): ...
+      class I(gtx.CartesianIndex): ...
+      class J(gtx.CartesianIndex): ...
 
       point_i: I = I.at(3)
       point_np: I = I.at(np.int32(3))
       point_half: gtx.Staggered[I] = gtx.Staggered[I].at(3)
-      point: common.DimensionSelection[int] = I.at(3)
-      closed: common.DimensionSelection[common.UnitRange] = I.at(0, 10)
-      open_left: common.DimensionRange = I.at(None, 10)
-      from_range: common.DimensionSelection[common.UnitRange] = I.at(range(0, 10))
-      dim_slice: common.DimensionSlice[I] = slice(I(0), I(10))
-      open_slice: common.DimensionSlice[I] = slice(I(0), None)
+      point: common.IndexSelection[int] = I.at(3)
+      closed: common.IndexSelection[common.UnitRange] = I.at(0, 10)
+      open_left: common.IndexRange = I.at(None, 10)
+      from_range: common.IndexSelection[common.UnitRange] = I.at(range(0, 10))
+      dim_slice: common.IndexSlice[I] = slice(I(0), I(10))
+      open_slice: common.IndexSlice[I] = slice(I(0), None)
 
       def index(f: gtx.Field[gtx.Dims[I, J], gtx.float64]) -> None:
           f[I(1), J(2) : J(4)]
@@ -331,25 +331,25 @@
       I.at()
       I.at(0, 1, 2)
       I.at(slice(0, 1))
-      not_a_dim_slice: common.DimensionSlice[I] = slice(0, 10)
+      not_a_dim_slice: common.IndexSlice[I] = slice(0, 10)
       wrong_dim: J = I.at(3)
       not_any: str = I.at(0, 10).value
     out: |
       main:24:1: error: All overload variants of "at" of "DimensionMeta" require at least one argument  [call-overload]
       main:24:1: note: Possible overload variants:
       main:24:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
-      main:24:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> DimensionRange[UnitRange[Any, Any]]
-      main:24:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> DimensionRange[UnitRange[Any, Any]]
+      main:24:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
+      main:24:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> IndexRange[UnitRange[Any, Any]]
       main:25:1: error: No overload variant of "at" of "DimensionMeta" matches argument types "int", "int", "int"  [call-overload]
       main:25:1: note: Possible overload variants:
       main:25:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
-      main:25:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> DimensionRange[UnitRange[Any, Any]]
-      main:25:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> DimensionRange[UnitRange[Any, Any]]
+      main:25:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
+      main:25:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> IndexRange[UnitRange[Any, Any]]
       main:26:1: error: No overload variant of "at" of "DimensionMeta" matches argument type "slice[int, int, Any]"  [call-overload]
       main:26:1: note: Possible overload variants:
       main:26:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
-      main:26:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> DimensionRange[UnitRange[Any, Any]]
-      main:26:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> DimensionRange[UnitRange[Any, Any]]
+      main:26:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
+      main:26:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> IndexRange[UnitRange[Any, Any]]
       main:27:45: error: Incompatible types in assignment (expression has type "slice[int, int, Any]", variable has type "slice[I, I, Literal[1] | None] | slice[I, None, Literal[1] | None] | slice[None, I, Literal[1] | None]")  [assignment]
       main:28:16: error: Incompatible types in assignment (expression has type "I", variable has type "J")  [assignment]
       main:29:16: error: Incompatible types in assignment (expression has type "UnitRange[Any, Any]", variable has type "str")  [assignment]
@@ -359,11 +359,11 @@
       from __future__ import annotations
       from gt4py import next as gtx
 
-      class Vertex(gtx.DimensionIndex): ...
-      class Edge(gtx.DimensionIndex): ...
+      class Vertex(gtx.Index): ...
+      class Edge(gtx.Index): ...
 
       class V2E(gtx.NeighborConnectivity[Vertex, Edge], max_neighbors=6):
-          class Local(gtx.LocalDimensionIndex): ...
+          class Local(gtx.LocalIndex): ...
 
       def sparse(a: gtx.Field[gtx.Dims[Vertex, V2E.Local], gtx.float64]) -> None: ...
 
@@ -373,22 +373,22 @@
     out: |
       main:12:13: note: Revealed type is "def (value: int) -> main.V2E.Local"
       main:13:13: note: Revealed type is "gt4py.next.common.connectivities.Connectivity[Any, Any]"
-      main:14:13: note: Revealed type is "type[gt4py.next.common.dimensions.DimensionIndex]"
+      main:14:13: note: Revealed type is "type[gt4py.next.common.dimensions.Index]"
 
   - case: neighbor_connectivity_locals_are_distinct
     main: |
       from __future__ import annotations
       from gt4py import next as gtx
 
-      class Vertex(gtx.DimensionIndex): ...
-      class Edge(gtx.DimensionIndex): ...
-      class Cell(gtx.DimensionIndex): ...
+      class Vertex(gtx.Index): ...
+      class Edge(gtx.Index): ...
+      class Cell(gtx.Index): ...
 
       class V2E(gtx.NeighborConnectivity[Vertex, Edge]):
-          class Local(gtx.LocalDimensionIndex): ...
+          class Local(gtx.LocalIndex): ...
 
       class V2C(gtx.NeighborConnectivity[Vertex, Cell]):
-          class Local(gtx.LocalDimensionIndex): ...
+          class Local(gtx.LocalIndex): ...
 
       def takes_v2e(a: gtx.Field[gtx.Dims[Vertex, V2E.Local], gtx.float64]) -> None: ...
 
@@ -404,13 +404,13 @@
       import typing
       from gt4py import next as gtx
 
-      class Vertex(gtx.DimensionIndex): ...
-      class Edge(gtx.DimensionIndex): ...
+      class Vertex(gtx.Index): ...
+      class Edge(gtx.Index): ...
 
       class V2E(gtx.NeighborConnectivity[Vertex, Edge]):
-          class Local(gtx.LocalDimensionIndex): ...
+          class Local(gtx.LocalIndex): ...
 
-      L = typing.TypeVar("L", bound=gtx.DimensionIndex)
+      L = typing.TypeVar("L", bound=gtx.Index)
 
       def local_of(conn: type[gtx.NeighborConnectivity]) -> gtx.Dimension:
           # `conn.Local` is not annotated, so that a declaration's `Local` stays a type; generic
@@ -429,16 +429,16 @@
     main: |
       from gt4py import next as gtx
 
-      class Vertex(gtx.DimensionIndex): ...
-      class Edge(gtx.DimensionIndex): ...
+      class Vertex(gtx.Index): ...
+      class Edge(gtx.Index): ...
 
       class V2E(gtx.NeighborConnectivity[Vertex, Edge]):
-          class Local(gtx.LocalDimensionIndex): ...
+          class Local(gtx.LocalIndex): ...
 
-      position = gtx.MultiDimensionIndex(Vertex(3), V2E.Local(1))
+      position = gtx.MultiIndex(Vertex(3), V2E.Local(1))
       reveal_type(position)
       vertex, neighbor = position
       reveal_type(neighbor)
     out: |
-      main:10:13: note: Revealed type is "tuple[main.Vertex, main.V2E.Local, fallback=gt4py.next.common.dimensions.MultiDimensionIndex[main.Vertex, main.V2E.Local]]"
+      main:10:13: note: Revealed type is "tuple[main.Vertex, main.V2E.Local, fallback=gt4py.next.common.dimensions.MultiIndex[main.Vertex, main.V2E.Local]]"
       main:12:13: note: Revealed type is "main.V2E.Local"

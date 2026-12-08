@@ -45,13 +45,13 @@ from gt4py.next.iterator import ir as itir
 from next_tests.toy_connectivity import V2E, Edge, V2EDim, Vertex
 
 
-class TDim(gtx.CartesianAxisIndex): ...
+class TDim(gtx.CartesianIndex): ...
 
 
 #: A connectivity that adopts a local dimension declared on its own, so that its offset tag is
 #: its own tag, which differs from the name of the Python variable it is reached through and
 #: from the name of its local dimension. Lowering must emit the *offset tag*.
-class RenamedV2EDim(gtx.LocalDimensionIndex): ...
+class RenamedV2EDim(gtx.LocalIndex): ...
 
 
 class RenamedV2E(gtx.NeighborConnectivity[Vertex, Edge]):
@@ -61,7 +61,7 @@ class RenamedV2E(gtx.NeighborConnectivity[Vertex, Edge]):
 renamed_v2e = RenamedV2E
 
 
-class UDim(gtx.CartesianAxisIndex): ...
+class UDim(gtx.CartesianIndex): ...
 
 
 def test_return():

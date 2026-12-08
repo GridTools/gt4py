@@ -56,7 +56,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
                 f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
             )
         if scan_axis in domain_intersection.dims:
-            scan_range = common.DimensionRange(
+            scan_range = common.IndexRange(
                 scan_axis, scan_range.value & domain_intersection[scan_axis].value
             )
         non_scan_domain = common.Domain(*[nr for nr in domain_intersection if nr.dim != scan_axis])
@@ -76,7 +76,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
             like=field_utils.first_buffer(*(arguments.extract(arg) for arg in all_args)),
         )
 
-        def scan_loop(hpos: Sequence[common.DimensionIndex]) -> None:
+        def scan_loop(hpos: Sequence[common.Index]) -> None:
             acc: xtyping.MaybeNestedInTuple[core_defs.ScalarT] = self.init
             for k in scan_range.value if self.forward else reversed(scan_range.value):
                 pos = (*hpos, scan_axis(k))
@@ -156,8 +156,8 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
 
 def _get_vertical_ranges(
     domain: xtyping.MaybeNestedInTuple[common.Domain],
-) -> tuple[common.DimensionRange, ...]:
-    ranges: dict[common.Dimension, common.DimensionRange] = {}
+) -> tuple[common.IndexRange, ...]:
+    ranges: dict[common.Dimension, common.IndexRange] = {}
     ambiguous: set[common.Dimension] = set()
     for d in utils.flatten_nested_tuple((domain,)):
         for nr in d:
@@ -200,7 +200,7 @@ def _is_maybe_nested_in_tuple_of_scalars(
 
 
 def _tuple_assign_value(
-    pos: Sequence[common.DimensionIndex],
+    pos: Sequence[common.Index],
     target: xtyping.MaybeNestedInTuple[common.MutableField],
     source: xtyping.MaybeNestedInTuple[array_ops.NDValue],
 ) -> None:
@@ -212,7 +212,7 @@ def _tuple_assign_value(
 
 
 def _tuple_at(
-    pos: Sequence[common.DimensionIndex],
+    pos: Sequence[common.Index],
     field: xtyping.MaybeNestedInTuple[common.Field | array_ops.NDValue],
 ) -> array_ops.NDValue | tuple[array_ops.NDValue | tuple, ...]:
     @named_collections.tree_map_named_collection

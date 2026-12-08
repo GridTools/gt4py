@@ -54,10 +54,10 @@ from gt4py.next.iterator import builtins as itb, ir as itir
 from gt4py.next.type_system import type_specifications as ts
 
 
-class ADim(gtx.CartesianAxisIndex): ...
+class ADim(gtx.CartesianIndex): ...
 
 
-class BDim(gtx.CartesianAxisIndex): ...
+class BDim(gtx.CartesianIndex): ...
 
 
 DEREF = itir.SymRef(id=itb.deref.fun.__name__)
@@ -78,7 +78,7 @@ XOR = itir.SymRef(id=itb.xor_.fun.__name__)
 LIFT = itir.SymRef(id=itb.lift.fun.__name__)
 
 
-class TDim(gtx.CartesianAxisIndex): ...
+class TDim(gtx.CartesianIndex): ...
 
 
 # PEP 695 type alias, used to check that aliases are accepted as DSL annotations.

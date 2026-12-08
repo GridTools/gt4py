@@ -80,8 +80,8 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     >>> from gt4py.next.ffront.func_to_foast import FieldOperatorParser
     >>> from gt4py.next import Field, Dimension, float64
     >>>
-    >>> from gt4py.next.common import CartesianAxisIndex, DimensionIndex
-    >>> class IDim(CartesianAxisIndex): ...
+    >>> from gt4py.next.common import CartesianIndex, Index
+    >>> class IDim(CartesianIndex): ...
     >>> def fieldop(inp: Field[[IDim], "float64"]):
     ...     return inp
     >>>

@@ -147,9 +147,7 @@ class Connectivity(
         )
 
     @abc.abstractmethod
-    def _inverse_image(
-        self, image_range: ranges.UnitRange
-    ) -> Sequence[dimensions.DimensionRange]: ...
+    def _inverse_image(self, image_range: ranges.UnitRange) -> Sequence[dimensions.IndexRange]: ...
 
     @property
     @abc.abstractmethod
@@ -374,8 +372,8 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
     ) -> CartesianConnectivity[dimensions.DomainDimT, dimensions.DimT]:
         return cls(new, codomain=old)
 
-    def _inverse_image(self, image_range: ranges.UnitRange) -> Sequence[dimensions.DimensionRange]:
-        return (dimensions.dimension_range((self.domain_dim, image_range - self.offset)),)
+    def _inverse_image(self, image_range: ranges.UnitRange) -> Sequence[dimensions.IndexRange]:
+        return (dimensions.index_range((self.domain_dim, image_range - self.offset)),)
 
     def premap(
         self,
@@ -454,10 +452,10 @@ class ConnectivityRef(metaclass=_InternedConnectivityRefMeta):
     declarations with equal refs are the same connectivity.
 
     Examples:
-        >>> class Vertex(dimensions.DimensionIndex): ...
-        >>> class Edge(dimensions.DimensionIndex): ...
+        >>> class Vertex(dimensions.Index): ...
+        >>> class Edge(dimensions.Index): ...
         >>> class V2E(NeighborConnectivity[Vertex, Edge], max_neighbors=6):
-        ...     class Local(dimensions.LocalDimensionIndex): ...
+        ...     class Local(dimensions.LocalIndex): ...
         >>> ref = connectivity_ref(V2E)
         >>> ref.tag, ref.offset_tag
         ('gt4py.next.common.connectivities:V2E', 'gt4py.next.common.connectivities:V2E.Local')
@@ -736,7 +734,7 @@ class ConnectivityMeta(type):
         return cls.__qualname__
 
 
-class NeighborConnectivity[Domain: dimensions.DimensionIndex, Codomain: dimensions.DimensionIndex](
+class NeighborConnectivity[Domain: dimensions.Index, Codomain: dimensions.Index](
     metaclass=ConnectivityMeta
 ):
     """
@@ -756,10 +754,10 @@ class NeighborConnectivity[Domain: dimensions.DimensionIndex, Codomain: dimensio
     redefined `Vertex` with the same definition gets the alias holding the old class (ADR 0030).
 
     Examples:
-        >>> class Vertex(dimensions.DimensionIndex): ...
-        >>> class Edge(dimensions.DimensionIndex): ...
+        >>> class Vertex(dimensions.Index): ...
+        >>> class Edge(dimensions.Index): ...
         >>> class V2E(NeighborConnectivity[Vertex, Edge], max_neighbors=6, min_neighbors=5):
-        ...     class Local(dimensions.LocalDimensionIndex): ...
+        ...     class Local(dimensions.LocalIndex): ...
         >>> V2E.domain == Vertex, V2E.codomain == Edge, local_dimension_of(V2E) is V2E.Local
         (True, True, True)
         >>> V2E.offset_tag == V2E.Local.tag
@@ -806,14 +804,14 @@ class NeighborConnectivity[Domain: dimensions.DimensionIndex, Codomain: dimensio
             ):
                 raise TypeError(f"'{name}': '{role}' must be a non-local dimension, got '{dim}'.")
         local = cls.__dict__.get("Local")
-        # NOTE: by kind, not by `LocalDimensionIndex`: see there.
+        # NOTE: by kind, not by `LocalIndex`: see there.
         if not (
             isinstance(local, dimensions.DimensionMeta)
             and local.kind is dimensions.DimensionKind.LOCAL
         ):
             raise TypeError(
                 f"'{name}' must declare its local dimension, either as a nested class"
-                " ('class Local(LocalDimensionIndex): ...') or by sharing one"
+                " ('class Local(LocalIndex): ...') or by sharing one"
                 " ('Local: TypeAlias = C2E.Local')."
             )
         # NOTE: the ref is set before anything can hash the class (see `ConnectivityMeta`).
@@ -834,7 +832,7 @@ class NeighborConnectivity[Domain: dimensions.DimensionIndex, Codomain: dimensio
 
 def local_dimension_of(
     connectivity: type[NeighborConnectivity],
-) -> type[dimensions.DimensionIndex]:
+) -> type[dimensions.Index]:
     """
     The local dimension a connectivity declares, or shares.
 
@@ -846,7 +844,7 @@ def local_dimension_of(
         TypeError: If `connectivity` is not a connectivity declaration.
     """
     connectivity_ref(connectivity)  # raises for anything that is not a declaration
-    return cast(type[dimensions.DimensionIndex], connectivity.__dict__["Local"])
+    return cast(type[dimensions.Index], connectivity.__dict__["Local"])
 
 
 def check_neighbor_table(

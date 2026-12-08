@@ -22,27 +22,27 @@ import typing
 from gt4py import next as gtx
 
 
-class Vertex(gtx.DimensionIndex): ...
+class Vertex(gtx.Index): ...
 
 
-class Edge(gtx.DimensionIndex): ...
+class Edge(gtx.Index): ...
 
 
-class Cell(gtx.DimensionIndex): ...
+class Cell(gtx.Index): ...
 
 
-class CellEdge(gtx.DimensionIndex): ...
+class CellEdge(gtx.Index): ...
 
 
-class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 class V2E(gtx.NeighborConnectivity[Vertex, Edge], max_neighbors=6, min_neighbors=5):
-    class Local(gtx.LocalDimensionIndex): ...
+    class Local(gtx.LocalIndex): ...
 
 
 class C2E(gtx.NeighborConnectivity[Cell, Edge]):
-    class Local(gtx.LocalDimensionIndex): ...
+    class Local(gtx.LocalIndex): ...
 
 
 #: A flattened sparse pattern sharing `C2E`'s neighbor axis.
@@ -51,11 +51,11 @@ class C2CE(gtx.NeighborConnectivity[Cell, CellEdge]):
 
 
 #: A local dimension declared on its own, adopted by a declaration below.
-class LsqCoeff(gtx.LocalDimensionIndex): ...
+class LsqCoeff(gtx.LocalIndex): ...
 
 
-#: A local dimension declared with the kind rather than with `LocalDimensionIndex`.
-class KindLocal(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+#: A local dimension declared with the kind rather than with `LocalIndex`.
+class KindLocal(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
 
 
 #: A declaration adopting a local dimension declared at module level.
@@ -71,7 +71,7 @@ def shared_local(sparse: gtx.Field[gtx.Dims[Cell, C2CE.Local], gtx.float64]) -> 
 
 #: A declaration whose nested local dimension is declared with the kind.
 class E2V(gtx.NeighborConnectivity[Edge, Vertex]):
-    class Local(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+    class Local(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
 
 
 def kind_local(sparse: gtx.Field[gtx.Dims[Edge, E2V.Local], gtx.float64]) -> None: ...
@@ -94,7 +94,7 @@ def an_adopted_local_is_the_adopted_one(
     adopted_local(coefficients)
 
 
-L = typing.TypeVar("L", bound=gtx.DimensionIndex)
+L = typing.TypeVar("L", bound=gtx.Index)
 
 
 def local_of(connectivity: type[gtx.NeighborConnectivity]) -> gtx.Dimension:
@@ -132,8 +132,8 @@ def shift_by_a_neighbor_index(
 
 
 def a_position_in_a_neighborhood() -> None:
-    position = gtx.MultiDimensionIndex(Vertex(3), V2E.Local(1))
-    typing.assert_type(position, gtx.MultiDimensionIndex[Vertex, V2E.Local])
+    position = gtx.MultiIndex(Vertex(3), V2E.Local(1))
+    typing.assert_type(position, gtx.MultiIndex[Vertex, V2E.Local])
     vertex, neighbor = position
     typing.assert_type(vertex, Vertex)
     typing.assert_type(neighbor, V2E.Local)
@@ -146,10 +146,10 @@ def a_position_in_a_neighborhood() -> None:
 def any_dimension(dim: gtx.Dimension) -> None: ...
 
 
-def any_axis(dim: type[gtx.AnyCartesianAxisIndex]) -> None: ...
+def any_axis(dim: type[gtx.AnyCartesianIndex]) -> None: ...
 
 
-def declared_axis(dim: type[gtx.CartesianAxisIndex]) -> None: ...
+def declared_axis(dim: type[gtx.CartesianIndex]) -> None: ...
 
 
 def staggered_field(a: gtx.Field[gtx.Dims[Cell, gtx.Staggered[KDim]], gtx.float64]) -> None: ...

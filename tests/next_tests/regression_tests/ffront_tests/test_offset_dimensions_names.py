@@ -34,14 +34,14 @@ from next_tests.integration_tests.cases_utils import (  # noqa: F401 [unused-imp
 )
 
 
-class V(gtx.DimensionIndex): ...
+class V(gtx.Index): ...
 
 
-class E(gtx.DimensionIndex): ...
+class E(gtx.Index): ...
 
 
 class V2E(gtx.NeighborConnectivity[V, E]):
-    class Local(gtx.LocalDimensionIndex): ...
+    class Local(gtx.LocalIndex): ...
 
 
 #: The declaration, reached through a different Python name.
@@ -50,7 +50,7 @@ off_a = V2E
 Neigh = V2E.Local
 
 
-class Adopted(gtx.LocalDimensionIndex): ...
+class Adopted(gtx.LocalIndex): ...
 
 
 #: Adopts `Adopted`: named in the IR by its own tag, not by the local dimension's.

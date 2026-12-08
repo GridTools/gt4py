@@ -25,7 +25,7 @@ from gt4py.next.type_system import type_specifications as ts
 from next_tests.integration_tests.cases_utils import IDim, JDim
 
 
-class Neighbor(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
+class Neighbor(common.Index, kind=common.DimensionKind.LOCAL): ...
 
 
 field_type = ts.FieldType(dims=[IDim], dtype=ts.ScalarType(kind=ts.ScalarKind.INT32))

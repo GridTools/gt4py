@@ -60,7 +60,7 @@ def test_local_dimension_size():
         sdfg_args.local_dimension_size("a_field", V2EDim, {})
 
 
-class _IDim(gtx_common.CartesianAxisIndex): ...
+class _IDim(gtx_common.CartesianIndex): ...
 
 
 def test_as_map_variable():

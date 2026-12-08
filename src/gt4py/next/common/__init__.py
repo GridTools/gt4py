@@ -15,8 +15,8 @@ enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
 and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
-2. `dimensions`: dimension classes (`DimensionIndex`, `Dimension`) and their definitions, kinds
-   and tags, ordering and promotion of dimensions, staggered dimensions, dimension ranges
+2. `dimensions`: dimension classes (`Index`, `Dimension`) and their definitions, kinds
+   and tags, ordering and promotion of dimensions, staggered dimensions, index ranges
    and indices.
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
@@ -55,30 +55,30 @@ from gt4py.next.common.connectivities import (
 from gt4py.next.common.dimensions import (
     AbsoluteIndexElement as AbsoluteIndexElement,
     AbsoluteIndexSequence as AbsoluteIndexSequence,
-    AnyCartesianAxisIndex as AnyCartesianAxisIndex,
+    AnyCartesianIndex as AnyCartesianIndex,
     AnyIndexElement as AnyIndexElement,
     AnyIndexSequence as AnyIndexSequence,
     AnyIndexSpec as AnyIndexSpec,
     CanonicalAbsoluteIndexSequence as CanonicalAbsoluteIndexSequence,
-    CartesianAxisIndex as CartesianAxisIndex,
+    CartesianIndex as CartesianIndex,
     Dimension as Dimension,
     DimensionDefinition as DimensionDefinition,
-    DimensionIndex as DimensionIndex,
     DimensionKind as DimensionKind,
     DimensionLike as DimensionLike,
     DimensionMeta as DimensionMeta,
-    DimensionRange as DimensionRange,
-    DimensionSelection as DimensionSelection,
-    DimensionSlice as DimensionSlice,
     Dims as Dims,
     DimsT as DimsT,
     DimT as DimT,
     DimT_co as DimT_co,
     DomainDimT as DomainDimT,
-    FiniteDimensionRange as FiniteDimensionRange,
+    FiniteIndexRange as FiniteIndexRange,
+    Index as Index,
+    IndexRange as IndexRange,
+    IndexSelection as IndexSelection,
+    IndexSlice as IndexSlice,
     IntIndex as IntIndex,
-    LocalDimensionIndex as LocalDimensionIndex,
-    MultiDimensionIndex as MultiDimensionIndex,
+    LocalIndex as LocalIndex,
+    MultiIndex as MultiIndex,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
@@ -92,13 +92,13 @@ from gt4py.next.common.dimensions import (
     codegen_name as codegen_name,
     dimension_definition as dimension_definition,
     dimension_definitions as dimension_definitions,
-    dimension_range as dimension_range,
     flip_staggered as flip_staggered,
+    index_range as index_range,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
     is_cartesian_axis as is_cartesian_axis,
-    is_dimension_slice as is_dimension_slice,
-    is_finite_dimension_range as is_finite_dimension_range,
+    is_finite_index_range as is_finite_index_range,
+    is_index_slice as is_index_slice,
     is_int_index as is_int_index,
     is_relative_index_sequence as is_relative_index_sequence,
     is_staggered as is_staggered,

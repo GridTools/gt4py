@@ -138,7 +138,7 @@ class DimensionDefinition(metaclass=_InternedDimensionDefinitionMeta):
     misses.
 
     Examples:
-        >>> class I(CartesianAxisIndex): ...
+        >>> class I(CartesianIndex): ...
         >>> definition = dimension_definition(I)
         >>> definition
         DimensionDefinition(gt4py.next.common.dimensions:I, horizontal, cartesian_axis)
@@ -151,7 +151,7 @@ class DimensionDefinition(metaclass=_InternedDimensionDefinitionMeta):
     module: str
     qualname: str
     kind: DimensionKind
-    #: Whether it is either cell class of a Cartesian axis: a `CartesianAxisIndex` or a
+    #: Whether it is either cell class of a Cartesian axis: a `CartesianIndex` or a
     #: `Staggered[...]`. Not derivable from `kind`: `IDim` and `Cell` are both `HORIZONTAL`.
     is_cartesian_axis: bool = False
     #: The base dimension of a staggered dimension, `None` otherwise.
@@ -270,10 +270,10 @@ _HASH_ATTR: Final = "_gt_dimension_hash_"
 
 _DECLARATION_BASE_NAMES: Final = frozenset(
     {
-        "DimensionIndex",
-        "LocalDimensionIndex",
-        "AnyCartesianAxisIndex",
-        "CartesianAxisIndex",
+        "Index",
+        "LocalIndex",
+        "AnyCartesianIndex",
+        "CartesianIndex",
         "Staggered",
     }
 )
@@ -308,7 +308,7 @@ def dimension_definition(dim: Dimension | DimensionDefinition) -> DimensionDefin
                 module=dim.__module__,
                 qualname=dim.__qualname__,
                 kind=dim.kind,
-                is_cartesian_axis=issubclass(dim, AnyCartesianAxisIndex),
+                is_cartesian_axis=issubclass(dim, AnyCartesianIndex),
             )
         type.__setattr__(dim, _DEFINITION_ATTR, definition)
     return definition
@@ -437,9 +437,9 @@ class DimensionMeta(type):
     @overload
     def at(
         cls, start: Optional[IntIndex], stop: Optional[IntIndex], /
-    ) -> DimensionRange[ranges.UnitRange]: ...
+    ) -> IndexRange[ranges.UnitRange]: ...
     @overload
-    def at(cls, range_: ranges.UnitRange | range, /) -> DimensionRange[ranges.UnitRange]: ...
+    def at(cls, range_: ranges.UnitRange | range, /) -> IndexRange[ranges.UnitRange]: ...
     def at(cls, *args: Any) -> Any:
         """
         Select a point or a range on this dimension, in absolute coordinates.
@@ -453,14 +453,14 @@ class DimensionMeta(type):
                 or `None`), or one `UnitRange` or `range` with step 1.
 
         Returns:
-            The point `cls(value)`, or a `DimensionRange` on `cls`.
+            The point `cls(value)`, or an `IndexRange` on `cls`.
 
         Raises:
             TypeError: If the arguments are none of the forms above.
             ValueError: If a `range` has a step other than 1.
 
         Examples:
-            >>> class I(CartesianAxisIndex): ...
+            >>> class I(CartesianIndex): ...
             >>> I.at(3)
             I=3
             >>> print(I.at(0, 10))
@@ -475,9 +475,9 @@ class DimensionMeta(type):
             case (value,) if is_int_index(value):
                 return dim(int(value))
             case (ranges.UnitRange() | range() as rng,):
-                return DimensionRange(dim, ranges.unit_range(rng))
+                return IndexRange(dim, ranges.unit_range(rng))
             case (start, stop) if all(b is None or is_int_index(b) for b in args):
-                return DimensionRange(
+                return IndexRange(
                     dim,
                     ranges.UnitRange(
                         ranges.Infinity.NEGATIVE if start is None else start,
@@ -492,18 +492,18 @@ class DimensionMeta(type):
     # NOTE: the self-type restricts index arithmetic to Cartesian axes. mypy applies it at the call
     # sites, but rejects the definition, hence the suppression.
     def __add__(  # type: ignore[misc]
-        cls: type[AnyCartesianAxisIndex],
+        cls: type[AnyCartesianIndex],
         offset: int | float,
     ) -> connectivities.Connectivity:
-        if not issubclass(cls, AnyCartesianAxisIndex) or is_declaration_base(cls):
+        if not issubclass(cls, AnyCartesianIndex) or is_declaration_base(cls):
             raise TypeError(
                 f"'{cls.__qualname__}' is not a Cartesian axis: only a dimension declared as"
-                " 'CartesianAxisIndex' (or its 'Staggered[...]' partner) has index arithmetic."
+                " 'CartesianIndex' (or its 'Staggered[...]' partner) has index arithmetic."
             )
         return connectivities.connectivity_for_cartesian_shift(cls, offset)
 
     def __sub__(  # type: ignore[misc]
-        cls: type[AnyCartesianAxisIndex],
+        cls: type[AnyCartesianIndex],
         offset: int | float,
     ) -> connectivities.Connectivity:
         return cls + (-offset)
@@ -567,7 +567,7 @@ class DimensionMeta(type):
         return NotImplemented
 
 
-class DimensionIndex(metaclass=DimensionMeta):
+class Index(metaclass=DimensionMeta):
     """
     A dimension. A concrete dimension is a *subclass*; an index along it an *instance*.
 
@@ -575,8 +575,8 @@ class DimensionIndex(metaclass=DimensionMeta):
     qualified Python name, is how a dimension is spelled in the IR.
 
     Examples:
-        >>> class I(CartesianAxisIndex): ...
-        >>> class K(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
+        >>> class I(CartesianIndex): ...
+        >>> class K(CartesianIndex, kind=DimensionKind.VERTICAL): ...
         >>> str(I), K.kind
         ('I[horizontal]', <DimensionKind.VERTICAL: 'vertical'>)
 
@@ -596,11 +596,11 @@ class DimensionIndex(metaclass=DimensionMeta):
         Python classes, which compare by identity, a redefined dimension is equal to the
         class it replaces:
 
-        >>> class I2(CartesianAxisIndex): ...
+        >>> class I2(CartesianIndex): ...
         >>> I == I, I == I2
         (True, False)
         >>> old_I = I
-        >>> class I(CartesianAxisIndex): ...
+        >>> class I(CartesianIndex): ...
         >>> old_I == I, old_I is I
         (True, False)
     """
@@ -637,19 +637,16 @@ class DimensionIndex(metaclass=DimensionMeta):
             cls.__module__ = "__main__"
         if not (is_declaration_base(cls) or "base" in cls.__dict__) and not (
             len(cls.__bases__) == 1
-            and any(
-                cls.__bases__[0] is base
-                for base in (DimensionIndex, LocalDimensionIndex, CartesianAxisIndex)
-            )
+            and any(cls.__bases__[0] is base for base in (Index, LocalIndex, CartesianIndex))
         ):
             # A dimension is what its definition holds: other bases would add to it.
             raise TypeError(
-                f"'{cls.__qualname__}' must subclass exactly one of 'DimensionIndex',"
-                " 'LocalDimensionIndex' and 'CartesianAxisIndex': a dimension cannot derive from"
+                f"'{cls.__qualname__}' must subclass exactly one of 'Index',"
+                " 'LocalIndex' and 'CartesianIndex': a dimension cannot derive from"
                 " another dimension or from other classes."
             )
         type.__setattr__(cls, "kind", DimensionKind(cls.kind if kind is None else kind))
-        if cls.kind is DimensionKind.LOCAL and issubclass(cls, AnyCartesianAxisIndex):
+        if cls.kind is DimensionKind.LOCAL and issubclass(cls, AnyCartesianIndex):
             raise TypeError(
                 f"'{cls.__qualname__}' is a Cartesian axis and cannot have kind 'local'."
             )
@@ -663,7 +660,7 @@ class DimensionIndex(metaclass=DimensionMeta):
     __str__ = __repr__
 
     def __eq__(self, other: object) -> bool:
-        if isinstance(other, DimensionIndex):
+        if isinstance(other, Index):
             # NOTE: `==`, not `is`: two classes with equal definitions are the same dimension (ADR 0030)
             return self.dim == other.dim and self.value == other.value
         return NotImplemented
@@ -682,39 +679,39 @@ class DimensionIndex(metaclass=DimensionMeta):
 #: NOTE: a `type` statement, not a plain `TypeAlias`, so that `Dimension("I")` raises: calling a
 #: plain alias of `type[X]` would return `type("I")`, i.e. `str`. Code that inspects annotations
 #: must resolve the alias first, see `xtyping.resolve_annotation`.
-type Dimension = type[DimensionIndex]
+type Dimension = type[Index]
 
 
 #: A dimension class (in user code) or its `DimensionDefinition` (in the toolchain).
 type DimensionLike = Dimension | DimensionDefinition
 
 
-class AnyCartesianAxisIndex(DimensionIndex):
+class AnyCartesianIndex(Index):
     """
-    Either cell class of a Cartesian axis: a declared `CartesianAxisIndex` or its `Staggered[...]`.
+    Either cell class of a Cartesian axis: a declared `CartesianIndex` or its `Staggered[...]`.
 
     See ADR 0030. Use it in annotations where both are accepted, i.e. for Cartesian shifts;
-    declare axes with `CartesianAxisIndex`.
+    declare axes with `CartesianIndex`.
     """
 
     __slots__ = ()
 
 
-class CartesianAxisIndex(AnyCartesianAxisIndex):
+class CartesianIndex(AnyCartesianIndex):
     """
     A declared dimension on a Cartesian axis: integer index arithmetic and one staggered partner.
 
     Mesh locations (vertices, edges, cells) and index spaces without geometry subclass
-    `DimensionIndex` directly. Only a `CartesianAxisIndex` can be staggered.
+    `Index` directly. Only a `CartesianIndex` can be staggered.
 
     Examples:
-        >>> class I(CartesianAxisIndex): ...
+        >>> class I(CartesianIndex): ...
         >>> (I + 1).codomain is I, (I + 0.5).codomain is Staggered[I]
         (True, True)
 
         A mesh location is not an axis:
 
-        >>> class Cell(DimensionIndex): ...
+        >>> class Cell(Index): ...
         >>> Cell + 1  # doctest: +ELLIPSIS
         Traceback (most recent call last):
             ...
@@ -734,12 +731,12 @@ class CartesianAxisIndex(AnyCartesianAxisIndex):
         type.__setattr__(cls, _STAGGERED_ATTR, _new_staggered(cls))
 
 
-class LocalDimensionIndex(DimensionIndex):
+class LocalIndex(Index):
     """
     A local dimension: the axis that runs over the neighbors of one element.
 
-    A shorthand for a `DimensionIndex` of kind `DimensionKind.LOCAL`. A local dimension is
-    recognized by its kind, not by this class: one declared as `DimensionIndex` with
+    A shorthand for an `Index` of kind `DimensionKind.LOCAL`. A local dimension is
+    recognized by its kind, not by this class: one declared as `Index` with
     `kind=DimensionKind.LOCAL`, and the stand-in the toolchain makes from a definition
     (`synthesize_dimension`), are local dimensions too.
 
@@ -748,7 +745,7 @@ class LocalDimensionIndex(DimensionIndex):
     fixed-size stencil, is declared on its own.
 
     Examples:
-        >>> class LsqCoeff(LocalDimensionIndex): ...
+        >>> class LsqCoeff(LocalIndex): ...
         >>> LsqCoeff.kind
         <DimensionKind.LOCAL: 'local'>
         >>> str(LsqCoeff)
@@ -819,20 +816,20 @@ def codegen_name(tag: Tag) -> str:
     )
 
 
-#: The range of a `DimensionRange`: any `UnitRange` (a `Domain` narrows it to an `_Rng`).
+#: The range of an `IndexRange`: any `UnitRange` (a `Domain` narrows it to an `_Rng`).
 _RangeT_co = TypeVar("_RangeT_co", bound="ranges.UnitRange", covariant=True)
 
 
 _SelectionValueT_co = TypeVar("_SelectionValueT_co", covariant=True)
 
 
-class DimensionSelection(Protocol[_SelectionValueT_co]):
+class IndexSelection(Protocol[_SelectionValueT_co]):
     """
     A point or a range on one dimension, in absolute coordinates.
 
     `dim` is the dimension and `value` the selection on it: an `int` for a point (a
-    `DimensionIndex` instance, e.g. `IDim(3)`) or a `UnitRange` for a range (a
-    `DimensionRange`, e.g. `IDim.at(0, 10)`).
+    `Index` instance, e.g. `IDim(3)`) or a `UnitRange` for a range (a
+    `IndexRange`, e.g. `IDim.at(0, 10)`).
 
     This unifies *access*, not semantics: indexing a field with a point removes the
     dimension, while indexing it with a range keeps it.
@@ -845,12 +842,12 @@ class DimensionSelection(Protocol[_SelectionValueT_co]):
     def value(self) -> _SelectionValueT_co: ...
 
 
-class DimensionRange(NamedTuple, Generic[_RangeT_co]):
+class IndexRange(NamedTuple, Generic[_RangeT_co]):
     """
     A range on one dimension, in absolute coordinates.
 
-    The range counterpart of a `DimensionIndex` instance, which is a point on its dimension:
-    both are a `DimensionSelection`. `Dimension.at(start, stop)` builds one.
+    The range counterpart of an `Index` instance, which is a point on its dimension:
+    both are an `IndexSelection`. `Dimension.at(start, stop)` builds one.
     """
 
     dim: Dimension
@@ -861,11 +858,11 @@ class DimensionRange(NamedTuple, Generic[_RangeT_co]):
         return f"{self.dim.__qualname__}={self.value}"
 
 
-class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]):
+class MultiIndex[D: Index, *Ls](tuple[D, *Ls]):
     """
     A position in the product of a primary dimension and local dimensions.
 
-    For example `MultiDimensionIndex(Vertex(3), V2E.Local(1))`, the entry of the table of `V2E`
+    For example `MultiIndex(Vertex(3), V2E.Local(1))`, the entry of the table of `V2E`
     for the second neighbor of vertex 3. It is a tuple of indices, so it indexes a field or a
     neighbor table directly, and it compares and hashes like the plain tuple; tuple operations
     such as slicing return plain tuples. A typed convenience for users: nothing in the toolchain
@@ -877,11 +874,11 @@ class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]):
     connectivities that index it (ADR 0031).
 
     Examples:
-        >>> class Vertex(DimensionIndex): ...
-        >>> class Neighbor(LocalDimensionIndex): ...
-        >>> position = MultiDimensionIndex(Vertex(3), Neighbor(1))
+        >>> class Vertex(Index): ...
+        >>> class Neighbor(LocalIndex): ...
+        >>> position = MultiIndex(Vertex(3), Neighbor(1))
         >>> position
-        MultiDimensionIndex(Vertex=3, Neighbor=1)
+        MultiIndex(Vertex=3, Neighbor=1)
         >>> position == (Vertex(3), Neighbor(1))
         True
         >>> position.dims == (Vertex, Neighbor)
@@ -890,25 +887,24 @@ class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]):
 
     __slots__ = ()
 
-    def __new__(cls, index: D, *local_indices: *Ls) -> MultiDimensionIndex[D, *Ls]:
+    def __new__(cls, index: D, *local_indices: *Ls) -> MultiIndex[D, *Ls]:
         # NOTE: checked at run time, since a `TypeVarTuple` cannot have a bound
-        if not isinstance(index, DimensionIndex) or index.dim.kind is DimensionKind.LOCAL:
+        if not isinstance(index, Index) or index.dim.kind is DimensionKind.LOCAL:
             raise TypeError(
-                "'MultiDimensionIndex' starts with an index into a non-local dimension, got"
-                f" '{index!r}'."
+                f"'MultiIndex' starts with an index into a non-local dimension, got '{index!r}'."
             )
         if not local_indices:
             raise TypeError(
-                "'MultiDimensionIndex' is a position in a product: it needs at least one index"
+                "'MultiIndex' is a position in a product: it needs at least one index"
                 " into a local dimension."
             )
         for local_index in local_indices:
             if (
-                not isinstance(local_index, DimensionIndex)
+                not isinstance(local_index, Index)
                 or local_index.dim.kind is not DimensionKind.LOCAL
             ):
                 raise TypeError(
-                    "'MultiDimensionIndex' continues with indices into local dimensions, got"
+                    "'MultiIndex' continues with indices into local dimensions, got"
                     f" '{local_index!r}'."
                 )
         return super().__new__(cls, (index, *local_indices))
@@ -920,7 +916,7 @@ class MultiDimensionIndex[D: DimensionIndex, *Ls](tuple[D, *Ls]):
     @property
     def dims(self) -> tuple[Dimension, ...]:
         """The dimensions of the indices, in order."""
-        return tuple(index.dim for index in cast(tuple[DimensionIndex, ...], self))
+        return tuple(index.dim for index in cast(tuple[Index, ...], self))
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}({', '.join(map(repr, cast(tuple[Any, ...], self)))})"
@@ -950,10 +946,10 @@ class StaggeredMeta(DimensionMeta):
             raise TypeError(
                 f"'{base.__qualname__}' is already staggered; a dimension cannot be staggered twice."
             )
-        if not issubclass(base, CartesianAxisIndex) or base is CartesianAxisIndex:
+        if not issubclass(base, CartesianIndex) or base is CartesianIndex:
             raise TypeError(
                 f"'{base.__qualname__}' is not a declared Cartesian axis and cannot be staggered:"
-                " only a dimension declared as 'CartesianAxisIndex' has a staggered partner."
+                " only a dimension declared as 'CartesianIndex' has a staggered partner."
             )
         return cast(Dimension, base.__dict__[_STAGGERED_ATTR])
 
@@ -961,12 +957,12 @@ class StaggeredMeta(DimensionMeta):
 if TYPE_CHECKING:
     # Type checkers see an ordinary generic. Its bound rejects doubly staggered dimensions,
     # mesh locations and local dimensions.
-    class Staggered[D: CartesianAxisIndex](AnyCartesianAxisIndex):
-        base: ClassVar[type[CartesianAxisIndex]]
+    class Staggered[D: CartesianIndex](AnyCartesianIndex):
+        base: ClassVar[type[CartesianIndex]]
 
 else:
 
-    class Staggered(AnyCartesianAxisIndex, metaclass=StaggeredMeta):
+    class Staggered(AnyCartesianIndex, metaclass=StaggeredMeta):
         """
         A dimension sitting at the half-integer positions of a base dimension (ADR 0026).
 
@@ -987,7 +983,7 @@ else:
 
 
 def _new_staggered(base: Dimension) -> Dimension:
-    """Create the staggered partner of the declared axis `base`; see `CartesianAxisIndex`."""
+    """Create the staggered partner of the declared axis `base`; see `CartesianIndex`."""
     return cast(
         Dimension,
         StaggeredMeta(
@@ -1017,7 +1013,7 @@ def synthesize_dimension(definition: DimensionDefinition) -> Dimension:
         return flip_staggered(synthesize_dimension(definition.base))
     return types.new_class(
         definition.qualname.rpartition(".")[2],
-        (CartesianAxisIndex if definition.is_cartesian_axis else DimensionIndex,),
+        (CartesianIndex if definition.is_cartesian_axis else Index,),
         {"kind": definition.kind},
         lambda ns: ns.update(__module__=definition.module, __qualname__=definition.qualname),
     )
@@ -1080,7 +1076,7 @@ def flip_staggered(dim: Dimension | DimensionDefinition) -> Dimension | Dimensio
         if not dim.is_cartesian_axis:
             raise TypeError(
                 f"'{dim.qualname}' is not a declared Cartesian axis and cannot be staggered:"
-                " only a dimension declared as 'CartesianAxisIndex' has a staggered partner."
+                " only a dimension declared as 'CartesianIndex' has a staggered partner."
             )
         return _staggered_definition(dim)
     if is_staggered(dim):
@@ -1127,7 +1123,7 @@ def cartesian_shift(
     `IHalf + 0.5` maps `IHalf(i)` to `I(i)`.
 
     Examples:
-        >>> class I(CartesianAxisIndex): ...
+        >>> class I(CartesianIndex): ...
         >>> cartesian_shift(I, 2) == (2, I)
         True
         >>> cartesian_shift(I, 0.5) == (1, flip_staggered(I))
@@ -1193,11 +1189,11 @@ def promote_dims(*dims_list: Sequence[_AnyDimT]) -> list[_AnyDimT]:
 
     Examples:
         >>> from gt4py.next.common import Dimension
-        >>> class I(CartesianAxisIndex, kind=DimensionKind.HORIZONTAL): ...
-        >>> class J(CartesianAxisIndex, kind=DimensionKind.HORIZONTAL): ...
-        >>> class K(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
-        >>> class E2V(DimensionIndex, kind=DimensionKind.LOCAL): ...
-        >>> class E2C(DimensionIndex, kind=DimensionKind.LOCAL): ...
+        >>> class I(CartesianIndex, kind=DimensionKind.HORIZONTAL): ...
+        >>> class J(CartesianIndex, kind=DimensionKind.HORIZONTAL): ...
+        >>> class K(CartesianIndex, kind=DimensionKind.VERTICAL): ...
+        >>> class E2V(Index, kind=DimensionKind.LOCAL): ...
+        >>> class E2C(Index, kind=DimensionKind.LOCAL): ...
         >>> promote_dims([J, K], [I, K]) == [I, J, K]
         True
         >>> promote_dims([K, J], [I, K])
@@ -1228,7 +1224,7 @@ def _promote_dims(dims_list: tuple[tuple[_AnyDimT, ...], ...]) -> tuple[_AnyDimT
 IntIndex: TypeAlias = int | core_defs.IntegralScalar
 
 
-FiniteDimensionRange: TypeAlias = DimensionRange[ranges.FiniteUnitRange]
+FiniteIndexRange: TypeAlias = IndexRange[ranges.FiniteUnitRange]
 
 
 RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
@@ -1236,24 +1232,24 @@ RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
 
 #: Slice syntax for a range on a dimension, `field[I(5):I(10)]`; a missing bound is open, and
 #: the only step is 1. Evaluated lazily, because `slice` is not subscriptable at runtime.
-type DimensionSlice[D: DimensionIndex] = (
+type IndexSlice[D: Index] = (
     slice[D, D, Literal[1] | None]
     | slice[D, None, Literal[1] | None]
     | slice[None, D, Literal[1] | None]
 )
 
 
-AbsoluteIndexElement: TypeAlias = DimensionSelection | DimensionSlice
+AbsoluteIndexElement: TypeAlias = IndexSelection | IndexSlice
 
 
 AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
 
 
-AbsoluteIndexSequence: TypeAlias = Sequence[DimensionRange | DimensionIndex | DimensionSlice]
+AbsoluteIndexSequence: TypeAlias = Sequence[IndexRange | Index | IndexSlice]
 
 
 #: An absolute index after `embedded.common.canonicalize_any_index_sequence`: no slices.
-CanonicalAbsoluteIndexSequence: TypeAlias = Sequence[DimensionRange | DimensionIndex]
+CanonicalAbsoluteIndexSequence: TypeAlias = Sequence[IndexRange | Index]
 
 
 RelativeIndexSequence: TypeAlias = tuple[
@@ -1273,35 +1269,31 @@ def is_int_index(p: Any) -> TypeGuard[IntIndex]:
     return isinstance(p, (int, core_defs.INTEGRAL_TYPES))
 
 
-def is_finite_dimension_range(v: DimensionRange) -> TypeGuard[FiniteDimensionRange]:
+def is_finite_index_range(v: IndexRange) -> TypeGuard[FiniteIndexRange]:
     return ranges.UnitRange.is_finite(v.value)
 
 
-def is_dimension_slice(obj: object) -> TypeIs[DimensionSlice[DimensionIndex]]:
+def is_index_slice(obj: object) -> TypeIs[IndexSlice[Index]]:
     """
-    Check whether `obj` is a `DimensionSlice`.
+    Check whether `obj` is an `IndexSlice`.
 
-    That is a slice whose bounds are dimension indices (or `None` for an open bound, but not
+    That is a slice whose bounds are indices (or `None` for an open bound, but not
     both) and whose step is `None` or 1.
     """
     if not isinstance(obj, slice) or obj.step not in (None, 1):
         return False
     bounds = (obj.start, obj.stop)
-    return any(isinstance(b, DimensionIndex) for b in bounds) and all(
-        b is None or isinstance(b, DimensionIndex) for b in bounds
+    return any(isinstance(b, Index) for b in bounds) and all(
+        b is None or isinstance(b, Index) for b in bounds
     )
 
 
 def is_any_index_element(v: AnyIndexSpec) -> TypeGuard[AnyIndexElement]:
-    return (
-        is_int_index(v) or isinstance(v, (DimensionRange, DimensionIndex, slice)) or v is Ellipsis
-    )
+    return is_int_index(v) or isinstance(v, (IndexRange, Index, slice)) or v is Ellipsis
 
 
 def is_absolute_index_sequence(v: AnyIndexSequence) -> TypeGuard[CanonicalAbsoluteIndexSequence]:
-    return isinstance(v, Sequence) and all(
-        isinstance(e, (DimensionRange, DimensionIndex)) for e in v
-    )
+    return isinstance(v, Sequence) and all(isinstance(e, (IndexRange, Index)) for e in v)
 
 
 def is_relative_index_sequence(v: AnyIndexSequence) -> TypeGuard[RelativeIndexSequence]:
@@ -1315,7 +1307,7 @@ def as_any_index_sequence(index: AnyIndexSpec) -> AnyIndexSequence:
     return cast(AnyIndexSequence, (index,) if is_any_index_element(index) else index)
 
 
-def dimension_range(v: tuple[Dimension, ranges.RangeLike]) -> DimensionRange:
-    if isinstance(v, DimensionRange):
+def index_range(v: tuple[Dimension, ranges.RangeLike]) -> IndexRange:
+    if isinstance(v, IndexRange):
         return v
-    return DimensionRange(v[0], ranges.unit_range(v[1]))
+    return IndexRange(v[0], ranges.unit_range(v[1]))

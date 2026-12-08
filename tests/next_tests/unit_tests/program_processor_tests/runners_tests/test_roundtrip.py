@@ -17,7 +17,7 @@ from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.runners import roundtrip
 
 
-class D(gtx.CartesianAxisIndex): ...
+class D(gtx.CartesianIndex): ...
 
 
 @pytest.mark.parametrize("debug_order", [(False, True), (True, False)])
@@ -80,7 +80,7 @@ def test_load_module_caches_by_debug_flag(debug_order, monkeypatch):
 def _declare(module: str, kind=common.DimensionKind.HORIZONTAL) -> common.Dimension:
     """Declare a dimension `K` whose module does not need to exist."""
     namespace = {"__name__": module, "gtx": gtx}
-    exec(f"class K(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.{kind.name}): ...", namespace)
+    exec(f"class K(gtx.CartesianIndex, kind=gtx.DimensionKind.{kind.name}): ...", namespace)
     return namespace["K"]
 
 
