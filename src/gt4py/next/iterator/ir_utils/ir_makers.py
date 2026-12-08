@@ -456,8 +456,8 @@ def domain(
     ranges_or_domain: Mapping[common.DimensionLike, tuple[itir.Expr, itir.Expr]] | common.Domain,
 ) -> itir.FunCall:
     """
-    >>> class IDim(common.CartesianAxisIndex, kind=common.DimensionKind.HORIZONTAL): ...
-    >>> class JDim(common.CartesianAxisIndex, kind=common.DimensionKind.HORIZONTAL): ...
+    >>> class IDim(common.CartesianIndex, kind=common.DimensionKind.HORIZONTAL): ...
+    >>> class JDim(common.CartesianIndex, kind=common.DimensionKind.HORIZONTAL): ...
     >>> str(domain(common.GridType.CARTESIAN, {IDim: (0, 10), JDim: (0, 20)}))
     'c⟨ IDimₕ: [0, 10[, JDimₕ: [0, 20[ ⟩'
     >>> str(domain(common.GridType.UNSTRUCTURED, {IDim: (0, 10), JDim: (0, 20)}))
@@ -596,7 +596,7 @@ def broadcast(expr: ExprLike, dims: Iterable[common.DimensionLike]) -> itir.FunC
 
     Examples
     --------
-    >>> class IDim(common.CartesianAxisIndex): ...
+    >>> class IDim(common.CartesianIndex): ...
     >>> str(broadcast("a", (IDim,)))
     'broadcast(a, {IDimₕ})'
     """

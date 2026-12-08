@@ -88,7 +88,7 @@ def test_copy_execution(cartesian_case, copy_program_def):
     cases.verify_with_default_data(cartesian_case, copy_program, ref=lambda in_field: in_field)
 
 
-class EmbeddedSilentDim(gtx.CartesianAxisIndex): ...
+class EmbeddedSilentDim(gtx.CartesianIndex): ...
 
 
 def test_embedded_program_call_is_silent():

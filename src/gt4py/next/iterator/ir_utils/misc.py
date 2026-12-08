@@ -121,7 +121,7 @@ def unwrap_scan(
     identity function. This function allows treating a scan stencil like a regular stencil during
     a transformation avoiding the complexity introduced by the different IR format.
 
-    >>> class K(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
+    >>> class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
     >>> scan = im.scan(
     ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))),
     ...     True,

@@ -28,7 +28,7 @@ _SOURCE = textwrap.dedent(
     import gt4py.next as gtx
 
 
-    class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+    class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
     @gtx.scan_operator(axis=KDim, forward=True, init=0.0)

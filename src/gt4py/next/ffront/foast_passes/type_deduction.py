@@ -42,7 +42,7 @@ def with_altered_scalar_kind(
     >>> print(with_altered_scalar_kind(scalar_t, ts.ScalarKind.BOOL))
     bool
 
-    >>> class I(common.CartesianAxisIndex): ...
+    >>> class I(common.CartesianIndex): ...
     >>> field_t = ts.FieldType(dims=[I], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64))
     >>> print(with_altered_scalar_kind(field_t, ts.ScalarKind.FLOAT32))
     Field[[I], float32]
@@ -174,8 +174,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     >>> from gt4py.next import Field
     >>> from gt4py.next.ffront.source_utils import SourceDefinition, get_closure_vars_from_function
     >>> from gt4py.next.ffront.func_to_foast import FieldOperatorParser
-    >>> from gt4py.next.common import CartesianAxisIndex, DimensionIndex
-    >>> class IDim(CartesianAxisIndex): ...
+    >>> from gt4py.next.common import CartesianIndex, Index
+    >>> class IDim(CartesianIndex): ...
     >>> def example(a: "Field[[IDim], float]", b: "Field[[IDim], float]"):
     ...     return a + b
 
@@ -718,7 +718,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                     f"arithmetic and '{node.op}' cannot shift along it.",
                     hints=[
                         (
-                            "Declare a Cartesian axis as 'class IDim(gtx.CartesianAxisIndex): ...';"
+                            "Declare a Cartesian axis as 'class IDim(gtx.CartesianIndex): ...';"
                             " shift along a mesh location with a connectivity instead."
                         )
                     ],

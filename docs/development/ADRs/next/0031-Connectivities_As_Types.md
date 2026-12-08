@@ -14,7 +14,7 @@ class **nested** in it:
 
 ```python
 class V2E(gtx.NeighborConnectivity[Vertex, Edge], max_neighbors=6, min_neighbors=5):
-    class Local(gtx.LocalDimensionIndex): ...
+    class Local(gtx.LocalIndex): ...
 
 
 @gtx.field_operator
@@ -101,7 +101,7 @@ its local dimension and its counts -- is on the declaration and on its ref:
   dimensions' could be added if declarations ever have to travel.
 
 Keeping the local dimension plain has a cost: a dimension declared on its own
-(`class LsqCoeff(LocalDimensionIndex)`) cannot be given a size, and a local
+(`class LsqCoeff(LocalIndex)`) cannot be given a size, and a local
 dimension cannot tell which connectivities index it. Both are answered by a
 connectivity, or by the table bound to it.
 
@@ -138,15 +138,15 @@ when a program is compiled (below): two declarations under one `offset_tag`, a
 sharer whose domain differs from another declaration over the same local
 dimension, or conflicting declared counts are errors there.
 
-### `LocalDimensionIndex`, and `DimensionKind.LOCAL` stays
+### `LocalIndex`, and `DimensionKind.LOCAL` stays
 
-`LocalDimensionIndex` is a `DimensionIndex` base class whose `kind` is
+`LocalIndex` is an `Index` base class whose `kind` is
 `DimensionKind.LOCAL`; declaring a subclass with another `kind=` is a
 `TypeError`. It is a convenience, not the test of localness: a dimension is
-local iff its `kind` is `LOCAL`, so `class L(DimensionIndex, kind=LOCAL)`, a
+local iff its `kind` is `LOCAL`, so `class L(Index, kind=LOCAL)`, a
 `DimensionDefinition` of kind `LOCAL` and a stand-in synthesized from such a
-definition (which subclasses `DimensionIndex` directly, ADR 0030) are all local.
-Library code never tests `issubclass(dim, LocalDimensionIndex)`.
+definition (which subclasses `Index` directly, ADR 0030) are all local.
+Library code never tests `issubclass(dim, LocalIndex)`.
 
 ### `Local` is not annotated anywhere
 
@@ -163,7 +163,7 @@ checkers, which `typing_tests/pyright_probes.py` pins for pyright and
 The cost is that `conn.Local` is not an attribute the checkers know for a
 *generic* `conn`. Library code reads it through `common.local_dimension_of(conn)`
 instead, and code that has to name a local dimension generically uses a
-`TypeVar` bound to `DimensionIndex`. Writing an adopted or shared local as
+`TypeVar` bound to `Index`. Writing an adopted or shared local as
 `Local: TypeAlias = ...` (rather than a plain assignment) is what keeps mypy
 treating it as a type.
 
@@ -278,7 +278,7 @@ cannot import the frontend, so the frontend registers that selection with
 ## Alternatives considered
 
 - **Owner, sharers and counts on the local dimension** (`Local.owner`,
-  `Local.sharers`, `LocalDimensionIndex(size=3)`), recorded when a declaration is
+  `Local.sharers`, `LocalIndex(size=3)`), recorded when a declaration is
   created. It lets a declaration check sharers on the spot, but makes a local
   dimension mutable state that a re-run notebook cell has to re-own, and puts
   connectivity data on a dimension that stand-ins and definitions (ADR 0030)

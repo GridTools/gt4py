@@ -14,7 +14,7 @@ checked against the others at declaration time:
 
     N1  the `FieldOffset` tag              `FieldOffset("V2E", ...)`
     N2  the Python variable it is bound to  `V2E = FieldOffset(...)`
-    N3  the local dimension's name          `class V2E(DimensionIndex, kind=LOCAL)`
+    N3  the local dimension's name          `class V2E(Index, kind=LOCAL)`
     N4  the offset-provider key             `offset_provider={"V2E": ...}`
 
 Naming the local dimension after the offset makes all four equal, which hides
@@ -36,21 +36,21 @@ from next_tests.integration_tests.cases_utils import (  # noqa: F401 [unused-imp
 )
 
 
-class V(gtx.DimensionIndex): ...
+class V(gtx.Index): ...
 
 
-class E(gtx.DimensionIndex): ...
+class E(gtx.Index): ...
 
 
 #: N1 == N3 == N4, but N2 differs: the tag is `TaggedOffDim.tag`, the variable is `off_a`.
-class TaggedOffDim(gtx.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
+class TaggedOffDim(gtx.Index, kind=common.DimensionKind.LOCAL): ...
 
 
 off_a = gtx.FieldOffset(TaggedOffDim.tag, source=E, target=(V, TaggedOffDim))
 
 
 #: N1 == N2 == N4, but N3 differs: the local dimension is `Neigh`, the tag is `OffB`.
-class Neigh(gtx.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
+class Neigh(gtx.Index, kind=common.DimensionKind.LOCAL): ...
 
 
 OffB = gtx.FieldOffset("OffB", source=E, target=(V, Neigh))
