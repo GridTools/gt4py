@@ -269,13 +269,7 @@ _HASH_ATTR: Final = "_gt_dimension_hash_"
 
 
 _DECLARATION_BASE_NAMES: Final = frozenset(
-    {
-        "Index",
-        "LocalIndex",
-        "AnyCartesianIndex",
-        "CartesianIndex",
-        "Staggered",
-    }
+    {"Index", "LocalIndex", "AnyCartesianIndex", "CartesianIndex", "Staggered"}
 )
 
 
@@ -569,7 +563,8 @@ class DimensionMeta(type):
 
 class Index(metaclass=DimensionMeta):
     """
-    A dimension. A concrete dimension is a *subclass*; an index along it an *instance*.
+    The base of all dimensions. A concrete dimension is a *subclass*; an index along it an
+    *instance*.
 
     As in `enum.Enum`, the class is the collection and the instances are its members. `tag`, its
     qualified Python name, is how a dimension is spelled in the IR.

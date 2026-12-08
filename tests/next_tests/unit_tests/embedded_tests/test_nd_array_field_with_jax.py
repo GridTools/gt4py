@@ -14,12 +14,7 @@ import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import (
-    CartesianIndex,
-    Index,
-    DimensionKind,
-    NeighborConnectivity,
-)
+from gt4py.next.common import CartesianIndex, Index, DimensionKind, NeighborConnectivity
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import fbuiltins
 
