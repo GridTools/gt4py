@@ -341,7 +341,7 @@ def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
     # dimension redefined with other ones (a re-run notebook cell) must not reuse cached stages or
     # artifacts. See ADR 0030.
     if common.dimensions.is_declaration_base(obj):
-        # not a dimension (e.g. `AnyCartesianAxisIndex` in an annotation): a class like any other
+        # not a dimension (e.g. `AnyCartesianIndex` in an annotation): a class like any other
         return EmptyDeconstruction.from_reference(obj)
     return Deconstruction.from_pieces(
         common.dimension_definition(cast(common.Dimension, obj)), state=b"dimension"

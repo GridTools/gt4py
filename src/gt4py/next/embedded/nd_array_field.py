@@ -1183,7 +1183,7 @@ _register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # becaus
 
 def _get_slices_from_domain_slice(
     domain: common.Domain,
-    domain_slice: common.Domain | Sequence[common.IndexRange | common.DimensionIndex],
+    domain_slice: common.Domain | Sequence[common.IndexRange | common.Index],
 ) -> common.RelativeIndexSequence:
     """Generate slices for sub-array extraction based on index ranges or indices within a Domain.
 

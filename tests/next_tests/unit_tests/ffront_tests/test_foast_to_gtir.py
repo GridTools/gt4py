@@ -47,7 +47,7 @@ from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
 
 
-class TDim(gtx.CartesianAxisIndex): ...
+class TDim(gtx.CartesianIndex): ...
 
 
 TOff = gtx.FieldOffset("TDim", source=TDim, target=(TDim,))
@@ -55,13 +55,13 @@ TOff = gtx.FieldOffset("TDim", source=TDim, target=(TDim,))
 
 #: An offset whose tag differs from the name of the Python variable it is bound to, and
 #: from the name of its local dimension. Lowering must emit the *tag*.
-class RenamedV2EDim(gtx.DimensionIndex, kind=gtx.DimensionKind.LOCAL): ...
+class RenamedV2EDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
 
 
 renamed_v2e = gtx.FieldOffset("RenamedTag", source=Edge, target=(Vertex, RenamedV2EDim))
 
 
-class UDim(gtx.CartesianAxisIndex): ...
+class UDim(gtx.CartesianIndex): ...
 
 
 def test_return():

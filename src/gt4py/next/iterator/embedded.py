@@ -212,7 +212,7 @@ NamedFieldIndices: TypeAlias = Mapping[Tag, FieldIndex | SparsePositionEntry]
 # Magic local dimension for the result of a `make_const_list`.
 # A clean implementation will probably involve to tag the `make_const_list`
 # with the neighborhood it is meant to be used with.
-class _ConstListDim(common.DimensionIndex, kind=common.DimensionKind.LOCAL): ...
+class _ConstListDim(common.Index, kind=common.DimensionKind.LOCAL): ...
 
 
 @runtime_checkable
@@ -666,7 +666,7 @@ def _get_axes(
     In case all arguments are zero-dimensional return an empty sequence.
 
     >>> from gt4py import next as gtx
-    >>> class IDim(gtx.CartesianAxisIndex): ...
+    >>> class IDim(gtx.CartesianIndex): ...
     >>> i_field: LocatedField = _wrap_field(
     ...     gtx.empty({IDim: range(3, 10)}, allocator=gtx.itir_python)
     ... )
@@ -674,7 +674,7 @@ def _get_axes(
     >>> _get_axes((i_field, i_field)) == (IDim,)
     True
 
-    >>> class JDim(gtx.CartesianAxisIndex): ...
+    >>> class JDim(gtx.CartesianIndex): ...
     >>> j_field: LocatedField = _wrap_field(
     ...     gtx.empty({JDim: range(3, 10)}, allocator=gtx.itir_python)
     ... )
@@ -913,7 +913,7 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
         named_indices: Mapping[common.Dimension, FieldIndex | SparsePositionEntry] = {
             d: _named_indices[d.tag] for d in self._ndarrayfield.__gt_domain__.dims
         }
-        domain_slice: list[common.IndexRange | common.DimensionIndex] = []
+        domain_slice: list[common.IndexRange | common.Index] = []
         for d, v in named_indices.items():
             if isinstance(v, range):
                 domain_slice.append(common.IndexRange(d, common.UnitRange(v.start, v.stop)))
@@ -1091,11 +1091,9 @@ class IndexField(common.Field):
         raise NotImplementedError()
 
     def restrict(self, item: common.AnyIndexSpec) -> Self:
-        if isinstance(item, Sequence) and all(isinstance(e, common.DimensionIndex) for e in item):
+        if isinstance(item, Sequence) and all(isinstance(e, common.Index) for e in item):
             assert len(item) == 1
-            assert isinstance(
-                item[0], common.DimensionIndex
-            )  # for mypy errors on multiple lines below
+            assert isinstance(item[0], common.Index)  # for mypy errors on multiple lines below
             d, r = item[0].dim, item[0].value
             assert d == self._dimension
             assert isinstance(r, core_defs.INTEGRAL_TYPES)

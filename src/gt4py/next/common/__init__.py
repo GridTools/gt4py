@@ -15,7 +15,7 @@ enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
 and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
-2. `dimensions`: dimension classes (`DimensionIndex`, `Dimension`) and their definitions, kinds
+2. `dimensions`: dimension classes (`Index`, `Dimension`) and their definitions, kinds
    and tags, ordering and promotion of dimensions, staggered dimensions, index ranges
    and indices.
 3. `domains`: `Domain` and `GridType`.
@@ -47,26 +47,26 @@ from gt4py.next.common.connectivities import (
 from gt4py.next.common.dimensions import (
     AbsoluteIndexElement as AbsoluteIndexElement,
     AbsoluteIndexSequence as AbsoluteIndexSequence,
-    AnyCartesianAxisIndex as AnyCartesianAxisIndex,
+    AnyCartesianIndex as AnyCartesianIndex,
     AnyIndexElement as AnyIndexElement,
     AnyIndexSequence as AnyIndexSequence,
     AnyIndexSpec as AnyIndexSpec,
     CanonicalAbsoluteIndexSequence as CanonicalAbsoluteIndexSequence,
-    CartesianAxisIndex as CartesianAxisIndex,
+    CartesianIndex as CartesianIndex,
     Dimension as Dimension,
     DimensionDefinition as DimensionDefinition,
-    DimensionIndex as DimensionIndex,
     DimensionKind as DimensionKind,
     DimensionLike as DimensionLike,
     DimensionMeta as DimensionMeta,
-    DimensionSelection as DimensionSelection,
     Dims as Dims,
     DimsT as DimsT,
     DimT as DimT,
     DimT_co as DimT_co,
     DomainDimT as DomainDimT,
     FiniteIndexRange as FiniteIndexRange,
+    Index as Index,
     IndexRange as IndexRange,
+    IndexSelection as IndexSelection,
     IndexSlice as IndexSlice,
     IntIndex as IntIndex,
     RelativeIndexElement as RelativeIndexElement,

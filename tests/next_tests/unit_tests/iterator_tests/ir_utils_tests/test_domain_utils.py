@@ -16,16 +16,16 @@ from gt4py.next import common, constructors
 from next_tests.toy_connectivity import E2VDim, Edge, V2EDim, V2VDim, Vertex
 
 
-class I(common.CartesianAxisIndex): ...
+class I(common.CartesianIndex): ...
 
 
 IHalf = common.flip_staggered(I)
 
 
-class J(common.CartesianAxisIndex): ...
+class J(common.CartesianIndex): ...
 
 
-class K(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
+class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
 
 
 a_range = domain_utils.SymbolicRange(0, 10)

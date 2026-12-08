@@ -53,7 +53,7 @@ def func_to_foast(inp: DSLFieldOperatorDef) -> FOASTOperatorDef:
     Examples:
 
         >>> from gt4py import next as gtx
-        >>> class IDim(gtx.CartesianAxisIndex): ...
+        >>> class IDim(gtx.CartesianIndex): ...
 
         >>> const = gtx.float32(2.0)
         >>> def dsl_operator(a: gtx.Field[[IDim], gtx.float32]) -> gtx.Field[[IDim], gtx.float32]:
@@ -140,8 +140,8 @@ class FieldOperatorParser(DialectParser[foast.FunctionDefinition]):
 
     >>> from gt4py.next import Field, Dimension
     >>> float64 = float
-    >>> from gt4py.next.common import CartesianAxisIndex, DimensionIndex
-    >>> class IDim(CartesianAxisIndex): ...
+    >>> from gt4py.next.common import CartesianIndex, Index
+    >>> class IDim(CartesianIndex): ...
     >>> def field_op(inp: Field[[IDim], float64]):
     ...     return inp
     >>> foast_tree = FieldOperatorParser.apply_to_function(field_op)

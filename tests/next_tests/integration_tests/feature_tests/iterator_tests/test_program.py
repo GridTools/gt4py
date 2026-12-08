@@ -25,7 +25,7 @@ from gt4py.next.iterator.runtime import fendef, fundef, set_at
 from next_tests.unit_tests.conftest import program_processor, run_processor
 
 
-class I(gtx.CartesianAxisIndex): ...
+class I(gtx.CartesianIndex): ...
 
 
 Ioff = gtx.CartesianConnectivity(I)

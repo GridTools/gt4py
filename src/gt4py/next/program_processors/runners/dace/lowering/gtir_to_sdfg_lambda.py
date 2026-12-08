@@ -59,7 +59,7 @@ from gt4py.next.type_system import (
 
 
 # Magic local dimension used for list of values with length known at compile-time.
-class _ConstListDim(gtx_common.DimensionIndex, kind=gtx_common.DimensionKind.LOCAL): ...
+class _ConstListDim(gtx_common.Index, kind=gtx_common.DimensionKind.LOCAL): ...
 
 
 @dataclasses.dataclass(frozen=True)

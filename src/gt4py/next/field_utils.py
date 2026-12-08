@@ -41,7 +41,7 @@ def field_from_typespec(
     The tuple structure and dtype is taken from a type_specifications.DataType,
     which is either ScalarType or a CollectionTypeSpec of ScalarType (possibly nested).
 
-    >>> class I(common.CartesianAxisIndex): ...
+    >>> class I(common.CartesianIndex): ...
     >>> field_from_typespec(
     ...     ts.ScalarType(kind=ts.ScalarKind.INT32), common.domain({I: 1})
     ... )  # doctest: +ELLIPSIS

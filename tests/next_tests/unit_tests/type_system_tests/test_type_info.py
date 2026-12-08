@@ -11,7 +11,7 @@ from typing import Optional
 import pytest
 
 from gt4py.next import (
-    CartesianAxisIndex,
+    CartesianIndex,
 )
 from gt4py.next.type_system import type_info, type_specifications as ts
 from gt4py.next.ffront import type_specifications as ts_ffront
@@ -20,7 +20,7 @@ from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
 from next_tests.toy_connectivity import C2EDim, V2EDim
 
 
-class TDim(CartesianAxisIndex): ...
+class TDim(CartesianIndex): ...
 
 
 def type_info_cases() -> list[tuple[Optional[ts.TypeSpec], dict]]:

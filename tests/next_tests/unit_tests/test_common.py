@@ -22,9 +22,9 @@ import gt4py.next.common as common
 from gt4py import next as gtx
 from gt4py._core import definitions as core_defs, ndarray_utils as core_ndarray_utils
 from gt4py.next.common import (
-    CartesianAxisIndex,
+    CartesianIndex,
     Dimension,
-    DimensionIndex,
+    Index,
     DimensionKind,
     IndexRange,
     Domain,
@@ -38,55 +38,55 @@ from gt4py.next.common import (
 from gt4py.next.embedded import array_ops
 
 
-class X(CartesianAxisIndex): ...
+class X(CartesianIndex): ...
 
 
-class Y(CartesianAxisIndex): ...
+class Y(CartesianIndex): ...
 
 
-class Z(CartesianAxisIndex): ...
+class Z(CartesianIndex): ...
 
 
-class Foo(DimensionIndex): ...
+class Foo(Index): ...
 
 
-class J(CartesianAxisIndex): ...
+class J(CartesianIndex): ...
 
 
-class K(CartesianAxisIndex): ...
+class K(CartesianIndex): ...
 
 
-class I(common.CartesianAxisIndex): ...
+class I(common.CartesianIndex): ...
 
 
-class I_half(common.CartesianAxisIndex): ...
+class I_half(common.CartesianIndex): ...
 
 
-class C2E(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class C2E(Index, kind=DimensionKind.LOCAL): ...
 
 
-class V2E(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class V2E(Index, kind=DimensionKind.LOCAL): ...
 
 
-class E2V(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class E2V(Index, kind=DimensionKind.LOCAL): ...
 
 
-class E2C(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class E2C(Index, kind=DimensionKind.LOCAL): ...
 
 
-class E2C2V(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class E2C2V(Index, kind=DimensionKind.LOCAL): ...
 
 
-class ECDim(DimensionIndex): ...
+class ECDim(Index): ...
 
 
-class IDim(CartesianAxisIndex): ...
+class IDim(CartesianIndex): ...
 
 
-class JDim(CartesianAxisIndex): ...
+class JDim(CartesianIndex): ...
 
 
-class KDim(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
+class KDim(CartesianIndex, kind=DimensionKind.VERTICAL): ...
 
 
 IHalfDim = common.flip_staggered(IDim)
@@ -341,7 +341,7 @@ def test_index_range_like(index_range_like):
         (IDim.at(3, None), "IDim=(3:inf)"),
     ],
 )
-def test_dimension_selection_str(selection, expected):
+def test_index_selection_str(selection, expected):
     # a point and a range print alike, by the dimension's short name
     assert str(selection) == expected
 
@@ -389,12 +389,12 @@ class TestDimensionAt:
     def test_cannot_be_shadowed(self):
         with pytest.raises(TypeError, match="'at'"):
 
-            class _Shadowing(DimensionIndex):
+            class _Shadowing(Index):
                 def at(self) -> None: ...
 
 
-class TestDimensionSelection:
-    """A point (a `DimensionIndex` instance) and a range on a dimension are read alike."""
+class TestIndexSelection:
+    """A point (an `Index` instance) and a range on a dimension are read alike."""
 
     @pytest.mark.parametrize(
         "selection, value",
@@ -1125,8 +1125,8 @@ class TestStaggered:
         [
             (ECDim, "is not a declared Cartesian axis"),  # a mesh location
             (V2E, "is not a declared Cartesian axis"),  # a local dimension
-            (DimensionIndex, "is not a declared Cartesian axis"),
-            (common.AnyCartesianAxisIndex, "is not a declared Cartesian axis"),
+            (Index, "is not a declared Cartesian axis"),
+            (common.AnyCartesianIndex, "is not a declared Cartesian axis"),
         ],
     )
     def test_only_a_declared_axis_can_be_staggered(self, dim, match):
@@ -1134,8 +1134,8 @@ class TestStaggered:
             common.Staggered[dim]
 
     def test_a_staggered_dimension_is_an_axis_but_not_a_declared_one(self):
-        assert issubclass(common.Staggered[KDim], common.AnyCartesianAxisIndex)
-        assert not issubclass(common.Staggered[KDim], common.CartesianAxisIndex)
+        assert issubclass(common.Staggered[KDim], common.AnyCartesianIndex)
+        assert not issubclass(common.Staggered[KDim], common.CartesianIndex)
         assert not issubclass(common.Staggered[KDim], KDim)
 
     def test_pickles_through_its_base(self):
@@ -1201,21 +1201,21 @@ class TestDimensionDefinition:
     def test_a_cartesian_axis_is_not_local(self):
         with pytest.raises(TypeError, match="cannot have kind 'local'"):
             exec(
-                "class LocalAxis(CartesianAxisIndex, kind=DimensionKind.LOCAL): ...",
-                {"CartesianAxisIndex": CartesianAxisIndex, "DimensionKind": common.DimensionKind},
+                "class LocalAxis(CartesianIndex, kind=DimensionKind.LOCAL): ...",
+                {"CartesianIndex": CartesianIndex, "DimensionKind": common.DimensionKind},
             )
 
     def test_must_be_declared_at_module_level(self):
         with pytest.raises(TypeError, match="must be declared at module level"):
 
-            class _Local(CartesianAxisIndex): ...
+            class _Local(CartesianIndex): ...
 
     @pytest.mark.parametrize(
         "make",
         [
-            lambda: common.DimensionMeta("Made", (CartesianAxisIndex,), {}),
-            lambda: type(IDim)("Made", (DimensionIndex,), {"__module__": __name__}),
-            lambda: types.new_class("Made", (DimensionIndex,)),
+            lambda: common.DimensionMeta("Made", (CartesianIndex,), {}),
+            lambda: type(IDim)("Made", (Index,), {"__module__": __name__}),
+            lambda: types.new_class("Made", (Index,)),
         ],
     )
     def test_must_be_declared_with_a_class_statement(self, make):
@@ -1233,11 +1233,11 @@ class TestDimensionDefinition:
     )
     def test_body_must_be_empty(self, body, match):
         with pytest.raises(TypeError, match=match):
-            _redeclare(f"class Redeclared(CartesianAxisIndex):\n    {body}")
+            _redeclare(f"class Redeclared(CartesianIndex):\n    {body}")
 
     def test_body_may_have_a_docstring_and_the_kind(self):
         dim = _redeclare(
-            "class Redeclared(CartesianAxisIndex):\n"
+            "class Redeclared(CartesianIndex):\n"
             "    'A documented dimension.'\n"
             "    kind = DimensionKind.VERTICAL\n"
             "    __slots__ = ()"
@@ -1245,16 +1245,16 @@ class TestDimensionDefinition:
         assert dim.kind is common.DimensionKind.VERTICAL
 
     def test_kind_is_normalized_and_fixed(self):
-        dim = _redeclare("class Redeclared(DimensionIndex, kind='local'): ...")
+        dim = _redeclare("class Redeclared(Index, kind='local'): ...")
         assert dim.kind is common.DimensionKind.LOCAL
         with pytest.raises(ValueError, match="not a valid DimensionKind"):
-            _redeclare("class Redeclared(DimensionIndex, kind='diagonal'): ...")
+            _redeclare("class Redeclared(Index, kind='diagonal'): ...")
         with pytest.raises(AttributeError, match="cannot be changed"):
             dim.kind = common.DimensionKind.VERTICAL
 
     @pytest.mark.parametrize(
         "bases",
-        ["IDim", "Mixin, DimensionIndex", "AnyCartesianAxisIndex", "Staggered"],
+        ["IDim", "Mixin, Index", "AnyCartesianIndex", "Staggered"],
     )
     def test_must_subclass_one_declaration_base(self, bases):
         with pytest.raises(
@@ -1263,7 +1263,7 @@ class TestDimensionDefinition:
             _redeclare(f"class Mixin: ...\nclass Redeclared({bases}): ...")
 
     @pytest.mark.parametrize(
-        "base", [DimensionIndex, common.AnyCartesianAxisIndex, CartesianAxisIndex, common.Staggered]
+        "base", [Index, common.AnyCartesianIndex, CartesianIndex, common.Staggered]
     )
     def test_declaration_bases_are_not_dimensions(self, base):
         from gt4py.next import fingerprinting
@@ -1282,19 +1282,19 @@ class TestDimensionDefinition:
 
     def test_declaration_bases_cannot_be_staggered(self):
         with pytest.raises(TypeError, match="cannot be staggered"):
-            common.Staggered[CartesianAxisIndex]
+            common.Staggered[CartesianIndex]
         with pytest.raises(TypeError, match="not a Cartesian axis"):
-            CartesianAxisIndex + 1
+            CartesianIndex + 1
 
 
-def _redeclare(source: str = "class Redeclared(CartesianAxisIndex): ...") -> common.Dimension:
+def _redeclare(source: str = "class Redeclared(CartesianIndex): ...") -> common.Dimension:
     """Declare `Redeclared` as a re-run notebook cell would: a new class each time, same tag."""
     namespace = {
         "__name__": __name__,
-        "CartesianAxisIndex": CartesianAxisIndex,
-        "DimensionIndex": DimensionIndex,
+        "CartesianIndex": CartesianIndex,
+        "Index": Index,
         "DimensionKind": common.DimensionKind,
-        "AnyCartesianAxisIndex": common.AnyCartesianAxisIndex,
+        "AnyCartesianIndex": common.AnyCartesianIndex,
         "Staggered": common.Staggered,
         "IDim": IDim,
     }
@@ -1316,8 +1316,8 @@ class TestDimensionEquality:
     @pytest.mark.parametrize(
         "source",
         [
-            "class Redeclared(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...",
-            "class Redeclared(DimensionIndex): ...",
+            "class Redeclared(CartesianIndex, kind=DimensionKind.VERTICAL): ...",
+            "class Redeclared(Index): ...",
         ],
     )
     def test_a_different_kind_or_axis_is_a_different_dimension(self, source):
@@ -1333,7 +1333,7 @@ class TestDimensionEquality:
         # the loaded class where there is one, also for a staggered or nested dimension
         for dim in (IDim, common.Staggered[IDim], V2E):
             assert pickle.loads(pickle.dumps(dim)) is dim
-        assert pickle.loads(pickle.dumps(DimensionIndex)) is DimensionIndex
+        assert pickle.loads(pickle.dumps(Index)) is Index
         # a class its module does not (or no longer) have is rebuilt as an equal one
         first, second = _redeclare(), _redeclare()
         for dim in (first, common.Staggered[first]):
@@ -1556,12 +1556,12 @@ class TestDimensionKeyedConfiguration:
             )
 
 
-class TestCartesianAxisIndex:
+class TestCartesianIndex:
     def test_axis_levels(self):
-        assert issubclass(IDim, common.CartesianAxisIndex)
-        assert issubclass(common.CartesianAxisIndex, common.AnyCartesianAxisIndex)
-        assert issubclass(common.AnyCartesianAxisIndex, DimensionIndex)
-        assert not issubclass(ECDim, common.AnyCartesianAxisIndex)
+        assert issubclass(IDim, common.CartesianIndex)
+        assert issubclass(common.CartesianIndex, common.AnyCartesianIndex)
+        assert issubclass(common.AnyCartesianIndex, Index)
+        assert not issubclass(ECDim, common.AnyCartesianIndex)
 
     @pytest.mark.parametrize("dim", [IDim, IHalfDim])
     def test_shift_along_an_axis(self, dim):
@@ -1594,17 +1594,15 @@ def test_a_dimension_fingerprint_includes_its_definition():
         exec(source, namespace)
         return namespace["Redefined"]
 
-    horizontal = declare("class Redefined(common.CartesianAxisIndex): ...")
+    horizontal = declare("class Redefined(common.CartesianIndex): ...")
     vertical = declare(
-        "class Redefined(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ..."
+        "class Redefined(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ..."
     )
     fingerprint = fingerprinting.lenient_fingerprinter
     assert fingerprint(horizontal) != fingerprint(vertical)
-    assert fingerprint(horizontal) != fingerprint(
-        declare("class Redefined(common.DimensionIndex): ...")
-    )
+    assert fingerprint(horizontal) != fingerprint(declare("class Redefined(common.Index): ..."))
     assert fingerprint(horizontal) == fingerprint(
-        declare("class Redefined(common.CartesianAxisIndex): ...")
+        declare("class Redefined(common.CartesianIndex): ...")
     )
     assert fingerprint(common.Staggered[horizontal]) != fingerprint(common.Staggered[vertical])
     assert fingerprinting.strict_fingerprinter(KDim) == fingerprinting.strict_fingerprinter(KDim)
