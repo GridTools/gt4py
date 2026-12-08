@@ -24,8 +24,8 @@ from gt4py.next.common import (
     DimensionKind,
     Domain,
     Field,
-    NamedIndex,
-    DimensionRange,
+    Index,
+    IndexRange,
     UnitRange,
 )
 from gt4py.next.embedded import (
@@ -563,8 +563,8 @@ def test_domain_premap():
     data_field = common._field(
         0.1 * np.arange(N * N).reshape((N, N)),
         domain=common.Domain(
-            common.DimensionRange(I, common.unit_range(N)),
-            common.DimensionRange(J, common.unit_range(N)),
+            common.IndexRange(I, common.unit_range(N)),
+            common.IndexRange(J, common.unit_range(N)),
         ),
     )
     conn = common.CartesianConnectivity.for_translation(J, +1)
@@ -573,8 +573,8 @@ def test_domain_premap():
     expected = common._field(
         data_field.ndarray,
         domain=common.Domain(
-            common.DimensionRange(I, common.unit_range(N)),
-            common.DimensionRange(J, common.unit_range((-1, N - 1))),
+            common.IndexRange(I, common.unit_range(N)),
+            common.IndexRange(J, common.unit_range((-1, N - 1))),
         ),
     )
 
@@ -1828,7 +1828,7 @@ def test_field_broadcast(new_dims, field, expected_domain):
 @pytest.mark.parametrize(
     "domain_slice",
     [
-        (DimensionRange(D0, UnitRange(0, 10)),),
+        (IndexRange(D0, UnitRange(0, 10)),),
         common.Domain(dims=(D0,), ranges=(UnitRange(0, 10),)),
     ],
 )
@@ -1844,7 +1844,7 @@ def test_get_slices_with_named_index():
     field_domain = common.Domain(
         dims=(D0, D1, D2), ranges=(UnitRange(0, 10), UnitRange(0, 10), UnitRange(0, 10))
     )
-    named_index = (DimensionRange(D0, UnitRange(0, 10)), (D1, 2), (D2, 3))
+    named_index = (IndexRange(D0, UnitRange(0, 10)), (D1, 2), (D2, 3))
     slices = _get_slices_from_domain_slice(field_domain, named_index)
     assert slices == (slice(0, 10, None), 2, 3)
 
@@ -1862,22 +1862,22 @@ def test_get_slices_invalid_type():
     "domain_slice,expected_dimensions,expected_shape",
     [
         (
-            (DimensionRange(D0, UnitRange(7, 9)), DimensionRange(D1, UnitRange(8, 10))),
+            (IndexRange(D0, UnitRange(7, 9)), IndexRange(D1, UnitRange(8, 10))),
             (D0, D1, D2),
             (2, 2, 15),
         ),
         (
-            (DimensionRange(D0, UnitRange(7, 9)), DimensionRange(D2, UnitRange(12, 20))),
+            (IndexRange(D0, UnitRange(7, 9)), IndexRange(D2, UnitRange(12, 20))),
             (D0, D1, D2),
             (2, 10, 8),
         ),
         (common.Domain(dims=(D0,), ranges=(UnitRange(7, 9),)), (D0, D1, D2), (2, 10, 15)),
-        ((NamedIndex(D0, 8),), (D1, D2), (10, 15)),
-        ((NamedIndex(D1, 9),), (D0, D2), (5, 15)),
-        ((NamedIndex(D2, 11),), (D0, D1), (5, 10)),
-        ((NamedIndex(D0, 8), DimensionRange(D1, UnitRange(8, 10))), (D1, D2), (2, 15)),
-        (NamedIndex(D0, 5), (D1, D2), (10, 15)),
-        (DimensionRange(D0, UnitRange(5, 7)), (D0, D1, D2), (2, 10, 15)),
+        ((Index(D0, 8),), (D1, D2), (10, 15)),
+        ((Index(D1, 9),), (D0, D2), (5, 15)),
+        ((Index(D2, 11),), (D0, D1), (5, 10)),
+        ((Index(D0, 8), IndexRange(D1, UnitRange(8, 10))), (D1, D2), (2, 15)),
+        (Index(D0, 5), (D1, D2), (10, 15)),
+        (IndexRange(D0, UnitRange(5, 7)), (D0, D1, D2), (2, 10, 15)),
     ],
 )
 def test_absolute_indexing(domain_slice, expected_dimensions, expected_shape):
@@ -1899,8 +1899,8 @@ def test_absolute_indexing_dim_sliced():
     field = common._field(np.ones((5, 10, 15)), domain=domain)
     indexed_field_1 = field[D1(8) : D1(10), D0(5) : D0(9)]
     expected = field[
-        DimensionRange(dim=D0, value=UnitRange(5, 9)),
-        DimensionRange(dim=D1, value=UnitRange(8, 10)),
+        IndexRange(dim=D0, value=UnitRange(5, 9)),
+        IndexRange(dim=D1, value=UnitRange(8, 10)),
     ]
 
     assert isinstance(indexed_field_1, common.Field)
@@ -1913,7 +1913,7 @@ def test_absolute_indexing_dim_sliced_single_slice():
     )
     field = common._field(np.ones((5, 10, 15)), domain=domain)
     indexed_field_1 = field[D2(11)]
-    indexed_field_2 = field[NamedIndex(D2, 11)]
+    indexed_field_2 = field[Index(D2, 11)]
 
     assert isinstance(indexed_field_1, common.Field)
     assert are_equal_fields(indexed_field_1, indexed_field_2)
@@ -1929,33 +1929,31 @@ def test_absolute_indexing_wrong_dim_sliced():
         field[D1(8) : D0(10)]
 
 
-def _open_dimension_range(
-    dim: Dimension, start: Optional[int], stop: Optional[int]
-) -> DimensionRange:
-    return DimensionRange(dim, common.unit_range((start, stop)))
+def _open_index_range(dim: Dimension, start: Optional[int], stop: Optional[int]) -> IndexRange:
+    return IndexRange(dim, common.unit_range((start, stop)))
 
 
 @pytest.mark.parametrize(
     "index, expected",
     [
-        (slice(D0(7), None), DimensionRange(D0, UnitRange(7, 10))),
-        (_open_dimension_range(D0, 7, None), DimensionRange(D0, UnitRange(7, 10))),
-        (slice(None, D0(7)), DimensionRange(D0, UnitRange(5, 7))),
-        (_open_dimension_range(D0, None, 7), DimensionRange(D0, UnitRange(5, 7))),
-        (_open_dimension_range(D0, None, None), DimensionRange(D0, UnitRange(5, 10))),
+        (slice(D0(7), None), IndexRange(D0, UnitRange(7, 10))),
+        (_open_index_range(D0, 7, None), IndexRange(D0, UnitRange(7, 10))),
+        (slice(None, D0(7)), IndexRange(D0, UnitRange(5, 7))),
+        (_open_index_range(D0, None, 7), IndexRange(D0, UnitRange(5, 7))),
+        (_open_index_range(D0, None, None), IndexRange(D0, UnitRange(5, 10))),
         (
             (slice(D0(7), None), slice(None, D1(8))),
-            (DimensionRange(D0, UnitRange(7, 10)), DimensionRange(D1, UnitRange(5, 8))),
+            (IndexRange(D0, UnitRange(7, 10)), IndexRange(D1, UnitRange(5, 8))),
         ),
         (
-            (NamedIndex(D1, 6), slice(D0(7), None)),
-            (NamedIndex(D1, 6), DimensionRange(D0, UnitRange(7, 10))),
+            (Index(D1, 6), slice(D0(7), None)),
+            (Index(D1, 6), IndexRange(D0, UnitRange(7, 10))),
         ),
     ],
 )
 def test_absolute_indexing_open_bound(index, expected):
     # an open bound extends to the field's own bound, whether spelled as a slice or as an
-    # infinite side of a `DimensionRange`
+    # infinite side of an `IndexRange`
     domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
     field = common._field(np.arange(50).reshape((5, 10)), domain=domain)
 
@@ -1970,7 +1968,7 @@ def test_absolute_indexing_infinite_domain():
     infinite = common.Domain(dims=(D0,), ranges=(UnitRange.infinite(),))
     assert are_equal_fields(field[infinite], field)
     half_open = common.Domain(dims=(D1,), ranges=(UnitRange(7, common.Infinity.POSITIVE),))
-    assert are_equal_fields(field[half_open], field[DimensionRange(D1, UnitRange(7, 15))])
+    assert are_equal_fields(field[half_open], field[IndexRange(D1, UnitRange(7, 15))])
 
 
 def test_absolute_indexing_open_bound_on_infinite_field():
@@ -2000,11 +1998,11 @@ def test_absolute_indexing_open_bound_assignment():
     "index",
     [
         slice(D0(3), None),
-        _open_dimension_range(D0, 11, None),
+        _open_index_range(D0, 11, None),
         slice(None, D0(11)),
-        _open_dimension_range(D0, None, 4),
+        _open_index_range(D0, None, 4),
         slice(D0(6), D0(11)),
-        DimensionRange(D0, UnitRange(4, 7)),
+        IndexRange(D0, UnitRange(4, 7)),
     ],
 )
 def test_absolute_indexing_closed_bound_out_of_bounds(index):
@@ -2019,7 +2017,7 @@ def test_absolute_indexing_slice_step():
     domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
     field = common._field(np.ones((5, 10)), domain=domain)
 
-    assert are_equal_fields(field[D0(6) : D0(8) : 1], field[DimensionRange(D0, UnitRange(6, 8))])
+    assert are_equal_fields(field[D0(6) : D0(8) : 1], field[IndexRange(D0, UnitRange(6, 8))])
     with pytest.raises(IndexError, match="step"):
         field[D0(6) : D0(8) : 2]
 
@@ -2028,7 +2026,7 @@ def test_absolute_indexing_value_return():
     domain = common.Domain(dims=(D0, D1), ranges=(UnitRange(10, 20), UnitRange(5, 15)))
     field = common._field(np.reshape(np.arange(100, dtype=np.int32), (10, 10)), domain=domain)
 
-    named_index = (NamedIndex(D0, 12), NamedIndex(D1, 6))
+    named_index = (Index(D0, 12), Index(D1, 6))
     assert isinstance(field, common.Field)
     value = field[named_index]
 
@@ -2042,20 +2040,20 @@ def test_absolute_indexing_value_return():
         (
             (slice(None, 5), slice(None, 2)),
             (5, 2),
-            Domain(DimensionRange(D0, UnitRange(5, 10)), DimensionRange(D1, UnitRange(2, 4))),
+            Domain(IndexRange(D0, UnitRange(5, 10)), IndexRange(D1, UnitRange(2, 4))),
         ),
         (
             (slice(None, 5),),
             (5, 10),
-            Domain(DimensionRange(D0, UnitRange(5, 10)), DimensionRange(D1, UnitRange(2, 12))),
+            Domain(IndexRange(D0, UnitRange(5, 10)), IndexRange(D1, UnitRange(2, 12))),
         ),
-        ((Ellipsis, 1), (10,), Domain(DimensionRange(D0, UnitRange(5, 15)))),
+        ((Ellipsis, 1), (10,), Domain(IndexRange(D0, UnitRange(5, 15)))),
         (
             (slice(2, 3), slice(5, 7)),
             (1, 2),
-            Domain(DimensionRange(D0, UnitRange(7, 8)), DimensionRange(D1, UnitRange(7, 9))),
+            Domain(IndexRange(D0, UnitRange(7, 8)), IndexRange(D1, UnitRange(7, 9))),
         ),
-        ((slice(1, 2), 0), (1,), Domain(DimensionRange(D0, UnitRange(6, 7)))),
+        ((slice(1, 2), 0), (1,), Domain(IndexRange(D0, UnitRange(6, 7)))),
     ],
 )
 def test_relative_indexing_slice_2D(index, expected_shape, expected_domain):
@@ -2153,7 +2151,7 @@ def test_field_unsupported_index(index):
         (
             (1, slice(None)),
             common._field(
-                np.ones((10,)) * 42.0, domain=common.Domain(DimensionRange(D1, UnitRange(0, 10)))
+                np.ones((10,)) * 42.0, domain=common.Domain(IndexRange(D1, UnitRange(0, 10)))
             ),
         ),
     ],
@@ -2186,7 +2184,7 @@ _ROW = np.arange(10) * 2.0
             _ROW,
             lambda xp, v: common._field(
                 asarray(xp, v, dtype=np.float64),
-                domain=common.Domain(DimensionRange(D1, UnitRange(0, 10))),
+                domain=common.Domain(IndexRange(D1, UnitRange(0, 10))),
             ),
         ),
         (
@@ -2194,7 +2192,7 @@ _ROW = np.arange(10) * 2.0
             _ROW,
             lambda xp, v: common._field(
                 asarray(xp, v, dtype=np.float32),
-                domain=common.Domain(DimensionRange(D1, UnitRange(0, 10))),
+                domain=common.Domain(IndexRange(D1, UnitRange(0, 10))),
             ),
         ),
     ],
@@ -2227,7 +2225,7 @@ def test_setitem_array_libraries(nd_array_implementation, index, source, make_va
 def test_astype_c_type_alias(nd_array_implementation, c_type, expected):
     field = common._field(
         asarray(nd_array_implementation, [1.0, 2.0], dtype=np.float64),
-        domain=common.Domain(DimensionRange(D0, UnitRange(0, 2))),
+        domain=common.Domain(IndexRange(D0, UnitRange(0, 2))),
     )
 
     result = fbuiltins.astype(field, c_type)
@@ -2248,7 +2246,7 @@ def _other_library_pairs():
 
 @pytest.mark.parametrize("field_xp, value_xp", _other_library_pairs())
 def test_setitem_field_of_other_library_raises(field_xp, value_xp):
-    domain = common.Domain(DimensionRange(D0, UnitRange(0, 3)))
+    domain = common.Domain(IndexRange(D0, UnitRange(0, 3)))
     field = common._field(asarray(field_xp, np.arange(3), dtype=np.float64), domain=domain)
     value = common._field(asarray(value_xp, np.ones(3), dtype=np.float64), domain=domain)
 
@@ -2260,7 +2258,7 @@ def test_setitem_plain_array_raises(nd_array_implementation):
     xp = nd_array_implementation
     field = common._field(
         asarray(xp, np.arange(3), dtype=np.float64),
-        domain=common.Domain(DimensionRange(D0, UnitRange(0, 3))),
+        domain=common.Domain(IndexRange(D0, UnitRange(0, 3))),
     )
 
     with pytest.raises(TypeError, match=r"ndarray\[\.\.\.\]"):
@@ -2274,7 +2272,7 @@ def test_setitem_wrong_domain():
     )
 
     value_incompatible = common._field(
-        np.ones((10,)) * 42.0, domain=common.Domain(DimensionRange(D1, UnitRange(-5, 5)))
+        np.ones((10,)) * 42.0, domain=common.Domain(IndexRange(D1, UnitRange(-5, 5)))
     )
 
     with pytest.raises(ValueError, match=r"Incompatible 'Domain'.*"):
@@ -2331,7 +2329,7 @@ def test_nd_array_connectivity_field_buffer_info(nd_array_implementation):
 
     e2v_conn = common._connectivity(
         asarray(nd_array_implementation, np.roll(np.arange(E_START, E_STOP), 1), dtype=np.int32),
-        domain=common.domain([common.dimension_range((E, (E_START, E_STOP)))]),
+        domain=common.domain([common.index_range((E, (E_START, E_STOP)))]),
         codomain=V,
     )
     assert e2v_conn.array_ns is nd_array_implementation
@@ -2349,7 +2347,7 @@ def test_nd_array_connectivity_field_getstate_excludes_runtime_caches():
 
     e2v_conn = common._connectivity(
         np.asarray([2, 3, 4, 5]),
-        domain=common.domain([common.dimension_range((E, (0, 4)))]),
+        domain=common.domain([common.index_range((E, (0, 4)))]),
         codomain=V,
     )
 
@@ -2373,13 +2371,13 @@ def test_nd_array_connectivity_field_setstate_restores_state_without_caches():
 
     original = common._connectivity(
         np.asarray([2, 3, 4, 5]),
-        domain=common.domain([common.dimension_range((E, (0, 4)))]),
+        domain=common.domain([common.index_range((E, (0, 4)))]),
         codomain=V,
         skip_value=-1,
     )
     restored = common._connectivity(
         np.asarray([0, 0, 0, 0]),
-        domain=common.domain([common.dimension_range((E, (0, 4)))]),
+        domain=common.domain([common.index_range((E, (0, 4)))]),
         codomain=V,
     )
 
@@ -2402,7 +2400,7 @@ def test_connectivity_field_inverse_image():
 
     e2v_conn = common._connectivity(
         np.roll(np.arange(E_START, E_STOP), 1),
-        domain=common.domain([common.dimension_range((E, (E_START, E_STOP)))]),
+        domain=common.domain([common.index_range((E, (E_START, E_STOP)))]),
         codomain=V,
     )
 
@@ -2423,8 +2421,8 @@ def test_connectivity_field_inverse_image_2d_domain():
         np.asarray([[0, 0, 2], [1, 1, 2], [2, 2, 2]]),
         domain=common.domain(
             [
-                common.dimension_range((C, (C_START, C_STOP))),
-                common.dimension_range((C2V, (C2V_START, C2V_STOP))),
+                common.index_range((C, (C_START, C_STOP))),
+                common.index_range((C2V, (C2V_START, C2V_STOP))),
             ]
         ),
         codomain=V,
@@ -2477,7 +2475,7 @@ def test_connectivity_field_inverse_image_non_contiguous():
 
     e2v_conn = common._connectivity(
         np.asarray([0, 1, 2, 3, 4, 9, 7, 5, 8, 6]),
-        domain=common.domain([common.dimension_range((E, (E_START, E_STOP)))]),
+        domain=common.domain([common.index_range((E, (E_START, E_STOP)))]),
         codomain=V,
     )
 
@@ -2504,8 +2502,8 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
         np.asarray([[-1, 0, 2, -1], [1, 1, 2, 2], [2, 2, -1, -1], [-1, 2, -1, -1]]),
         domain=common.domain(
             [
-                common.dimension_range((C, (C_START, C_STOP))),
-                common.dimension_range((C2V, (C2V_START, C2V_STOP))),
+                common.index_range((C, (C_START, C_STOP))),
+                common.index_range((C2V, (C2V_START, C2V_STOP))),
             ]
         ),
         codomain=V,
@@ -2784,7 +2782,7 @@ def test_connectivity_field_setitem_raises():
     )
 
     with pytest.raises(TypeError, match="item assignment"):
-        conn[NamedIndex(D1, 1)] = np.asarray([0, 1])
+        conn[Index(D1, 1)] = np.asarray([0, 1])
 
 
 def test_connectivity_field_restrict_keeps_inverse_image_cache(monkeypatch):
@@ -2808,7 +2806,7 @@ def test_connectivity_field_restrict_keeps_inverse_image_cache(monkeypatch):
     monkeypatch.setattr(nd_array_field, "_inverse_image_box", counting_inverse_image_box)
 
     for _ in range(3):
-        result = field.premap(conn[NamedIndex(E2VDim, 0)])
+        result = field.premap(conn[Index(E2VDim, 0)])
 
     assert calls == 1
     assert result.domain == common.domain({E: (0, 2)})
@@ -2820,7 +2818,7 @@ def _scan_cumsum(x, k_dim):
 
     scan = operators.ScanOperator(lambda state, v: state + v, forward=True, init=0.0, axis=k_dim)
     with embedded_context.update(
-        column_ranges=(DimensionRange(k_dim, UnitRange(0, 4)),), offset_provider={}
+        column_ranges=(IndexRange(k_dim, UnitRange(0, 4)),), offset_provider={}
     ):
         return scan(x)
 
