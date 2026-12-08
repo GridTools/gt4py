@@ -446,6 +446,7 @@ url = 'https://gridtools.github.io/pypi/'
 # dace = {index = "gridtools"}
 [tool.uv.sources]
 atlas4py = { index = "test.pypi" }
+gridtools-cpp = { git = "https://github.com/GridTools/gridtools.git", branch = "master" }
 
 # -- versioningit --
 [tool.versioningit]
