@@ -174,11 +174,11 @@ their neighbours come from connectivity tables. Loosely, a declared dimension is
 called "a Cartesian axis". Two levels below the root encode this:
 
 ```
-Index                            # the root; every `type[Index]` keeps its meaning
+Index                                 # the root; every `type[Index]` keeps its meaning
 ├── AnyCartesianIndex                 # either cell class of a Cartesian axis
 │   ├── CartesianIndex                # a declared cell class: what users subclass
 │   └── Staggered[D: CartesianIndex]  # its derived partner
-└── (direct subclasses)                   # mesh locations, and index spaces without geometry
+└── (direct subclasses)               # mesh locations, and index spaces without geometry
 ```
 
 Both levels sit *below* `Index`, so `Staggered[K]` stays an `Index`
