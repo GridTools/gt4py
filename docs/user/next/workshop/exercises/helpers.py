@@ -12,11 +12,11 @@ import gt4py.next as gtx
 from gt4py.next.iterator.embedded import MutableLocatedField
 from gt4py.next import neighbor_sum, where, Dims
 from gt4py.next import (
-    CartesianAxisIndex,
+    CartesianIndex,
     Dimension,
-    DimensionIndex,
+    Index,
     DimensionKind,
-    LocalDimensionIndex,
+    LocalIndex,
     NeighborConnectivity,
 )
 from gt4py.next.program_processors.runners import roundtrip
@@ -384,48 +384,48 @@ c2e2c_table = np.asarray(
 )
 
 
-class C(DimensionIndex): ...
+class C(Index): ...
 
 
-class V(DimensionIndex): ...
+class V(Index): ...
 
 
-class E(DimensionIndex): ...
+class E(Index): ...
 
 
-class K(CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class K(CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 class C2E(NeighborConnectivity[C, E]):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 C2EDim = C2E.Local
 
 
 class V2E(NeighborConnectivity[V, E]):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 V2EDim = V2E.Local
 
 
 class E2V(NeighborConnectivity[E, V]):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 E2VDim = E2V.Local
 
 
 class E2C(NeighborConnectivity[E, C]):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 E2CDim = E2C.Local
 
 
 class E2C2V(NeighborConnectivity[E, V]):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 E2C2VDim = E2C2V.Local

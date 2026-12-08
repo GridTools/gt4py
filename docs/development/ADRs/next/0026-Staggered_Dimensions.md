@@ -70,7 +70,7 @@ A staggered dimension was encoded as its base dimension's name with the internal
 `common.Staggered[D]`; the helpers
 `is_staggered`, `flip_staggered` and `as_non_staggered` are unchanged in meaning
 and now read the class's `base`. Only a declared
-`CartesianAxisIndex` can be staggered, which makes a doubly staggered dimension
+`CartesianIndex` can be staggered, which makes a doubly staggered dimension
 and a staggered mesh location type errors.
 
 The rationale of the superseded encoding: dimensions were identified by their **name**

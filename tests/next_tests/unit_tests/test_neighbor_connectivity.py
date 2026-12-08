@@ -20,11 +20,11 @@ import pytest
 from gt4py._core import definitions as core_defs
 from gt4py.next import common, constructors, fingerprinting
 from gt4py.next.common import (
-    CartesianAxisIndex,
+    CartesianIndex,
     ConnectivityRef,
-    DimensionIndex,
+    Index,
     DimensionKind,
-    LocalDimensionIndex,
+    LocalIndex,
     NeighborConnectivity,
     NeighborTableType,
 )
@@ -32,29 +32,29 @@ from gt4py.next.ffront import transform_utils
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
-class Vertex(DimensionIndex): ...
+class Vertex(Index): ...
 
 
-class Edge(DimensionIndex): ...
+class Edge(Index): ...
 
 
-class KDim(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
+class KDim(CartesianIndex, kind=DimensionKind.VERTICAL): ...
 
 
 class V2E(NeighborConnectivity[Vertex, Edge], max_neighbors=4, min_neighbors=3):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 class E2V(NeighborConnectivity[Edge, Vertex]):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 #: A local dimension declared on its own, for a local axis that indexes no table.
-class LsqCoeff(LocalDimensionIndex): ...
+class LsqCoeff(LocalIndex): ...
 
 
-#: A local dimension declared with the kind, rather than with `LocalDimensionIndex`.
-class KindLocal(DimensionIndex, kind=DimensionKind.LOCAL): ...
+#: A local dimension declared with the kind, rather than with `LocalIndex`.
+class KindLocal(Index, kind=DimensionKind.LOCAL): ...
 
 
 def _declare(source: str) -> dict:
@@ -67,9 +67,9 @@ def _declare(source: str) -> dict:
     namespace = {
         "__name__": __name__,
         "typing": typing,
-        "DimensionIndex": DimensionIndex,
+        "Index": Index,
         "DimensionKind": DimensionKind,
-        "LocalDimensionIndex": LocalDimensionIndex,
+        "LocalIndex": LocalIndex,
         "NeighborConnectivity": NeighborConnectivity,
         "Vertex": Vertex,
         "Edge": Edge,
@@ -92,38 +92,38 @@ def _declare_in_module(monkeypatch, name: str, source: str) -> types.ModuleType:
     return module
 
 
-class TestLocalDimensionIndex:
+class TestLocalIndex:
     def test_kind(self):
         assert V2E.Local.kind is DimensionKind.LOCAL
         assert LsqCoeff.kind is DimensionKind.LOCAL
-        assert issubclass(V2E.Local, DimensionIndex)
+        assert issubclass(V2E.Local, Index)
         assert str(LsqCoeff) == "LsqCoeff[local]"
 
     @pytest.mark.parametrize("kind", ["DimensionKind.LOCAL", "'local'"])
     def test_explicit_local_kind(self, kind):
-        ns = _declare(f"class L(LocalDimensionIndex, kind={kind}): ...")
+        ns = _declare(f"class L(LocalIndex, kind={kind}): ...")
         assert ns["L"].kind is DimensionKind.LOCAL
 
-    @pytest.mark.parametrize("bases", ["LsqCoeff", "V2E.Local", "Mixin, LocalDimensionIndex"])
+    @pytest.mark.parametrize("bases", ["LsqCoeff", "V2E.Local", "Mixin, LocalIndex"])
     def test_must_subclass_one_declaration_base(self, bases):
         with pytest.raises(TypeError, match="must subclass exactly one"):
             _declare(f"class Mixin: ...\nclass L({bases}): ...")
 
     def test_is_not_a_dimension(self):
         with pytest.raises(TypeError, match="not a dimension"):
-            common.dimension_definition(LocalDimensionIndex)
-        assert LocalDimensionIndex != LsqCoeff
-        assert hash(LocalDimensionIndex) == hash(LocalDimensionIndex)
-        assert pickle.loads(pickle.dumps(LocalDimensionIndex)) is LocalDimensionIndex
-        assert str(LocalDimensionIndex) == repr(LocalDimensionIndex)
-        assert fingerprinting.strict_fingerprinter(LocalDimensionIndex)
-        assert fingerprinting.strict_fingerprinter(type[LocalDimensionIndex])
+            common.dimension_definition(LocalIndex)
+        assert LocalIndex != LsqCoeff
+        assert hash(LocalIndex) == hash(LocalIndex)
+        assert pickle.loads(pickle.dumps(LocalIndex)) is LocalIndex
+        assert str(LocalIndex) == repr(LocalIndex)
+        assert fingerprinting.strict_fingerprinter(LocalIndex)
+        assert fingerprinting.strict_fingerprinter(type[LocalIndex])
 
     @pytest.mark.parametrize(
         "source",
         [
-            "class L(LocalDimensionIndex, kind=DimensionKind.HORIZONTAL): ...",
-            "class L(LocalDimensionIndex):\n    kind = DimensionKind.HORIZONTAL",
+            "class L(LocalIndex, kind=DimensionKind.HORIZONTAL): ...",
+            "class L(LocalIndex):\n    kind = DimensionKind.HORIZONTAL",
         ],
     )
     def test_other_kind_is_rejected(self, source):
@@ -134,8 +134,8 @@ class TestLocalDimensionIndex:
         stand_in = common.synthesize_dimension(common.dimension_definition(V2E.Local))
         assert stand_in == V2E.Local
         assert stand_in.kind is DimensionKind.LOCAL
-        # a stand-in is a plain `DimensionIndex`: localness is the kind, not the class
-        assert not issubclass(stand_in, LocalDimensionIndex)
+        # a stand-in is a plain `Index`: localness is the kind, not the class
+        assert not issubclass(stand_in, LocalIndex)
 
     def test_cannot_be_staggered(self):
         with pytest.raises(TypeError, match="not a declared Cartesian axis"):
@@ -213,7 +213,7 @@ class TestDeclaration:
         ns = _declare(
             """
             class C(NeighborConnectivity[Vertex, Edge]):
-                class Local(DimensionIndex, kind=DimensionKind.LOCAL): ...
+                class Local(Index, kind=DimensionKind.LOCAL): ...
             """
         )
         assert ns["C"].offset_tag == ns["C"].Local.tag
@@ -224,7 +224,7 @@ class TestDeclaration:
             class C(NeighborConnectivity[Vertex, Edge]):
                 """The neighbors."""
 
-                class Local(LocalDimensionIndex): ...
+                class Local(LocalIndex): ...
             '''
         )
         assert ns["C"].__doc__ == "The neighbors."
@@ -260,7 +260,7 @@ class TestSharingAndAdopting:
         ns = _declare(
             """
             class Holder:
-                class Local(LocalDimensionIndex): ...
+                class Local(LocalIndex): ...
 
             class C(NeighborConnectivity[Vertex, Edge]):
                 Local: typing.TypeAlias = Holder.Local
@@ -282,49 +282,49 @@ class TestDeclarationErrors:
             (
                 """
                 class C(NeighborConnectivity[Vertex, Edge]):
-                    class Local(DimensionIndex): ...
+                    class Local(Index): ...
                 """,
                 "must declare its local dimension",
             ),
             (
                 """
                 class C(NeighborConnectivity):
-                    class Local(LocalDimensionIndex): ...
+                    class Local(LocalIndex): ...
                 """,
                 "must derive from 'NeighborConnectivity\\[Domain, Codomain\\]'",
             ),
             (
                 """
                 class C(V2E):
-                    class Local(LocalDimensionIndex): ...
+                    class Local(LocalIndex): ...
                 """,
                 "must derive from 'NeighborConnectivity\\[Domain, Codomain\\]'",
             ),
             (
                 """
                 class C(NeighborConnectivity[V2E.Local, Edge]):
-                    class Local(LocalDimensionIndex): ...
+                    class Local(LocalIndex): ...
                 """,
                 "'Domain' must be a non-local dimension",
             ),
             (
                 """
                 class C(NeighborConnectivity[Vertex, int]):
-                    class Local(LocalDimensionIndex): ...
+                    class Local(LocalIndex): ...
                 """,
                 "'Codomain' must be a non-local dimension",
             ),
             (
                 """
                 class C(NeighborConnectivity[Vertex, Edge], max_neighbors=1.5):
-                    class Local(LocalDimensionIndex): ...
+                    class Local(LocalIndex): ...
                 """,
                 "must be an integer",
             ),
             (
                 """
                 class C(NeighborConnectivity[Vertex, Edge]):
-                    class Local(LocalDimensionIndex): ...
+                    class Local(LocalIndex): ...
 
                     def method(self): ...
                 """,
@@ -348,7 +348,7 @@ class TestDeclarationErrors:
             _declare(
                 f"""
                 class C(NeighborConnectivity[Vertex, Edge], {kwargs}):
-                    class Local(LocalDimensionIndex): ...
+                    class Local(LocalIndex): ...
                 """
             )
 
@@ -373,12 +373,12 @@ class TestRedefinition:
     """A declaration compares by its ref, like a dimension (ADR 0030, ADR 0031)."""
 
     SOURCE = """
-        from gt4py.next.common import DimensionIndex, LocalDimensionIndex, NeighborConnectivity
+        from gt4py.next.common import Index, LocalIndex, NeighborConnectivity
 
-        class V(DimensionIndex): ...
-        class E(DimensionIndex): ...
+        class V(Index): ...
+        class E(Index): ...
         class V2E(NeighborConnectivity[V, E]{counts}):
-            class Local(LocalDimensionIndex): ...
+            class Local(LocalIndex): ...
         """
 
     def test_same_declaration_is_the_same_connectivity(self, monkeypatch):
@@ -474,7 +474,7 @@ class TestCheckNeighborTable:
         min_only = _declare(
             """
             class MinOnly(NeighborConnectivity[Vertex, Edge], min_neighbors=5):
-                class Local(LocalDimensionIndex): ...
+                class Local(LocalIndex): ...
             """
         )["MinOnly"]
         for skip_value in (None, common._DEFAULT_SKIP_VALUE):
@@ -494,7 +494,7 @@ class TestCheckNeighborTable:
         full = _declare(
             """
             class Full(NeighborConnectivity[Vertex, Edge], max_neighbors=2, min_neighbors=2):
-                class Local(LocalDimensionIndex): ...
+                class Local(LocalIndex): ...
             """
         )["Full"]
         with pytest.raises(ValueError, match="has skip value"):
@@ -1012,19 +1012,19 @@ class TestFrontendIntegration:
         base = fingerprint_of(
             """
             class C(NeighborConnectivity[Vertex, Edge]):
-                class Local(LocalDimensionIndex): ...
+                class Local(LocalIndex): ...
             """
         )
         swapped = fingerprint_of(
             """
             class C(NeighborConnectivity[Edge, Vertex]):
-                class Local(LocalDimensionIndex): ...
+                class Local(LocalIndex): ...
             """
         )
         counted = fingerprint_of(
             """
             class C(NeighborConnectivity[Vertex, Edge], max_neighbors=3):
-                class Local(LocalDimensionIndex): ...
+                class Local(LocalIndex): ...
             """
         )
         assert len({base, swapped, counted}) == 3

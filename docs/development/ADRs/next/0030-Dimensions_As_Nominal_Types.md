@@ -14,13 +14,13 @@ that class — the shape `enum.Enum` uses, where the class is the collection and
 the instances are its members:
 
 ```python
-class IDim(gtx.CartesianAxisIndex): ...
+class IDim(gtx.CartesianIndex): ...
 
 
-class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
-class Cell(gtx.DimensionIndex): ...  # a mesh location: not a Cartesian axis
+class Cell(gtx.Index): ...  # a mesh location: not a Cartesian axis
 
 
 IDim  # the dimension    -- annotated `gtx.Dimension`
@@ -42,8 +42,8 @@ A dimension is identified by its **qualified Python name**, the `tag`
 tag), together with its `kind` and whether it is a Cartesian axis. The tag is also the
 string that crosses into the IR and the generated code. Below the frontend a dimension is
 a `DimensionDefinition` value holding these (see *Two levels* below). Dimensions on a Cartesian
-axis, with index arithmetic and a staggered partner, subclass `CartesianAxisIndex`; mesh
-locations subclass `DimensionIndex` directly.
+axis, with index arithmetic and a staggered partner, subclass `CartesianIndex`; mesh
+locations subclass `Index` directly.
 
 ## Context
 
@@ -93,7 +93,7 @@ The body of a dimension class is empty, apart from a docstring and `kind`: metho
 attributes and annotations are rejected. A dimension is what its definition holds, and a class
 rebuilt from the definition has nothing else. For the same reason, anything a later keyword of the
 class statement adds to a dimension has to go into the definition, a dimension subclasses
-exactly one of `DimensionIndex` and `CartesianAxisIndex` (which are not dimensions
+exactly one of `Index` and `CartesianIndex` (which are not dimensions
 themselves), and its `kind` cannot be changed after the declaration.
 
 Two alternatives were considered and rejected:
@@ -168,22 +168,22 @@ classes, and a compile task pickles those as definitions (consequence 3).
 A **Cartesian axis** is an oriented integer line, i.e. a two-way infinite path graph: a
 0-cell at each integer and a 1-cell between consecutive ones. Integer shifts (`D + n`)
 preserve these two *cell classes* and half-integer shifts swap them (ADR 0026); a
-`CartesianAxisIndex` names one class and `Staggered[...]` the other. A `Domain` selects a
+`CartesianIndex` names one class and `Staggered[...]` the other. A `Domain` selects a
 range of it; periodic grids are not modelled. Mesh locations have no such translation:
 their neighbours come from connectivity tables. Loosely, a declared dimension is itself
 called "a Cartesian axis". Two levels below the root encode this:
 
 ```
-DimensionIndex                            # the root; every `type[DimensionIndex]` keeps its meaning
-├── AnyCartesianAxisIndex                 # either cell class of a Cartesian axis
-│   ├── CartesianAxisIndex                # a declared cell class: what users subclass
-│   └── Staggered[D: CartesianAxisIndex]  # its derived partner
+Index                            # the root; every `type[Index]` keeps its meaning
+├── AnyCartesianIndex                 # either cell class of a Cartesian axis
+│   ├── CartesianIndex                # a declared cell class: what users subclass
+│   └── Staggered[D: CartesianIndex]  # its derived partner
 └── (direct subclasses)                   # mesh locations, and index spaces without geometry
 ```
 
-Both levels sit *below* `DimensionIndex`, so `Staggered[K]` stays a `DimensionIndex`
+Both levels sit *below* `Index`, so `Staggered[K]` stays an `Index`
 and no annotation or `issubclass` guard in the tree widens. The bound is on the
-*declared* level, and `Staggered[K]` is only an `AnyCartesianAxisIndex`, so:
+*declared* level, and `Staggered[K]` is only an `AnyCartesianIndex`, so:
 
 | Rejected                                        | Statically (mypy, pyright) | At runtime                                    |
 | ----------------------------------------------- | -------------------------- | --------------------------------------------- |
@@ -200,7 +200,7 @@ entity level (e.g. a `LocationIndex`) and is left to a later ADR.
 
 ### `Dimension` is annotation-only
 
-`common.Dimension` becomes an alias for `type[DimensionIndex]`.
+`common.Dimension` becomes an alias for `type[Index]`.
 
 ### Naming
 

@@ -193,7 +193,7 @@ def _tree_map_type_constructor_drop_python_type(
     return result
 
 
-class _UnknownDim(common.DimensionIndex):
+class _UnknownDim(common.Index):
     """
     Placeholder for a dimension that cannot be determined, shown only in a diagnostic.
 
@@ -218,7 +218,7 @@ def _scan_param_promotion(
 
     Example:
     --------
-    >>> class I(common.CartesianAxisIndex): ...
+    >>> class I(common.CartesianIndex): ...
     >>> _scan_param_promotion(
     ...     ts.ScalarType(kind=ts.ScalarKind.INT64),
     ...     ts.FieldType(dims=[I], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)),

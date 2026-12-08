@@ -80,12 +80,12 @@ def test_declarations():
         import typing
         import gt4py.next as gtx
 
-        class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
-        class EdgeDim(gtx.DimensionIndex): ...
-        class CellDim(gtx.DimensionIndex): ...
-        class CEDim(gtx.DimensionIndex): ...
-        class E2CDim(gtx.LocalDimensionIndex): ...
-        class C2EDim(gtx.LocalDimensionIndex): ...
+        class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+        class EdgeDim(gtx.Index): ...
+        class CellDim(gtx.Index): ...
+        class CEDim(gtx.Index): ...
+        class E2CDim(gtx.LocalIndex): ...
+        class C2EDim(gtx.LocalIndex): ...
         class E2C(gtx.NeighborConnectivity[EdgeDim, CellDim]):
             Local: typing.TypeAlias = E2CDim
         class C2E(gtx.NeighborConnectivity[CellDim, EdgeDim]):
@@ -103,9 +103,9 @@ def test_declarations_run():
     exec(results["dimension"], namespace)
     gtx = namespace["gtx"]
 
-    assert issubclass(namespace["KDim"], gtx.CartesianAxisIndex)
+    assert issubclass(namespace["KDim"], gtx.CartesianIndex)
     assert namespace["KDim"].kind is gtx.DimensionKind.VERTICAL
-    assert not issubclass(namespace["EdgeDim"], gtx.CartesianAxisIndex)
+    assert not issubclass(namespace["EdgeDim"], gtx.CartesianIndex)
     # the connectivity adopts the local dimension that was declared on its own
     assert namespace["E2C"].Local is namespace["E2CDim"]
     assert gtx.common.local_dimension_of(namespace["E2C"]) is namespace["E2CDim"]
@@ -271,11 +271,8 @@ def test_unqualified_names_and_aliases():
 
     assert "FO" not in migrated
     assert "from gt4py.next import Dimension, DimensionKind\n" in migrated
-    assert (
-        "from gt4py.next import DimensionIndex, LocalDimensionIndex, NeighborConnectivity\n"
-        in migrated
-    )
-    assert "class V2EDim(LocalDimensionIndex): ..." in migrated
+    assert "from gt4py.next import Index, LocalIndex, NeighborConnectivity\n" in migrated
+    assert "class V2EDim(LocalIndex): ..." in migrated
     assert "class V2E(NeighborConnectivity[Vertex, Edge]):" in migrated
     assert "    Local: typing.TypeAlias = V2EDim" in migrated
     # a key spelled with the offset's tag is reported, naming the class
@@ -402,11 +399,11 @@ def test_renamed_names_are_only_those_imported_from_gt4py():
     )
     results, notes = _migrate(user=source)
 
-    assert results["user"] == source.replace("import NamedRange as", "import DimensionRange as")
+    assert results["user"] == source.replace("import NamedRange as", "import IndexRange as")
     assert any("user:1: 'NamedRange' is imported from outside 'gt4py'" in n for n in notes)
 
 
-def test_named_range_is_a_dimension_range():
+def test_named_range_is_an_index_range():
     source = textwrap.dedent(
         """\
         import gt4py.next as gtx
@@ -432,16 +429,16 @@ def test_named_range_is_a_dimension_range():
         """\
         import gt4py.next as gtx
         from gt4py.next import common
-        from gt4py.next.common import DimensionRange
+        from gt4py.next.common import IndexRange
 
 
-        def f(domain: common.DimensionRange, i: gtx.common.DimensionRange) -> DimensionRange:
+        def f(domain: common.IndexRange, i: gtx.common.IndexRange) -> IndexRange:
             first = domain.ranges[0].value
             size = len(named.value) + common.unit_range(3).start
-            return DimensionRange(i, value=gtx.unit_range(0, 3))
+            return IndexRange(i, value=gtx.unit_range(0, 3))
 
 
-        g = [nr.value for nr in common.DimensionRange(dim, rng)]
+        g = [nr.value for nr in common.IndexRange(dim, rng)]
         h = gtx.unit_range(0, 2).start
         convert = map(common.unit_range, values)
         keywords = other(unit_range=1)
@@ -452,6 +449,36 @@ def test_named_range_is_a_dimension_range():
     assert any("user:14: 'common.unit_range': the function 'unit_range'" in n for n in notes)
     assert any("user:15: 'unit_range=':" in n for n in notes)
     assert len(notes) == 2
+
+
+def test_range_and_slice_names_of_main_are_renamed():
+    source = textwrap.dedent(
+        """\
+        from gt4py.next import common
+        from gt4py.next.common import DimensionRange, DimensionSlice, FiniteDimensionRange
+        from gt4py.next.common import FiniteNamedRange, NamedIndex, NamedSlice
+
+
+        def f(r: DimensionRange, s: DimensionSlice, f: common.FiniteDimensionRange) -> NamedSlice:
+            p = common.NamedIndex(dim, 3)
+            return common.DimensionRange(dim, value=r.value)
+        """
+    )
+    results, notes = _migrate(user=source)
+
+    assert results["user"] == textwrap.dedent(
+        """\
+        from gt4py.next import common
+        from gt4py.next.common import IndexRange, IndexSlice, FiniteIndexRange
+        from gt4py.next.common import FiniteIndexRange, NamedIndex, IndexSlice
+
+
+        def f(r: IndexRange, s: IndexSlice, f: common.FiniteIndexRange) -> IndexSlice:
+            p = common.NamedIndex(dim, 3)
+            return common.IndexRange(dim, value=r.value)
+        """
+    )
+    assert sum("'NamedIndex' is removed" in note for note in notes) == 2
 
 
 def test_unit_range_is_not_rewritten_if_the_module_has_its_own():
@@ -508,17 +535,16 @@ def test_axis_or_mesh_location_is_decided_per_declaration():
 
     # Cartesian axes: a Cartesian offset, index arithmetic, `as_offset`, `flip_staggered`
     for axis in ("IDim", "JDim", "HDim", "XDim"):
-        assert f"class {axis}(gtx.CartesianAxisIndex): ..." in migrated
+        assert f"class {axis}(gtx.CartesianIndex): ..." in migrated
     # a mesh location: the target dimension of a neighbor offset
-    assert "class Cell(gtx.DimensionIndex): ..." in migrated
+    assert "class Cell(gtx.Index): ..." in migrated
     # evidence for both is reported, not decided
-    assert "class Odd(gtx.DimensionIndex): ..." in migrated
+    assert "class Odd(gtx.Index): ..." in migrated
     assert any("'Odd': conflicting evidence" in note for note in notes)
-    # no evidence: a `DimensionIndex`, reported
-    assert "class Unknown(gtx.DimensionIndex): ..." in migrated
+    # no evidence: an `Index`, reported
+    assert "class Unknown(gtx.Index): ..." in migrated
     assert any(
-        "'Unknown': declared as 'DimensionIndex'; declare it as 'CartesianAxisIndex'" in note
-        for note in notes
+        "'Unknown': declared as 'Index'; declare it as 'CartesianIndex'" in note for note in notes
     )
     assert not any("'Cell'" in note or "'IDim'" in note for note in notes)
 
@@ -535,8 +561,8 @@ def test_a_staggered_spelling_of_the_old_encoding_is_no_evidence():
     )
     results, notes = _migrate(axes=source)
 
-    assert "class IDim(gtx.DimensionIndex): ..." in results["axes"]
-    assert any("'IDim': declared as 'DimensionIndex'" in note for note in notes)
+    assert "class IDim(gtx.Index): ..." in results["axes"]
+    assert any("'IDim': declared as 'Index'" in note for note in notes)
 
 
 def test_local_kind_is_valid_and_not_reported():
@@ -570,7 +596,7 @@ def test_local_dimensions_are_declared_without_a_size_whatever_their_spelling():
     results, notes = _migrate(local=source)
 
     for name in "ABCD":
-        assert f"class {name}(gtx.LocalDimensionIndex): ...\n" in results["local"]
+        assert f"class {name}(gtx.LocalIndex): ...\n" in results["local"]
     assert "size" not in results["local"]
     assert any("local:7: 'D': dropped the arguments size" in note for note in notes)
 
@@ -593,7 +619,7 @@ def test_declarations_that_are_not_module_level_statements_are_reported():
     )
     results, notes = _migrate(user=source)
 
-    assert "class Edge(gtx.DimensionIndex): ..." in results["user"]
+    assert "class Edge(gtx.Index): ..." in results["user"]
     assert "return gtx.Dimension(name)" in results["user"]
     assert "Dims = [gtx.Dimension" in results["user"]
     assert any("user:7: 'Dimension(...)' is not a module-level" in note for note in notes)
@@ -632,8 +658,7 @@ def test_command_line(tmp_path: pathlib.Path):
         result = runner.invoke(migrate_connectivities.cli, arguments)
         assert result.exit_code == 0, result.output
         assert (
-            "+class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ..."
-            in result.stdout
+            "+class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ..." in result.stdout
         )
         assert path.read_text() == DIMENSIONS
 

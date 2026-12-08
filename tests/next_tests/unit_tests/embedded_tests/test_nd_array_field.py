@@ -19,9 +19,9 @@ import pytest
 from gt4py._core import definitions as core_defs
 from gt4py.next import common, constructors
 from gt4py.next.common import (
-    CartesianAxisIndex,
+    CartesianIndex,
     Dimension,
-    DimensionIndex,
+    Index,
     DimensionKind,
     Domain,
     Field,
@@ -49,64 +49,64 @@ from next_tests.unit_tests.conftest import (
 )
 
 
-class I(CartesianAxisIndex): ...
+class I(CartesianIndex): ...
 
 
-class J(CartesianAxisIndex): ...
+class J(CartesianIndex): ...
 
 
-class V(DimensionIndex): ...
+class V(Index): ...
 
 
-class E(DimensionIndex): ...
+class E(Index): ...
 
 
-class E2V(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class E2V(Index, kind=DimensionKind.LOCAL): ...
 
 
-class V2V(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class V2V(Index, kind=DimensionKind.LOCAL): ...
 
 
-class C(DimensionIndex): ...
+class C(Index): ...
 
 
-class K(CartesianAxisIndex): ...
+class K(CartesianIndex): ...
 
 
-class C2E2CO(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class C2E2CO(Index, kind=DimensionKind.LOCAL): ...
 
 
-class A(DimensionIndex): ...
+class A(Index): ...
 
 
-class B(DimensionIndex): ...
+class B(Index): ...
 
 
-class X(CartesianAxisIndex): ...
+class X(CartesianIndex): ...
 
 
-class Y(CartesianAxisIndex): ...
+class Y(CartesianIndex): ...
 
 
-class L(DimensionIndex, kind=DimensionKind.LOCAL): ...
+class L(Index, kind=DimensionKind.LOCAL): ...
 
 
-class S(DimensionIndex): ...
+class S(Index): ...
 
 
-class T(DimensionIndex): ...
+class T(Index): ...
 
 
-class U(DimensionIndex): ...
+class U(Index): ...
 
 
-class M(DimensionIndex): ...
+class M(Index): ...
 
 
-class C2V(DimensionIndex): ...
+class C2V(Index): ...
 
 
-class KV(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
+class KV(CartesianIndex, kind=DimensionKind.VERTICAL): ...
 
 
 _DEFAULT_DIMS = (I, J, K)
@@ -153,7 +153,7 @@ def _default_dim(i: int) -> Dimension:
         return _DEFAULT_DIMS[i]
     name = f"D{i}"
     if name not in globals():
-        globals()[name] = type(name, (common.DimensionIndex,), {"__module__": __name__})
+        globals()[name] = type(name, (common.Index,), {"__module__": __name__})
     return globals()[name]
 
 
@@ -629,8 +629,8 @@ def test_domain_premap():
     data_field = common._field(
         0.1 * np.arange(N * N).reshape((N, N)),
         domain=common.Domain(
-            common.DimensionRange(I, common.unit_range(N)),
-            common.DimensionRange(J, common.unit_range(N)),
+            common.IndexRange(I, common.unit_range(N)),
+            common.IndexRange(J, common.unit_range(N)),
         ),
     )
     conn = common.CartesianConnectivity.for_translation(J, +1)
@@ -639,8 +639,8 @@ def test_domain_premap():
     expected = common._field(
         data_field.ndarray,
         domain=common.Domain(
-            common.DimensionRange(I, common.unit_range(N)),
-            common.DimensionRange(J, common.unit_range((-1, N - 1))),
+            common.IndexRange(I, common.unit_range(N)),
+            common.IndexRange(J, common.unit_range((-1, N - 1))),
         ),
     )
 
@@ -2267,7 +2267,7 @@ def test_nd_array_connectivity_field_buffer_info(nd_array_implementation):
 
     e2v_conn = common._connectivity(
         asarray(nd_array_implementation, np.roll(np.arange(E_START, E_STOP), 1), dtype=np.int32),
-        domain=common.domain([common.dimension_range((E, (E_START, E_STOP)))]),
+        domain=common.domain([common.index_range((E, (E_START, E_STOP)))]),
         codomain=V,
     )
     assert e2v_conn.array_ns is nd_array_implementation
@@ -2283,7 +2283,7 @@ def test_nd_array_connectivity_field_getstate_excludes_runtime_caches():
 
     e2v_conn = common._connectivity(
         np.asarray([2, 3, 4, 5]),
-        domain=common.domain([common.dimension_range((E, (0, 4)))]),
+        domain=common.domain([common.index_range((E, (0, 4)))]),
         codomain=V,
     )
 
@@ -2305,13 +2305,13 @@ def test_nd_array_connectivity_field_setstate_restores_state_without_caches():
 
     original = common._connectivity(
         np.asarray([2, 3, 4, 5]),
-        domain=common.domain([common.dimension_range((E, (0, 4)))]),
+        domain=common.domain([common.index_range((E, (0, 4)))]),
         codomain=V,
         skip_value=-1,
     )
     restored = common._connectivity(
         np.asarray([0, 0, 0, 0]),
-        domain=common.domain([common.dimension_range((E, (0, 4)))]),
+        domain=common.domain([common.index_range((E, (0, 4)))]),
         codomain=V,
     )
 
@@ -2332,7 +2332,7 @@ def test_connectivity_field_inverse_image():
 
     e2v_conn = common._connectivity(
         np.roll(np.arange(E_START, E_STOP), 1),
-        domain=common.domain([common.dimension_range((E, (E_START, E_STOP)))]),
+        domain=common.domain([common.index_range((E, (E_START, E_STOP)))]),
         codomain=V,
     )
 
@@ -2350,8 +2350,8 @@ def test_connectivity_field_inverse_image_2d_domain():
         np.asarray([[0, 0, 2], [1, 1, 2], [2, 2, 2]]),
         domain=common.domain(
             [
-                common.dimension_range((C, (C_START, C_STOP))),
-                common.dimension_range((C2V, (C2V_START, C2V_STOP))),
+                common.index_range((C, (C_START, C_STOP))),
+                common.index_range((C2V, (C2V_START, C2V_STOP))),
             ]
         ),
         codomain=V,
@@ -2402,7 +2402,7 @@ def test_connectivity_field_inverse_image_non_contiguous():
 
     e2v_conn = common._connectivity(
         np.asarray([0, 1, 2, 3, 4, 9, 7, 5, 8, 6]),
-        domain=common.domain([common.dimension_range((E, (E_START, E_STOP)))]),
+        domain=common.domain([common.index_range((E, (E_START, E_STOP)))]),
         codomain=V,
     )
 
@@ -2426,8 +2426,8 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
         np.asarray([[-1, 0, 2, -1], [1, 1, 2, 2], [2, 2, -1, -1], [-1, 2, -1, -1]]),
         domain=common.domain(
             [
-                common.dimension_range((C, (C_START, C_STOP))),
-                common.dimension_range((C2V, (C2V_START, C2V_STOP))),
+                common.index_range((C, (C_START, C_STOP))),
+                common.index_range((C2V, (C2V_START, C2V_STOP))),
             ]
         ),
         codomain=V,
@@ -2739,7 +2739,7 @@ def _scan_cumsum(x, k_dim):
 
     scan = operators.ScanOperator(lambda state, v: state + v, forward=True, init=0.0, axis=k_dim)
     with embedded_context.update(
-        column_ranges=(common.DimensionRange(k_dim, UnitRange(0, 4)),), offset_provider={}
+        column_ranges=(common.IndexRange(k_dim, UnitRange(0, 4)),), offset_provider={}
     ):
         return scan(x)
 

@@ -76,11 +76,11 @@ def test_sanitize_static_args_wrong_type():
         static_arg.validate("foo", ts.ScalarType(kind=ts.ScalarKind.INT32))
 
 
-class TDim(gtx.CartesianAxisIndex): ...
+class TDim(gtx.CartesianIndex): ...
 
 
 class T2T(gtx.NeighborConnectivity[TDim, TDim]):
-    class Local(gtx.LocalDimensionIndex): ...
+    class Local(gtx.LocalIndex): ...
 
 
 T2TDim = T2T.Local

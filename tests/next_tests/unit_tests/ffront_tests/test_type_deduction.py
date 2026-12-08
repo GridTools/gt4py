@@ -16,11 +16,11 @@ import pytest
 import gt4py.next.ffront.type_specifications
 from gt4py.next import (
     Dimension,
-    CartesianAxisIndex,
-    DimensionIndex,
+    CartesianIndex,
+    Index,
     DimensionKind,
     Field,
-    LocalDimensionIndex,
+    LocalIndex,
     NeighborConnectivity,
     astype,
     broadcast,
@@ -46,33 +46,33 @@ from next_tests.toy_connectivity import V2E, Edge, V2EDim, Vertex
 TDim = cnc.TDim
 
 
-class X(CartesianAxisIndex): ...
+class X(CartesianIndex): ...
 
 
-class Y(CartesianAxisIndex): ...
+class Y(CartesianIndex): ...
 
 
 class Y2X(NeighborConnectivity[Y, X]):
-    class Local(LocalDimensionIndex): ...
+    class Local(LocalIndex): ...
 
 
 Y2XDim = Y2X.Local
 
 
-class K(CartesianAxisIndex, kind=DimensionKind.VERTICAL): ...
+class K(CartesianIndex, kind=DimensionKind.VERTICAL): ...
 
 
-class ADim(CartesianAxisIndex): ...
+class ADim(CartesianIndex): ...
 
 
-class BDim(CartesianAxisIndex): ...
+class BDim(CartesianIndex): ...
 
 
-class CDim(DimensionIndex): ...
+class CDim(Index): ...
 
 
 # Meaningless dimensions, used for tests.
-class SDim(CartesianAxisIndex): ...
+class SDim(CartesianIndex): ...
 
 
 def test_unpack_assign():

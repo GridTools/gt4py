@@ -183,26 +183,26 @@ DimsType = TypeVar("DimsType")
 DType = TypeVar("DType")
 
 
-class IDim(gtx.CartesianAxisIndex): ...
+class IDim(gtx.CartesianIndex): ...
 
 
 IHalfDim = common.flip_staggered(IDim)
 
 
-class JDim(gtx.CartesianAxisIndex): ...
+class JDim(gtx.CartesianIndex): ...
 
 
 JHalfDim = common.flip_staggered(JDim)
 
 
-class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 KHalfDim = common.flip_staggered(KDim)
 
 
 class C2V(gtx.NeighborConnectivity[Cell, Vertex]):
-    class Local(gtx.LocalDimensionIndex): ...
+    class Local(gtx.LocalIndex): ...
 
 
 C2VDim = C2V.Local

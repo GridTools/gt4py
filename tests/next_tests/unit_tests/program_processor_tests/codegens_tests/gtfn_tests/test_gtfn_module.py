@@ -33,7 +33,7 @@ from next_tests.integration_tests.cases_utils import (
 )
 
 
-class IDim(gtx.CartesianAxisIndex): ...
+class IDim(gtx.CartesianIndex): ...
 
 
 def _make_cartesian_program() -> itir.Program:

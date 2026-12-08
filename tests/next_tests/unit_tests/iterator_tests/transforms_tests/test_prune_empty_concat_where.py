@@ -20,7 +20,7 @@ from gt4py.next.type_system import type_info, type_specifications as ts
 from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
 
-class K(common.CartesianAxisIndex, kind=common.DimensionKind.VERTICAL): ...
+class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
 
 
 float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)

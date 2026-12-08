@@ -624,18 +624,16 @@ def _gather_output_domain(
         narrowed = {nr.dim: nr.value for nr in conn._inverse_image(field_domain[cod].value)}
         # dimensions the connectivity adds that are not in the field yet
         introduced = [
-            common.DimensionRange(dim, rng)
-            for dim, rng in narrowed.items()
-            if dim not in domain.dims
+            common.IndexRange(dim, rng) for dim, rng in narrowed.items() if dim not in domain.dims
         ]
-        result: list[common.DimensionRange] = []
+        result: list[common.IndexRange] = []
         for nr in domain:
             if nr.dim == cod:  # the codomain expands into the connectivity's domain dimensions
                 if cod in narrowed:  # keep the codomain itself when it maps to itself
-                    result.append(common.DimensionRange(cod, nr.value & narrowed[cod]))
+                    result.append(common.IndexRange(cod, nr.value & narrowed[cod]))
                 result.extend(introduced)
             elif nr.dim in narrowed:  # a dimension shared with the connectivity: narrow it
-                result.append(common.DimensionRange(nr.dim, nr.value & narrowed[nr.dim]))
+                result.append(common.IndexRange(nr.dim, nr.value & narrowed[nr.dim]))
             else:
                 result.append(nr)
         domain = common.Domain(*result)
@@ -887,9 +885,7 @@ def _stack_domains(*domains: common.Domain, dim: common.Dimension) -> common.Dom
         return common.Domain()
     dim_start = domains[0][dim].value.start
     dim_stop = domains[-1][dim].value.stop
-    return domains[0].replace(
-        dim, common.DimensionRange(dim, common.UnitRange(dim_start, dim_stop))
-    )
+    return domains[0].replace(dim, common.IndexRange(dim, common.UnitRange(dim_start, dim_stop)))
 
 
 def _concat(*fields: common.Field, dim: common.Dimension) -> common.Field:
@@ -1150,17 +1146,15 @@ def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) 
     if field.domain.dims == new_dimensions:
         return field
     domain_slice: list[slice | None] = []
-    dimension_ranges = []
+    index_ranges = []
     for dim in new_dimensions:
         if (pos := embedded_common._find_index_of_dim(dim, field.domain)) is not None:
             domain_slice.append(slice(None))
-            dimension_ranges.append(common.DimensionRange(dim, field.domain[pos].value))
+            index_ranges.append(common.IndexRange(dim, field.domain[pos].value))
         else:
             domain_slice.append(None)  # np.newaxis
-            dimension_ranges.append(common.DimensionRange(dim, common.UnitRange.infinite()))
-    return common._field(
-        field.ndarray[tuple(domain_slice)], domain=common.Domain(*dimension_ranges)
-    )
+            index_ranges.append(common.IndexRange(dim, common.UnitRange.infinite()))
+    return common._field(field.ndarray[tuple(domain_slice)], domain=common.Domain(*index_ranges))
 
 
 def _builtins_broadcast(
@@ -1188,12 +1182,12 @@ _register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # becaus
 
 def _get_slices_from_domain_slice(
     domain: common.Domain,
-    domain_slice: common.Domain | Sequence[common.DimensionRange | common.DimensionIndex],
+    domain_slice: common.Domain | Sequence[common.IndexRange | common.Index],
 ) -> common.RelativeIndexSequence:
-    """Generate slices for sub-array extraction based on dimension ranges or named indices within a Domain.
+    """Generate slices for sub-array extraction based on index ranges or indices within a Domain.
 
     This function generates a tuple of slices that can be used to extract sub-arrays from a field. The provided
-    dimension ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
+    index ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
 
     Args:
         domain (common.Domain): The Domain object representing the original field.
@@ -1201,7 +1195,7 @@ def _get_slices_from_domain_slice(
 
     Returns:
         tuple[slice | int | None, ...]: A tuple of slices representing the sub-array extraction along each dimension
-                                       specified in the Domain. If a dimension is not included in the named indices
+                                       specified in the Domain. If a dimension is not included in the indices
                                        or ranges, a None is used to indicate expansion along that axis.
     """
     slice_indices: list[slice | common.IntIndex] = []

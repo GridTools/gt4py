@@ -21,25 +21,25 @@ Rewrites module-level declarations and the uses of Cartesian offsets:
 
 becomes
 
-    class KDim(gtx.CartesianAxisIndex, kind=gtx.DimensionKind.VERTICAL): ...
-    class E2CDim(gtx.LocalDimensionIndex): ...
+    class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+    class E2CDim(gtx.LocalIndex): ...
     class E2C(gtx.NeighborConnectivity[EdgeDim, CellDim]):
         Local: typing.TypeAlias = E2CDim
     ... a(KDim + 1) ... as_offset(KDim, k_field) ...
 
-Whether a dimension is a Cartesian axis (`CartesianAxisIndex`: index arithmetic, a staggered
-partner) or a mesh location (`DimensionIndex`) is decided per declaration, from the evidence in
+Whether a dimension is a Cartesian axis (`CartesianIndex`: index arithmetic, a staggered
+partner) or a mesh location (`Index`) is decided per declaration, from the evidence in
 all the given modules, in this order:
 
 1. a Cartesian axis if it is `kind=VERTICAL`, is the source of a Cartesian `FieldOffset`, is
    used with `as_offset` or in index arithmetic (`K + 1`), or has a staggered counterpart
    (`flip_staggered(K)`);
 2. a mesh location if it is the source or the target dimension of a neighbor `FieldOffset`;
-3. otherwise a `DimensionIndex`, reported: nothing in the source tells a structured horizontal
+3. otherwise an `Index`, reported: nothing in the source tells a structured horizontal
    axis from a mesh location. A dimension with evidence for both is reported as a conflict.
 
-A dimension of kind `DimensionKind.LOCAL` becomes a `LocalDimensionIndex`, which has no size.
-`DimensionKind.LOCAL` itself is still a member of `DimensionKind` (a `LocalDimensionIndex` has
+A dimension of kind `DimensionKind.LOCAL` becomes a `LocalIndex`, which has no size.
+`DimensionKind.LOCAL` itself is still a member of `DimensionKind` (a `LocalIndex` has
 that kind), so its other uses are left alone.
 
 A neighbor `FieldOffset` becomes a `NeighborConnectivity` that *adopts* the local dimension it
@@ -53,8 +53,11 @@ declaration itself: `{E2C: table}`. A Cartesian offset has no declaration any mo
 The types of an offset provider's tables are called `table_types` now: an
 `offset_provider_type=` keyword and an `.offset_provider_type` attribute are renamed, and so are
 `OffsetProviderType` (now `TableTypes`), `is_offset_provider_type` (now `is_table_types`) and
-`NeighborConnectivityType` (now `NeighborTableType`). A `NamedRange` is a `DimensionRange` now,
-and its `unit_range` attribute is its `value`.
+`NeighborConnectivityType` (now `NeighborTableType`). A `NamedRange` or a `DimensionRange` is an
+`IndexRange` now, and its `unit_range` attribute is its `value`; `FiniteNamedRange` and
+`FiniteDimensionRange` are `FiniteIndexRange`, and `NamedSlice` and `DimensionSlice` are
+`IndexSlice`. A `NamedIndex` has no replacement of that kind: a point on a dimension is an
+instance of the dimension class (`IDim(3)`), so its uses are reported.
 
 What cannot be rewritten from the source alone is reported instead (with the line numbers of the
 original files): offset providers keyed by strings or by `.value` (`{"E2C": t}`,
@@ -393,27 +396,27 @@ def _migrate_declarations(module: Module, project: _Project) -> None:
                     " class has no other property than its kind.",
                 )
             if _is_local_kind(module, call):
-                base = "LocalDimensionIndex"
+                base = "LocalIndex"
                 text = f"class {name}({prefix}{base}): ...\n"
             else:
                 found = project.evidence.get(name, _Evidence())
                 if found.axis and found.location:
-                    base = "DimensionIndex"
+                    base = "Index"
                     module.note(
                         statement,
                         f"'{name}': conflicting evidence, decide by hand -- a Cartesian axis"
                         f" ({', '.join(found.axis)}) and a mesh location"
-                        f" ({', '.join(found.location)}); declared as 'DimensionIndex'.",
+                        f" ({', '.join(found.location)}); declared as 'Index'.",
                     )
                 elif found.axis:
-                    base = "CartesianAxisIndex"
+                    base = "CartesianIndex"
                 else:
-                    base = "DimensionIndex"
+                    base = "Index"
                     if not found.location:
                         module.note(
                             statement,
-                            f"'{name}': declared as 'DimensionIndex'; declare it as"
-                            " 'CartesianAxisIndex' if it is a Cartesian axis (index arithmetic,"
+                            f"'{name}': declared as 'Index'; declare it as"
+                            " 'CartesianIndex' if it is a Cartesian axis (index arithmetic,"
                             " 'Staggered').",
                         )
                 kind_arg = f", kind={kind_src}" if kind_src is not None else ""
@@ -674,11 +677,20 @@ _RENAMED = {
     "OffsetProviderTypeElem": "NeighborTableType",
     "is_offset_provider_type": "is_table_types",
     "NeighborConnectivityType": "NeighborTableType",
-    "NamedRange": "DimensionRange",
+    "NamedRange": "IndexRange",
+    "DimensionRange": "IndexRange",
+    "FiniteNamedRange": "FiniteIndexRange",
+    "FiniteDimensionRange": "FiniteIndexRange",
+    "NamedSlice": "IndexSlice",
+    "DimensionSlice": "IndexSlice",
 }
 #: Those also renamed where they are imported and used unqualified; `offset_provider_type` is not,
 #: since a bare name of that spelling is as likely to be a variable of the user's own.
 _RENAMED_IMPORTS = set(_RENAMED) - {"offset_provider_type"}
+_NAMED_INDEX_NOTE = (
+    "'NamedIndex' is removed: a point on a dimension is an instance of the dimension class"
+    " ('IDim(3)' for 'NamedIndex(IDim, 3)'). Not rewritten."
+)
 
 
 def _migrate_renamed_names(module: Module) -> None:
@@ -688,7 +700,7 @@ def _migrate_renamed_names(module: Module) -> None:
     A keyword is left alone, and noted, in a module that defines a function with a parameter of
     that name: the call may be to that function rather than to `gt4py.next`. An imported name is
     renamed where it is imported from `gt4py` (and where it is used, if not under an alias);
-    imported from elsewhere, it is noted.
+    imported from elsewhere, it is noted. `NamedIndex`, which has no new name, is noted.
     """
     own_parameters = {
         argument.arg
@@ -713,6 +725,10 @@ def _migrate_renamed_names(module: Module) -> None:
                     )
             case ast.Attribute(attr=name) if name in _RENAMED:
                 module.rewrite_end(node, len(name), _RENAMED[name])
+            case ast.alias(name="NamedIndex") if any(node is alias for alias in from_gt4py):
+                module.note(node, _NAMED_INDEX_NOTE)
+            case ast.Attribute(attr="NamedIndex"):
+                module.note(node, _NAMED_INDEX_NOTE)
             case ast.alias(name=name) if name in _RENAMED_IMPORTS:
                 if any(node is alias for alias in from_gt4py):
                     module.rewrite(
@@ -793,14 +809,18 @@ def _migrate_unit_range(module: Module) -> None:
                 for keyword in keywords:
                     if keyword.arg != "unit_range":
                         continue
-                    if callee is not None and callee[1] in ("NamedRange", "DimensionRange"):
+                    if callee is not None and callee[1] in (
+                        "NamedRange",
+                        "DimensionRange",
+                        "IndexRange",
+                    ):
                         start = keyword.col_offset
                         module.rewrite(keyword, start, start + len("unit_range"), "value")
                     else:
                         module.note(
                             keyword,
                             "'unit_range=': the field of a named range is called 'value' now;"
-                            " rename it if the call builds a 'DimensionRange'.",
+                            " rename it if the call builds an 'IndexRange'.",
                         )
 
 
