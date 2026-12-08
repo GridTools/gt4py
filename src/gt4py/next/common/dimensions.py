@@ -563,7 +563,8 @@ class DimensionMeta(type):
 
 class Index(metaclass=DimensionMeta):
     """
-    A dimension. A concrete dimension is a *subclass*; an index along it an *instance*.
+    The base of all dimensions. A concrete dimension is a *subclass*; an index along it an
+    *instance*.
 
     As in `enum.Enum`, the class is the collection and the instances are its members. `tag`, its
     qualified Python name, is how a dimension is spelled in the IR.
