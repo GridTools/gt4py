@@ -678,7 +678,7 @@ def extend_domain(
         for dim, (lower, upper) in extend.items():
             domain = domain.replace(
                 dim,
-                common.dimension_range(
+                common.index_range(
                     (
                         dim,
                         (

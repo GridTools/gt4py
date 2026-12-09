@@ -87,9 +87,7 @@ class Connectivity(
             )
 
     @abc.abstractmethod
-    def _inverse_image(
-        self, image_range: ranges.UnitRange
-    ) -> Sequence[dimensions.DimensionRange]: ...
+    def _inverse_image(self, image_range: ranges.UnitRange) -> Sequence[dimensions.IndexRange]: ...
 
     @property
     @abc.abstractmethod
@@ -315,8 +313,8 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
     ) -> CartesianConnectivity[dimensions.DomainDimT, dimensions.DimT]:
         return cls(new, codomain=old)
 
-    def _inverse_image(self, image_range: ranges.UnitRange) -> Sequence[dimensions.DimensionRange]:
-        return (dimensions.dimension_range((self.domain_dim, image_range - self.offset)),)
+    def _inverse_image(self, image_range: ranges.UnitRange) -> Sequence[dimensions.IndexRange]:
+        return (dimensions.index_range((self.domain_dim, image_range - self.offset)),)
 
     def premap(
         self,

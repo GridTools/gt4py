@@ -83,8 +83,8 @@ class Dimension:
     def __str__(self) -> str:
         return f"{self.value}[{self.kind}]"
 
-    def __call__(self, val: int) -> NamedIndex:
-        return NamedIndex(self, val)
+    def __call__(self, val: int) -> Index:
+        return Index(self, val)
 
     def __add__(self, offset: int | float) -> connectivities.Connectivity:
         return connectivities.connectivity_for_cartesian_shift(self, offset)
@@ -298,7 +298,7 @@ def _promote_dims(dims_list: tuple[tuple[Dimension, ...], ...]) -> tuple[Dimensi
     return tuple(promoted_dims)
 
 
-class DimensionRange(NamedTuple, Generic[ranges._Rng]):
+class IndexRange(NamedTuple, Generic[ranges._Rng]):
     dim: Dimension
     value: ranges._Rng
 
@@ -309,7 +309,7 @@ class DimensionRange(NamedTuple, Generic[ranges._Rng]):
 IntIndex: TypeAlias = int | core_defs.IntegralScalar
 
 
-class NamedIndex(NamedTuple):
+class Index(NamedTuple):
     dim: Dimension
     value: IntIndex
 
@@ -317,12 +317,12 @@ class NamedIndex(NamedTuple):
         return f"{self.dim}={self.value}"
 
 
-FiniteDimensionRange: TypeAlias = DimensionRange[ranges.FiniteUnitRange]
+FiniteIndexRange: TypeAlias = IndexRange[ranges.FiniteUnitRange]
 RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
-DimensionSlice: TypeAlias = slice  # once slice is generic we should do: slice[NamedIndex | None, NamedIndex | None, Literal[1] | None], see https://peps.python.org/pep-0696/
-AbsoluteIndexElement: TypeAlias = NamedIndex | DimensionRange | DimensionSlice
+IndexSlice: TypeAlias = slice  # once slice is generic we should do: slice[Index | None, Index | None, Literal[1] | None], see https://peps.python.org/pep-0696/
+AbsoluteIndexElement: TypeAlias = Index | IndexRange | IndexSlice
 AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
-AbsoluteIndexSequence: TypeAlias = Sequence[DimensionRange | NamedIndex]
+AbsoluteIndexSequence: TypeAlias = Sequence[IndexRange | Index]
 RelativeIndexSequence: TypeAlias = tuple[
     slice | IntIndex | types.EllipsisType, ...
 ]  # is a tuple but called Sequence for symmetry
@@ -336,31 +336,31 @@ def is_int_index(p: Any) -> TypeGuard[IntIndex]:
     return isinstance(p, (int, core_defs.INTEGRAL_TYPES))
 
 
-def is_finite_dimension_range(v: DimensionRange) -> TypeGuard[FiniteDimensionRange]:
+def is_finite_index_range(v: IndexRange) -> TypeGuard[FiniteIndexRange]:
     return ranges.UnitRange.is_finite(v.value)
 
 
-def is_dimension_slice(obj: object) -> TypeGuard[DimensionSlice]:
+def is_index_slice(obj: object) -> TypeGuard[IndexSlice]:
     """
-    Check whether `obj` is a `DimensionSlice`.
+    Check whether `obj` is an `IndexSlice`.
 
-    That is a slice whose bounds are named indices (or `None` for an open bound, but not
+    That is a slice whose bounds are indices (or `None` for an open bound, but not
     both) and whose step is `None` or 1.
     """
     if not isinstance(obj, slice) or obj.step not in (None, 1):
         return False
     bounds = (obj.start, obj.stop)
-    return any(isinstance(b, NamedIndex) for b in bounds) and all(
-        b is None or isinstance(b, NamedIndex) for b in bounds
+    return any(isinstance(b, Index) for b in bounds) and all(
+        b is None or isinstance(b, Index) for b in bounds
     )
 
 
 def is_any_index_element(v: AnyIndexSpec) -> TypeGuard[AnyIndexElement]:
-    return is_int_index(v) or isinstance(v, (DimensionRange, NamedIndex, slice)) or v is Ellipsis
+    return is_int_index(v) or isinstance(v, (IndexRange, Index, slice)) or v is Ellipsis
 
 
 def is_absolute_index_sequence(v: AnyIndexSequence) -> TypeGuard[AbsoluteIndexSequence]:
-    return isinstance(v, Sequence) and all(isinstance(e, (DimensionRange, NamedIndex)) for e in v)
+    return isinstance(v, Sequence) and all(isinstance(e, (IndexRange, Index)) for e in v)
 
 
 def is_relative_index_sequence(v: AnyIndexSequence) -> TypeGuard[RelativeIndexSequence]:
@@ -374,7 +374,7 @@ def as_any_index_sequence(index: AnyIndexSpec) -> AnyIndexSequence:
     return cast(AnyIndexSequence, (index,) if is_any_index_element(index) else index)
 
 
-def dimension_range(v: tuple[Dimension, ranges.RangeLike]) -> DimensionRange:
-    if isinstance(v, DimensionRange):
+def index_range(v: tuple[Dimension, ranges.RangeLike]) -> IndexRange:
+    if isinstance(v, IndexRange):
         return v
-    return DimensionRange(v[0], ranges.unit_range(v[1]))
+    return IndexRange(v[0], ranges.unit_range(v[1]))
