@@ -131,9 +131,7 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
             if isinstance(unit_strides_dims, (gtx_common.Dimension, str)):
                 unit_strides_dims = [unit_strides_dims]
             self.unit_strides_dims = [
-                unit_strides_dim
-                if isinstance(unit_strides_dim, str)
-                else gtx_dace_lowering.get_map_variable(unit_strides_dim)
+                gtx_dace_lowering.as_map_variable(unit_strides_dim)
                 for unit_strides_dim in unit_strides_dims
             ]
         elif unit_strides_kind is not None:

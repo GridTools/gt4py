@@ -56,8 +56,8 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
                 f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
             )
         if scan_axis in domain_intersection.dims:
-            scan_range = common.NamedRange(
-                scan_axis, scan_range.unit_range & domain_intersection[scan_axis].unit_range
+            scan_range = common.IndexRange(
+                scan_axis, scan_range.value & domain_intersection[scan_axis].value
             )
         non_scan_domain = common.Domain(*[nr for nr in domain_intersection if nr.dim != scan_axis])
 
@@ -76,10 +76,10 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
             like=field_utils.first_buffer(*(arguments.extract(arg) for arg in all_args)),
         )
 
-        def scan_loop(hpos: Sequence[common.NamedIndex]) -> None:
+        def scan_loop(hpos: Sequence[common.Index]) -> None:
             acc: xtyping.MaybeNestedInTuple[core_defs.ScalarT] = self.init
-            for k in scan_range.unit_range if self.forward else reversed(scan_range.unit_range):
-                pos = (*hpos, common.NamedIndex(scan_axis, k))
+            for k in scan_range.value if self.forward else reversed(scan_range.value):
+                pos = (*hpos, common.Index(scan_axis, k))
                 new_args = [_tuple_at(pos, arg) for arg in args]
                 new_kwargs = {k: _tuple_at(pos, v) for k, v in kwargs.items()}
                 acc = self.fun(acc, *new_args, **new_kwargs)  # type: ignore[arg-type] # need to express that the first argument is the same type as the return
@@ -156,8 +156,8 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
 
 def _get_vertical_ranges(
     domain: xtyping.MaybeNestedInTuple[common.Domain],
-) -> tuple[common.NamedRange, ...]:
-    ranges: dict[common.Dimension, common.NamedRange] = {}
+) -> tuple[common.IndexRange, ...]:
+    ranges: dict[common.Dimension, common.IndexRange] = {}
     ambiguous: set[common.Dimension] = set()
     for d in utils.flatten_nested_tuple((domain,)):
         for nr in d:
@@ -200,7 +200,7 @@ def _is_maybe_nested_in_tuple_of_scalars(
 
 
 def _tuple_assign_value(
-    pos: Sequence[common.NamedIndex],
+    pos: Sequence[common.Index],
     target: xtyping.MaybeNestedInTuple[common.MutableField],
     source: xtyping.MaybeNestedInTuple[array_ops.NDValue],
 ) -> None:
@@ -212,7 +212,7 @@ def _tuple_assign_value(
 
 
 def _tuple_at(
-    pos: Sequence[common.NamedIndex],
+    pos: Sequence[common.Index],
     field: xtyping.MaybeNestedInTuple[common.Field | array_ops.NDValue],
 ) -> array_ops.NDValue | tuple[array_ops.NDValue | tuple, ...]:
     @named_collections.tree_map_named_collection
