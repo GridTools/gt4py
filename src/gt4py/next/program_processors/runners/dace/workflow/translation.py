@@ -111,10 +111,16 @@ def unit_stride_kind(
     assumes that the first dimension is innermost, as in the layout of
     `custom_layout_allocators.horizontal_first_layout_mapper()`.
 
-    The kind is derived from the unit-stride dimension of each field argument,
-    the same one `find_constant_symbols()` sets a constant stride for, so it
-    does not depend on how `layout_mapper` orders the dimensions. If the fields
-    disagree, the most common kind is chosen.
+    Each field argument votes for the kind of its unit-stride dimension (the
+    dimension that `find_constant_symbols()` gives a constant stride of 1), and
+    the most common kind wins.
+
+    Only fields with dimensions of at least two different kinds vote, e.g.
+    `(Cell, K)`. A field whose dimensions all have the same kind, e.g. a `(K,)`
+    coefficient field, says nothing about the layout: its unit-stride dimension
+    has that kind whatever the layout is. Counting such fields could let them
+    outvote the fields that do show the layout. If no field has dimensions of
+    different kinds, all fields vote.
 
     Returns:
         The most common kind of the unit-stride dimension of the field arguments,
@@ -122,14 +128,20 @@ def unit_stride_kind(
     """
     if layout_mapper is None:
         return None
-    kinds = collections.Counter(
-        unit_stride_dim.kind
+    unit_stride_dims = [
+        (unit_stride_dim, field_type)
         for _, field_type in _field_params(ir)
         if (
             unit_stride_dim := next_allocators.unit_stride_dimension(layout_mapper, field_type.dims)
         )
         is not None
-    )
+    ]
+    informative = [
+        (dim, field_type)
+        for dim, field_type in unit_stride_dims
+        if len({d.kind for d in field_type.dims}) > 1
+    ]
+    kinds = collections.Counter(dim.kind for dim, _ in (informative or unit_stride_dims))
     return kinds.most_common(1)[0][0] if kinds else None
 
 

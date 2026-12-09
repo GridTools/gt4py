@@ -465,6 +465,29 @@ def test_unit_stride_kind_position_based_layout():
     )
 
 
+def test_unit_stride_kind_vertical_coefficient_fields():
+    """
+    Fields whose dimensions are all of one kind must not outvote the others.
+
+    The unit-stride dimension of a `(K,)` field is vertical whatever the layout,
+    so it carries no information about it, while the horizontal fields need the
+    horizontal maps innermost. Otherwise `gt_auto_optimize` would put the K map
+    innermost: correct results, but slow, and on GPU a warning that the leading
+    dimension is not horizontal.
+    """
+    vkftype = ts.FieldType(dims=[Vertex, KDim], dtype=FLOAT_TYPE)
+    kftype = ts.FieldType(dims=[KDim], dtype=FLOAT_TYPE)
+    ir = _make_program_with_params(vkftype, kftype, kftype, kftype, vkftype)
+
+    assert dace_wf_translation.unit_stride_kind(ir, HORIZONTAL_FIRST) is (
+        gtx_common.DimensionKind.HORIZONTAL
+    )
+    # without fields of more than one kind, all fields are considered
+    assert dace_wf_translation.unit_stride_kind(
+        _make_program_with_params(kftype, kftype, IFTYPE), HORIZONTAL_FIRST
+    ) is (gtx_common.DimensionKind.VERTICAL)
+
+
 def _are_streams_set_to_default_stream(sdfg: dace.SDFG) -> bool:
     if "cuda" not in sdfg.init_code:  # Here 'cuda' equals 'GPU backend'.
         return False
