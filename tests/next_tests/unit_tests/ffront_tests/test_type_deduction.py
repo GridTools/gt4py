@@ -39,7 +39,7 @@ from gt4py.next.ffront.func_to_foast import FieldOperatorParser
 from gt4py.next.type_system import type_specifications as ts
 
 from next_tests.artifacts import custom_named_collections as cnc
-from next_tests.integration_tests.cases_utils import IDim, JDim
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
 
 # Meaningless dimensions, used for tests.
 TDim = Dimension("TDim")
@@ -800,9 +800,6 @@ def test_concat_where_wrong_structure_nested():
         match="Second and third argument to 'concat_where' must have the same tuple/collection structure",
     ):
         parsed = FieldOperatorParser.apply_to_function(testee)
-
-
-KDim = Dimension("KDim", kind=DimensionKind.VERTICAL)
 
 
 @field_operator
