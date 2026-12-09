@@ -490,10 +490,10 @@ def _redeclare(source: str = "class Redeclared(CartesianIndex): ...") -> common.
     return namespace["Redeclared"]
 
 
-def _declare(source: str, name: str) -> common.Dimension:
-    """Run `source`, a declaration of the class `{name}`, and return the class it binds."""
+def _declare(source: str, name: str, module: str = __name__) -> common.Dimension:
+    """Run `source`, a declaration of the class `{name}` in `module`, and return that class."""
     namespace = {
-        "__name__": __name__,
+        "__name__": module,
         "CartesianIndex": CartesianIndex,
         "Index": Index,
         "DimensionKind": common.DimensionKind,
@@ -757,6 +757,20 @@ class TestDimensionRegistry:
         staggered = common.synthesize_dimension(common.flip_staggered(base))
         declared = _declare("class {name}(CartesianIndex): ...", name)
         assert staggered.base is declared and common.Staggered[declared] is staggered
+
+    @pytest.mark.parametrize("first", ["declared", "synthesized"])
+    def test_a_spawn_worker_main_is_the_main_module(self, first):
+        # a spawn worker runs the script's `__main__` as `__mp_main__`: its declarations must
+        # return the classes made from the parent's definitions, so the module is normalized
+        # before the definition is taken
+        name = _fresh_name()
+        if first == "declared":
+            dim = _declare("class {name}(CartesianIndex): ...", name, module="__main__")
+        else:
+            definition = common.DimensionDefinition("__main__", name, "horizontal", True)
+            dim = common.synthesize_dimension(definition)
+        assert _declare("class {name}(CartesianIndex): ...", name, module="__mp_main__") is dim
+        assert dim.__module__ == "__main__"
 
     def test_declaration_bases_are_not_registered(self):
         for base in (Index, common.AnyCartesianIndex, CartesianIndex, common.Staggered):
