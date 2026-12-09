@@ -52,12 +52,8 @@ def _update_sdfg_array_strides(
     for i, array_stride in enumerate(sdfg_arg_desc.strides):
         arg_stride = f"{arg}.__gt_buffer_info__.elem_strides[{i}]"
         if gtx_dace_utils.is_compile_time_size(array_stride):
-            # The SDFG was specialized for a constant stride in this dimension: check it
-            # on every call, also under `python -O`, because a wrong stride would make
-            # the SDFG silently read and write the wrong memory locations.
+            # The SDFG was specialized for a constant stride in this dimension.
             expected_stride = int(array_stride)
-            # The message is the one of `stride_mismatch_message()`, with the actual
-            # stride formatted at runtime: the binding code does not import it.
             prefix, suffix = gtx_dace_utils.stride_mismatch_message(
                 arg_label, i, expected_stride, "\0"
             ).split("\0")
