@@ -13,6 +13,7 @@ from gt4py.eve.utils import SequentialIDGenerator
 from gt4py.next import common, utils
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
+from gt4py.next.iterator.type_system import type_specifications as it_ts
 from gt4py.next.type_system import type_specifications as ts
 from gt4py.next.iterator.transforms.cse import (
     CommonSubexpressionElimination,
@@ -371,3 +372,24 @@ def test_sym_ref_collection_from_lambda(opaque_fun, uids: utils.IDGeneratorPool)
 
     actual = CommonSubexpressionElimination.apply(testee, within_stencil=True, uids=uids)
     assert actual == expected  # no extraction should happen
+
+
+def test_no_extraction_of_lift_stencil(offset_provider_type, uids: utils.IDGeneratorPool):
+    I = offset_provider_type["I"]
+    x = im.ref(
+        "x",
+        it_ts.IteratorType(
+            position_dims=[I],
+            defined_dims=[I],
+            element_type=ts.ScalarType(kind=ts.ScalarKind.INT32),
+        ),
+    )
+    stencil = im.lambda_("a")(im.plus(im.deref("a"), 1))
+    testee = im.plus(
+        im.deref(im.shift(im.cartesian_offset(I, I), 1)(im.lift(stencil)(x))),
+        im.deref(im.shift(im.cartesian_offset(I, I), -1)(im.lift(stencil)(x))),
+    )
+    actual = CommonSubexpressionElimination.apply(
+        testee, within_stencil=True, offset_provider_type=offset_provider_type, uids=uids
+    )
+    assert actual == testee
