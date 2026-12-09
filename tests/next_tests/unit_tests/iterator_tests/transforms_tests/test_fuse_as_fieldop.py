@@ -668,3 +668,27 @@ def test_no_inline_shifted_producer_holding_lift(uids: utils.IDGeneratorPool):
         testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
     assert actual == testee
+
+
+def test_inline_lift_bound_after_shift_propagation(uids: utils.IDGeneratorPool):
+    d1 = im.domain("cartesian_domain", {IDim: (1, 2)})
+    d2 = im.domain("cartesian_domain", {IDim: (0, 4)})
+    testee = im.as_fieldop(
+        im.lambda_("x")(
+            im.let("s", im.shift(IOff, 1)("x"))(
+                im.plus(
+                    im.deref(im.shift(IOff, 1)("s")),
+                    im.deref(im.shift(IOff, -1)("s")),
+                )
+            )
+        ),
+        d1,
+    )(im.op_as_fieldop("plus", d2)(im.ref("inp1", field_type), im.ref("inp2", field_type)))
+    actual = fuse_as_fieldop.FuseAsFieldOp.apply(
+        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+    )
+    assert actual.args == [im.ref("inp1"), im.ref("inp2")]
+    assert not any(
+        cpm.is_call_to(call, "lift")
+        for call in actual.pre_walk_values().if_isinstance(itir.FunCall)
+    )

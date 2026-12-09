@@ -186,10 +186,16 @@ def fuse_as_fieldop(
         new_stencil, is_stencil=True, uids=uids
     )  # to keep the tree small
     new_stencil = merge_let.MergeLet().visit(new_stencil)
-    new_stencil = inline_lambdas.InlineLambdas.apply(
-        new_stencil, opcount_preserving=True, force_inline_lift_args=True
-    )
-    new_stencil = inline_lifts.InlineLifts().visit(new_stencil)
+    # Propagating a shift into a lift can turn a let-bound value into a lift, which only the next
+    # round inlines.
+    while True:
+        previous_stencil = new_stencil
+        new_stencil = inline_lambdas.InlineLambdas.apply(
+            new_stencil, opcount_preserving=True, force_inline_lift_args=True
+        )
+        new_stencil = inline_lifts.InlineLifts().visit(new_stencil)
+        if new_stencil == previous_stencil:
+            break
 
     new_node = im.as_fieldop(new_stencil, domain)(*new_args.values())
     if enable_cse:
