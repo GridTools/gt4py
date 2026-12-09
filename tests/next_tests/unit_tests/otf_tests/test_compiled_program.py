@@ -82,6 +82,9 @@ class TDim(gtx.CartesianIndex): ...
 class T2TDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
 
 
+class ScanKDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+
+
 @pytest.fixture
 def testee_prog():
     @gtx.field_operator
@@ -542,18 +545,16 @@ def test_generic_call_key_ignores_argument_object_identity(monkeypatch):
     runner = _RecordingRunner()
     monkeypatch.setattr(compiled_program.runners, "get_default_runner", lambda: runner)
 
-    KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
-
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0, backend=gtfn.run_gtfn)
+    @gtx.scan_operator(axis=ScanKDim, forward=True, init=0.0, backend=gtfn.run_gtfn)
     def testee(state: float, inp: float, factor: float) -> float:
         return state + inp * factor
 
-    inp = gtx.zeros({KDim: 3})
-    out = gtx.zeros({KDim: 3})
+    inp = gtx.zeros({ScanKDim: 3})
+    out = gtx.zeros({ScanKDim: 3})
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        # Both calls have the argument types `(Field[[KDim], float64], float64)`, but the
+        # Both calls have the argument types `(Field[[ScanKDim], float64], float64)`, but the
         # type of the python scalar shares its dtype object with the type of the field.
         testee(inp, 1.0, out=out, offset_provider={})
         testee(inp, np.float64(1.0), out=out, offset_provider={})
