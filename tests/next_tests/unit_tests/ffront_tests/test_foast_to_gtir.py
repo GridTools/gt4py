@@ -43,11 +43,9 @@ from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms import inline_lambdas
 from gt4py.next.type_system import type_specifications as ts, type_translation
 from gt4py.next.iterator import ir as itir
+from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
 
-Edge = gtx.Dimension("Edge")
-Vertex = gtx.Dimension("Vertex")
-V2EDim = gtx.Dimension("V2E", gtx.DimensionKind.LOCAL)
 V2E = gtx.FieldOffset("V2E", source=Edge, target=(Vertex, V2EDim))
 
 TDim = gtx.Dimension("TDim")

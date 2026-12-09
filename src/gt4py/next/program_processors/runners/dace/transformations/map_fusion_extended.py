@@ -8,7 +8,9 @@
 
 from __future__ import annotations
 
+import ast
 import warnings
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Sequence, TypeAlias, Union
 
 import dace
@@ -24,7 +26,7 @@ from dace.sdfg import (
     utils as dace_sdutils,
 )
 from dace.transformation.dataflow import map_fusion_helper as dace_mfhelper
-from dace.transformation.passes import analysis as dace_analysis
+from dace.transformation.passes import analysis as dace_analysis, pattern_matching as dace_matching
 
 from gt4py.next import common as gtx_common
 from gt4py.next.program_processors.runners.dace import (
@@ -212,7 +214,7 @@ def gt_vertical_map_split_fusion(
             `check_fusion_callback` is not used.
         single_use_data: Precomputed single use data.
         allow_shared_output: Allow splitting pointwise external outputs while
-            preserving their stores. Disabled until explicitly selected.
+            preserving their stores.
         shared_output_data: If given, restrict shared-output splitting to candidates
             connected through these arrays. `None` allows any eligible array; an empty
             sequence disables shared-output splitting. Requires `allow_shared_output=True`.
@@ -222,7 +224,8 @@ def gt_vertical_map_split_fusion(
         run_map_fusion: Also run `MapFusionVertical`. Note that it acts on the entire SDFG.
             This call uses `check_fusion_callback`.
         check_split_callback: Use this as callback for the split transformation, see
-            `VerticalMapSplitCallback` for more information.
+            `VerticalMapSplitCallback` for more information. Without a callback, prefer
+            a legal reader with fewer indirect reads, falling back to output edge order.
         check_fusion_callback: Use this as callback for `MapFusionVertical`.
         split_maps_with_nested_sdfg: If `False` do not split Maps that contain a
             nested SDFG, see `SplitMapRange` for more.
@@ -240,8 +243,10 @@ def gt_vertical_map_split_fusion(
         find_single_use_data = dace_analysis.FindSingleUseData()
         single_use_data = find_single_use_data.apply_pass(sdfg, None)
 
+    # An explicit split hook can change the options for each match.
+    split_type = _OrderedVerticalSplit if check_split_callback is None else VerticalSplitMapRange
     transformations = [
-        VerticalSplitMapRange(
+        split_type(
             only_toplevel_maps=True,
             check_split_callback=check_split_callback,
             consolidate_edges_only_if_not_extending=consolidate_edges_only_if_not_extending,
@@ -709,9 +714,9 @@ class VerticalSplitMapRange(SplitMapRange):
             None if shared_output_data is None else frozenset(shared_output_data)
         )
         self._shared_output_split_parameter = (
-            gtx_dace_lowering.get_map_variable(shared_output_split_dimension)
-            if isinstance(shared_output_split_dimension, gtx_common.Dimension)
-            else shared_output_split_dimension
+            None
+            if shared_output_split_dimension is None
+            else gtx_dace_lowering.as_map_variable(shared_output_split_dimension)
         )
         self._single_use_data = single_use_data
         super().__init__(*args, **kwargs)
@@ -1082,6 +1087,151 @@ class VerticalSplitMapRange(SplitMapRange):
 
             # This is not efficient, but it is currently the only way to run it
             sdfg.apply_transformations_repeated(trafo, validate=False, validate_all=False)
+
+
+@dataclass(frozen=True)
+class _ReadCost:
+    worst: int
+    total: int
+    complete: bool
+
+    @property
+    def key(self) -> tuple[int, int]:
+        return self.worst, self.total
+
+
+def _read_cost(graph: dace.SDFGState, entry: dace_nodes.MapEntry) -> _ReadCost:
+    """Score visible tasklet subscripts by worst and total input-dependent axes."""
+    worst = total = 0
+    complete = True
+    for node, _ in graph.scope_subgraph(
+        entry, include_entry=False, include_exit=False
+    ).all_nodes_recursive():
+        if isinstance(node, dace_nodes.LibraryNode):
+            complete = False
+        if not isinstance(node, dace_nodes.Tasklet):
+            continue
+        if node.code.language != dace.Language.Python:
+            complete = False
+            continue
+        # Use only straight-line assignments, where the origin of an index is visible.
+        statements = node.code.code
+        if any(
+            not isinstance(s, ast.Assign)
+            or len(s.targets) != 1
+            or not isinstance(s.targets[0], ast.Name)
+            for s in statements
+        ):
+            complete = False
+            continue
+        inputs = set(node.in_connectors)
+        # If j = k + offset and offset comes from an input, a[j] is still an indirect read.
+        dependent = inputs.copy()
+
+        def uses_input(expr: ast.AST, names: set[str]) -> bool:
+            return any(isinstance(n, ast.Name) and n.id in names for n in ast.walk(expr))
+
+        for stmt in statements:
+            for read in ast.walk(stmt.value):
+                if not isinstance(read, ast.Subscript):
+                    continue
+                if not isinstance(read.value, ast.Name) or read.value.id not in inputs:
+                    complete = False
+                    continue
+                axes = read.slice.elts if isinstance(read.slice, ast.Tuple) else [read.slice]
+                count = sum(uses_input(axis, dependent) for axis in axes)
+                worst = max(worst, count)
+                total += count
+            name = stmt.targets[0].id
+            if uses_input(stmt.value, dependent):
+                dependent.add(name)
+            else:
+                dependent.discard(name)
+    return _ReadCost(worst, total, complete)
+
+
+class _OrderedVerticalSplit(VerticalSplitMapRange):
+    """Choose which consumer map to fuse with the producer map.
+
+    The tasklets inside a consuming map perform the array reads. Here, "reader"
+    means the consumer map as a whole. When several maps can fuse with the
+    producer, we compare how their tasklets index the input arrays to read data.
+    Based on the access pattern, we compute a score for each reader.
+
+    Say a map reads a[k + 1] and b[k + offset], where offset comes from an input
+    field. The first read uses k directly, and contributes zero. The second
+    needs the value of offset to know where to read. We count one indirect index.
+
+    We also distinguish between complete score and incomplete score for a reader:
+    - Complete score: all the reads can be checked, so we compute the exact score.
+    - Incomplete score: the map might also call a library routine whose reads we
+      can't inspect; we know the minimum score, but the library might add more.
+
+    That is why "complete, zero" and "incomplete, zero" mean different things. The
+    first means we could check all array accesses of a reader and found no indirect
+    indices. The second means we found none in the graph we could analyze: an
+    incomplete score is a lower bound.
+
+    For competing readers, the selection rule is:
+
+        readers = legal readers in the producer's output edge order
+        score each reader by (largest count for any one read, sum over all reads)
+        find the lowest score among all readers, comparing the largest count first
+        if any reader with that score has a complete score:
+            choose the first such reader in edge order
+        otherwise:
+            choose the first reader in readers
+    """
+
+    def __init__(self, **options: Any) -> None:
+        super().__init__(**options)
+        self._options = options
+
+    def apply(self, graph: Union[dace.SDFGState, dace.SDFG], sdfg: dace.SDFG) -> None:
+        producer = self.first_map_exit
+        readers = dict.fromkeys(
+            read.dst
+            for write in graph.out_edges(producer)
+            if isinstance(write.dst, dace_nodes.AccessNode)
+            and (self.allow_shared_output or write.dst.desc(sdfg).transient)
+            for read in graph.out_edges(write.dst)
+            if isinstance(read.dst, dace_nodes.MapEntry)
+        )
+        if len(readers) < 2:
+            return super().apply(graph, sdfg)
+
+        def is_competitor(
+            match: VerticalSplitMapRange,
+            _first: dace_nodes.MapExit,
+            _second: dace_nodes.MapEntry,
+            _state: dace.SDFGState,
+            _owner: dace.SDFG,
+        ) -> bool:
+            return (
+                match.first_map_exit is producer
+                and match.second_map_entry is not self.second_map_entry
+            )
+
+        # Only rank consumers that pass the existing split safety checks.
+        legal = {self.second_map_entry: self}
+        for match in dace_matching.match_patterns(
+            sdfg,
+            [VerticalSplitMapRange],
+            states=[graph],
+            options=[{**self._options, "check_split_callback": is_competitor}],
+        ):
+            legal.setdefault(match.second_map_entry, match)
+        if len(legal) == 1:
+            return super().apply(graph, sdfg)
+
+        choices = [entry for entry in readers if entry in legal]
+        costs = {entry: _read_cost(graph, entry) for entry in choices}
+        lowest = min(cost.key for cost in costs.values())
+        best = next(
+            (entry for entry, cost in costs.items() if cost.complete and cost.key == lowest),
+            choices[0],
+        )
+        return VerticalSplitMapRange.apply(legal[best], graph, sdfg)
 
 
 def _check_shared_output_options(

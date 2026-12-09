@@ -19,6 +19,7 @@ from gt4py.next.ffront import (
     dialect_ast_enums,
     experimental,
     fbuiltins,
+    type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
@@ -554,15 +555,14 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_type: Optional[ts.TypeSpec] = None
 
         match new_value.type:
-            case ts.TupleType(types=types):
+            case ts.TupleType():
                 try:
                     index = foast_utils.expr_to_index(node.index)
-                except ValueError as ex:
-                    raise errors.DSLError(
-                        node.location,
-                        f"Tuples need to be indexed with literal integers, got '{node.index}'.",
-                    ) from ex
-                new_type = types[index]
+                except ValueError:
+                    index = None
+                new_type = ffront_type_info.tuple_element_type(
+                    new_value.type, index, location=node.location, index_repr=str(node.index)
+                )
             case ts.OffsetType(source=source, target=(target1, target2), tag=tag):
                 if not target2.kind == DimensionKind.LOCAL:
                     raise errors.DSLError(
@@ -825,8 +825,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                         )
                     ],
                 )
-            conn = common.connectivity_for_cartesian_shift(left.type.dim, offset_index)
-            return ts.OffsetType(source=conn.codomain, target=(conn.domain_dim,))
+            _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            return ts.OffsetType(source=codomain, target=(left.type.dim,))
         else:
             raise errors.DSLError(node.location, err_msg)
 
