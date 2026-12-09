@@ -2193,6 +2193,15 @@ class GTScriptParser(ast.NodeVisitor):
 
         # resolve externals
         if externals is not None:
+            # resolve possible @lazy_functions in externals
+            for key, value in externals.items():
+                if (
+                    callable(value)
+                    and not hasattr(value, "_gtscript_")
+                    and value.__qualname__.startswith("lazy_function.")
+                ):
+                    externals[key] = value()
+
             resolved_externals = GTScriptParser.resolve_external_symbols(
                 nonlocal_symbols, imported_symbols, externals
             )

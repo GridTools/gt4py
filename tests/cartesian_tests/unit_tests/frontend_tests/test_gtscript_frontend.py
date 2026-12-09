@@ -542,6 +542,27 @@ class TestLazyFunction:
         # check that constant was properly inlined
         assert stencil.computations[0].body.stmts[0].value.rhs.value == 1.0
 
+    def test_function_from_externals(self) -> None:
+        @gtscript.lazy_function()
+        def constant():
+            return 1.0
+
+        def definition_func(out_field: gtscript.Field[float]):
+            from __externals__ import lazy_constant
+
+            with computation(PARALLEL), interval(...):
+                out_field = lazy_constant()
+
+        stencil = parse_definition(
+            definition_func,
+            name=inspect.stack()[0][3],
+            module=self.__class__.__name__,
+            externals={"lazy_constant": constant},
+        )
+
+        # check that constant was properly inlined
+        assert stencil.computations[0].body.stmts[0].value.value == 1.0
+
 
 class TestAxisSyntax:
     def test_good_syntax(self):
