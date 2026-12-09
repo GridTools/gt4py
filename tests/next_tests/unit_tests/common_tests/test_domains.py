@@ -119,7 +119,6 @@ def test_domain_contains_index_range(a_domain):
 )
 def test_domain_intersection_different_dimensions(a_domain, second_domain, expected):
     result_domain = a_domain & second_domain
-    print(result_domain)
 
     assert result_domain == expected
 
@@ -248,7 +247,7 @@ def test_domain_pop():
 
 
 @pytest.mark.parametrize(
-    "index, index_ranges, domain, expected",
+    "index, index_ranges, source_domain, expected",
     [
         # Valid indices and index ranges
         (
@@ -344,15 +343,15 @@ def test_domain_pop():
         ),
     ],
 )
-def test_domain_replace(index, index_ranges, domain, expected):
+def test_domain_replace(index, index_ranges, source_domain, expected):
     if expected is ValueError:
         with pytest.raises(ValueError):
-            domain.replace(index, *index_ranges)
+            source_domain.replace(index, *index_ranges)
     elif expected is IndexError:
         with pytest.raises(IndexError):
-            domain.replace(index, *index_ranges)
+            source_domain.replace(index, *index_ranges)
     else:
-        new_domain = domain.replace(index, *index_ranges)
+        new_domain = source_domain.replace(index, *index_ranges)
         assert new_domain == expected
 
 
