@@ -106,26 +106,20 @@ def content_hash(
     stream). The pickle protocol is pinned (`_CONTENT_HASH_PICKLE_PROTOCOL`)
     so the byte stream does not depend on the running Python's default protocol.
 
-    By default the hash also depends on which objects inside the arguments
-    are shared: `pickle` writes a repeated occurrence of the same object as a
-    back-reference, while an equal but distinct object is written in full, so
-    `content_hash([x, x]) != content_hash([x, y])` even if `x == y`. Pass
-    `ignore_identity=True` to get a hash that depends only on content.
+    By default, the hash also depends on which objects in the arguments are
+    shared: `content_hash([x, x]) != content_hash([x, y])` even if `x == y`.
 
     Args:
         hash_algorithm: object implementing the `hash algorithm` interface
             from `hashlib`. Defaults to `xxhash.xxh64`.
         pickler_type: `pickle.Pickler` subclass used to serialize the arguments.
-        ignore_identity: if `True`, equal values hash the same whether or not
-            they are the same object. The arguments must then be free of
-            reference cycles, and the hash value is not comparable with the
-            one computed with `ignore_identity=False`. Shared objects are serialized once
-            per occurrence, which is slower for data with a lot of sharing.
+        ignore_identity: hash equal values the same whether or not they are
+            the same object. The arguments must not contain reference cycles,
+            and the result differs from the default mode's hash.
 
     Raises:
-        ValueError: with `ignore_identity=True`, if the arguments contain a
-            reference cycle through a list or a dict (e.g. an instance
-            `__dict__`). Other cycles are not detected and exhaust the stack.
+        ValueError: with `ignore_identity=True`, on a reference cycle through
+            a list or a dict. Other cycles exhaust the stack.
     """
     if hash_algorithm is None:
         hash_algorithm = xxhash.xxh64()  # type: ignore[assignment]
