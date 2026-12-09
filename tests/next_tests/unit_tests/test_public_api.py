@@ -8,6 +8,10 @@
 
 """Test the names exported by the public `gt4py.next` namespace."""
 
+import os
+import subprocess
+import sys
+
 import pytest
 
 import gt4py.next as gtx
@@ -48,3 +52,39 @@ def test_dace_noopt_backends_are_not_exported():
 def test_unknown_name_raises_attribute_error():
     with pytest.raises(AttributeError, match="no_such_backend"):
         gtx.no_such_backend  # noqa: B018
+
+
+_OPEN_DEVICE_FILES = """
+import os
+
+def open_device_files():
+    paths = (os.path.realpath(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd"))
+    return sorted(p for p in paths if p.startswith("/dev/nvidia"))
+"""
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/fd")
+def test_import_creates_no_cuda_context():
+    # Spawned compile workers import gt4py.next before their initializer hides the GPU,
+    # so a CUDA context created at import costs one context per worker.
+    script = (
+        _OPEN_DEVICE_FILES
+        + """
+import gt4py.next
+import gt4py.next.program_processors.runners.dace
+print(open_device_files())
+
+import cupy
+cupy.cuda.Device(0).compute_capability
+print(open_device_files())
+"""
+    )
+    env = {k: v for k, v in os.environ.items() if k != "CUDAARCHS"}
+    result = subprocess.run(
+        [sys.executable, "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    after_import, after_device_query = result.stdout.strip().splitlines()
+
+    assert after_import == "[]"
+    assert after_device_query != "[]"  # the check can see a context
