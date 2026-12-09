@@ -164,7 +164,8 @@ The backend can also be fixed in the definition, with
 
 The fields are also
 [allocated for the backend](grids-and-fields.md#allocating-for-a-backend) which
-runs the program:
+runs the program. A compiled backend requires the memory layout of its own
+allocator, and it rejects fields with a different one:
 
 ```{code-cell} ipython3
 phi_cpu = gtx.as_field(domain, phi.asnumpy(), allocator=gtx.gtfn_cpu)
