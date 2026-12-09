@@ -105,15 +105,13 @@ dependencies = [
   'dace==2.0.0b2',
   'deepdiff>=8.1.0',
   'devtools>=0.6',
-  # filelock>=3.30 installs a Python audit hook on import, which slows every audited builtin (`id()`, ctypes calls) process-wide.
-  # TODO(havogt): check whether filelock upstream can avoid the audit hook, then drop the upper bound.
-  'filelock>=3.18.0,<3.30',
+  "filelock>=3.18.0",
   'frozendict>=2.3',
   'gridtools-cpp>=2.3.9,==2.*',
   'jinja2>=3.0.0',
   'lark>=1.1.2',
   'mako>=1.3',
-  'nanobind>=2.0.0',
+  'nanobind>=1.9.0',
   'ninja>=1.11',
   'numpy>=2.1.0 ; python_version < "3.14"',  # first version whose `from_dlpack` takes `device` and `copy`
   'numpy>=2.3.2 ; python_version >= "3.14"',  # first version with pre-built wheel for Python 3.14
@@ -288,7 +286,6 @@ markers = [
   'uses_concat_where: tests that use the concat_where builtin',
   'embedded_concat_where_infinite_domain: tests with concat_where resulting in an infinite domain',
   'embedded_concat_where_non_contiguous_domain: tests with concat_where on non-contiguous domains',
-  'uses_concat_where_non_contiguous_dynamic_domain: tests with concat_where on non-contiguous domains with runtime bounds',
   'uses_program_metrics: tests that require backend support for program metrics',
   'uses_program_with_sliced_out_arguments: tests that use a sliced argument which is not supported for non-mutable arrays, e.g. JAX',
   'uses_scalar_in_control_flow: tests that branch in Python on a scalar argument',
@@ -447,7 +444,6 @@ url = 'https://gridtools.github.io/pypi/'
 # dace = {index = "gridtools"}
 [tool.uv.sources]
 atlas4py = { index = "test.pypi" }
-gridtools-cpp = { git = "https://github.com/gridtools/gridtools", branch = "master" }
 
 # -- versioningit --
 [tool.versioningit]
