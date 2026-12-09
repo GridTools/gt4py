@@ -222,8 +222,9 @@ def test_buffer_info_impossible_stride():
         # Stride -42 as CuPy before cupy#10228 exports it for float64.
         tensor.strides[0] = 2**64 // _BASE.itemsize - 42
 
+    # A view, since NumPy < 2.4 exports NULL strides for C-contiguous arrays.
     with pytest.raises(BufferError, match="cupy#10228"):
-        ndarray_utils.BufferInfo.from_dlpack(_PatchedExport(_BASE, cupy_before_10228))
+        ndarray_utils.BufferInfo.from_dlpack(_PatchedExport(_BASE[::2], cupy_before_10228))
 
 
 @pytest.mark.parametrize(
