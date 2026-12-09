@@ -9,8 +9,8 @@
 """
 The roundtrip backend after a notebook-style redefinition of a dimension.
 
-A program loaded before the re-run and one loaded after it both keep working, on fields built on
-either class.
+The re-run returns the existing `KDim` class. A program loaded before the re-run and one loaded
+after it both keep working, on fields built before or after it.
 """
 
 import importlib
@@ -58,11 +58,11 @@ def test_rerun_module_with_roundtrip(tmp_path, monkeypatch):
     first_kdim, first_prog = module.KDim, module.prog.with_backend(roundtrip.default)
     assert np.allclose(_run(first_kdim, first_prog), [1, 2, 3, 4])
 
-    module = importlib.reload(module)  # the notebook re-run: a new `KDim` class, same definition
-    assert module.KDim is not first_kdim
+    module = importlib.reload(module)  # the notebook re-run: same definition, so the same class
+    assert module.KDim is first_kdim
     second_prog = module.prog.with_backend(roundtrip.default)
     assert np.allclose(_run(module.KDim, second_prog), [1, 2, 3, 4])
-    # the program loaded in the first run is still alive, and old and new classes can be mixed
+    # the program loaded in the first run is still alive, and the two programs can be mixed
     assert np.allclose(_run(first_kdim, first_prog), [1, 2, 3, 4])
     assert np.allclose(_run(first_kdim, second_prog), [1, 2, 3, 4])
     assert np.allclose(_run(module.KDim, first_prog), [1, 2, 3, 4])

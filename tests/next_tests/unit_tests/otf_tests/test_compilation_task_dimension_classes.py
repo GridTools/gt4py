@@ -143,7 +143,8 @@ def test_unstructured_task_ships_connectivity_dimensions_as_definitions(interact
     ]
     blob = pickle.dumps((executor, compilable))
 
-    # unpickled where `__main__` does not have them, as in a worker: stand-ins, same definitions
+    # unpickled where `__main__` does not have them: found by their definitions, not by name (a
+    # worker, where no class has the definitions, synthesizes them, see the spawn tests below)
     monkeypatch_main = types.ModuleType("__main__")
     sys.modules["__main__"], saved = monkeypatch_main, sys.modules["__main__"]
     try:
@@ -151,11 +152,8 @@ def test_unstructured_task_ships_connectivity_dimensions_as_definitions(interact
     finally:
         sys.modules["__main__"] = saved
     connectivity = shipped_compilable.args.offset_provider["NbV2E"]
-    assert connectivity.domain.dims[0] is not NbVertex
-    assert [common.dimension_definition(d) for d in connectivity.domain.dims] == [
-        common.dimension_definition(NbVertex),
-        common.dimension_definition(NbV2EDim),
-    ]
+    assert connectivity.domain.dims == (NbVertex, NbV2EDim)
+    assert connectivity.codomain is NbEdge
 
 
 def test_cartesian_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):

@@ -11,7 +11,11 @@ import io
 import itertools
 import pickle
 import re
+import subprocess
+import sys
+import threading
 import types
+import uuid
 from typing import Optional, Pattern
 
 import numpy as np
@@ -472,7 +476,7 @@ class TestDimensionDefinition:
 
 
 def _redeclare(source: str = "class Redeclared(CartesianIndex): ...") -> common.Dimension:
-    """Declare `Redeclared` as a re-run notebook cell would: a new class each time, same tag."""
+    """Run the declaration of `Redeclared` again, as a re-run notebook cell would."""
     namespace = {
         "__name__": __name__,
         "CartesianIndex": CartesianIndex,
@@ -486,15 +490,32 @@ def _redeclare(source: str = "class Redeclared(CartesianIndex): ...") -> common.
     return namespace["Redeclared"]
 
 
+def _declare(source: str, name: str) -> common.Dimension:
+    """Run `source`, a declaration of the class `{name}`, and return the class it binds."""
+    namespace = {
+        "__name__": __name__,
+        "CartesianIndex": CartesianIndex,
+        "Index": Index,
+        "DimensionKind": common.DimensionKind,
+    }
+    exec(source.format(name=name), namespace)
+    return namespace[name]
+
+
+def _fresh_name() -> str:
+    # a strong registry outlives each test: a name no other test (or rerun) has declared
+    return f"Fresh_{uuid.uuid4().hex}"
+
+
 class TestDimensionEquality:
     def test_a_redeclared_dimension_is_the_same_dimension(self):
         first, second = _redeclare(), _redeclare()
-        assert first is not second
+        assert first is second
         assert first == second and not first != second
         assert hash(first) == hash(second)
         assert {first: 1}[second] == 1
         assert first(3) == second(3) and hash(first(3)) == hash(second(3))
-        assert common.Staggered[first] == common.Staggered[second]
+        assert common.Staggered[first] is common.Staggered[second]
         assert common.Staggered[first] != first
 
     @pytest.mark.parametrize(
@@ -506,8 +527,11 @@ class TestDimensionEquality:
     )
     def test_a_different_kind_or_axis_is_a_different_dimension(self, source):
         first, other = _redeclare(), _redeclare(source)
+        assert first is not other
         assert first != other and not first == other
         assert first(3) != other(3)
+        # both stay declared: declaring one again returns it, not the other
+        assert _redeclare() is first and _redeclare(source) is other
 
     def test_a_different_name_is_a_different_dimension(self):
         assert IDim != JDim and not IDim == JDim
@@ -518,13 +542,39 @@ class TestDimensionEquality:
         for dim in (IDim, common.Staggered[IDim], V2E):
             assert pickle.loads(pickle.dumps(dim)) is dim
         assert pickle.loads(pickle.dumps(Index)) is Index
-        # a class its module does not (or no longer) have is rebuilt as an equal one
-        first, second = _redeclare(), _redeclare()
-        for dim in (first, common.Staggered[first]):
-            loaded = pickle.loads(pickle.dumps(dim))
-            assert loaded is not dim and loaded == dim
-        field = gtx.as_field([second], np.arange(3.0))
-        assert pickle.loads(pickle.dumps(field)).domain == field.domain
+        # also a class that is not an attribute of its module: found by its definition
+        dim = _redeclare()
+        assert not hasattr(sys.modules[__name__], "Redeclared")
+        for d in (dim, common.Staggered[dim]):
+            assert pickle.loads(pickle.dumps(d)) is d
+        field = gtx.as_field([dim], np.arange(3.0))
+        assert pickle.loads(pickle.dumps(field)).domain.dims == (dim,)
+
+    def test_loaded_in_another_process(self):
+        # where no class has the definition, loading makes one, and loading again returns it
+        dim = _redeclare()
+        data = pickle.dumps((dim, common.Staggered[dim], dim))
+        script = (
+            "import pickle, sys\n"
+            "from gt4py.next import common\n"
+            "dim, staggered, again = pickle.loads(sys.stdin.buffer.read())\n"
+            "assert again is dim and common.Staggered[dim] is staggered\n"
+            "assert pickle.loads(pickle.dumps(dim)) is dim\n"
+            "print(repr(common.dimension_definition(staggered)))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script], input=data, capture_output=True, timeout=300
+        )
+        assert result.returncode == 0, result.stderr.decode()
+        assert result.stdout.decode().strip() == repr(
+            common.dimension_definition(common.Staggered[dim])
+        )
+
+    def test_compares_and_hashes_by_identity(self):
+        assert hash(IDim) == type.__hash__(IDim) and {IDim: 1}[IDim] == 1
+        assert IDim == IDim and not IDim != IDim
+        # with an integer, a domain
+        assert (IDim == 3) == Domain(dims=(IDim,), ranges=(UnitRange(3, 4),))
 
     def test_a_class_does_not_hash_like_its_definition(self):
         # a class and its definition are not interchangeable: caches keyed by both keep them apart
@@ -650,6 +700,96 @@ class TestDimensionEquality:
         fields = {f.name: getattr(definition, f.name) for f in dataclasses.fields(definition)}
         with pytest.raises(ValueError, match="is not the staggered dimension"):
             common.DimensionDefinition(**(fields | change))
+
+
+class TestDimensionRegistry:
+    """A definition has at most one class: declaring it again returns that class."""
+
+    def test_redeclaration_returns_the_same_class(self):
+        name = _fresh_name()
+        first = _declare("class {name}(CartesianIndex): ...", name)
+        second = _declare("class {name}(CartesianIndex): ...", name)
+        assert second is first
+
+    def test_a_different_kind_gives_a_different_class(self):
+        name = _fresh_name()
+        horizontal = _declare("class {name}(CartesianIndex): ...", name)
+        vertical = _declare("class {name}(CartesianIndex, kind=DimensionKind.VERTICAL): ...", name)
+        assert vertical is not horizontal and vertical.tag == horizontal.tag
+        assert common.Staggered[vertical] is not common.Staggered[horizontal]
+        assert _declare("class {name}(CartesianIndex): ...", name) is horizontal
+
+    def test_redeclaration_updates_the_docstring(self):
+        name = _fresh_name()
+        dim = _declare("class {name}(Index):\n    'The first one.'", name)
+        assert dim.__doc__ == "The first one."
+        assert _declare("class {name}(Index):\n    'The second one.'", name) is dim
+        assert dim.__doc__ == "The second one."
+        assert _declare("class {name}(Index): ...", name) is dim
+        assert dim.__doc__ is None
+
+    def test_staggered_partner_across_a_redeclaration(self):
+        name = _fresh_name()
+        first = _declare("class {name}(CartesianIndex): ...", name)
+        staggered = common.Staggered[first]
+        second = _declare("class {name}(CartesianIndex): ...", name)
+        assert common.Staggered[second] is staggered
+        assert staggered.base is first and common.flip_staggered(staggered) is second
+        assert common.synthesize_dimension(common.dimension_definition(staggered)) is staggered
+
+    def test_synthesized_then_declared(self):
+        name = _fresh_name()
+        definition = common.DimensionDefinition(
+            __name__, name, common.DimensionKind.VERTICAL, is_cartesian_axis=True
+        )
+        synthesized = common.synthesize_dimension(definition)
+        assert common.synthesize_dimension(definition) is synthesized
+        assert synthesized.__doc__ is None
+        declared = _declare(
+            "class {name}(CartesianIndex, kind=DimensionKind.VERTICAL):\n    'Declared.'", name
+        )
+        assert declared is synthesized and declared.__doc__ == "Declared."
+        assert common.dimension_definition(declared) == definition
+
+    def test_staggered_synthesized_then_declared(self):
+        name = _fresh_name()
+        base = common.DimensionDefinition(__name__, name, "horizontal", is_cartesian_axis=True)
+        staggered = common.synthesize_dimension(common.flip_staggered(base))
+        declared = _declare("class {name}(CartesianIndex): ...", name)
+        assert staggered.base is declared and common.Staggered[declared] is staggered
+
+    def test_declaration_bases_are_not_registered(self):
+        for base in (Index, common.AnyCartesianIndex, CartesianIndex, common.Staggered):
+            assert base not in common.dimensions._DIMENSIONS.values()
+
+    def test_declaration_from_several_threads(self):
+        names = [_fresh_name() for _ in range(20)]
+        n_threads = 8
+        barrier = threading.Barrier(n_threads)
+
+        def declare_all() -> list[common.Dimension]:
+            barrier.wait()
+            return [_declare("class {name}(CartesianIndex): ...", name) for name in names]
+
+        results: list[list[common.Dimension]] = []
+        threads = [
+            threading.Thread(target=lambda: results.append(declare_all())) for _ in range(n_threads)
+        ]
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)  # switch threads often, so that the declarations interleave
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            sys.setswitchinterval(interval)
+        assert len(results) == n_threads
+        for i, name in enumerate(names):
+            dim = results[0][i]
+            assert all(result[i] is dim for result in results), name
+            assert common.Staggered[dim].base is dim
+            assert common.flip_staggered(common.Staggered[dim]) is dim
 
 
 class TestCodegenName:

@@ -179,8 +179,8 @@ def _generate_source(
     offset_literals_src = "\n".join(
         f'{common.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
-    # NOTE: the program runs embedded on classes, and a class made from a definition is equal to the one
-    # the fields of the call are built on.
+    # NOTE: the program runs embedded on classes, and `synthesize_dimension` returns the class the
+    # fields of the call are built on.
     axis_literals_src = "\n".join(
         sorted(
             f"{common.codegen_name(o.value)} = common.synthesize_dimension("

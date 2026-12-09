@@ -14,7 +14,7 @@ import dataclasses
 import enum
 import functools
 import re
-import sys
+import threading
 import types
 from collections.abc import Iterable, Sequence
 from typing import (
@@ -237,8 +237,12 @@ def _staggered_definition(base: DimensionDefinition) -> DimensionDefinition:
 
 #: Name of the class attribute holding a dimension class's definition.
 _DEFINITION_ATTR: Final = "_gt_dimension_definition_"
-#: Name of the class attribute caching a dimension class's hash.
-_HASH_ATTR: Final = "_gt_dimension_hash_"
+
+#: The class of each declared or synthesized dimension, by its definition: at most one class per
+#: definition, see `DimensionMeta.__new__`. A dimension class lives as long as the process.
+_DIMENSIONS: Final[dict[DimensionDefinition, Dimension]] = {}
+#: Guards `_DIMENSIONS`. Reentrant, because declaring an axis also declares its staggered partner.
+_DIMENSIONS_LOCK: Final = threading.RLock()
 
 
 _DECLARATION_BASE_NAMES: Final = frozenset(
@@ -310,11 +314,10 @@ class DimensionMeta(type):
     """
     Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I < 5`.
 
-    Python compares classes by identity. Dimension classes compare by definition instead (ADR 0030):
-    `==`, `!=` and `hash` say whether two classes are the same dimension, which also holds for
-    a class and its redefinition. `is`, `isinstance`, `issubclass` and `match` keep Python's
-    meaning, so compare dimensions with `==`. With an integer, `==` and `!=` build a `Domain`,
-    like the ordering operators.
+    A dimension is identified by its definition, and has one class (ADR 0030): declaring a
+    dimension whose definition already has a class, e.g. in a re-run notebook cell, returns that
+    class. Dimension classes therefore compare by identity, like other classes. With an integer,
+    `==` and `!=` build a `Domain`, like the ordering operators.
     """
 
     kind: DimensionKind
@@ -324,9 +327,9 @@ class DimensionMeta(type):
     ) -> DimensionMeta:
         # NOTE: a `class` statement puts `__qualname__` in the namespace, a plain call of the
         # metaclass (e.g. in a factory function) does not. Classes made that way could share a
-        # tag while being meant as different dimensions, and dimensions with equal definitions
-        # are the same one. This guards against accidents only: a caller that sets
-        # `__qualname__` itself passes, as `synthesize_dimension` does.
+        # tag while being meant as different dimensions, and a declaration with the definition of
+        # an existing dimension returns that dimension. This guards against accidents only: a
+        # caller that sets `__qualname__` itself passes, as `synthesize_dimension` does.
         if "__qualname__" not in namespace:
             raise TypeError(
                 f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
@@ -343,7 +346,20 @@ class DimensionMeta(type):
             )
         if namespace.get("__module__") != __name__ and namespace.get("__slots__", ()) != ():
             raise TypeError(f"Dimension '{name}' cannot declare '__slots__' other than '()'.")
-        return super().__new__(mcs, name, bases, namespace, **kwargs)
+        # NOTE: the lock spans the construction, so that an axis and its staggered partner (built
+        # by `CartesianIndex.__init_subclass__`) are registered together.
+        with _DIMENSIONS_LOCK:
+            cls = super().__new__(mcs, name, bases, namespace, **kwargs)
+            if is_declaration_base(cls):
+                return cls
+            # after `__init_subclass__`, which validated the declaration and normalized its module
+            definition = dimension_definition(cast(Dimension, cls))
+            dim = _DIMENSIONS.setdefault(definition, cast(Dimension, cls))
+            if dim is not cls:
+                # A redeclaration: the new class is dropped and the existing one returned, with the
+                # new docstring. `type.__call__` then runs `type.__init__` on it, which does nothing.
+                type.__setattr__(dim, "__doc__", cls.__doc__)
+            return dim
 
     def __setattr__(cls, name: str, value: Any) -> None:
         if name == "kind":
@@ -351,19 +367,6 @@ class DimensionMeta(type):
                 f"The kind of dimension '{cls.__qualname__}' cannot be changed after its declaration."
             )
         super().__setattr__(name, value)
-
-    def __hash__(cls) -> int:
-        # NOTE: not the hash of the definition: a class and its definition are not interchangeable, and caches
-        # keyed by both must not look one up with the other (see `DimensionDefinition.__eq__`).
-        try:
-            return cls.__dict__[_HASH_ATTR]
-        except KeyError:
-            if is_declaration_base(cls):
-                # not a dimension: it has no definition and compares by identity
-                return type.__hash__(cls)
-            hash_ = hash((DimensionMeta, dimension_definition(cast(Dimension, cls))))
-            type.__setattr__(cls, _HASH_ATTR, hash_)
-            return hash_
 
     @property
     def tag(cls) -> Tag:
@@ -503,15 +506,8 @@ class DimensionMeta(type):
         cls: Dimension, value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
         if isinstance(value, DimensionMeta):
-            # Two classes with equal definitions are the same dimension (ADR 0030), e.g. a dimension and
-            # its redefinition by a re-run notebook cell.
-            # The (cached) hashes are compared first: most comparisons are of different dimensions
-            return cls is value or (
-                hash(cls) == hash(value)
-                and not is_declaration_base(cls)
-                and not is_declaration_base(value)
-                and dimension_definition(cls) == dimension_definition(cast(Dimension, value))
-            )
+            # a definition has at most one class, see `__new__`
+            return cls is value
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             return domains.Domain(dims=(cls,), ranges=(ranges.UnitRange(value, value + 1),))
         return NotImplemented
@@ -530,8 +526,11 @@ class DimensionMeta(type):
                 "concat_where(dim > value, ...)' to express the condition, see ADR 22."
             )
         if isinstance(value, DimensionMeta):
-            return not cls == value
+            return cls is not value
         return NotImplemented
+
+    # restated, since defining `__eq__` sets it to `None`
+    __hash__ = type.__hash__
 
 
 class Index(metaclass=DimensionMeta):
@@ -559,18 +558,17 @@ class Index(metaclass=DimensionMeta):
         >>> I(0).dim is I, I(0).value
         (True, 0)
 
-        Two dimension classes are the same dimension if their definitions are equal (the qualified
-        name, the kind, whether it is a Cartesian axis and the staggered base). Unlike other
-        Python classes, which compare by identity, a redefined dimension is equal to the
-        class it replaces:
+        A dimension is identified by its definition: the qualified name, the kind, whether it is
+        a Cartesian axis and the staggered base. Declaring it again, e.g. in a re-run notebook
+        cell, returns the class declared first, so dimensions compare by identity:
 
         >>> class I2(CartesianIndex): ...
         >>> I == I, I == I2
         (True, False)
         >>> old_I = I
         >>> class I(CartesianIndex): ...
-        >>> old_I == I, old_I is I
-        (True, False)
+        >>> old_I is I
+        True
     """
 
     kind: ClassVar[DimensionKind] = DimensionKind.HORIZONTAL
@@ -629,8 +627,7 @@ class Index(metaclass=DimensionMeta):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, Index):
-            # NOTE: `==`, not `is`: two classes with equal definitions are the same dimension (ADR 0030)
-            return self.dim == other.dim and self.value == other.value
+            return type(self) is type(other) and self.value == other.value
         return NotImplemented
 
     def __hash__(self) -> int:
@@ -695,7 +692,8 @@ class CartesianIndex(AnyCartesianIndex):
     def __init_subclass__(cls, /, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         # NOTE: built once, when the axis is declared, so that `Staggered[K]` always returns the
-        # same class without a global cache.
+        # same class. A redeclaration of the axis gets the existing partner from the registry
+        # (see `DimensionMeta.__new__`), and the new axis class is then dropped.
         type.__setattr__(cls, _STAGGERED_ATTR, _new_staggered(cls))
 
 
@@ -870,22 +868,26 @@ def _new_staggered(base: Dimension) -> Dimension:
     )
 
 
-@functools.cache
 def synthesize_dimension(definition: DimensionDefinition) -> Dimension:
     """
-    Make a dimension class with the definition `definition`, without importing the class it was made from.
+    Return the dimension class with the definition `definition`, without importing its module.
 
-    The class is equal to the one the definition was made from, and the same definition always gives the same
-    class.
+    That is the class declared (or synthesized) before with this definition. If there is none,
+    a new class is made, and a later declaration of the dimension returns it (see
+    `DimensionMeta.__new__`).
     """
-    if definition.base is not None:
-        return flip_staggered(synthesize_dimension(definition.base))
-    return types.new_class(
-        definition.qualname.rpartition(".")[2],
-        (CartesianIndex if definition.is_cartesian_axis else Index,),
-        {"kind": definition.kind},
-        lambda ns: ns.update(__module__=definition.module, __qualname__=definition.qualname),
-    )
+    # under the lock, so that a declaration never sees this class as its redeclaration
+    with _DIMENSIONS_LOCK:
+        if (dim := _DIMENSIONS.get(definition)) is not None:
+            return dim
+        if definition.base is not None:
+            return flip_staggered(synthesize_dimension(definition.base))
+        return types.new_class(
+            definition.qualname.rpartition(".")[2],
+            (CartesianIndex if definition.is_cartesian_axis else Index,),
+            {"kind": definition.kind},
+            lambda ns: ns.update(__module__=definition.module, __qualname__=definition.qualname),
+        )
 
 
 def _reduce_dimension(cls: DimensionMeta) -> Any:
@@ -893,25 +895,13 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     Pickle a dimension class as its definition, so that it does not have to be importable where it is
     loaded (e.g. one declared in a notebook) and `Staggered[K]` needs no name of its own.
 
+    Loading gives the class with that definition in the loading process, see `synthesize_dimension`.
     The base classes declared in this module are pickled by reference.
     """
     dim = cast(Dimension, cls)
     if is_declaration_base(dim):
         return dim.__qualname__
-    return (_dimension_from_definition, (dimension_definition(dim),))
-
-
-def _dimension_from_definition(definition: DimensionDefinition) -> Dimension:
-    """The loaded class with the definition `definition` if there is one, else a synthesized one."""
-    if definition.base is not None:
-        return flip_staggered(_dimension_from_definition(definition.base))
-    # NOTE: looked up, not imported: nothing is imported from a tag (ADR 0030)
-    obj: Any = sys.modules.get(definition.module)
-    for name in definition.qualname.split("."):
-        obj = getattr(obj, name, None)
-    if isinstance(obj, DimensionMeta) and dimension_definition(cast(Dimension, obj)) == definition:
-        return cast(Dimension, obj)
-    return synthesize_dimension(definition)
+    return (synthesize_dimension, (dimension_definition(dim),))
 
 
 # `copyreg` looks the reduction up by the exact metaclass

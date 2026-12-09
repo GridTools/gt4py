@@ -32,10 +32,9 @@ A dimension is an axis of a grid. Cartesian axes subclass
 staggering; the optional `kind` argument tells horizontal (the default),
 vertical and local dimensions apart. A dimension is identified by its qualified
 name (module and class name) and its kind, so re-running the cell that declares
-`I` gives the same dimension again, and a class named `I` in another module is a
-*different* one. Compare dimensions with `==`, not with `is`: after re-running the
-cell, the old and the new `I` are equal but not the same Python object. Dimensions are
-declared with a `class` statement at module level, with an empty body.
+`I` gives back the same `I` class, and a class named `I` in another module is a
+*different* one. Dimensions are declared with a `class` statement at module level,
+with an empty body.
 
 ```{code-cell} ipython3
 class I(gtx.CartesianIndex): ...
