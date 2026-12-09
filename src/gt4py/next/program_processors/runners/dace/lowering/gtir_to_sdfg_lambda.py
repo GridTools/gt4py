@@ -48,6 +48,7 @@ from gt4py.next.program_processors.runners.dace import (
 from gt4py.next.program_processors.runners.dace.lowering import (
     gtir_python_codegen,
     gtir_to_sdfg,
+    gtir_to_sdfg_types,
     gtir_to_sdfg_utils,
 )
 from gt4py.next.type_system import (
@@ -1710,7 +1711,11 @@ class LambdaToDataflow(eve.NodeVisitor):
         )
 
         # second argument should be the offset value, which could be a symbolic expression or a dynamic offset
-        offset_expr = self.visit(offset_value_arg)
+        offset_expr = (
+            SymbolExpr(int(offset_value_arg.value), gtir_to_sdfg_types.INDEX_DTYPE)
+            if isinstance(offset_value_arg, gtir.Literal)
+            else self.visit(offset_value_arg)
+        )
 
         if isinstance(offset_provider_arg, gtir.CartesianOffset):
             return self._make_cartesian_shift(it, offset_provider_arg, offset_expr)
