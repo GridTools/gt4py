@@ -114,7 +114,7 @@ def ensure_offset(str_or_offset: str | itir.Expr) -> itir.Expr:
     return str_or_offset
 
 
-def ensure_offset_index(value: int | itir.Expr) -> itir.Expr:
+def ensure_offset_index(value: int | str | itir.Expr) -> itir.Expr:
     """
     Convert an integer (or integral literal) used as a shift or list index into a literal of the index type.
 
@@ -130,7 +130,7 @@ def ensure_offset_index(value: int | itir.Expr) -> itir.Expr:
         return literal(str(value), builtins.INTEGER_INDEX_BUILTIN)
     if isinstance(value, itir.Literal) and type_info.is_integral_scalar(value.type):
         return literal(str(int(value.value)), builtins.INTEGER_INDEX_BUILTIN)
-    return value
+    return ensure_expr(value)
 
 
 def ensure_type(type_: str | ts.TypeSpec | None) -> ts.TypeSpec | None:

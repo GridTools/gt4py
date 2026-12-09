@@ -18,6 +18,9 @@ from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_maker
 from gt4py.next.type_system import type_info
 
 
+ShiftTuple = tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]
+
+
 class ValidateRecordedShiftsAnnex(eve.NodeVisitor):
     """Ensure every applied lift and its arguments have the `recorded_shifts` annex populated."""
 
@@ -54,16 +57,12 @@ class Sentinel(eve.StrEnum):
 
 @dataclasses.dataclass(frozen=True)
 class ShiftRecorder:
-    recorded_shifts: dict[int, set[tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]]] = (
-        dataclasses.field(default_factory=dict)
-    )
+    recorded_shifts: dict[int, set[ShiftTuple]] = dataclasses.field(default_factory=dict)
 
     def register_node(self, inp: ir.Expr | ir.Sym) -> None:
         self.recorded_shifts.setdefault(id(inp), set())
 
-    def __call__(
-        self, inp: ir.Expr | ir.Sym, offsets: tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]
-    ) -> None:
+    def __call__(self, inp: ir.Expr | ir.Sym, offsets: ShiftTuple) -> None:
         self.recorded_shifts[id(inp)].add(offsets)
 
 
@@ -72,9 +71,7 @@ class ForwardingShiftRecorder:
     wrapped_tracer: Any
     shift_recorder: ShiftRecorder
 
-    def __call__(
-        self, inp: ir.Expr | ir.Sym, offsets: tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]
-    ):
+    def __call__(self, inp: ir.Expr | ir.Sym, offsets: ShiftTuple):
         self.shift_recorder(inp, offsets)
         # Forward shift to wrapped tracer such it can record the shifts of the parent nodes
         self.wrapped_tracer.shift(offsets).deref()
@@ -85,7 +82,7 @@ class Tracer:
     def deref(self):
         raise NotImplementedError()
 
-    def shift(self, offsets: tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]):
+    def shift(self, offsets: ShiftTuple):
         raise NotImplementedError()
 
 
@@ -93,9 +90,9 @@ class Tracer:
 class ArgTracer(Tracer):
     arg: ir.Expr | ir.Sym
     shift_recorder: ShiftRecorder | ForwardingShiftRecorder
-    offsets: tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...] = ()
+    offsets: ShiftTuple = ()
 
-    def shift(self, offsets: tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]):
+    def shift(self, offsets: ShiftTuple):
         return ArgTracer(
             arg=self.arg, shift_recorder=self.shift_recorder, offsets=self.offsets + tuple(offsets)
         )
@@ -111,7 +108,7 @@ class ArgTracer(Tracer):
 class CombinedTracer(Tracer):
     its: tuple[Tracer, ...]
 
-    def shift(self, offsets: tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]):
+    def shift(self, offsets: ShiftTuple):
         return CombinedTracer(tuple(_shift(*offsets)(it) for it in self.its))
 
     def deref(self):
@@ -349,7 +346,7 @@ class TraceShifts(PreserveLocationVisitor, NodeTranslator):
     @classmethod
     def trace_stencil(
         cls, stencil: ir.Expr, *, num_args: Optional[int] = None, save_to_annex: bool = False
-    ) -> list[set[tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]]]:
+    ) -> list[set[ShiftTuple]]:
         # If we get a lambda we can deduce the number of arguments.
         if isinstance(stencil, ir.Lambda):
             assert num_args is None or num_args == len(stencil.params)
@@ -396,7 +393,7 @@ trace_stencil = TraceShifts.trace_stencil
 
 def _save_to_annex(
     node: ir.Node,
-    recorded_shifts: dict[int, set[tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]]],
+    recorded_shifts: dict[int, set[ShiftTuple]],
 ) -> None:
     for child_node in node.pre_walk_values():
         if id(child_node) in recorded_shifts:

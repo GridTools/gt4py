@@ -199,9 +199,7 @@ def fuse_as_fieldop(
     return new_node
 
 
-def _arg_inline_predicate(
-    node: itir.Expr, shifts: set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]
-) -> bool:
+def _arg_inline_predicate(node: itir.Expr, shifts: set[trace_shifts.ShiftTuple]) -> bool:
     if _is_tuple_expr_of_literals(node):
         return True
 
@@ -404,10 +402,7 @@ class FuseAsFieldOp(
         offset_provider_type: common.OffsetProviderType,
         uids: utils.IDGeneratorPool,
         enable_cse: bool = True,
-        arg_predicate: Callable[
-            [itir.Expr, set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]], bool
-        ]
-        | None = None,
+        arg_predicate: Callable[[itir.Expr, set[trace_shifts.ShiftTuple]], bool] | None = None,
     ) -> itir.Expr:
         """Fuse eligible immediate inputs once, without visiting new producers.
 

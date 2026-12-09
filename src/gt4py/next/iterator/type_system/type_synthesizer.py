@@ -558,7 +558,10 @@ def as_fieldop(
         *fields: ts.TupleType,
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
-        shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]] | None,
+        shift_sequences_per_param: list[
+            set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]
+        ]
+        | None,
         scan_axis: common.Dimension | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(

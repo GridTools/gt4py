@@ -48,7 +48,6 @@ from gt4py.next.program_processors.runners.dace import (
 from gt4py.next.program_processors.runners.dace.lowering import (
     gtir_python_codegen,
     gtir_to_sdfg,
-    gtir_to_sdfg_types,
     gtir_to_sdfg_utils,
 )
 from gt4py.next.type_system import (
@@ -1899,9 +1898,6 @@ class LambdaToDataflow(eve.NodeVisitor):
     def visit_Literal(self, node: gtir.Literal) -> SymbolExpr:
         dc_dtype = gtx_dace_args.as_dace_type(node.type)
         return SymbolExpr(node.value, dc_dtype)
-
-    def visit_OffsetLiteral(self, node: gtir.OffsetLiteral) -> SymbolExpr:
-        return SymbolExpr(node.value, gtir_to_sdfg_types.INDEX_DTYPE)
 
     def visit_SymRef(self, node: gtir.SymRef) -> MaybeNestedInTuple[IteratorExpr | DataExpr]:
         param = str(node.id)

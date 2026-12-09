@@ -142,10 +142,7 @@ def _generate_source(
     program = EmbeddedDSL.apply(ir)
 
     offset_literals: Iterable[str] = (
-        ir.pre_walk_values()
-        .if_isinstance(itir.OffsetLiteral)
-        .getattr("value")
-        .to_set()
+        ir.pre_walk_values().if_isinstance(itir.OffsetLiteral).getattr("value").to_set()
     )
     axis_literals_set: Iterable[itir.AxisLiteral] = (
         ir.pre_walk_values().if_isinstance(itir.AxisLiteral).to_set()

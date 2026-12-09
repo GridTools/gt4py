@@ -102,15 +102,16 @@ class UnrollReduce(PreserveLocationVisitor, NodeTranslator):
         assert isinstance(node.fun, itir.FunCall)
         fun, init = node.fun.args
 
-        # The neighbor index is substituted as a literal into each step (instead of binding it
-        # through a lambda parameter), so that backends see it as a static shift offset.
+        if has_skip_values:
+            offset_tag, it = next(_get_neighbors_args(node.args)).args
+
+        # The neighbor index is substituted as a literal into each step, so that backends see it
+        # as a static shift offset.
         expr = init
         for i in range(max_neighbors):
             offset = im.ensure_offset_index(i)
             step = im.call(fun)(acc, *(im.list_get(offset, arg) for arg in node.args))
             if has_skip_values:
-                check_arg = next(_get_neighbors_args(node.args))
-                offset_tag, it = check_arg.args
                 step = im.if_(im.can_deref(im.shift(offset_tag, offset)(it)), step, acc)
             expr = im.let(acc, expr)(step)
 

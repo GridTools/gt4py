@@ -346,13 +346,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             tree = [tree]
         result: OrderedSet[str] = OrderedSet()
         for n in tree:
-            result.update(
-                n.pre_walk_values()
-                .if_isinstance(node_type)
-                .getattr("value")
-                .if_isinstance(str)
-                .to_list()
-            )
+            result.update(n.pre_walk_values().if_isinstance(node_type).getattr("value").to_list())
         return result
 
     def _visit_if_(self, node: itir.FunCall, **kwargs: Any) -> Node:

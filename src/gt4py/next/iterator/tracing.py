@@ -117,11 +117,7 @@ def _f(fun, *args):
 @iterator.builtins.shift.register(TRACING)
 def shift(*offsets):
     offsets = tuple(
-        OffsetLiteral(value=o)
-        if isinstance(o, str)
-        else im.ensure_offset_index(o)
-        if isinstance(o, int)
-        else o
+        OffsetLiteral(value=o) if isinstance(o, str) else im.ensure_offset_index(make_node(o))
         for o in offsets
     )
     return _f("shift", *offsets)
