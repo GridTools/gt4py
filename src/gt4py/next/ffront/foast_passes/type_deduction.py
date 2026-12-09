@@ -875,6 +875,16 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_kwargs = self.visit(node.kwargs, **kwargs)
         if isinstance(node.func, foast.Call) and _is_scan_builtin(node.func.func):
             new_func = self._visit_scan_call(node.func, **kwargs)
+            if not any(
+                isinstance(t, ts.FieldType)
+                for arg in (*new_args, *new_kwargs.values())
+                for t in type_info.primitive_constituents(arg.type)
+            ):
+                raise errors.DSLError(
+                    node.location,
+                    f"Scan operator '{new_func.args[0]}' must be called with at least one field "
+                    "argument.",
+                )
         else:
             new_func = self.visit(node.func, **kwargs)
 

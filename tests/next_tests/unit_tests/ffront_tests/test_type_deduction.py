@@ -949,3 +949,14 @@ def test_scan_call_pass_not_a_field_operator():
 
     with pytest.raises(errors.DSLError, match=r"The scan pass must be a field operator"):
         _ = FieldOperatorParser.apply_to_function(pass_is_builtin)
+
+
+def test_scan_call_without_field_args():
+    def scalar_args(a: float64) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, init=0.0)(a)
+
+    with pytest.raises(
+        errors.DSLError,
+        match=r"Scan operator '_scan_pass' must be called with at least one field argument",
+    ):
+        _ = FieldOperatorParser.apply_to_function(scalar_args)
