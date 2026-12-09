@@ -96,7 +96,11 @@ def _collect_tag_definitions(
     grid_type: common.GridType,
     table_types: common.TableTypes,
 ) -> dict[str, TagDefinition]:
-    """Collect dimension and offset tags from parameters, domains, shifts and connectivities."""
+    """
+    Collect dimension and offset tags from parameters, domains, shifts and connectivities.
+
+    A staggered dimension becomes an alias of its base dimension.
+    """
     dims: OrderedSet[common.DimensionDefinition] = OrderedSet()
     for param in node.params:
         if param.type is not None:
@@ -112,48 +116,25 @@ def _collect_tag_definitions(
     for connectivity_type in table_types.values():
         assert isinstance(connectivity_type, common.NeighborTableType)
         dims.update([*connectivity_type.domain, connectivity_type.codomain])
-    return {
-        **{dim.tag: _dimension_tag(dim, grid_type) for dim in dims},
-        **{name: TagDefinition(name=Sym(id=common.codegen_name(name))) for name in table_types},
-    }
-
-
-def _collect_staggered_bases(node: itir.Program) -> dict[str, str]:
-    """Map the tag of every staggered dimension in `node` to the tag of its base."""
-    definitions: set[common.DimensionDefinition] = {
-        axis.dim for axis in node.walk_values().if_isinstance(itir.AxisLiteral)
-    }
-    for param in node.params:
-        if param.type is not None:
-            for type_ in type_info.primitive_constituents(param.type):
-                if isinstance(type_, ts.FieldType):
-                    definitions.update(type_.dims)
-    return {
-        definition.tag: definition.base.tag
-        for definition in definitions
-        if definition.base is not None
-    }
-
-
-def _add_staggered_aliases(
-    offset_definitions: dict[str, TagDefinition], staggered_bases: dict[str, str]
-) -> dict[str, TagDefinition]:
-    """Turn every staggered dimension tag into a alias of its base dimension."""
-    result: dict[str, TagDefinition] = {}
-    aliases: dict[str, TagDefinition] = {}
-    for name, tag_def in offset_definitions.items():
-        # NOTE: this dict mixes dimension tags with offset tags; only dimension definitions found in
-        # the program (which carry their staggered base) are looked up.
-        if tag_def.alias is None and (base_name := staggered_bases.get(name)) is not None:
-            # ensure the base tag exists (as alias target and loop dimension) in this position
-            result.setdefault(base_name, TagDefinition(name=Sym(id=common.codegen_name(base_name))))
-            aliases[name] = TagDefinition(
-                name=Sym(id=common.codegen_name(name)),
-                alias=SymRef(id=common.codegen_name(base_name)),
+    dimension_tags: dict[str, TagDefinition] = {}
+    staggered_aliases: dict[str, TagDefinition] = {}
+    for dim in dims:
+        tag_def = _dimension_tag(dim, grid_type)
+        if tag_def.alias is None and dim.base is not None:
+            # a staggered dimension is an alias of its base, which has to be defined as well
+            base_name = common.codegen_name(dim.base.tag)
+            dimension_tags.setdefault(dim.base.tag, TagDefinition(name=Sym(id=base_name)))
+            staggered_aliases[dim.tag] = TagDefinition(
+                name=tag_def.name, alias=SymRef(id=base_name)
             )
         else:
-            result[name] = tag_def
-    return {**result, **aliases}
+            dimension_tags[dim.tag] = tag_def
+    return {
+        **dimension_tags,
+        **{name: TagDefinition(name=Sym(id=common.codegen_name(name))) for name in table_types},
+        # last, after the tags they refer to
+        **staggered_aliases,
+    }
 
 
 def _literal_as_integral_constant(node: itir.Literal) -> IntegralConstant:
@@ -639,10 +620,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         executions = self.visit(node.body, extracted_functions=extracted_functions)
         executions = self._merge_scans(executions)
         function_definitions = self.visit(node.function_definitions) + extracted_functions
-        offset_definitions = _add_staggered_aliases(
-            _collect_tag_definitions(node, self.grid_type, self.table_types),
-            _collect_staggered_bases(node),
-        )
+        offset_definitions = _collect_tag_definitions(node, self.grid_type, self.table_types)
         return Program(
             id=SymbolName(node.id),
             params=self.visit(node.params),

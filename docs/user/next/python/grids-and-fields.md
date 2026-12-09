@@ -27,7 +27,7 @@ import gt4py.next as gtx
 
 ## Dimensions
 
-A dimension is a class, and an axis of a grid. Cartesian axes subclass
+A dimension is an axis of a grid. Cartesian axes subclass
 `gtx.CartesianIndex`, which supports index arithmetic such as `I + 1` and
 staggering; the optional `kind` argument tells horizontal (the default),
 vertical and local dimensions apart. A dimension is identified by its qualified
