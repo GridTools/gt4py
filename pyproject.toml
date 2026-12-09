@@ -105,13 +105,15 @@ dependencies = [
   'dace==2.0.0b2',
   'deepdiff>=8.1.0',
   'devtools>=0.6',
-  "filelock>=3.18.0",
+  # filelock>=3.30 installs a Python audit hook on import, which slows every audited builtin (`id()`, ctypes calls) process-wide.
+  # TODO(havogt): check whether filelock upstream can avoid the audit hook, then drop the upper bound.
+  'filelock>=3.18.0,<3.30',
   'frozendict>=2.3',
   'gridtools-cpp>=2.4.0,==2.*',
   'jinja2>=3.0.0',
   'lark>=1.1.2',
   'mako>=1.3',
-  'nanobind>=1.9.0',
+  'nanobind>=2.0.0',
   'ninja>=1.11',
   'numpy>=2.1.0 ; python_version < "3.14"',  # first version whose `from_dlpack` takes `device` and `copy`
   'numpy>=2.3.2 ; python_version >= "3.14"',  # first version with pre-built wheel for Python 3.14
