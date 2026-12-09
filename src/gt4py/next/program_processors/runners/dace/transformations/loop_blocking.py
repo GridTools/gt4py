@@ -244,7 +244,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         if self.promote_independent_memlets:
             # Partition must be computer first
             self._populate_memlet_to_promote(matched_blocking_var, graph, outer_entry)
-            
+
         if (
             not self._independent_nodes
             and self.require_independent_nodes
@@ -321,7 +321,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         self,
         matched_blocking_var: str,
         state: dace.SDFGState,
-        ,
+        outer_entry: dace_nodes.MapEntry,
     ) -> tuple[
         tuple[dace_nodes.MapEntry, dace_nodes.MapExit],
         tuple[dace_nodes.MapEntry, dace_nodes.MapExit],
