@@ -33,7 +33,7 @@ C++17 must also be available on the system.
 
 ## Dimensions
 
-In GT4Py, the axes of the grid are **dimensions**, and a dimension is a class.
+In GT4Py, the axes of the grid are **dimensions**.
 Cartesian axes, such as `I` and `J` below, subclass `gtx.CartesianIndex`,
 which also supports index arithmetic such as `I + 1` and staggering. A dimension
 is declared once, and it is then used to declare fields, to move between grid
