@@ -25,15 +25,11 @@ from gt4py.next.iterator.ir_utils import (
 from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.iterator.transforms.constant_folding import ConstantFolding
 from gt4py.next.type_system import type_specifications as ts
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
+from next_tests.toy_connectivity import E2VDim, Edge, Vertex
 
 
 float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
-IDim = common.Dimension(value="IDim", kind=common.DimensionKind.HORIZONTAL)
-JDim = common.Dimension(value="JDim", kind=common.DimensionKind.HORIZONTAL)
-KDim = common.Dimension(value="KDim", kind=common.DimensionKind.VERTICAL)
-Vertex = common.Dimension(value="Vertex", kind=common.DimensionKind.HORIZONTAL)
-Edge = common.Dimension(value="Edge", kind=common.DimensionKind.HORIZONTAL)
-E2VDim = common.Dimension(value="E2V", kind=common.DimensionKind.LOCAL)
 float_i_field = ts.FieldType(dims=[IDim], dtype=float_type)
 float_ij_field = ts.FieldType(dims=[IDim, JDim], dtype=float_type)
 tuple_float_i_field = ts.TupleType(
@@ -1152,10 +1148,10 @@ def test_arithmetic_builtin():
 def test_scan():
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
     testee = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0)
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim)
     )(im.ref("a", float_i_field))
     expected = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0),
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim),
         domain,
     )(im.ref("a", float_i_field))
 

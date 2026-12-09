@@ -252,6 +252,26 @@ def test_named_range_horizontal():
     assert actual == expected
 
 
+def test_axis_literal_local():
+    testee = "V2Eₗ"
+    expected = ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL)
+    actual = pparse(testee)
+    assert actual == expected
+
+
+@pytest.mark.parametrize(
+    "testee, expected",
+    [
+        ("Δxₕ", ir.AxisLiteral(value="Δx", kind=ir.DimensionKind.HORIZONTAL)),
+        ("_Ñ1ₗ", ir.AxisLiteral(value="_Ñ1", kind=ir.DimensionKind.LOCAL)),
+        ("Ωzₒ", ir.OffsetLiteral(value="Ωz")),
+    ],
+)
+def test_non_ascii_names(testee, expected):
+    actual = pparse(testee)
+    assert actual == expected
+
+
 def test_named_range_vertical():
     testee = "IDimᵥ: [x, y["
     expected = ir.FunCall(

@@ -12,6 +12,7 @@ from gt4py.next import errors
 from gt4py.next.ffront import (
     dialect_ast_enums,
     program_ast as past,
+    type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
 from gt4py.next.type_system import type_info, type_specifications as ts
@@ -142,12 +143,26 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
 
     def visit_Subscript(self, node: past.Subscript, **kwargs: Any) -> past.Subscript:
         value = self.visit(node.value, **kwargs)
-        return past.Subscript(
-            value=value,
-            slice_=self.visit(node.slice_, **kwargs),
-            type=value.type,
-            location=node.location,
-        )
+        slice_ = self.visit(node.slice_, **kwargs)
+        new_type = value.type
+        if isinstance(value.type, ts.TupleType):
+            new_type = ffront_type_info.tuple_element_type(
+                value.type,
+                slice_.value if isinstance(slice_, past.Constant) else None,
+                location=node.location,
+                index_repr=str(node.slice_),
+            )
+        elif isinstance(value.type, ts.NamedCollectionType):
+            raise errors.DSLError(
+                node.location,
+                f"Values of type '{value.type}' can not be subscripted, access the fields of "
+                f"named collections by name: {', '.join(value.type.keys)}.",
+            )
+        elif not isinstance(value.type, ts.FieldType):
+            raise errors.DSLError(
+                node.location, f"Values of type '{value.type}' can not be subscripted."
+            )
+        return past.Subscript(value=value, slice_=slice_, type=new_type, location=node.location)
 
     def visit_Attribute(self, node: past.Attribute, **kwargs: Any) -> past.Attribute:
         new_value = self.visit(node.value, **kwargs)

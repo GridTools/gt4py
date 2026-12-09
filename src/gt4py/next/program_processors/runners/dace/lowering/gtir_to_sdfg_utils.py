@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Dict, Final, Mapping, Optional, TypeVar
 
 import dace
@@ -25,6 +26,13 @@ _TASKLET_CONNECTOR_PREFIX: Final[str] = "__tlet_"
 """Prefix string to be used for tasklet connectors."""
 
 
+def as_global_desc(desc: dace.data.Data) -> dace.data.Data:
+    """Returns a non-transient copy of `desc`, to be used as nested SDFG connector."""
+    global_desc = copy.deepcopy(desc)
+    global_desc.transient = False
+    return global_desc
+
+
 def debug_info(
     node: gtir.Node, *, default: Optional[dace.dtypes.DebugInfo] = None
 ) -> Optional[dace.dtypes.DebugInfo]:
@@ -39,6 +47,17 @@ def debug_info(
             filename=location.filename,
         )
     return default
+
+
+def as_map_variable(param: gtx_common.Dimension | str) -> str:
+    """
+    Turn a map-parameter option of a DaCe transformation into a map variable name.
+
+    A dimension becomes its map variable (see `get_map_variable`), a string is already one.
+    """
+    if isinstance(param, gtx_common.Dimension):
+        return get_map_variable(param)
+    return param
 
 
 def get_map_variable(dim: gtx_common.Dimension) -> str:
