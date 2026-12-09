@@ -13,7 +13,7 @@ import enum
 import functools
 import importlib
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from types import ModuleType
 from typing import Final, Optional
 
@@ -80,10 +80,19 @@ array_api_strict_execution = EmbeddedDummyBackend("EmbeddedArrayAPIStrict", arra
 torch_execution = EmbeddedDummyBackend("EmbeddedTorch", _optional_module("torch"))
 
 
+def _row_major_layout_mapper(dims: Sequence[common.Dimension]) -> tuple[int, ...]:
+    return tuple(range(len(dims)))
+
+
 class _TorchCUDAAllocator:
     """Allocates torch tensors on a CUDA device given explicitly, not through the torch default device."""
 
     __gt_device_type__ = core_defs.DeviceType.CUDA
+
+    @property
+    def __gt_layout_mapper__(self) -> Callable[[Sequence[common.Dimension]], tuple[int, ...]]:
+        # `torch.empty` allocates in row-major order: the last dimension is innermost.
+        return _row_major_layout_mapper
 
     def __gt_allocate__(
         self,

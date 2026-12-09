@@ -26,11 +26,24 @@ FieldLayoutMapper: TypeAlias = Callable[
 
 
 class FieldBufferAllocatorProtocol(Protocol[core_defs.DeviceTypeT]):
-    """Protocol for buffer allocators used to allocate memory for fields with a given domain."""
+    """Protocol for buffer allocators used to allocate memory for fields with a given domain.
+
+    Besides allocating, an allocator reports the memory layout of the buffers it
+    allocates as a `FieldLayoutMapper`. Compiled toolchains can use it to
+    specialize the generated code for the strides of the fields allocated by
+    this allocator, see `unit_stride_dimension()`. The layout is reported as a
+    mapper rather than through a method of the allocator, because toolchains
+    store it in their (picklable and hashable) configuration, while allocators
+    may hold unpicklable state (e.g. modules).
+    """
 
     @property
     @abc.abstractmethod
     def __gt_device_type__(self) -> core_defs.DeviceTypeT: ...
+
+    @property
+    @abc.abstractmethod
+    def __gt_layout_mapper__(self) -> FieldLayoutMapper: ...
 
     @abc.abstractmethod
     def __gt_allocate__(
@@ -43,7 +56,11 @@ class FieldBufferAllocatorProtocol(Protocol[core_defs.DeviceTypeT]):
 
 
 def is_field_allocator(obj: Any) -> TypeIs[FieldBufferAllocatorProtocol]:
-    return hasattr(obj, "__gt_device_type__") and hasattr(obj, "__gt_allocate__")
+    return (
+        hasattr(obj, "__gt_device_type__")
+        and hasattr(obj, "__gt_layout_mapper__")
+        and hasattr(obj, "__gt_allocate__")
+    )
 
 
 def is_field_allocator_for(
@@ -52,37 +69,15 @@ def is_field_allocator_for(
     return is_field_allocator(obj) and obj.__gt_device_type__ is device
 
 
-class LayoutAwareFieldBufferAllocatorProtocol(
-    FieldBufferAllocatorProtocol[core_defs.DeviceTypeT], Protocol[core_defs.DeviceTypeT]
-):
-    """Protocol for field buffer allocators that can report the memory layout they use.
-
-    Implementing this protocol is optional. Compiled toolchains can use the
-    reported layout to specialize the generated code for the strides of the
-    fields allocated by this allocator, see `unit_stride_dimension()`.
-
-    The layout is reported as a `FieldLayoutMapper` rather than through a method
-    of the allocator, because toolchains store it in their (picklable and hashable)
-    configuration, while allocators may hold unpicklable state (e.g. modules).
-    """
-
-    @property
-    @abc.abstractmethod
-    def __gt_layout_mapper__(self) -> FieldLayoutMapper: ...
-
-
-def is_layout_aware_field_allocator(obj: Any) -> TypeIs[LayoutAwareFieldBufferAllocatorProtocol]:
-    return is_field_allocator(obj) and hasattr(obj, "__gt_layout_mapper__")
-
-
 def get_layout_mapper(obj: Any) -> Optional[FieldLayoutMapper]:
     """Return the layout mapper of an allocator or allocator factory (e.g. a backend).
 
-    Returns `None` if `obj` does not report its layout.
+    Returns `None` if `obj` is not a field allocator, e.g. for an array namespace
+    used as allocator, whose layout is not known.
     """
     if is_field_allocator_factory(obj):
         obj = obj.__gt_allocator__
-    return obj.__gt_layout_mapper__ if is_layout_aware_field_allocator(obj) else None
+    return obj.__gt_layout_mapper__ if is_field_allocator(obj) else None
 
 
 class FieldBufferAllocatorFactoryProtocol(Protocol[core_defs.DeviceTypeT]):
@@ -190,9 +185,6 @@ if TYPE_CHECKING:
     __TensorFieldAllocatorAsFieldAllocatorInterfaceT: type[FieldBufferAllocatorProtocol] = (
         BaseFieldBufferAllocator
     )
-    __TensorFieldAllocatorAsLayoutAwareInterfaceT: type[LayoutAwareFieldBufferAllocatorProtocol] = (
-        BaseFieldBufferAllocator
-    )
 
 
 def horizontal_first_layout_mapper(
@@ -288,6 +280,12 @@ class InvalidFieldBufferAllocator(FieldBufferAllocatorProtocol[core_defs.DeviceT
     @property
     def __gt_device_type__(self) -> core_defs.DeviceTypeT:
         return self.device_type
+
+    @property
+    def __gt_layout_mapper__(self) -> FieldLayoutMapper:
+        # Nothing is ever allocated, so any layout is correct: report the one of
+        # the standard allocators, so that toolchains can still be built.
+        return horizontal_first_layout_mapper
 
     def __gt_allocate__(
         self,

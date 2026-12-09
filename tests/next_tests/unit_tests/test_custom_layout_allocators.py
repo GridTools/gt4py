@@ -9,6 +9,7 @@
 from collections.abc import Sequence
 from typing import Optional
 
+import numpy as np
 import pytest
 
 import gt4py._core.definitions as core_defs
@@ -19,6 +20,10 @@ import gt4py.storage.allocators as core_allocators
 
 class DummyAllocator(next_allocators.FieldBufferAllocatorProtocol):
     __gt_device_type__ = core_defs.DeviceType.CPU
+
+    @property
+    def __gt_layout_mapper__(self) -> next_allocators.FieldLayoutMapper:
+        return next_allocators.horizontal_first_layout_mapper
 
     def __gt_allocate__(
         self,
@@ -42,6 +47,16 @@ def test_is_field_allocator():
     # Test with an invalid object
     invalid_obj = "not an allocator"
     assert not next_allocators.is_field_allocator(invalid_obj)
+
+
+def test_is_field_allocator_requires_layout_mapper():
+    class AllocatorWithoutLayout:
+        __gt_device_type__ = core_defs.DeviceType.CPU
+
+        def __gt_allocate__(self, domain, dtype, device_id=0, aligned_index=None):
+            pass
+
+    assert not next_allocators.is_field_allocator(AllocatorWithoutLayout())
 
 
 @pytest.mark.parametrize(
@@ -271,28 +286,20 @@ _UNIT_STRIDE_CASES = [
 ]
 
 
-def test_is_layout_aware_field_allocator():
-    assert next_allocators.is_layout_aware_field_allocator(
-        next_allocators.StandardCPUFieldBufferAllocator()
-    )
-    assert not next_allocators.is_layout_aware_field_allocator(DummyAllocator())
-    assert not next_allocators.is_layout_aware_field_allocator("not an allocator")
-
-
-def test_get_layout_mapper():
-    allocator = next_allocators.StandardCPUFieldBufferAllocator()
-    expected = next_allocators.horizontal_first_layout_mapper
-    assert next_allocators.get_layout_mapper(allocator) is expected
-
-    class Factory:  # e.g. a backend
-        __gt_allocator__ = allocator
-
-    assert next_allocators.get_layout_mapper(Factory()) is expected
-
-
 @pytest.mark.parametrize(
-    "obj", [None, DummyAllocator(), DummyAllocatorFactory(), "not an allocator"]
+    "obj",
+    [next_allocators.StandardCPUFieldBufferAllocator(), DummyAllocator(), DummyAllocatorFactory()],
 )
+def test_get_layout_mapper(obj):
+    expected = next_allocators.horizontal_first_layout_mapper
+    assert next_allocators.get_layout_mapper(obj) is expected
+
+
+class _ArrayNamespaceFactory:  # e.g. an embedded backend allocating with an array namespace
+    __gt_allocator__ = np
+
+
+@pytest.mark.parametrize("obj", [None, "not an allocator", np, _ArrayNamespaceFactory()])
 def test_get_layout_mapper_unknown_layout(obj):
     assert next_allocators.get_layout_mapper(obj) is None
 
