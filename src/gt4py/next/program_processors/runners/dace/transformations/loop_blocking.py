@@ -239,7 +239,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         # TODO(amherz): When full blocking the block is the whole range, so we only
         #   require that there is more than one iteration. Maybe it could be good
         #   to specify a minimum here?
-        min_range_size = 40 if self._is_full_blocking() else self.blocking_size
+        min_range_size = 1 if self._is_full_blocking() else self.blocking_size
         if (map_range_size[block_var_idx] <= min_range_size) == True:  # noqa: E712 [true-false-comparison]  # SymPy Fancy comparison.
             return False
 
