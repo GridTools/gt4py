@@ -38,3 +38,4 @@
 - Vogt, Hannes. ETH Zurich - CSCS
 - Weber, Benjamin. MeteoSwiss
 - Wicky, Tobias. Allen Institute for AI
+- Herz, Amos. ETH Zurich
