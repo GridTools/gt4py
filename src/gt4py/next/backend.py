@@ -259,7 +259,7 @@ class ToolchainConfig:
     #: of the toolchain's allocator, and specialize the generated code for it
     #: (e.g. static unit strides), see `layout_mapper`. Arguments with a
     #: different layout are rejected at call time.
-    use_backend_allocator_layout: bool = False
+    use_backend_allocator_layout: bool = True
 
     @property
     def layout_mapper(self) -> next_allocators.FieldLayoutMapper | None:

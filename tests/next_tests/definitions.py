@@ -10,7 +10,6 @@
 
 import dataclasses
 import enum
-import functools
 import importlib
 import types
 from collections.abc import Callable, Sequence
@@ -37,8 +36,6 @@ class _PythonObjectIdMixin:
         return self.value
 
     def load(self) -> object:
-        if make_toolchain := _BACKEND_ALLOCATOR_LAYOUT_TOOLCHAINS.get(self.value):
-            return make_toolchain()
         *mods, obj = self.value.split(".")
         globs = {"_m": importlib.import_module(".".join(mods))}
         obj = eval(f"_m.{obj}", globs)
@@ -143,57 +140,6 @@ class OptionalProgramBackendId(_PythonObjectIdMixin, str, enum.Enum):
     JAX_JIT = "gt4py.next.program_processors.runners.experimental.jax_jit.jax_jit"
     TORCH_COMPILE = "gt4py.next.program_processors.runners.experimental.torch_compile.torch_compile"
     TORCH_COMPILE_CUDA = "next_tests.definitions.torch_compile_cuda"
-
-
-@functools.cache
-def _gtfn_with_backend_allocator_layout(*, gpu: bool, transforms: bool = True) -> object:
-    from gt4py.next.program_processors.runners import gtfn
-
-    cfg = gtfn.GTFNConfig(gpu=gpu, use_backend_allocator_layout=True)
-    if transforms:
-        return gtfn.make_gtfn_toolchain(cfg)
-    return gtfn.make_gtfn_toolchain(
-        cfg,
-        name_postfix="_no_transforms",
-        translation=functools.partial(gtfn.make_gtfn_translation, enable_itir_transforms=False),
-    )
-
-
-@functools.cache
-def _dace_with_backend_allocator_layout(*, gpu: bool, auto_optimize: bool) -> object:
-    from gt4py.next.program_processors.runners.dace.workflow import (
-        backend as dace_backend,
-        factory as dace_factory,
-    )
-
-    return dace_backend.make_dace_toolchain(
-        dace_factory.DaCeConfig(
-            gpu=gpu, auto_optimize=auto_optimize, use_backend_allocator_layout=True
-        )
-    )
-
-
-#: The compiled backends are tested with toolchains that assume the memory layout
-#: of the backend allocator for all field and connectivity arguments, see
-#: `ToolchainConfig.use_backend_allocator_layout`. These builders are loaded in
-#: place of the module-level toolchains of the backend modules: they mirror them,
-#: keeping their names, and are cached so that all tests share one instance.
-_BACKEND_ALLOCATOR_LAYOUT_TOOLCHAINS: Final[dict[str, Callable[[], object]]] = {
-    ProgramBackendId.GTFN_CPU: functools.partial(_gtfn_with_backend_allocator_layout, gpu=False),
-    ProgramBackendId.GTFN_CPU_NO_TRANSFORMS: functools.partial(
-        _gtfn_with_backend_allocator_layout, gpu=False, transforms=False
-    ),
-    ProgramBackendId.GTFN_GPU: functools.partial(_gtfn_with_backend_allocator_layout, gpu=True),
-    OptionalProgramBackendId.DACE_CPU: functools.partial(
-        _dace_with_backend_allocator_layout, gpu=False, auto_optimize=True
-    ),
-    OptionalProgramBackendId.DACE_GPU: functools.partial(
-        _dace_with_backend_allocator_layout, gpu=True, auto_optimize=True
-    ),
-    OptionalProgramBackendId.DACE_CPU_NO_OPT: functools.partial(
-        _dace_with_backend_allocator_layout, gpu=False, auto_optimize=False
-    ),
-}
 
 
 class ProgramFormatterId(_PythonObjectIdMixin, str, enum.Enum):
