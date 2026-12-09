@@ -255,6 +255,14 @@ def _can_recompute_shifted(
     # a shifted lift takes its position from its first input, so it needs one
     if not node.args:
         return False
+    assert isinstance(node.fun, itir.FunCall)
+    # Inlining a producer that holds a lift itself nests lifts, which `fuse_as_fieldop` cannot
+    # reduce: it forces lift arguments only once and its CSE extracts the lambda under a lift.
+    if any(
+        cpm.is_call_to(call, "lift")
+        for call in node.fun.args[0].pre_walk_values().if_isinstance(itir.FunCall)
+    ):
+        return False
     if not _has_neighbor_shift(shifts, offset_provider_type):
         return True
     # Domain inference translates the domain accessed in each input along the neighbor path, which

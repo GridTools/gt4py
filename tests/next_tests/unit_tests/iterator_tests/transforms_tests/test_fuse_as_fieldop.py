@@ -654,3 +654,17 @@ def test_inline_through_neighbor_table_needs_horizontal_inputs(
         uids=uids,
     )
     assert (actual.args == [im.ref("a"), im.ref("other")]) == inlined
+
+
+def test_no_inline_shifted_producer_holding_lift(uids: utils.IDGeneratorPool):
+    d1 = im.domain("cartesian_domain", {IDim: (1, 2)})
+    d2 = im.domain("cartesian_domain", {IDim: (0, 3)})
+    holds_lift = im.as_fieldop(
+        im.lambda_("x")(im.deref(im.shift(IOff, 1)(im.lift(im.lambda_("y")(im.deref("y")))("x")))),
+        d2,
+    )(im.ref("inp", field_type))
+    testee = _shifted_sum_of(holds_lift, d1)
+    actual = fuse_as_fieldop.FuseAsFieldOp.apply(
+        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+    )
+    assert actual == testee
