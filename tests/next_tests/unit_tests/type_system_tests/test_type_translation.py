@@ -510,3 +510,17 @@ def test_broken_type_alias_annotation_reports_the_underlying_cause():
         type_translation.from_type_hint(BrokenAlias)
 
     assert "foat64" in str(exc_info.value)
+
+
+class _DeferredTypeValue:
+    def __gt_type__(self) -> ts.DeferredType:
+        return ts.DeferredType(constraint=ts.FunctionType)
+
+
+def test_from_value_deferred_type():
+    with pytest.raises(ValueError, match="Impossible to map"):
+        type_translation.from_value(_DeferredTypeValue())
+
+    assert type_translation.from_value(
+        _DeferredTypeValue(), allow_deferred=True
+    ) == ts.DeferredType(constraint=ts.FunctionType)

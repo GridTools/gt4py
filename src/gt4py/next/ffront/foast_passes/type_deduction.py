@@ -144,7 +144,12 @@ class FieldOperatorTypeDeductionCompletnessValidator(NodeVisitor):
         self.generic_visit(node, incomplete_nodes=incomplete_nodes)
 
         if hasattr(node, "type") and not type_info.is_concrete(node.type):
-            incomplete_nodes.append(node)
+            # closure variables with a deferred type (e.g. `scan`) are resolved at each use
+            if not (
+                isinstance(node, foast.Symbol)
+                and node.namespace == dialect_ast_enums.Namespace.CLOSURE
+            ):
+                incomplete_nodes.append(node)
 
 
 def _no_implicit_conversion_diagnostic(left: foast.Expr, right: foast.Expr) -> dict[str, Any]:
@@ -377,12 +382,26 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             init=new_kwargs.get("init"),
         )
 
+        scan_op_type = ts_ffront.ScanOperatorType(
+            axis=new_kwargs["axis"].type.dim, definition=pass_type
+        )
+        # resolve the deferred type of `scan` for this call
+        new_func = foast.Name(
+            id=new_func.id,
+            location=new_func.location,
+            type=ts.FunctionType(
+                pos_only_args=[new_pass.type],
+                pos_or_kw_args={},
+                kw_only_args={name: arg.type for name, arg in new_kwargs.items()},
+                returns=scan_op_type,
+            ),
+        )
         return foast.Call(
             func=new_func,
             args=[new_pass],
             kwargs=new_kwargs,
             location=node.location,
-            type=ts_ffront.ScanOperatorType(axis=new_kwargs["axis"].type.dim, definition=pass_type),
+            type=scan_op_type,
         )
 
     def visit_Name(self, node: foast.Name, **kwargs: Any) -> foast.Name:
@@ -856,6 +875,16 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_kwargs = self.visit(node.kwargs, **kwargs)
         if isinstance(node.func, foast.Call) and _is_scan_builtin(node.func.func):
             new_func = self._visit_scan_call(node.func, **kwargs)
+            if not any(
+                isinstance(t, ts.FieldType)
+                for arg in (*new_args, *new_kwargs.values())
+                for t in type_info.primitive_constituents(arg.type)
+            ):
+                raise errors.DSLError(
+                    node.location,
+                    f"Scan operator '{new_func.args[0]}' must be called with at least one field "
+                    "argument.",
+                )
         else:
             new_func = self.visit(node.func, **kwargs)
 
