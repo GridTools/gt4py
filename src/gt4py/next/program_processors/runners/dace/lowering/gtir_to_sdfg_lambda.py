@@ -1918,7 +1918,7 @@ class LambdaToDataflow(eve.NodeVisitor):
 
     def visit_Literal(self, node: gtir.Literal) -> SymbolExpr:
         dc_dtype = gtx_dace_args.as_dace_type(node.type)
-        return SymbolExpr(node.value, dc_dtype)
+        return SymbolExpr(gtir_python_codegen.format_literal(node), dc_dtype)
 
     def visit_OffsetLiteral(self, node: gtir.OffsetLiteral) -> SymbolExpr:
         return SymbolExpr(node.value, gtir_to_sdfg_types.INDEX_DTYPE)
