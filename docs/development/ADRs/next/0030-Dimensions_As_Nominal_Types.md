@@ -230,8 +230,9 @@ User-facing diagnostics use `cls.__qualname__` by default, so a field reads like
 
 `I == J` is `I is J`, which holds exactly for equal definitions (see Decision). With an
 integer, `I == 5` builds a `Domain` instead, for `concat_where`. A class and a `DimensionDefinition` are never
-equal: comparing them is a missed conversion and raises `TypeError`, and a class hashes
-differently from its definition.
+equal: comparing them is a missed conversion and raises `TypeError`. A class hashes by
+identity and its definition by value, so a dict or set lookup of one with the other finds
+nothing.
 
 ## Alternatives considered
 
