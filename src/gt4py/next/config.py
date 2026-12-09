@@ -140,15 +140,6 @@ CMAKE_BUILD_TYPE: CMakeBuildType = CMakeBuildType[
 ]
 
 
-#: Compiled toolchains assume that all field and connectivity arguments have the
-#: memory layout of the backend's allocator, and specialize the generated code
-#: for it (e.g. static unit strides). Arguments with a different layout are
-#: rejected at call time.
-USE_BACKEND_ALLOCATOR_LAYOUT: bool = env_flag_to_bool(
-    "GT4PY_USE_BACKEND_ALLOCATOR_LAYOUT", default=False
-)
-
-
 #: Add GPU trace markers (NVTX, ROC-TX) to the generated code, at compile time.
 ADD_GPU_TRACE_MARKERS: bool = env_flag_to_bool("GT4PY_ADD_GPU_TRACE_MARKERS", default=False)
 

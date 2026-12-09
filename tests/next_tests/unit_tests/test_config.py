@@ -50,27 +50,6 @@ def test_env_flag_to_bool_unset(env_var):
     assert config.env_flag_to_bool(env_var, default=False) is False
 
 
-@pytest.mark.parametrize("value, expected", [(None, "False"), ("1", "True"), ("0", "False")])
-def test_use_backend_allocator_layout_from_env(value, expected):
-    """The layout assumption is opt-in, until GTFN supports it on all cartesian programs."""
-    env = {k: v for k, v in os.environ.items() if k != "GT4PY_USE_BACKEND_ALLOCATOR_LAYOUT"}
-    if value is not None:
-        env["GT4PY_USE_BACKEND_ALLOCATOR_LAYOUT"] = value
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from gt4py.next import config; print(config.USE_BACKEND_ALLOCATOR_LAYOUT)",
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-
-    assert result.stdout.strip() == expected
-
-
 def test_python_debug_mode_warning_is_off_by_default():
     """The `python -O` hint is opt-in: an unset environment variable must disable it."""
     env = {k: v for k, v in os.environ.items() if k != "GT4PY_WARN_PYTHON_DEBUG_MODE"}

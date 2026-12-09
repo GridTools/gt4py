@@ -256,10 +256,10 @@ class ToolchainConfig:
         default_factory=lambda: config.BUILD_CACHE_LIFETIME
     )
     #: Assume that all field and connectivity arguments have the memory layout
-    #: of the toolchain's allocator, see `layout_mapper`.
-    use_backend_allocator_layout: bool = dataclasses.field(
-        default_factory=lambda: config.USE_BACKEND_ALLOCATOR_LAYOUT
-    )
+    #: of the toolchain's allocator, and specialize the generated code for it
+    #: (e.g. static unit strides), see `layout_mapper`. Arguments with a
+    #: different layout are rejected at call time.
+    use_backend_allocator_layout: bool = False
 
     @property
     def layout_mapper(self) -> next_allocators.FieldLayoutMapper | None:

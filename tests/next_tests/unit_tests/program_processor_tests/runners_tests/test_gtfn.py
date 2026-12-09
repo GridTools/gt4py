@@ -88,13 +88,6 @@ def test_make_gtfn_toolchain_build_type_config(monkeypatch):
     )
 
 
-def test_use_backend_allocator_layout_config(monkeypatch):
-    monkeypatch.setattr(config, "USE_BACKEND_ALLOCATOR_LAYOUT", True)
-    assert gtfn.GTFNConfig().use_backend_allocator_layout is True
-    monkeypatch.setattr(config, "USE_BACKEND_ALLOCATOR_LAYOUT", False)
-    assert gtfn.GTFNConfig().use_backend_allocator_layout is False
-
-
 def test_layout_mapper():
     cfg_off = gtfn.GTFNConfig(use_backend_allocator_layout=False)
     cfg_on = gtfn.GTFNConfig(use_backend_allocator_layout=True)
