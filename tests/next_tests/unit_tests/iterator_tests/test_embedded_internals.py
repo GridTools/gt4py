@@ -27,6 +27,19 @@ def test_lift_accepts_cartesian_dimension_offset():
     lifted.shift(common.CartesianConnectivity(K), 1)  # must not raise
 
 
+@pytest.mark.parametrize("integer_type", [np.int32, np.int64])
+def test_located_field_index_value_from_numpy_integer_is_int(integer_type):
+    # positions obtained from a connectivity table are NumPy integers
+    field = embedded.NDArrayLocatedFieldWrapper(
+        common._field(np.arange(3.0), domain=common.domain({K: 3}))
+    )
+
+    (index,) = field._translate_named_indices({K.tag: integer_type(1)})
+
+    assert type(index.value) is int
+    assert field.field_getitem({K.tag: integer_type(1)}) == 1.0
+
+
 @pytest.mark.parametrize(
     "make_array",
     [
