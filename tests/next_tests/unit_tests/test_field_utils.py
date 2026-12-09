@@ -40,12 +40,11 @@ def test_first_buffer_skips_fields_without_a_buffer():
 
     from gt4py.next.iterator import embedded as iterator_embedded
 
-    I, J = X, Y
-    field = common._field(np.arange(3.0), domain=common.domain({I: 3}))
+    field = common._field(np.arange(3.0), domain=common.domain({X: 3}))
     args = (
-        iterator_embedded.IndexField(I),
+        iterator_embedded.IndexField(X),
         (iterator_embedded.ConstantField(1.0), 2.0),
-        iterator_embedded.StridedConnectivityField([I, J], I, 2),
+        iterator_embedded.StridedConnectivityField([X, Y], X, 2),
         field,
     )
 
