@@ -423,6 +423,22 @@ class TestDimensionDefinition:
         with pytest.raises(TypeError, match=match):
             _redeclare(f"class Redeclared(CartesianIndex):\n    {body}")
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "kind = (lambda: __class__, DimensionKind.VERTICAL)[1]",
+            "'A documented dimension.'\n    kind = (lambda: super(), DimensionKind.VERTICAL)[1]",
+        ],
+    )
+    def test_body_must_not_refer_to_its_class(self, body):
+        # rejected when first declared too: a redeclaration that returns the existing class would
+        # otherwise fail in CPython, which checks that the `__class__` cell holds the new class
+        for _ in range(2):
+            with pytest.raises(
+                TypeError, match=r"declares '__classcell__' \('__classcell__' comes"
+            ):
+                _redeclare(f"class Redeclared(CartesianIndex):\n    {body}")
+
     def test_body_may_have_a_docstring_and_the_kind(self):
         dim = _redeclare(
             "class Redeclared(CartesianIndex):\n"

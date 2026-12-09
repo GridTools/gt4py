@@ -293,6 +293,10 @@ def dimension_definitions(
 
 
 #: The names a dimension declaration may have in its class body, besides those Python sets.
+#: Not `__classcell__`: Python adds it only for a body that refers to `__class__` or calls
+#: `super()`, and the cell must hold the class the declaration returns, which fails for a
+#: redeclaration. `__classdictcell__` is never in an empty body either, but harmless, and Python
+#: 3.14 adds it for a method, which would hide the specific error for one named `at`.
 _DECLARATION_NAMES: Final = frozenset(
     {
         "kind",
@@ -302,7 +306,6 @@ _DECLARATION_NAMES: Final = frozenset(
         "__slots__",
         "__firstlineno__",
         "__static_attributes__",
-        "__classcell__",
         "__classdictcell__",
         "__orig_bases__",
         "__type_params__",
@@ -340,9 +343,14 @@ class DimensionMeta(type):
         if namespace.get("__module__") != __name__ and (
             extra := namespace.keys() - _DECLARATION_NAMES - {"tag", "at"}
         ):
+            hint = (
+                " ('__classcell__' comes from a use of '__class__' or 'super()')"
+                if "__classcell__" in extra
+                else ""
+            )
             raise TypeError(
-                f"Dimension '{name}' declares {', '.join(sorted(map(repr, extra)))}: the body of"
-                " a dimension class must be empty, apart from a docstring and 'kind'."
+                f"Dimension '{name}' declares {', '.join(sorted(map(repr, extra)))}{hint}: the"
+                " body of a dimension class must be empty, apart from a docstring and 'kind'."
             )
         if namespace.get("__module__") != __name__ and namespace.get("__slots__", ()) != ():
             raise TypeError(f"Dimension '{name}' cannot declare '__slots__' other than '()'.")
