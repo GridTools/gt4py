@@ -1151,28 +1151,36 @@ def _read_cost(graph: dace.SDFGState, entry: dace_nodes.MapEntry) -> _ReadCost:
 
 
 class _OrderedVerticalSplit(VerticalSplitMapRange):
-    """Choose which legal reader to fuse with a producer.
+    """Choose which consumer map to fuse with the producer map.
 
     The tasklets inside a consuming map perform the array reads. Here, "reader"
-    means the consuming map as a whole. When several maps can fuse with the
-    producer, we compare how their tasklets index their input arrays.
+    means the consumer map as a whole. When several maps can fuse with the
+    producer, we compare how their tasklets index the input arrays to read data.
+    Based on the access pattern, we compute a score for each reader.
 
-    For each visible array read, count the axes whose index depends on tasklet
-    input data. For example, if `k` is a map index and `offset` is loaded from
-    a field, `a[k + 1]` contributes zero and `a[k + offset]` contributes one.
+    Say a map reads a[k + 1] and b[k + offset], where offset comes from an input
+    field. The first read uses k directly, and contributes zero. The second
+    needs the value of offset to know where to read. We count one indirect index.
 
-    For competing readers, the selection rule is::
+    We also distinguish between complete score and incomplete score for a reader:
+    - Complete score: all the reads can be checked, so we compute the exact score.
+    - Incomplete score: the map might also call a library routine whose reads we
+      can't inspect; we know the minimum score, but the library might add more.
+
+    That is why "complete, zero" and "incomplete, zero" mean different things. The
+    first means we could check all array accesses of a reader and found no indirect
+    indices. The second means we found none in the graph we could analyze: an
+    incomplete score is a lower bound.
+
+    For competing readers, the selection rule is:
 
         readers = legal readers in the producer's output edge order
         score each reader by (largest count for any one read, sum over all reads)
-        lowest = minimum score, comparing the largest count first
-        if any reader with that score was fully inspected:
-            choose the first fully inspected reader with that score
+        find the lowest score among all readers, comparing the largest count first
+        if any reader with that score has a complete score:
+            choose the first such reader in edge order
         otherwise:
             choose the first reader in readers
-
-    An incomplete score is a lower bound: reads we cannot inspect could add
-    to it. A fully scored reader can still win if its score is at or below that bound.
     """
 
     def __init__(self, **options: Any) -> None:
