@@ -193,7 +193,7 @@ def _check_scan_args(
             axis.location,
             f"Argument 'axis' to scan operator '{name}' must be a vertical dimension.",
         )
-    if forward is not None and not foast_utils.is_literal(forward):
+    if forward is not None and not isinstance(forward, foast.Constant):
         raise errors.DSLError(
             forward.location,
             f"Argument 'forward' to scan operator '{name}' must be a compile-time constant.",
