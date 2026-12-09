@@ -11,9 +11,7 @@ import pytest
 
 import gt4py.next as gtx
 from gt4py.next import errors
-
-
-IDim = gtx.Dimension("IDim")
+from next_tests.integration_tests.cases_utils import IDim, KDim
 
 
 @gtx.field_operator
@@ -40,9 +38,6 @@ def test_basic():
     prog(a, b, out)
     assert out.domain == b.domain
     assert np.allclose(out.ndarray, a.ndarray + b.ndarray)
-
-
-KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
 
 @gtx.scan_operator(axis=KDim, forward=True, init=0.0)

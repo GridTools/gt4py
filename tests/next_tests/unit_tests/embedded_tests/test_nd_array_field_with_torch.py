@@ -13,7 +13,7 @@ import pytest
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionKind, NamedRange, UnitRange
+from gt4py.next.common import Dimension, DimensionKind, IndexRange, UnitRange
 from gt4py.next.ffront import fbuiltins
 
 
@@ -122,7 +122,7 @@ def test_torch_scan_result_on_device_of_inputs(device):
     )
 
     with embedded_context.update(
-        column_ranges=(NamedRange(K, UnitRange(0, 4)),), offset_provider={}
+        column_ranges=(IndexRange(K, UnitRange(0, 4)),), offset_provider={}
     ):
         result = scan(x)
 
