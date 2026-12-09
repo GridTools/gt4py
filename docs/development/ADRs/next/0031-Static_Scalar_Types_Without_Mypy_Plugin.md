@@ -11,7 +11,8 @@ tags: []
 
 GT4Py Next ships no mypy plugin. Its types work with any PEP 484 checker, and the scalar
 precisions stay statically distinct: `float32` is not `float64`, and `int32` is not
-`int64`. Two annotation-only rules make correct DSL code check:
+`int64`. Two annotation-only rules keep correct DSL code checking, with the exceptions
+listed under *Consequences*:
 
 - type checkers see `gtx.float64` as `float`;
 - the operators of `Field` also accept `int`.
@@ -45,6 +46,10 @@ The runtime is unchanged: `gtx.float64 is np.float64`. `float32`, `int32`, `int6
 the other sized types stay the NumPy types.
 
 In annotations, spell the type `gtx.float64` or `float`, not `np.float64`.
+
+Integers have no such alias, so annotate fields with the sized names, `gtx.int32` or
+`gtx.int64`. `int` and `gtx.int64` are different static types, although the DSL treats
+the `int` annotation as `int64`.
 
 ### `Field` operators also accept `int`
 
@@ -91,6 +96,14 @@ exist, so an outdated configuration cannot go unnoticed.
   operator `float32_field * 0.5` works at runtime, because NumPy keeps `float32`, but it
   is a static error, as is assigning `0.0` into a `float32` field. Write
   `gtx.float32(0.5)`.
+- **A sized NumPy scalar on the left of an ordering comparison with a field is a false
+  positive.** In `s < f` with `s: gtx.float32`, NumPy's stubs accept the field and type
+  the result as a NumPy boolean instead of a `Field`, so the DSL-valid
+  `where(s < f, f, s)` is rejected. This holds for `<`, `<=`, `>`, `>=` and the NumPy
+  integer and float types, `np.float64` included, but not for values typed `float` or
+  `int`, which includes `gtx.float64`. `==` and `!=` are typed `Any`, so they pass
+  unchecked, and `+`, `-`, `*`, `/` and `//` give a `Field`. GT4Py cannot change NumPy's
+  stubs: put the field on the left (`f > s`).
 - **`np.float64` and `gtx.float64` are different static types.** `ScalarT` is invariant,
   so `Field[..., np.float64]` and `Field[..., gtx.float64]` are not interchangeable.
   Making `ScalarT` covariant is not possible, since it appears in parameter positions.
@@ -119,9 +132,13 @@ used to hide needs a one-time fix:
 
 - An int literal where a sized NumPy integer is annotated (`dict[str, gtx.int32]`,
   `n: gtx.int32 = 0`): annotate as `int | gtx.int32`.
-- A sized integer on the left of a comparison with a dimension (`n + 1 <= KDim`):
-  NumPy's stubs claim the comparison and type it as a NumPy boolean instead of a
-  `Domain`. Write `KDim >= n + 1`.
+- A sized NumPy scalar on the left of an ordering comparison with a field or a dimension
+  (`s32 < f32`, `n32 + 1 <= KDim`): NumPy's stubs claim the comparison and type it as a
+  NumPy boolean instead of a `Field` or a `Domain`. Put the field or the dimension on
+  the left: `f32 > s32`, `KDim >= n32 + 1`.
+- Fields annotated `Field[..., int]`: annotate them `Field[..., gtx.int64]`. The DSL
+  means the same, but an `int` field is not accepted where a `gtx.int64` field is
+  expected, and it rejects a `gtx.int64` scalar operand.
 - NumPy scalars passed where `int` or `float` is annotated: widen the annotation or use
   `typing.cast`. Avoid `float(...)` and `int(...)` wrappers where single precision has
   to be preserved.
