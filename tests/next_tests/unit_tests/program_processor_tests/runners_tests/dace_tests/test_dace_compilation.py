@@ -250,6 +250,23 @@ def test_compiler_flags_change_artifact(
     assert artifact_default.library_path != artifact_custom.library_path
 
 
+@pytest.mark.parametrize("device_type", [core_defs.DeviceType.CPU, core_defs.DeviceType.CUDA])
+def test_construction_does_not_query_the_device(device_type):
+    # Toolchains are constructed at import; a device query there creates a CUDA context.
+    with mock.patch.object(
+        dace_wf_compilation.gtx_wfdcommon.gtx_compilation_common, "get_device_arch"
+    ) as get_device_arch:
+        compiler = dace_wf_compilation.DaCeCompiler(
+            bind_func_name="bind",
+            cache_lifetime=config.BuildCacheLifetime.SESSION,
+            device_type=device_type,
+        )
+        get_device_arch.assert_not_called()
+
+        compiler.dace_config_nondefaults  # noqa: B018 [useless-expression]
+        get_device_arch.assert_called()
+
+
 def test_cmake_build_type_changes_artifact(program_source):
     """Different cmake build types must produce a different SDFG artifact.
 
