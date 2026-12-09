@@ -1373,7 +1373,10 @@ wheels = [
 [[package]]
 name = "gridtools-cpp"
 version = "2.4.0"
-source = { git = "https://github.com/GridTools/gridtools.git?branch=master#06999c0131d13bd7d144b35362047663f4fdc0d2" }
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/a9/5f6e16f6189c4f4de5ea7f3ec155c852c4c9c2a6675dd0fe6eb7127c0305/gridtools_cpp-2.4.0-py3-none-any.whl", hash = "sha256:dab5b259cc214e07ec2366afda06003c2e92411124744f2ea1fd88ca11a6fe63", size = 1051598, upload-time = "2026-12-09T11:21:47.496Z" },
+]
 
 [[package]]
 name = "gt4py"
@@ -1597,7 +1600,7 @@ requires-dist = [
     { name = "devtools", specifier = ">=0.6" },
     { name = "filelock", specifier = ">=3.18.0,<3.30" },
     { name = "frozendict", specifier = ">=2.3" },
-    { name = "gridtools-cpp", git = "https://github.com/GridTools/gridtools.git?branch=master" },
+    { name = "gridtools-cpp", specifier = "==2.*,>=2.4.0" },
     { name = "gt4py", extras = ["cuda12"], marker = "extra == 'jax-cuda12'" },
     { name = "gt4py", extras = ["cuda13"], marker = "extra == 'jax-cuda13'" },
     { name = "gt4py", extras = ["jax", "standard", "testing"], marker = "extra == 'cartesian'" },
