@@ -1309,6 +1309,156 @@ def test_blocking_size_too_big():
     )
     assert count == 1
 
+def _get_outer_and_inner_maps(
+    state: dace.SDFGState,
+) -> tuple[dace_nodes.MapEntry, dace_nodes.MapEntry]:
+    """Returns the single top level Map and the single Map nested directly inside it."""
+    scope_dict = state.scope_dict()
+    outer_maps = [
+        node
+        for node in state.nodes()
+        if isinstance(node, dace_nodes.MapEntry) and scope_dict[node] is None
+    ]
+    assert len(outer_maps) == 1
+    inner_maps = [
+        node
+        for node in state.nodes()
+        if isinstance(node, dace_nodes.MapEntry) and scope_dict[node] is outer_maps[0]
+    ]
+    assert len(inner_maps) == 1
+    return outer_maps[0], inner_maps[0]
+
+def _make_full_blocking_sdfg(
+    k_range: str,
+) -> tuple[dace.SDFG, dace.SDFGState]:
+    """Generates an SDFG with a Map `i = 0:N, k = <k_range>` that reads `a[i]`.
+
+    The read of `a[i]` and the `+ 1.0` on it are independent of `k`.
+    """
+    sdfg = dace.SDFG(util.unique_name("full_blocking_sdfg"))
+    state = sdfg.add_state(is_start_block=True)
+    for sym in ["N", "K", "B", "E"]:
+        sdfg.add_symbol(sym, dace.int32)
+    sdfg.add_array("a", shape=("N",), dtype=dace.float64, transient=False)
+    for name in "bc":
+        sdfg.add_array(name, shape=("N", "K"), dtype=dace.float64, transient=False)
+    sdfg.add_scalar("tmp", dtype=dace.float64, transient=True)
+    a, b, c, tmp = (state.add_access(name) for name in ["a", "b", "c", "tmp"])
+
+    mentry, mexit = state.add_map("comp", ndrange={"i": "0:N", "k": k_range})
+    indep = state.add_tasklet("indep", {"__in"}, {"__out"}, "__out = __in + 1.0")
+    dep = state.add_tasklet("dep", {"__in0", "__in1"}, {"__out"}, "__out = __in0 + __in1")
+
+    state.add_edge(a, None, mentry, "IN_a", sdfg.make_array_memlet("a"))
+    state.add_edge(b, None, mentry, "IN_b", sdfg.make_array_memlet("b"))
+    state.add_edge(mentry, "OUT_a", indep, "__in", dace.Memlet("a[i]"))
+    state.add_edge(indep, "__out", tmp, None, dace.Memlet("tmp[0]"))
+    state.add_edge(tmp, None, dep, "__in0", dace.Memlet("tmp[0]"))
+    state.add_edge(mentry, "OUT_b", dep, "__in1", dace.Memlet("b[i, k]"))
+    state.add_edge(dep, "__out", mexit, "IN_c", dace.Memlet("c[i, k]"))
+    state.add_edge(mexit, "OUT_c", c, None, sdfg.make_array_memlet("c"))
+    for name in "ab":
+        mentry.add_scope_connectors(name)
+    mexit.add_scope_connectors("c")
+    sdfg.validate()
+
+    return sdfg, state
+
+@pytest.mark.parametrize(
+    "k_range, k_start, k_stop",
+    [
+        ("0:K", 0, "K"),  # Full symbolic range.
+        ("1:80", 1, 80),  # Concrete range not starting at zero.
+        ("B:E", "B", "E"),  # Symbolic range with symbolic start.
+    ],
+)
+def test_full_blocking(k_range, k_start, k_stop):
+    """With `blocking_size == -1` the inner loop must cover the whole range."""
+    sdfg, state = _make_full_blocking_sdfg(k_range)
+
+    count = sdfg.apply_transformations_repeated(
+        gtx_transformations.LoopBlocking(
+            blocking_size=gtx_transformations.LoopBlocking.FULL_BLOCKING,
+            blocking_parameters=["k"],
+        ),
+        validate=True,
+        validate_all=True,
+    )
+    assert count == 1
+
+    outer_entry, inner_entry = _get_outer_and_inner_maps(state)
+
+    # The outer Map has a single iteration in the blocked dimension.
+    assert outer_entry.map.params == ["i", "__gtx_coarse_k"]
+    assert outer_entry.map.range[1] == (0, 0, 1)
+
+    # The inner Map is sequential, not unrolled and spans the whole original range.
+    assert inner_entry.map.params == ["k"]
+    assert inner_entry.map.schedule == dace.dtypes.ScheduleType.Sequential
+    assert not inner_entry.map.unroll
+    expected_range = dace.subsets.Range.from_string(f"{k_start}:{k_stop}")
+    assert inner_entry.map.range == expected_range
+    assert "__gtx_coarse_k" not in {str(s) for s in inner_entry.map.range.free_symbols}
+
+    # The independent computation was moved between the two Maps.
+    indep = next(
+        node
+        for node in state.nodes()
+        if isinstance(node, dace_nodes.Tasklet) and node.label == "indep"
+    )
+    assert state.scope_dict()[indep] is outer_entry
+
+    N, K = 20, 80
+    sym_values = {"N": N, "K": K, "B": 3, "E": 75}
+    lo = sym_values.get(str(k_start), k_start)
+    hi = sym_values.get(str(k_stop), k_stop)
+    a = np.random.rand(N)
+    b = np.random.rand(N, K)
+    c = np.zeros((N, K))
+    ref = np.zeros_like(c)
+    ref[:, lo:hi] = b[:, lo:hi] + (a + 1.0).reshape((-1, 1))
+
+    util.compile_and_run_sdfg(sdfg, a=a, b=b, c=c, **sym_values)
+    assert np.allclose(ref, c)
+
+def test_full_blocking_single_level_not_blocked():
+    """A blocked dimension with a single iteration is not blocked."""
+    sdfg = dace.SDFG(util.unique_name("full_blocking_single_level"))
+    state = sdfg.add_state(is_start_block=True)
+    for name in "ab":
+        sdfg.add_array(name, shape=(20, 10), dtype=dace.float64)
+    state.add_mapped_tasklet(
+        name="comp",
+        map_ranges=dict(i="0:20", k="4:5"),
+        inputs=dict(__in0=dace.Memlet("a[i, k]")),
+        outputs=dict(__out=dace.Memlet("b[i, k]")),
+        code="__out = __in0 + 1.0",
+        external_edges=True,
+    )
+
+    count = sdfg.apply_transformations_repeated(
+        gtx_transformations.LoopBlocking(
+            blocking_size=gtx_transformations.LoopBlocking.FULL_BLOCKING,
+            blocking_parameters=["k"],
+            require_independent_nodes=False,
+        ),
+        validate=True,
+        validate_all=True,
+    )
+    assert count == 0
+
+
+@pytest.mark.parametrize("blocking_size", [-2, -10])
+def test_invalid_negative_blocking_size(blocking_size):
+    sdfg, _ = _make_full_blocking_sdfg("0:K")
+    with pytest.raises(ValueError, match="Invalid blocking size"):
+        sdfg.apply_transformations_repeated(
+            gtx_transformations.LoopBlocking(
+                blocking_size=blocking_size,
+                blocking_parameters=["k"],
+            ),
+        )
+
 
 def _make_loop_blocking_sdfg_with_semi_independent_map() -> tuple[
     dace.SDFG, dace.SDFGState, dace_nodes.MapEntry, dace_nodes.MapEntry
