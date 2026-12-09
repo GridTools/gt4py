@@ -677,7 +677,6 @@ def test_backend_allocator_layout_cartesian_mismatch_first_call(auto_optimize):
         copy(inp, out=out, offset_provider={})
 
 
-@pytest.mark.skipif(not __debug__, reason="The fast call checks the strides with 'assert'.")
 @pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
 def test_backend_allocator_layout_cartesian_mismatch_fast_call(auto_optimize):
     """The calls after the first one reject arguments whose layout does not match, too."""
@@ -687,6 +686,8 @@ def test_backend_allocator_layout_cartesian_mismatch_fast_call(auto_optimize):
     copy(inp, out=out, offset_provider={})
 
     inp, out = _make_unit_stride_copy_args("C")
-    with pytest.raises(AssertionError):
+    with pytest.raises(
+        RuntimeError, match="Array stride mismatch in dimension 0 of 'inp': expected 1, got 7."
+    ):
         copy(inp, out=out, offset_provider={})
     assert np.all(out.ndarray == 0)  # the program did not run

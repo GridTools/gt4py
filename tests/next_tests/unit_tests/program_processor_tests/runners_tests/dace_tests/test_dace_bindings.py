@@ -9,6 +9,9 @@
 """Test the bindings stage of the dace backend workflow."""
 
 import functools
+import textwrap
+import types
+
 import dace
 import numpy as np
 import pytest
@@ -418,6 +421,33 @@ def test_parse_gt_connectivities_looks_tables_up_by_key():
 
     assert 'table_V2E = offset_provider["V2E"]' in code.text
     assert "E2V" not in code.text
+
+
+def test_constant_stride_mismatch_raises():
+    # The check must not be an `assert`, which `python -O` would remove.
+    sdfg = dace.SDFG("constant_stride_arg")
+    sdfg.add_array("a", (dace.symbol("n", dace.int32),), dace.float64, strides=(1,))
+    arglist = sdfg.arglist()
+    code = codegen.TextBlock()
+
+    dace_bindings._update_sdfg_array_strides(
+        code=code, sdfg_arglist=arglist, arg="arg", sdfg_arg_desc=arglist["a"], arg_label="a"
+    )
+
+    assert not any(line.lstrip().startswith("assert") for line in code.lines)
+    namespace: dict = {}
+    exec("def update(arg):\n" + textwrap.indent(code.text, "    "), namespace)
+
+    def make_arg(stride: int) -> types.SimpleNamespace:
+        return types.SimpleNamespace(
+            __gt_buffer_info__=types.SimpleNamespace(elem_strides=(stride,))
+        )
+
+    namespace["update"](make_arg(1))
+    with pytest.raises(
+        RuntimeError, match="Array stride mismatch in dimension 0 of 'a': expected 1, got 2"
+    ):
+        namespace["update"](make_arg(2))
 
 
 def test_parse_gt_connectivities_missing_key():
