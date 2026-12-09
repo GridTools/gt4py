@@ -2492,3 +2492,48 @@ def test_gtir_scan_single_level_output():
     sdfg(a, b, c, **symbols)
     assert np.allclose(b, ref + VAL0)
     assert np.allclose(c, np.concatenate([c[:, :-1], ref[:, -1:] + VAL1], axis=1))
+
+
+def test_gtir_scan_float32_literal():
+    VAL = "4192.664"
+    FLOAT32_TYPE = ts.ScalarType(kind=ts.ScalarKind.FLOAT32)
+    KFTYPE_FLOAT32 = ts.FieldType(dims=[IDim, KDim], dtype=FLOAT32_TYPE)
+    domain = im.get_field_domain(gtx_common.GridType.CARTESIAN, "y", [IDim, KDim])
+    testee = gtir.Program(
+        id="gtir_scan_float32_literal",
+        function_definitions=[],
+        params=[
+            gtir.Sym(id="x", type=KFTYPE_FLOAT32),
+            gtir.Sym(id="y", type=KFTYPE_FLOAT32),
+        ],
+        declarations=[],
+        body=[
+            gtir.SetAt(
+                expr=im.as_fieldop(
+                    im.scan(
+                        im.lambda_("state", "inp")(
+                            im.plus(
+                                "state", im.multiplies_(im.deref("inp"), im.literal(VAL, "float32"))
+                            )
+                        ),
+                        True,
+                        im.literal("0.0", "float32"),
+                        KDim,
+                    )
+                )("x"),
+                domain=domain,
+                target=gtir.SymRef(id="y"),
+            )
+        ],
+    )
+
+    sdfg = build_dace_sdfg(testee, CARTESIAN_OFFSETS)
+
+    tasklet_code = [
+        node.code.as_string
+        for node, _ in sdfg.all_nodes_recursive()
+        if isinstance(node, dace.nodes.Tasklet) and VAL in node.code.as_string
+    ]
+    assert tasklet_code
+    for code in tasklet_code:
+        assert code.count(VAL) == code.count(f"dace.float32({VAL})"), code

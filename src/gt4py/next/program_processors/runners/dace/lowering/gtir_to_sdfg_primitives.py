@@ -438,7 +438,9 @@ def translate_literal(
     assert isinstance(node, gtir.Literal)
 
     data_type = node.type
-    data_node = _get_symbolic_value(ctx.sdfg, ctx.state, sdfg_builder, node.value, data_type)
+    data_node = _get_symbolic_value(
+        ctx.sdfg, ctx.state, sdfg_builder, gtir_python_codegen.format_literal(node), data_type
+    )
 
     return gtir_to_sdfg_types.FieldopData(data_node, data_type, origin=())
 
