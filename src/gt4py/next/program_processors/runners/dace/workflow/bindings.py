@@ -56,14 +56,14 @@ def _update_sdfg_array_strides(
             # on every call, also under `python -O`, because a wrong stride would make
             # the SDFG silently read and write the wrong memory locations.
             expected_stride = int(array_stride)
+            # The message is the one of `stride_mismatch_message()`, with the actual
+            # stride formatted at runtime: the binding code does not import it.
+            prefix, suffix = gtx_dace_utils.stride_mismatch_message(
+                arg_label, i, expected_stride, "\0"
+            ).split("\0")
             code.append(f"if {arg_stride} != {expected_stride}:")
             with code.indented():
-                code.append(
-                    "raise RuntimeError("
-                    f"f\"Array stride mismatch in dimension {i} of '{arg_label}':"
-                    f' expected {expected_stride}, got {{{arg_stride}}}."'
-                    ")"
-                )
+                code.append(f"raise RuntimeError({prefix!r} + str({arg_stride}) + {suffix!r})")
         else:
             # The strides of a global array are defined by a sequence of SDFG symbols.
             _parse_gt_param(

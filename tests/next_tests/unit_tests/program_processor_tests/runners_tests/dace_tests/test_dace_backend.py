@@ -24,7 +24,10 @@ from gt4py.next import config
 from gt4py.next.embedded import nd_array_field
 from gt4py.next.otf import runners, stages
 from gt4py.next.otf import workflow as gtx_workflow
-from gt4py.next.program_processors.runners.dace import transformations as gtx_transformations
+from gt4py.next.program_processors.runners.dace import (
+    sdfg_utils as dace_sdfg_utils,
+    transformations as gtx_transformations,
+)
 from gt4py.next.program_processors.runners.dace.transformations import (
     auto_optimize as gtx_auto_optimize,
 )
@@ -667,27 +670,23 @@ def test_backend_allocator_layout_cartesian(auto_optimize):
         assert np.array_equal(inp.ndarray, out.ndarray)
 
 
+@pytest.mark.parametrize("fast_call", [False, True], ids=["FIRST_CALL", "FAST_CALL"])
 @pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
-def test_backend_allocator_layout_cartesian_mismatch_first_call(auto_optimize):
-    """The first call rejects arguments whose layout does not match the assumption."""
+def test_backend_allocator_layout_cartesian_mismatch(auto_optimize, fast_call):
+    """
+    Arguments whose layout does not match the assumption are rejected with the
+    same error, on the first call (checked in Python before the SDFG call) and on
+    the later ones (checked in the fast-call bindings).
+    """
     copy = _make_unit_stride_copy(auto_optimize)
 
-    inp, out = _make_unit_stride_copy_args("C")
-    with pytest.raises(RuntimeError, match="Array stride mismatch: expected 1, got 7."):
+    if fast_call:
+        inp, out = _make_unit_stride_copy_args("F")
         copy(inp, out=out, offset_provider={})
 
-
-@pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
-def test_backend_allocator_layout_cartesian_mismatch_fast_call(auto_optimize):
-    """The calls after the first one reject arguments whose layout does not match, too."""
-    copy = _make_unit_stride_copy(auto_optimize)
-
-    inp, out = _make_unit_stride_copy_args("F")
-    copy(inp, out=out, offset_provider={})
-
     inp, out = _make_unit_stride_copy_args("C")
-    with pytest.raises(
-        RuntimeError, match="Array stride mismatch in dimension 0 of 'inp': expected 1, got 7."
-    ):
+    with pytest.raises(RuntimeError) as excinfo:
         copy(inp, out=out, offset_provider={})
+    assert str(excinfo.value) == dace_sdfg_utils.stride_mismatch_message("inp", 0, 1, 7)
+    assert "use_backend_allocator_layout=False" in str(excinfo.value)
     assert np.all(out.ndarray == 0)  # the program did not run
