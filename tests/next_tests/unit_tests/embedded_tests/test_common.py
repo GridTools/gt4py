@@ -186,7 +186,7 @@ def test_slicing(slices, expected):
 
 
 def test_domain_intersection():
-    # see also tests in unit_tests/test_common.py for tests with 2 domains: `dom0 & dom1`
+    # see also tests in unit_tests/common_tests/test_domains.py for tests with 2 domains: `dom0 & dom1`
     testee = (common.domain({I: (0, 5)}), common.domain({I: (1, 3)}), common.domain({I: (0, 3)}))
 
     result = domain_intersection(*testee)
