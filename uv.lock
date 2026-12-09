@@ -1373,10 +1373,7 @@ wheels = [
 [[package]]
 name = "gridtools-cpp"
 version = "2.4.0"
-source = { url = "https://github.com/edopao/gridtools/releases/download/gt4py-3071-signed-strides/gridtools_cpp-2.4.0-py3-none-any.whl" }
-wheels = [
-    { url = "https://github.com/edopao/gridtools/releases/download/gt4py-3071-signed-strides/gridtools_cpp-2.4.0-py3-none-any.whl", hash = "sha256:a5d88541c667c89707f44cc5936b17ba77545434f6d8f0856f6b7fcba7a62614" },
-]
+source = { git = "https://github.com/gridtools/gridtools?branch=master#abbb572cc4ae07d6a4463fc6333ad26dc9ac1b29" }
 
 [[package]]
 name = "gt4py"
@@ -1600,7 +1597,7 @@ requires-dist = [
     { name = "devtools", specifier = ">=0.6" },
     { name = "filelock", specifier = ">=3.18.0,<3.30" },
     { name = "frozendict", specifier = ">=2.3" },
-    { name = "gridtools-cpp", url = "https://github.com/edopao/gridtools/releases/download/gt4py-3071-signed-strides/gridtools_cpp-2.4.0-py3-none-any.whl" },
+    { name = "gridtools-cpp", git = "https://github.com/gridtools/gridtools?branch=master" },
     { name = "gt4py", extras = ["cuda12"], marker = "extra == 'jax-cuda12'" },
     { name = "gt4py", extras = ["cuda13"], marker = "extra == 'jax-cuda13'" },
     { name = "gt4py", extras = ["jax", "standard", "testing"], marker = "extra == 'cartesian'" },
