@@ -95,6 +95,7 @@ def content_hash(
     *args: Any,
     hash_algorithm: xtyping.HashlibAlgorithm | None = None,
     pickler_type: type[pickle.Pickler] = pickle.Pickler,
+    ignore_identity: bool = False,
 ) -> str:
     """Stable content-based hash function using instance serialization data.
 
@@ -105,20 +106,26 @@ def content_hash(
     stream). The pickle protocol is pinned (`_CONTENT_HASH_PICKLE_PROTOCOL`)
     so the byte stream does not depend on the running Python's default protocol.
 
-    The hash depends only on the content of the arguments, not on object
-    identity: equal values that are distinct objects hash the same as a single
-    shared object. For this reason the pickler runs without its memo, so
-    self-referential (cyclic) data can not be hashed.
+    By default the hash also depends on which objects inside the arguments
+    are shared: `pickle` writes a repeated occurrence of the same object as a
+    back-reference, while an equal but distinct object is written in full, so
+    `content_hash([x, x]) != content_hash([x, y])` even if `x == y`. Pass
+    `ignore_identity=True` to get a hash that depends only on content.
 
     Args:
         hash_algorithm: object implementing the `hash algorithm` interface
             from `hashlib`. Defaults to `xxhash.xxh64`.
         pickler_type: `pickle.Pickler` subclass used to serialize the arguments.
+        ignore_identity: if `True`, equal values hash the same whether or not
+            they are the same object. The arguments must then be free of
+            reference cycles, and the hash value is not comparable with the
+            one computed with `ignore_identity=False`. Shared objects are serialized once
+            per occurrence, which is slower for data with a lot of sharing.
 
     Raises:
-        ValueError: if the arguments contain a reference cycle through a list
-            or a dict (e.g. an instance `__dict__`). Other cycles are not
-            detected and exhaust the stack.
+        ValueError: with `ignore_identity=True`, if the arguments contain a
+            reference cycle through a list or a dict (e.g. an instance
+            `__dict__`). Other cycles are not detected and exhaust the stack.
     """
     if hash_algorithm is None:
         hash_algorithm = xxhash.xxh64()  # type: ignore[assignment]
@@ -126,10 +133,9 @@ def content_hash(
 
     buf = io.BytesIO()
     pickler = pickler_type(buf, protocol=_CONTENT_HASH_PICKLE_PROTOCOL)
-    # The memo writes repeated occurrences of the *same* object as back-references,
-    # while equal but distinct objects are written in full, which would make the
-    # hash depend on object identity. Fast mode disables the memo.
-    pickler.fast = True
+    if ignore_identity:
+        # Fast mode disables the pickler memo, the source of the back-references.
+        pickler.fast = True
     pickler.dump(args)
 
     hash_algorithm.update(buf.getvalue())

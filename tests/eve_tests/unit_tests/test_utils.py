@@ -534,13 +534,17 @@ def test_content_hash_ignores_object_identity(factory, pickler_type):
     assert first == second
     assert first is not second
 
-    shared = content_hash([first, first], pickler_type=pickler_type)
-    assert content_hash([first, second], pickler_type=pickler_type) == shared
-    assert content_hash(first, first, pickler_type=pickler_type) == content_hash(
-        first, second, pickler_type=pickler_type
-    )
-    assert content_hash(FrozenDataClass(data=(first, first)), pickler_type=pickler_type) == (
-        content_hash(FrozenDataClass(data=(first, second)), pickler_type=pickler_type)
+    shared = content_hash([first, first], pickler_type=pickler_type, ignore_identity=True)
+    assert content_hash([first, second], pickler_type=pickler_type, ignore_identity=True) == shared
+    assert content_hash(
+        first, first, pickler_type=pickler_type, ignore_identity=True
+    ) == content_hash(first, second, pickler_type=pickler_type, ignore_identity=True)
+    assert content_hash(
+        FrozenDataClass(data=(first, first)), pickler_type=pickler_type, ignore_identity=True
+    ) == (
+        content_hash(
+            FrozenDataClass(data=(first, second)), pickler_type=pickler_type, ignore_identity=True
+        )
     )
 
 
@@ -550,22 +554,38 @@ def test_content_hash_depends_on_content(factory):
 
     value = factory()
     other = FrozenDataClass(data=_runtime_str("other"))
-    assert content_hash([value, value]) != content_hash([value, other])
-    assert content_hash([value, other]) != content_hash([other, value])
+    assert content_hash([value, value], ignore_identity=True) != content_hash(
+        [value, other], ignore_identity=True
+    )
+    assert content_hash([value, other], ignore_identity=True) != content_hash(
+        [other, value], ignore_identity=True
+    )
 
 
-def test_content_hash_rejects_cycles():
+def test_content_hash_depends_on_identity_by_default():
+    # Not a desired property: it pins the default mode, whose hashes are used as
+    # persistent cache keys, to the plain (memoizing) pickle stream.
+    from gt4py.eve.utils import content_hash
+
+    first, second = _runtime_str("content"), _runtime_str("content")
+    assert first is not second
+    assert content_hash([first, first]) != content_hash([first, second])
+
+
+def test_content_hash_cycles():
     from gt4py.eve.utils import content_hash
 
     self_list: list[Any] = []
     self_list.append(self_list)
+    assert content_hash(self_list) == content_hash(copy.deepcopy(self_list))
     with pytest.raises(ValueError):
-        content_hash(self_list)
+        content_hash(self_list, ignore_identity=True)
 
     self_ref = DataClass(data=None)
     self_ref.data = self_ref
+    assert content_hash(self_ref) == content_hash(copy.deepcopy(self_ref))
     with pytest.raises(ValueError):
-        content_hash(self_ref)
+        content_hash(self_ref, ignore_identity=True)
 
 
 # -- CaseStyleConverter --
