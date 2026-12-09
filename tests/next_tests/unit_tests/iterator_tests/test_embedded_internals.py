@@ -29,7 +29,7 @@ def test_lift_accepts_cartesian_dimension_offset():
 
 @pytest.mark.parametrize("integer_type", [np.int32, np.int64])
 def test_located_field_index_value_from_numpy_integer_is_int(integer_type):
-    # positions obtained from a connectivity table are NumPy integers
+    # a position may hold any integral scalar, while `Index.value` is declared as `int`
     field = embedded.NDArrayLocatedFieldWrapper(
         common._field(np.arange(3.0), domain=common.domain({K: 3}))
     )
