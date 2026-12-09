@@ -272,7 +272,7 @@ DACE_SKIP_TEST_LIST = (
 #: TODO(edopao): follow up on the fix in https://github.com/GridTools/gt4py/pull/2673.
 CONCAT_WHERE_NON_CONTIGUOUS_DYNAMIC_DOMAIN_MESSAGE = (
     "'{marker}': convex hull of the 'concat_where' domain leads to an out-of-bounds"
-    " 'cudaMemcpy2DAsync' in '{backend}'"
+    " field access in '{backend}'"
 )
 DACE_GPU_SKIP_TEST_LIST = DACE_SKIP_TEST_LIST + [
     (
