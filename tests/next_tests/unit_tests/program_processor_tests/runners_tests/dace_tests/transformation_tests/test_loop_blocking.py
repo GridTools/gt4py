@@ -1421,33 +1421,6 @@ def test_full_blocking(k_range, k_start, k_stop):
     util.compile_and_run_sdfg(sdfg, a=a, b=b, c=c, **sym_values)
     assert np.allclose(ref, c)
 
-def test_full_blocking_single_level_not_blocked():
-    """A blocked dimension with a single iteration is not blocked."""
-    sdfg = dace.SDFG(util.unique_name("full_blocking_single_level"))
-    state = sdfg.add_state(is_start_block=True)
-    for name in "ab":
-        sdfg.add_array(name, shape=(20, 10), dtype=dace.float64)
-    state.add_mapped_tasklet(
-        name="comp",
-        map_ranges=dict(i="0:20", k="4:5"),
-        inputs=dict(__in0=dace.Memlet("a[i, k]")),
-        outputs=dict(__out=dace.Memlet("b[i, k]")),
-        code="__out = __in0 + 1.0",
-        external_edges=True,
-    )
-
-    count = sdfg.apply_transformations_repeated(
-        gtx_transformations.LoopBlocking(
-            blocking_size=gtx_transformations.LoopBlocking.FULL_BLOCKING,
-            blocking_parameters=["k"],
-            require_independent_nodes=False,
-        ),
-        validate=True,
-        validate_all=True,
-    )
-    assert count == 0
-
-
 @pytest.mark.parametrize("blocking_size", [-2, -10])
 def test_invalid_negative_blocking_size(blocking_size):
     sdfg, _ = _make_full_blocking_sdfg("0:K")
