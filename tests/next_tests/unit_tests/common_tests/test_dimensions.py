@@ -776,34 +776,99 @@ class TestDimensionRegistry:
         for base in (Index, common.AnyCartesianIndex, CartesianIndex, common.Staggered):
             assert base not in common.dimensions._DIMENSIONS.values()
 
-    def test_declaration_from_several_threads(self):
-        names = [_fresh_name() for _ in range(20)]
-        n_threads = 8
-        barrier = threading.Barrier(n_threads)
+    def test_racing_declarations_register_an_axis_with_its_partner(self, monkeypatch):
+        # the first declaration stops after its staggered partner is registered, and before the
+        # axis is: the second one must not register its own axis in between
+        name = _fresh_name()
+        race = _Race()
+        new_staggered = common.dimensions._new_staggered
 
-        def declare_all() -> list[common.Dimension]:
-            barrier.wait()
-            return [_declare("class {name}(CartesianIndex): ...", name) for name in names]
+        def paused_new_staggered(base):
+            partner = new_staggered(base)
+            race.pause()
+            return partner
 
-        results: list[list[common.Dimension]] = []
-        threads = [
-            threading.Thread(target=lambda: results.append(declare_all())) for _ in range(n_threads)
-        ]
-        interval = sys.getswitchinterval()
-        sys.setswitchinterval(1e-6)  # switch threads often, so that the declarations interleave
-        try:
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join()
-        finally:
-            sys.setswitchinterval(interval)
-        assert len(results) == n_threads
-        for i, name in enumerate(names):
-            dim = results[0][i]
-            assert all(result[i] is dim for result in results), name
-            assert common.Staggered[dim].base is dim
-            assert common.flip_staggered(common.Staggered[dim]) is dim
+        monkeypatch.setattr(common.dimensions, "_new_staggered", paused_new_staggered)
+        first, second = race.run(
+            lambda: _declare("class {name}(CartesianIndex): ...", name),
+            lambda: _declare("class {name}(CartesianIndex): ...", name),
+        )
+        assert second is first
+        assert common.Staggered[first].base is first
+
+    def test_racing_synthesis_keeps_the_docstring_of_a_declaration(self, monkeypatch):
+        # the synthesis stops after its lookup missed, and before it makes the class: the
+        # declaration must not be registered in between, or the synthesized class would be taken
+        # for its redeclaration and erase the docstring
+        name = _fresh_name()
+        race = _Race()
+        paused_types = types.ModuleType("types")
+        paused_types.__dict__.update(vars(types))
+
+        def paused_new_class(*args, **kwargs):
+            race.pause()
+            return types.new_class(*args, **kwargs)
+
+        paused_types.new_class = paused_new_class
+        monkeypatch.setattr(common.dimensions, "types", paused_types)
+        definition = common.DimensionDefinition(__name__, name, "horizontal", True)
+        synthesized, declared = race.run(
+            lambda: common.synthesize_dimension(definition),
+            lambda: _declare("class {name}(CartesianIndex):\n    'Declared.'", name),
+        )
+        assert declared is synthesized
+        assert declared.__doc__ == "Declared."
+
+
+#: How long the first thread of a `_Race` waits for the second one. Without the registry lock, the
+#: second thread finishes well within it; with the lock, it waits for the first one to time out.
+_RACE_PAUSE = 0.5
+_RACE_TIMEOUT = 30.0
+
+
+class _Race:
+    """
+    Run two functions in two threads, the second one while the first one is paused.
+
+    The first thread pauses where the code under test calls `pause()`, until the second thread is
+    done or `_RACE_PAUSE` has passed. Every wait has a timeout, so that a missing lock makes the
+    test fail rather than hang.
+    """
+
+    def __init__(self) -> None:
+        self._first_thread: Optional[threading.Thread] = None
+        self._first_paused = threading.Event()
+        self._second_done = threading.Event()
+
+    def pause(self) -> None:
+        if threading.current_thread() is self._first_thread and not self._first_paused.is_set():
+            self._first_paused.set()
+            self._second_done.wait(timeout=_RACE_PAUSE)
+
+    def run(self, first, second) -> tuple:
+        results: dict[str, object] = {}
+
+        def call(key, function, done=None):
+            try:
+                results[key] = function()
+            except BaseException as error:
+                results[key] = error
+            finally:
+                if done is not None:
+                    done.set()
+
+        self._first_thread = threading.Thread(target=call, args=("first", first))
+        second_thread = threading.Thread(target=call, args=("second", second, self._second_done))
+        self._first_thread.start()
+        assert self._first_paused.wait(timeout=_RACE_TIMEOUT), "the first thread did not pause"
+        second_thread.start()
+        for thread in (self._first_thread, second_thread):
+            thread.join(timeout=_RACE_TIMEOUT)
+            assert not thread.is_alive(), "a racing thread did not finish"
+        for result in results.values():
+            if isinstance(result, BaseException):
+                raise result
+        return results["first"], results["second"]
 
 
 class TestCodegenName:
