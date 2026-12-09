@@ -102,20 +102,35 @@ def content_hash(
     Unlike the builtin `hash` function, it is stable (same hash value across
     interpreter reboots and Python versions) and it does not use hash
     customizations on user classes (it uses `pickle` internally to get a byte
-    stream). The pickle protocol is pinned (:data:`CONTENT_HASH_PICKLE_PROTOCOL`)
+    stream). The pickle protocol is pinned (`_CONTENT_HASH_PICKLE_PROTOCOL`)
     so the byte stream does not depend on the running Python's default protocol.
 
-    Arguments:
-        hash_algorithm: object implementing the `hash algorithm` interface
-            from :mod:`hashlib`. Defaults to :class:`xxhash.xxh64`.
+    The hash depends only on the content of the arguments, not on object
+    identity: equal values that are distinct objects hash the same as a single
+    shared object. For this reason the pickler runs without its memo, so
+    self-referential (cyclic) data can not be hashed.
 
+    Args:
+        hash_algorithm: object implementing the `hash algorithm` interface
+            from `hashlib`. Defaults to `xxhash.xxh64`.
+        pickler_type: `pickle.Pickler` subclass used to serialize the arguments.
+
+    Raises:
+        ValueError: if the arguments contain a reference cycle through a list
+            or a dict (e.g. an instance `__dict__`). Other cycles are not
+            detected and exhaust the stack.
     """
     if hash_algorithm is None:
         hash_algorithm = xxhash.xxh64()  # type: ignore[assignment]
     assert hash_algorithm is not None
 
     buf = io.BytesIO()
-    pickler_type(buf, protocol=_CONTENT_HASH_PICKLE_PROTOCOL).dump(args)
+    pickler = pickler_type(buf, protocol=_CONTENT_HASH_PICKLE_PROTOCOL)
+    # The memo writes repeated occurrences of the *same* object as back-references,
+    # while equal but distinct objects are written in full, which would make the
+    # hash depend on object identity. Fast mode disables the memo.
+    pickler.fast = True
+    pickler.dump(args)
 
     hash_algorithm.update(buf.getvalue())
     result = hash_algorithm.hexdigest()

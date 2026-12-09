@@ -9,6 +9,7 @@
 import copy
 import dataclasses
 import hashlib
+import pickle
 import string
 from typing import Any
 
@@ -493,6 +494,78 @@ def test_shash(unique_data_items, hash_algorithm):
     # Test hash specificity
     hashes = set(content_hash(item, hash_algorithm=hash_algorithm) for item in unique_data_items)
     assert len(hashes) == len(unique_data_items)
+
+
+@dataclasses.dataclass(frozen=True)
+class FrozenDataClass:
+    data: Any
+
+
+class CustomPickler(pickle.Pickler):
+    pass
+
+
+def _runtime_str(value: str) -> str:
+    # Built at runtime so that each call returns a new (non-interned) object.
+    return "".join(list(value))
+
+
+# Each factory returns a new object, equal to but distinct from the previous ones.
+_CONTENT_FACTORIES = {
+    "str": lambda: _runtime_str("content"),
+    "tuple": lambda: tuple([1, 2.0, _runtime_str("content")]),
+    "dataclass": lambda: FrozenDataClass(data=_runtime_str("content")),
+    "datamodel": lambda: ModelClass(data=[1, _runtime_str("content")]),
+    "nested": lambda: FrozenDataClass(
+        data=(
+            FrozenDataClass(data=_runtime_str("inner")),
+            [{_runtime_str("key"): ModelClass(data=(1, 2))}],
+        )
+    ),
+}
+
+
+@pytest.mark.parametrize("pickler_type", [pickle.Pickler, CustomPickler])
+@pytest.mark.parametrize("factory", _CONTENT_FACTORIES.values(), ids=_CONTENT_FACTORIES.keys())
+def test_content_hash_ignores_object_identity(factory, pickler_type):
+    from gt4py.eve.utils import content_hash
+
+    first, second = factory(), factory()
+    assert first == second
+    assert first is not second
+
+    shared = content_hash([first, first], pickler_type=pickler_type)
+    assert content_hash([first, second], pickler_type=pickler_type) == shared
+    assert content_hash(first, first, pickler_type=pickler_type) == content_hash(
+        first, second, pickler_type=pickler_type
+    )
+    assert content_hash(FrozenDataClass(data=(first, first)), pickler_type=pickler_type) == (
+        content_hash(FrozenDataClass(data=(first, second)), pickler_type=pickler_type)
+    )
+
+
+@pytest.mark.parametrize("factory", _CONTENT_FACTORIES.values(), ids=_CONTENT_FACTORIES.keys())
+def test_content_hash_depends_on_content(factory):
+    from gt4py.eve.utils import content_hash
+
+    value = factory()
+    other = FrozenDataClass(data=_runtime_str("other"))
+    assert content_hash([value, value]) != content_hash([value, other])
+    assert content_hash([value, other]) != content_hash([other, value])
+
+
+def test_content_hash_rejects_cycles():
+    from gt4py.eve.utils import content_hash
+
+    self_list: list[Any] = []
+    self_list.append(self_list)
+    with pytest.raises(ValueError):
+        content_hash(self_list)
+
+    self_ref = DataClass(data=None)
+    self_ref.data = self_ref
+    with pytest.raises(ValueError):
+        content_hash(self_ref)
 
 
 # -- CaseStyleConverter --
