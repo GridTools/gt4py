@@ -385,6 +385,7 @@
 
   - case: scalar_precision_distinct
     main: |
+      import typing
       import numpy as np
       from gt4py import next as gtx
 
@@ -398,6 +399,7 @@
           f32: gtx.Field[gtx.Dims[IDim], gtx.float32], f64: gtx.Field[gtx.Dims[IDim], gtx.float64]
       ) -> None:
           f32 * gtx.float32(0.5)
+          typing.reveal_type(gtx.float32(0.5) * f32)
           f32 * 0.5
           f64 + np.float32(1.0)
           takes_field(f32)
@@ -405,26 +407,46 @@
       takes_float32(0.5)
       takes_float64(np.float32(1.0))
     out: |
-      main:14:11: error: Unsupported operand types for * ("Field[Dims[IDim], floating[_32Bit]]" and "float")  [operator]
-      main:15:11: error: Unsupported operand types for + ("Field[Dims[IDim], float]" and "floating[_32Bit]")  [operator]
-      main:16:17: error: Argument 1 to "takes_field" has incompatible type "Field[Dims[IDim], floating[_32Bit]]"; expected "Field[Dims[IDim], float]"  [arg-type]
-      main:16:17: note: "Field[Dims[IDim], float].__call__" has type "def __call__(self, index_field: Connectivity[Any, Any] | FieldOffset, *args: Connectivity[Any, Any] | FieldOffset) -> Field[Any, Any]"
-      main:18:15: error: Argument 1 to "takes_float32" has incompatible type "float"; expected "floating[_32Bit]"  [arg-type]
-      main:19:15: error: Argument 1 to "takes_float64" has incompatible type "floating[_32Bit]"; expected "float"  [arg-type]
+      main:15:24: note: Revealed type is "gt4py.next.common.fields.Field[Any, Any]"
+      main:16:11: error: Unsupported operand types for * ("Field[Dims[IDim], floating[_32Bit]]" and "float")  [operator]
+      main:17:11: error: Unsupported operand types for + ("Field[Dims[IDim], float]" and "floating[_32Bit]")  [operator]
+      main:18:17: error: Argument 1 to "takes_field" has incompatible type "Field[Dims[IDim], floating[_32Bit]]"; expected "Field[Dims[IDim], float]"  [arg-type]
+      main:18:17: note: "Field[Dims[IDim], float].__call__" has type "def __call__(self, index_field: Connectivity[Any, Any] | FieldOffset, *args: Connectivity[Any, Any] | FieldOffset) -> Field[Any, Any]"
+      main:20:15: error: Argument 1 to "takes_float32" has incompatible type "float"; expected "floating[_32Bit]"  [arg-type]
+      main:21:15: error: Argument 1 to "takes_float64" has incompatible type "floating[_32Bit]"; expected "float"  [arg-type]
 
-  - case: field_int_literal
+  - case: sized_scalar_left_of_comparison
     main: |
       from gt4py import next as gtx
 
       class IDim(gtx.CartesianIndex): ...
 
-      def foo(i32: gtx.Field[gtx.Dims[IDim], gtx.int32]) -> None:
+      def foo(f32: gtx.Field[gtx.Dims[IDim], gtx.float32], s32: gtx.float32) -> None:
+          gtx.where(f32 > s32, f32, s32)
+          # valid in the DSL, but NumPy's stubs type the comparison as a NumPy boolean
+          gtx.where(s32 < f32, f32, s32)
+    out: |
+      main:8:5: error: No overload variant of "__call__" of "WhereBuiltinFunction" matches argument types "numpy.bool[builtins.bool]", "Field[Dims[IDim], floating[_32Bit]]", "floating[_32Bit]"  [call-overload]
+      main:8:5: note: Possible overload variants:
+      main:8:5: note:     def [core_defs.ScalarT: numpy.bool[builtins.bool] | builtins.bool | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | floating[_32Bit] | float] __call__(self, cond: Field[Any, Any], true_field: Field[Any, Any] | core_defs.ScalarT, false_field: Field[Any, Any] | core_defs.ScalarT) -> Field[Any, Any]
+      main:8:5: note:     def [core_defs.ScalarT: numpy.bool[builtins.bool] | builtins.bool | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | floating[_32Bit] | float] __call__(self, cond: Field[Any, Any], true_field: tuple[Any, ...] | core_defs.ScalarT, false_field: tuple[Any, ...] | core_defs.ScalarT) -> tuple[Any, ...]
+
+  - case: field_int_literal
+    main: |
+      import typing
+      from gt4py import next as gtx
+
+      class IDim(gtx.CartesianIndex): ...
+
+      def foo(i32: gtx.Field[gtx.Dims[IDim], gtx.int32], n32: gtx.int32) -> None:
           i32 + 1
           1 + i32
           i32 > 0
+          typing.reveal_type(n32 + i32)
           i32 + 0.5
     out: |
-      main:9:11: error: Unsupported operand types for + ("Field[Dims[IDim], signedinteger[_32Bit]]" and "float")  [operator]
+      main:10:24: note: Revealed type is "gt4py.next.common.fields.Field[Any, Any]"
+      main:11:11: error: Unsupported operand types for + ("Field[Dims[IDim], signedinteger[_32Bit]]" and "float")  [operator]
 
   - case: field_setitem_int_literal
     main: |
@@ -473,7 +495,7 @@
       from gt4py import next as gtx
 
       arr: np.ndarray[tuple[int], np.dtype[np.float64]] = np.zeros((3,), dtype=np.float64)
-      s: gtx.float64 = arr[0]
+      s: gtx.float64 = np.float64(arr[0])
       bad: np.ndarray[tuple[int], np.dtype[np.float32]] = arr
     out: |
       main:6:53: error: Incompatible types in assignment (expression has type "ndarray[tuple[int], dtype[float64]]", variable has type "ndarray[tuple[int], dtype[floating[_32Bit]]]")  [assignment]
