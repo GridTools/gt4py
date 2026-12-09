@@ -5,10 +5,9 @@
 #
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
-import enum
 from typing import Any, Optional, cast
 
-from gt4py.eve import NodeTranslator, SourceLocation, traits
+from gt4py.eve import NodeTranslator, traits
 from gt4py.next import errors
 from gt4py.next.ffront import (
     dialect_ast_enums,
@@ -32,20 +31,6 @@ def _ensure_no_sliced_field(entry: past.Expr) -> None:
     elif isinstance(entry, past.TupleExpr):
         for param in entry.elts:
             _ensure_no_sliced_field(param)
-
-
-def _ensure_no_closure_var_access(
-    value: past.Expr, location: SourceLocation, closure_var_ids: set[str]
-) -> None:
-    root = value
-    while isinstance(root, (past.Subscript, past.Attribute)):
-        root = root.value
-    if isinstance(root, past.Name) and root.id in closure_var_ids:
-        raise errors.DSLError(
-            location,
-            f"Elements of closure variable '{root.id}' can not be accessed in a program, "
-            "pass it as a program argument instead.",
-        )
 
 
 def _contains_sliced_field(expr: past.Expr) -> bool:
@@ -137,7 +122,6 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
 
     def visit_Program(self, node: past.Program, **kwargs: Any) -> past.Program:
         params = self.visit(node.params, **kwargs)
-        kwargs["closure_var_ids"] = {str(sym.id) for sym in node.closure_vars}
 
         definition_type = ts.FunctionType(
             pos_only_args=[],
@@ -168,7 +152,6 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
         slice_ = self.visit(node.slice_, **kwargs)
         new_type = value.type
         if isinstance(value.type, ts.TupleType):
-            _ensure_no_closure_var_access(value, node.location, kwargs["closure_var_ids"])
             new_type = ffront_type_info.tuple_element_type(
                 value.type,
                 slice_.value if isinstance(slice_, past.Constant) else None,
@@ -187,43 +170,22 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
             )
         return past.Subscript(value=value, slice_=slice_, type=new_type, location=node.location)
 
-    def visit_Attribute(
-        self, node: past.Attribute, **kwargs: Any
-    ) -> past.Attribute | past.Constant:
+    def visit_Attribute(self, node: past.Attribute, **kwargs: Any) -> past.Attribute:
         new_value = self.visit(node.value, **kwargs)
         if isinstance(new_value.type, type_translation.NamespaceProxy):
-            namespace = new_value.type._object
-            if not hasattr(namespace, node.attr):
-                raise errors.MissingAttributeError(node.location, node.attr)
-            member = getattr(namespace, node.attr)
-            if isinstance(namespace, type_translation.ConstantPythonNamespaceObject) and not (
-                isinstance(member, type_translation.PythonNamespaceObject)
-            ):
-                if isinstance(member, enum.Enum):
-                    member = member.value
-                return past.Constant(
-                    value=member, type=type_translation.from_value(member), location=node.location
-                )
-            return past.Attribute(
-                value=new_value,
-                attr=node.attr,
-                location=node.location,
-                type=type_translation.from_value(member),
-            )
+            new_type = getattr(new_value.type, node.attr)
         # look up via `keys`: `getattr` on the type would resolve e.g. `keys` or `types`
         # to the attributes of the type itself
-        if not (
+        elif (
             isinstance(new_value.type, ts.NamedCollectionType) and node.attr in new_value.type.keys
         ):
+            new_type = new_value.type.types[new_value.type.keys.index(node.attr)]
+        else:
             raise errors.DSLError(
                 node.location, f"'{new_value.type}' has no attribute '{node.attr}'."
             )
-        _ensure_no_closure_var_access(new_value, node.location, kwargs["closure_var_ids"])
         return past.Attribute(
-            value=new_value,
-            attr=node.attr,
-            location=node.location,
-            type=new_value.type.types[new_value.type.keys.index(node.attr)],
+            value=new_value, attr=node.attr, location=node.location, type=new_type
         )
 
     def visit_Dict(self, node: past.Dict, **kwargs: Any) -> past.Dict:

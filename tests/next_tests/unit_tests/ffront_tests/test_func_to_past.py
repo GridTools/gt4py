@@ -6,7 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-import enum
 import re
 from typing import NamedTuple
 
@@ -320,13 +319,6 @@ def _unknown_attribute(in_field: _InField, out: _InField, d: _SpecialKeys):
     _identity(in_field, out=out, domain={IDim: (d.types, d.upper)})
 
 
-_CLOSURE_TUPLE = (gtx.int32(0), gtx.int32(1))
-
-
-def _closure_tuple_index(in_field: _InField, out: _InField):
-    _identity(in_field, out=out, domain={IDim: (_CLOSURE_TUPLE[0], _CLOSURE_TUPLE[1])})
-
-
 def _sliced_input(in_field: _InField, out: _InField):
     _identity(in_field[1:3], out=out)
 
@@ -341,7 +333,6 @@ def _sliced_input(in_field: _InField, out: _InField):
         (_named_collection_index, "access the fields of named collections by name: lower, upper"),
         (_bool_index, "Tuples need to be indexed with literal integers"),
         (_unknown_attribute, "has no attribute 'upper'"),
-        (_closure_tuple_index, "closure variable '_CLOSURE_TUPLE'"),
         (_sliced_input, "Only the 'out' argument can be sliced"),
     ],
 )
@@ -370,14 +361,3 @@ def test_named_tuple_attributes_named_like_type_spec_fields():
     lower, upper = past_node.body[0].kwargs["domain"].values_[0].elts
     assert lower.type == ts.ScalarType(kind=ts.ScalarKind.INT32)
     assert upper.type == ts.ScalarType(kind=ts.ScalarKind.INT64)
-
-
-def test_missing_enum_member():
-    class Bounds(enum.IntEnum):
-        LOWER = 0
-
-    def program(in_field: _InField, out: _InField):
-        _identity(in_field, out=out, domain={IDim: (Bounds.LOWER, Bounds.UPPER)})
-
-    with pytest.raises(errors.MissingAttributeError, match="'UPPER'"):
-        ProgramParser.apply_to_function(program)
