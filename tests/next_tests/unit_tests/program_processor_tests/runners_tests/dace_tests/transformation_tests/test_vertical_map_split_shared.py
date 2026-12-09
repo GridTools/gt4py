@@ -240,10 +240,7 @@ def test_shared_output_consumer_order(
     assert expected_remainder in {str(map_.range) for map_ in maps}
 
 
-@pytest.mark.parametrize("indexed_reader", ["lower", "upper"])
-def test_temporary_consumer_order(indexed_reader, monkeypatch):
-    sdfg, _, _, _, _, readers = _make_sdfg(upper_start=7, indexed_reader=indexed_reader)
-    sdfg.arrays["theta"].transient = True
+def _first_temporary_split(sdfg, monkeypatch):
     applied = []
     apply = map_fusion_extended.VerticalSplitMapRange.apply
 
@@ -261,7 +258,48 @@ def test_temporary_consumer_order(indexed_reader, monkeypatch):
         fuse_map_fragments=True,
         validate_all=True,
     )
-    assert applied[0] is (readers[1] if indexed_reader == "lower" else readers[0])
+    return applied[0]
+
+
+@pytest.mark.parametrize("indexed_reader", ["lower", "upper"])
+def test_temporary_consumer_order(indexed_reader, monkeypatch):
+    sdfg, _, _, _, _, readers = _make_sdfg(upper_start=7, indexed_reader=indexed_reader)
+    sdfg.arrays["theta"].transient = True
+    assert _first_temporary_split(sdfg, monkeypatch) is (
+        readers[1] if indexed_reader == "lower" else readers[0]
+    )
+
+
+@pytest.mark.parametrize(
+    "opaque_readers, expected",
+    [
+        ((), "upper"),
+        (("upper",), "third"),
+        (("upper", "third"), "lower"),
+    ],
+)
+def test_tied_reader_scores(opaque_readers, expected, monkeypatch):
+    sdfg, state, access, _, _, readers = _make_sdfg(upper_start=7, indexed_reader="lower")
+    sdfg.arrays["theta"].transient = True
+    sdfg.add_array("extra", [6, 12], dace.float64)
+    _, third, _ = state.add_mapped_tasklet(
+        "third",
+        {"i": "1:5", "k": "7:12"},
+        {"t": dace.Memlet("theta[i,k]")},
+        "w = t",
+        {"w": dace.Memlet("extra[i,k]")},
+        input_nodes={access["theta"]},
+        external_edges=True,
+    )
+    readers_by_name = {"lower": readers[0], "upper": readers[1], "third": third}
+    # The heuristic can inspect Python tasklets only.
+    for name in opaque_readers:
+        (tasklet,) = state.scope_subgraph(
+            readers_by_name[name], include_entry=False, include_exit=False
+        ).nodes()
+        tasklet.code = dace.properties.CodeBlock("w = t;", language=dace.Language.CPP)
+
+    assert _first_temporary_split(sdfg, monkeypatch) is readers_by_name[expected]
 
 
 def test_shared_output_split_can_be_selected_by_optimizer_hook():

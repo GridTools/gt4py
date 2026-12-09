@@ -1165,14 +1165,14 @@ class _OrderedVerticalSplit(VerticalSplitMapRange):
 
         readers = legal readers in the producer's output edge order
         score each reader by (largest count for any one read, sum over all reads)
-        best = reader with the lowest score, comparing the largest count first
-        if best has a complete score and no other reader has the same score:
-            choose best
+        lowest = minimum score, comparing the largest count first
+        if any reader with that score was fully inspected:
+            choose the first fully inspected reader with that score
         otherwise:
             choose the first reader in readers
 
     An incomplete score is a lower bound: reads we cannot inspect could add
-    to it. A fully scored reader can still win if it already beats that bound.
+    to it. A fully scored reader can still win if its score is at or below that bound.
     """
 
     def __init__(self, **options: Any) -> None:
@@ -1218,13 +1218,11 @@ class _OrderedVerticalSplit(VerticalSplitMapRange):
 
         choices = [entry for entry in readers if entry in legal]
         costs = {entry: _read_cost(graph, entry) for entry in choices}
-        best = min(choices, key=lambda entry: costs[entry].key)
-        # An opaque reader may contain more indirect reads than we can see.
-        # Change graph order only when even those lower bounds establish a winner.
-        if not costs[best].complete or any(
-            costs[best].key == costs[other].key for other in choices if other is not best
-        ):
-            best = choices[0]
+        lowest = min(cost.key for cost in costs.values())
+        best = next(
+            (entry for entry, cost in costs.items() if cost.complete and cost.key == lowest),
+            choices[0],
+        )
         return VerticalSplitMapRange.apply(legal[best], graph, sdfg)
 
 
