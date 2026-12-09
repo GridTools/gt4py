@@ -9,11 +9,13 @@
 import dataclasses
 import io
 import itertools
+import os
 import pickle
 import re
 import subprocess
 import sys
 import threading
+import time
 import types
 import uuid
 from typing import Optional, Pattern
@@ -456,6 +458,14 @@ class TestDimensionDefinition:
         with pytest.raises(AttributeError, match="cannot be changed"):
             dim.kind = common.DimensionKind.VERTICAL
 
+    @pytest.mark.parametrize("name", ["__module__", "__qualname__", "__name__"])
+    def test_names_are_fixed(self, name):
+        dim = _redeclare("class Redeclared(Index): ...")
+        tag = dim.tag
+        with pytest.raises(AttributeError, match="cannot be renamed"):
+            setattr(dim, name, "other")
+        assert dim.tag == tag and "Redeclared" in repr(dim)
+
     @pytest.mark.parametrize(
         "bases",
         ["IDim", "Mixin, Index", "AnyCartesianIndex", "Staggered"],
@@ -885,6 +895,42 @@ class _Race:
             if isinstance(result, BaseException):
                 raise result
         return results["first"], results["second"]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires 'os.fork'")
+@pytest.mark.filterwarnings("ignore:.*fork.*:DeprecationWarning")
+def test_fork_while_another_thread_holds_the_registry_lock():
+    """A forked child can use dimensions, even if the registry was locked at the fork."""
+    definition = common.DimensionDefinition(
+        module=__name__, qualname=f"Forked_{uuid.uuid4().hex}", kind=common.DimensionKind.HORIZONTAL
+    )
+    locked = threading.Event()
+
+    def hold_lock():
+        with common.dimensions._DIMENSIONS_LOCK:
+            locked.set()
+            time.sleep(_RACE_PAUSE)
+
+    holder = threading.Thread(target=hold_lock)
+    holder.start()
+    assert locked.wait(timeout=_RACE_TIMEOUT)
+    pid = os.fork()
+    if pid == 0:
+        status = 1
+        try:
+            common.synthesize_dimension(definition)
+            status = 0
+        finally:
+            os._exit(status)
+    holder.join(timeout=_RACE_TIMEOUT)
+    deadline = time.monotonic() + _RACE_TIMEOUT / 3
+    while (result := os.waitpid(pid, os.WNOHANG)) == (0, 0) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    if result == (0, 0):
+        os.kill(pid, 9)
+        os.waitpid(pid, 0)
+        pytest.fail("the forked child hangs on the registry lock")
+    assert os.waitstatus_to_exitcode(result[1]) == 0
 
 
 class TestCodegenName:

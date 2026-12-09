@@ -13,6 +13,7 @@ import copyreg
 import dataclasses
 import enum
 import functools
+import os
 import re
 import threading
 import types
@@ -244,6 +245,15 @@ _DIMENSIONS: Final[dict[DimensionDefinition, Dimension]] = {}
 #: Guards `_DIMENSIONS`. Reentrant, because declaring an axis also declares its staggered partner.
 _DIMENSIONS_LOCK: Final = threading.RLock()
 
+if hasattr(os, "register_at_fork"):
+    # A fork copies the lock in the state it has: held by another thread, it would stay locked in
+    # the child forever. Taking it over the fork also gives the child a consistent registry.
+    os.register_at_fork(
+        before=_DIMENSIONS_LOCK.acquire,
+        after_in_parent=_DIMENSIONS_LOCK.release,
+        after_in_child=_DIMENSIONS_LOCK.release,
+    )
+
 
 _DECLARATION_BASE_NAMES: Final = frozenset(
     {"Index", "AnyCartesianIndex", "CartesianIndex", "Staggered"}
@@ -373,6 +383,11 @@ class DimensionMeta(type):
         if name == "kind":
             raise AttributeError(
                 f"The kind of dimension '{cls.__qualname__}' cannot be changed after its declaration."
+            )
+        if name in ("__module__", "__qualname__", "__name__"):
+            # the definition, and with it the tag, keeps the names of the declaration
+            raise AttributeError(
+                f"Dimension '{cls.__qualname__}' cannot be renamed after its declaration."
             )
         super().__setattr__(name, value)
 
@@ -608,7 +623,7 @@ class Index(metaclass=DimensionMeta):
         if cls.__module__ == "__mp_main__":
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
             # fingerprint must be the same as in the parent process.
-            cls.__module__ = "__main__"
+            type.__setattr__(cls, "__module__", "__main__")
         if not (is_declaration_base(cls) or "base" in cls.__dict__) and not (
             len(cls.__bases__) == 1
             and (cls.__bases__[0] is Index or cls.__bases__[0] is CartesianIndex)
