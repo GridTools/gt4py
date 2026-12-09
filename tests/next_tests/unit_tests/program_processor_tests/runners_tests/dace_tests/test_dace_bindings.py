@@ -12,19 +12,21 @@ import functools
 import dace
 import numpy as np
 import pytest
-from gt4py.eve import formatting
+from gt4py.eve import codegen, formatting
 
 from gt4py import next as gtx
 from gt4py.next import common as gtx_common, int32
 from gt4py.next.otf import artifacts
 from gt4py.next.program_processors.runners import dace as dace_runner
 from gt4py.next.program_processors.runners.dace import workflow as dace_workflow
+from gt4py.next.program_processors.runners.dace import sdfg_args as gtx_dace_args
+from gt4py.next.program_processors.runners.dace.workflow import bindings as dace_bindings
 from gt4py.next import neighbor_sum
 from next_tests.integration_tests.cases import E2V, E2VDim, V2E, V2EDim
 
 from next_tests.integration_tests import cases
 from next_tests.integration_tests import cases_utils
-from next_tests.unit_tests.test_common import IDim, JDim, KDim
+from next_tests.unit_tests.common_tests.dims import IDim, JDim, KDim
 
 
 _bind_func_name = "update_sdfg_args"
@@ -390,3 +392,34 @@ def test_unstructured_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     )
     program(a, b, offset_provider=offset_provider)
     assert np.all(b.asnumpy() == ref)
+
+
+def _sdfg_arglist_with_connectivity(conn_name: str) -> dict[str, dace.data.Data]:
+    sdfg = dace.SDFG("connectivity_arg")
+    sdfg.add_array(
+        conn_name,
+        (dace.symbol("n", dace.int32), 4),
+        dace.int32,
+        strides=(dace.symbol("s0"), dace.symbol("s1")),
+    )
+    return sdfg.arglist()
+
+
+def test_parse_gt_connectivities_looks_tables_up_by_key():
+    # the binding looks the table up by the offset-provider key given by the translation
+    arglist = _sdfg_arglist_with_connectivity(gtx_dace_args.connectivity_identifier("V2E"))
+    code = codegen.TextBlock()
+
+    dace_bindings._parse_gt_connectivities(code, arglist, connectivity_keys=("E2V", "V2E"))
+
+    assert 'table_V2E = offset_provider["V2E"]' in code.text
+    assert "E2V" not in code.text
+
+
+def test_parse_gt_connectivities_missing_key():
+    arglist = _sdfg_arglist_with_connectivity(gtx_dace_args.connectivity_identifier("V2E"))
+
+    with pytest.raises(ValueError, match="No offset-provider key for connectivity argument"):
+        dace_bindings._parse_gt_connectivities(
+            codegen.TextBlock(), arglist, connectivity_keys=("E2V",)
+        )

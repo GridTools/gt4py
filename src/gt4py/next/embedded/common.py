@@ -12,7 +12,7 @@ import functools
 import itertools
 import operator
 from collections.abc import Iterator, Sequence
-from typing import Any, Optional, cast
+from typing import Any, Optional, TypeGuard, cast
 
 from gt4py.next import common
 from gt4py.next.embedded import exceptions as embedded_exceptions
@@ -33,7 +33,7 @@ def sub_domain(domain: common.Domain, index: common.AnyIndexSpec) -> common.Doma
 def _relative_sub_domain(
     domain: common.Domain, index: common.RelativeIndexSequence
 ) -> common.Domain:
-    named_ranges: list[common.NamedRange] = []
+    index_ranges: list[common.IndexRange] = []
 
     expanded = _expand_ellipsis(index, len(domain))
     if len(domain) < len(expanded):
@@ -45,7 +45,7 @@ def _relative_sub_domain(
         if isinstance(idx, slice):
             try:
                 sliced = _slice_range(rng, idx)
-                named_ranges.append(common.NamedRange(dim, sliced))
+                index_ranges.append(common.IndexRange(dim, sliced))
             except IndexError as ex:
                 raise embedded_exceptions.IndexOutOfBounds(
                     domain=domain, indices=index, index=idx, dim=dim
@@ -60,24 +60,25 @@ def _relative_sub_domain(
                     domain=domain, indices=index, index=idx, dim=dim
                 )
 
-    return common.Domain(*named_ranges)
+    return common.Domain(*index_ranges)
 
 
 def _absolute_sub_domain(
     domain: common.Domain, index: common.AbsoluteIndexSequence
 ) -> common.Domain:
-    named_ranges: list[common.NamedRange] = []
+    index_ranges: list[common.IndexRange] = []
     for i, (dim, rng) in enumerate(domain):
         if (pos := _find_index_of_dim(dim, index)) is not None:
             named_idx = index[pos]
             _, idx = named_idx
             if isinstance(idx, common.UnitRange):
-                if not idx <= rng:
+                clipped = _clip_open_bounds(idx, rng)
+                if clipped is None:
                     raise embedded_exceptions.IndexOutOfBounds(
                         domain=domain, indices=index, index=named_idx, dim=dim
                     )
 
-                named_ranges.append(common.NamedRange(dim, idx))
+                index_ranges.append(common.IndexRange(dim, clipped))
             else:
                 # not in new domain
                 assert common.is_int_index(idx)
@@ -87,9 +88,34 @@ def _absolute_sub_domain(
                     )
         else:
             # dimension not mentioned in slice
-            named_ranges.append(common.NamedRange(dim, domain.ranges[i]))
+            index_ranges.append(common.IndexRange(dim, domain.ranges[i]))
 
-    return common.Domain(*named_ranges)
+    return common.Domain(*index_ranges)
+
+
+def _clip_open_bounds(
+    selection: common.UnitRange, bounds: common.UnitRange
+) -> Optional[common.UnitRange]:
+    """
+    Replace the open (infinite) sides of `selection` by the corresponding sides of `bounds`.
+
+    Indexing a field with an open bound selects up to the field's own bound on that side. Every
+    infinite side is an open bound, also that of an infinite `Domain` or `IndexRange` used as an
+    index.
+
+    Returns:
+        The clipped range, or `None` if a closed bound of `selection` lies outside `bounds`.
+    """
+    start, stop = selection.start, selection.stop
+    if start is common.Infinity.NEGATIVE:
+        start = bounds.start
+    elif not bounds.start <= start <= bounds.stop:
+        return None
+    if stop is common.Infinity.POSITIVE:
+        stop = bounds.stop
+    elif not bounds.start <= stop <= bounds.stop:
+        return None
+    return common.UnitRange(start, stop)
 
 
 def domain_intersection(*domains: common.Domain) -> common.Domain:
@@ -103,7 +129,13 @@ def domain_intersection(*domains: common.Domain) -> common.Domain:
         ... )  # doctest: +ELLIPSIS
         Domain(dims=(Dimension(value='I', ...), ranges=(UnitRange(1, 3),))
     """
-    return functools.reduce(operator.and_, domains, common.Domain(dims=tuple(), ranges=tuple()))
+    if not domains:
+        return common.Domain()
+    first, *rest = domains
+    if all(d == first for d in rest):
+        common.check_dims(first.dims)
+        return first
+    return functools.reduce(operator.and_, domains)
 
 
 def restrict_to_intersection(
@@ -144,9 +176,9 @@ def restrict_to_intersection(
     )
 
 
-def iterate_domain(domain: common.Domain) -> Iterator[tuple[common.NamedIndex]]:
+def iterate_domain(domain: common.Domain) -> Iterator[tuple[common.Index]]:
     for idx in itertools.product(*(list(r) for r in domain.ranges)):
-        yield tuple(common.NamedIndex(d, i) for d, i in zip(domain.dims, idx))  # type: ignore[misc] # trust me, `idx` is `tuple[int, ...]`
+        yield tuple(common.Index(d, i) for d, i in zip(domain.dims, idx))  # type: ignore[misc] # trust me, `idx` is `tuple[int, ...]`
 
 
 def _expand_ellipsis(
@@ -179,7 +211,7 @@ def _slice_range(input_range: common.UnitRange, slice_obj: slice) -> common.Unit
 
 def _find_index_of_dim(
     dim: common.Dimension,
-    domain_slice: common.Domain | Sequence[common.NamedRange | common.NamedIndex | Any],
+    domain_slice: common.Domain | Sequence[common.IndexRange | common.Index | Any],
 ) -> Optional[int]:
     for i, (d, _) in enumerate(domain_slice):
         if dim == d:
@@ -188,26 +220,56 @@ def _find_index_of_dim(
 
 
 def canonicalize_any_index_sequence(index: common.AnyIndexSpec) -> common.AnyIndexSpec:
-    # TODO: instead of canonicalizing to `NamedRange`, we should canonicalize to `NamedSlice`
-    new_index: common.AnyIndexSpec = (index,) if isinstance(index, slice) else index
-    if isinstance(new_index, tuple) and all(isinstance(i, slice) for i in new_index):
-        new_index = tuple([_named_slice_to_named_range(i) for i in new_index])  # type: ignore[arg-type, assignment] # all i's are slices as per if statement
-    return new_index
+    """
+    Replace each index slice in `index` by the equivalent `IndexRange`.
+
+    An index slice (e.g. `I(1):I(3)`, `I(1):` or `:I(3)`) is only input syntax for an absolute
+    index: a missing bound is open and becomes an infinite side of the `IndexRange`, which
+    indexing then clips to the field's own bound. An index without index slices is returned
+    unchanged.
+
+    Raises:
+        IndexError: If an index slice is malformed (bounds on different dimensions, a bound
+            that is not an `Index`, a step other than 1) or is mixed with relative indices.
+    """
+    elements = index if isinstance(index, tuple) else (index,)
+    if not any(_is_slice_with_dimension_bound(e) for e in elements):
+        return index
+    result: list[common.IndexRange | common.Index] = []
+    for e in elements:
+        if _is_slice_with_dimension_bound(e):
+            result.append(_index_slice_to_range(e))
+        elif isinstance(e, (common.IndexRange, common.Index)):
+            result.append(e)
+        else:
+            raise IndexError(f"Cannot mix relative index '{e}' with absolute indices in '{index}'.")
+    return tuple(result)
 
 
-def _named_slice_to_named_range(idx: common.NamedSlice) -> common.NamedRange | common.NamedSlice:
-    assert hasattr(idx, "start") and hasattr(idx, "stop")
-    if common.is_named_slice(idx):
-        start_dim, start_value = idx.start
-        stop_dim, stop_value = idx.stop
-        if start_dim != stop_dim:
-            raise IndexError(
-                f"Dimensions slicing mismatch between '{start_dim.value}' and '{stop_dim.value}'."
-            )
-        assert isinstance(start_value, int) and isinstance(stop_value, int)
-        return common.NamedRange(start_dim, common.UnitRange(start_value, stop_value))
-    if isinstance(idx.start, common.NamedIndex) and idx.stop is None:
-        raise IndexError(f"Upper bound needs to be specified for {idx}.")
-    if isinstance(idx.stop, common.NamedIndex) and idx.start is None:
-        raise IndexError(f"Lower bound needs to be specified for {idx}.")
-    return idx
+def _is_slice_with_dimension_bound(idx: object) -> TypeGuard[slice]:
+    return isinstance(idx, slice) and (
+        isinstance(idx.start, common.Index) or isinstance(idx.stop, common.Index)
+    )
+
+
+def _index_slice_to_range(idx: slice) -> common.IndexRange:
+    if idx.step not in (None, 1):
+        raise IndexError(f"Invalid slice '{idx}': only a step of 1 is supported.")
+    if not common.is_index_slice(idx):
+        raise IndexError(
+            f"Invalid slice '{idx}': both bounds must be indices on one dimension, or 'None' for"
+            " an open bound."
+        )
+    start, stop = idx.start, idx.stop
+    if start is not None and stop is not None and start.dim != stop.dim:
+        raise IndexError(
+            f"Dimensions slicing mismatch between '{start.dim.value}' and '{stop.dim.value}'."
+        )
+    bound = start if start is not None else stop
+    assert bound is not None  # `is_index_slice` requires at least one bound
+    return common.IndexRange(
+        bound.dim,
+        common.unit_range(
+            (None if start is None else start.value, None if stop is None else stop.value)
+        ),
+    )

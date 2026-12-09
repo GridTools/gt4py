@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final, Optional, TypeAlias, cast
 from typing_extensions import Protocol, TypeIs
 
 import gt4py._core.definitions as core_defs
+import gt4py._core.ndarray_utils as core_ndarray_utils
 import gt4py.next.common as common
 import gt4py.storage.allocators as core_allocators
 
@@ -37,7 +38,7 @@ class FieldBufferAllocatorProtocol(Protocol[core_defs.DeviceTypeT]):
         domain: common.Domain,
         dtype: core_defs.DType[core_defs.ScalarT],
         device_id: int = 0,
-        aligned_index: Optional[Sequence[common.NamedIndex]] = None,  # absolute position
+        aligned_index: Optional[Sequence[common.Index]] = None,  # absolute position
     ) -> core_allocators.TensorBuffer[core_defs.DeviceTypeT, core_defs.ScalarT]: ...
 
 
@@ -56,7 +57,11 @@ class FieldBufferAllocatorFactoryProtocol(Protocol[core_defs.DeviceTypeT]):
 
     @property
     @abc.abstractmethod
-    def __gt_allocator__(self) -> FieldBufferAllocatorProtocol[core_defs.DeviceTypeT]: ...
+    def __gt_allocator__(
+        self,
+    ) -> (
+        FieldBufferAllocatorProtocol[core_defs.DeviceTypeT] | core_ndarray_utils.ArrayNamespace
+    ): ...
 
 
 def is_field_allocator_factory(obj: Any) -> TypeIs[FieldBufferAllocatorFactoryProtocol]:
@@ -66,7 +71,7 @@ def is_field_allocator_factory(obj: Any) -> TypeIs[FieldBufferAllocatorFactoryPr
 def is_field_allocator_factory_for(
     obj: Any, device: core_defs.DeviceTypeT
 ) -> TypeIs[FieldBufferAllocatorFactoryProtocol[core_defs.DeviceTypeT]]:
-    return is_field_allocator_factory(obj) and obj.__gt_allocator__.__gt_device_type__ is device
+    return is_field_allocator_factory(obj) and is_field_allocator_for(obj.__gt_allocator__, device)
 
 
 FieldBufferAllocationUtil = (
@@ -86,7 +91,7 @@ def is_field_allocation_tool_for(
 
 
 def _absolute_to_relative_index(
-    indices: Sequence[common.NamedIndex], domain: common.Domain
+    indices: Sequence[common.Index], domain: common.Domain
 ) -> Sequence[int]:
     """Convert absolute indices to relative indices based on the domain's dimensions.
 
@@ -96,15 +101,15 @@ def _absolute_to_relative_index(
 
     dim_to_index = {named_idx.dim: int(named_idx.value) for named_idx in indices}
     result = []
-    for named_range in domain:
-        dim = named_range.dim
-        abs_idx = dim_to_index.get(dim, named_range.unit_range.start)
-        if abs_idx < named_range.unit_range.start or abs_idx >= named_range.unit_range.stop:
+    for dim_range in domain:
+        dim = dim_range.dim
+        abs_idx = dim_to_index.get(dim, dim_range.value.start)
+        if abs_idx < dim_range.value.start or abs_idx >= dim_range.value.stop:
             raise ValueError(
                 f"Absolute index for dimension '{dim}' is {abs_idx}, "
-                f"which is outside the domain range [{named_range.unit_range.start}, {named_range.unit_range.stop})."
+                f"which is outside the domain range [{dim_range.value.start}, {dim_range.value.stop})."
             )
-        result.append(abs_idx - named_range.unit_range.start)
+        result.append(abs_idx - dim_range.value.start)
     return result
 
 
@@ -130,7 +135,7 @@ class BaseFieldBufferAllocator(FieldBufferAllocatorProtocol[core_defs.DeviceType
         domain: common.Domain,
         dtype: core_defs.DType[core_defs.ScalarT],
         device_id: int = 0,
-        aligned_index: Optional[Sequence[common.NamedIndex]] = None,  # absolute position
+        aligned_index: Optional[Sequence[common.Index]] = None,  # absolute position
     ) -> core_allocators.TensorBuffer[core_defs.DeviceTypeT, core_defs.ScalarT]:
         shape = domain.shape
         layout_map = self.layout_mapper(domain.dims)
@@ -153,7 +158,12 @@ if TYPE_CHECKING:
 def horizontal_first_layout_mapper(
     dims: Sequence[common.Dimension],
 ) -> core_allocators.BufferLayoutMap:
-    """Map dimensions to a buffer layout making horizontal dims change the slowest (i.e. larger strides)."""
+    """Map dimensions to a buffer layout where horizontal dims vary fastest (smallest strides).
+
+    Dimensions are ordered by increasing stride as: horizontal, vertical, local. Within
+    each kind, dimensions appearing earlier in `dims` get smaller strides, so the first
+    horizontal dimension is the innermost (stride-1) one.
+    """
 
     def pos_of_kind(kind: common.DimensionKind) -> list[int]:
         return [i for i, dim in enumerate(dims) if dim.kind == kind]
@@ -214,7 +224,7 @@ class InvalidFieldBufferAllocator(FieldBufferAllocatorProtocol[core_defs.DeviceT
         domain: common.Domain,
         dtype: core_defs.DType[core_defs.ScalarT],
         device_id: int = 0,
-        aligned_index: Optional[Sequence[common.NamedIndex]] = None,  # absolute position
+        aligned_index: Optional[Sequence[common.Index]] = None,  # absolute position
     ) -> core_allocators.TensorBuffer[core_defs.DeviceTypeT, core_defs.ScalarT]:
         raise self.exception
 
