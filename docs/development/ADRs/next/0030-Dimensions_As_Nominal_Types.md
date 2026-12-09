@@ -91,7 +91,7 @@ partner are registered together, so the partner of a redeclared axis is its exis
 A dimension is declared with a `class` statement. A plain call of the metaclass (e.g. in a
 factory function) is rejected: two such classes could share a tag while being meant as
 different dimensions. This guards against accidents only: a caller that sets `__qualname__`
-itself passes, as the toolchain's stand-ins do.
+itself passes, as the classes the toolchain synthesizes do.
 
 The body of a dimension class is empty, apart from a docstring and `kind`: methods,
 attributes and annotations are rejected. A dimension is what its definition holds, and a class
@@ -120,8 +120,10 @@ Three alternatives were considered and rejected:
   name without further convention, which the connectivity work requires. The registry of
   the decision is keyed by the full definition, which holds the qualified name.
 
-The cost of the registry: a dimension class lives as long as the process, and the registry
-is shared by all threads, so it is guarded by a lock.
+The costs of the registry: a dimension class lives as long as the process, and the registry
+is shared by all threads, so it is guarded by a lock. The definition is taken when a dimension
+is declared, so renaming the class afterwards (e.g. assigning `__qualname__`) does not rename
+the dimension.
 
 ### Two levels: classes in user code, `DimensionDefinition` values in the toolchain
 
