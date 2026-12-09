@@ -218,6 +218,10 @@ def test_buffer_info_null_strides_are_c_contiguous():
 
 
 def test_buffer_info_impossible_stride():
+    # CuPy before cupy#10228 exports negative strides divided as unsigned integers, so a
+    # negatively strided view would silently address the wrong memory. `from_dlpack` must
+    # reject such strides. This fakes the bug on NumPy, since the GPU-only CuPy test does not
+    # check the error. Drop it together with the check once the minimum CuPy has the fix.
     def cupy_before_10228(tensor):
         # Stride -42 as CuPy before cupy#10228 exports it for float64.
         tensor.strides[0] = 2**64 // _BASE.itemsize - 42
