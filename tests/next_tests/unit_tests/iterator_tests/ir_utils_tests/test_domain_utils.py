@@ -43,6 +43,12 @@ def _make_domain(ranges: dict[common.Dimension, tuple[int, int]]):
     )
 
 
+def _shift_chain(*offsets: str | int) -> list[itir.Expr]:
+    return [
+        im.ensure_offset(o) if isinstance(o, str) else im.ensure_offset_index(o) for o in offsets
+    ]
+
+
 def test_domain_op_preconditions():
     domain_a = domain_utils.SymbolicDomain(
         grid_type=common.GridType.CARTESIAN,
@@ -283,7 +289,7 @@ def test_unstructured_translate(shift_chain, expected_end_domain):
             ).reshape((4, 1)),
         ),
     }
-    shift_chain = [im.ensure_offset(o) if isinstance(o, str) else im.ensure_offset_index(o) for o in shift_chain]
+    shift_chain = _shift_chain(*shift_chain)
     expected_end_domain = im.domain(common.GridType.UNSTRUCTURED, expected_end_domain)
 
     init_domain = domain_utils.SymbolicDomain.from_expr(
@@ -344,8 +350,7 @@ def test_non_contiguous_domain_warning(monkeypatch):
             data=np.asarray([0] + [99] * 99, dtype=fbuiltins.IndexType).reshape((100, 1)),
         )
     }
-    shift_chain = ("V2V", 0)
-    shift_chain = [im.ensure_offset(o) if isinstance(o, str) else im.ensure_offset_index(o) for o in shift_chain]
+    shift_chain = _shift_chain("V2V", 0)
     domain = domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 2)})
     )
@@ -364,8 +369,7 @@ def test_oob_error():
             data=np.asarray([0, -1, 1], dtype=fbuiltins.IndexType).reshape((3, 1)),
         )
     }
-    shift_chain = ("V2V", 0)
-    shift_chain = [im.ensure_offset(o) if isinstance(o, str) else im.ensure_offset_index(o) for o in shift_chain]
+    shift_chain = _shift_chain("V2V", 0)
     domain = domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 3)})
     )
