@@ -27,7 +27,6 @@ from typing import (
     NamedTuple,
     NoReturn,
     Optional,
-    Self,
     TypeAlias,
     TypeGuard,
     TypeVar,
@@ -93,42 +92,10 @@ class DimensionKind(StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
-#: Interned definitions: equal definitions are the identical object. `pickle` memoizes objects by identity, so
-#: two equal but distinct definitions would give different `pickle`-based content hashes
-#: (`eve.utils.content_hash`) for equal IR.
-_DIMENSION_DEFINITION_INTERN: Final[dict[tuple[Any, ...], DimensionDefinition]] = {}
-
-
-class _InternedDimensionDefinitionMeta(type):
-    """
-    Makes `DimensionDefinition(...)` an interning factory, also for `dataclasses.replace` and unpickling.
-    """
-
-    def __call__(  # a factory with the dataclass's signature
-        cls,
-        module: str,
-        qualname: str,
-        kind: DimensionKind | str,
-        is_cartesian_axis: bool = False,
-        base: Optional[DimensionDefinition] = None,
-    ) -> DimensionDefinition:
-        if not isinstance(module, str) or not isinstance(qualname, str):
-            raise TypeError(f"Invalid dimension module or qualname: {module!r}, {qualname!r}.")
-        if not isinstance(is_cartesian_axis, bool):
-            raise TypeError(f"'is_cartesian_axis' must be a 'bool', got {is_cartesian_axis!r}.")
-        if base is not None and not isinstance(base, DimensionDefinition):
-            raise TypeError(f"Invalid staggered base: {base!r}.")
-        key = (module, qualname, DimensionKind(kind), is_cartesian_axis, base)
-        if (definition := _DIMENSION_DEFINITION_INTERN.get(key)) is None:
-            # validates in `__post_init__`; `setdefault`, so that racing threads get the same definition
-            definition = _DIMENSION_DEFINITION_INTERN.setdefault(key, super().__call__(*key))
-        return definition
-
-
 @dataclasses.dataclass(frozen=True, eq=False)
-class DimensionDefinition(metaclass=_InternedDimensionDefinitionMeta):
+class DimensionDefinition:
     """
-    The immutable, interned definition of a dimension, for everything below the frontend.
+    The immutable definition of a dimension, for everything below the frontend.
 
     Type specifications, the IR and the backends carry it instead of the class, so they do not
     need to import the module that declared the dimension. `dimension_definition(cls)` creates it.
@@ -144,7 +111,7 @@ class DimensionDefinition(metaclass=_InternedDimensionDefinitionMeta):
         DimensionDefinition(gt4py.next.common.dimensions:I, horizontal, cartesian_axis)
         >>> str(definition)  # the display form, same as the class's
         'I[horizontal]'
-        >>> flip_staggered(definition) is dimension_definition(Staggered[I])
+        >>> flip_staggered(definition) == dimension_definition(Staggered[I])
         True
     """
 
@@ -158,6 +125,18 @@ class DimensionDefinition(metaclass=_InternedDimensionDefinitionMeta):
     base: Optional[DimensionDefinition] = None
 
     def __post_init__(self) -> None:
+        if not isinstance(self.module, str) or not isinstance(self.qualname, str):
+            raise TypeError(
+                f"Invalid dimension module or qualname: {self.module!r}, {self.qualname!r}."
+            )
+        if not isinstance(self.is_cartesian_axis, bool):
+            raise TypeError(
+                f"'is_cartesian_axis' must be a 'bool', got {self.is_cartesian_axis!r}."
+            )
+        if self.base is not None and not isinstance(self.base, DimensionDefinition):
+            raise TypeError(f"Invalid staggered base: {self.base!r}.")
+        # a string kind is accepted, e.g. from `dataclasses.replace(definition, kind="vertical")`
+        object.__setattr__(self, "kind", DimensionKind(self.kind))
         if self.is_cartesian_axis and self.kind is DimensionKind.LOCAL:
             raise ValueError(f"A Cartesian axis cannot have kind 'local': '{self!r}'.")
         if self.base is not None:
@@ -175,7 +154,7 @@ class DimensionDefinition(metaclass=_InternedDimensionDefinitionMeta):
                 raise ValueError(f"'{self!r}' is not the staggered dimension of '{base!r}'.")
 
     def __reduce__(self) -> tuple[Any, ...]:
-        # By value, through the constructor, so an unpickled definition is interned too.
+        # By value, through the constructor, so that an unpickled definition is validated too.
         return (DimensionDefinition, self._identity_key())
 
     @property
@@ -224,12 +203,6 @@ class DimensionDefinition(metaclass=_InternedDimensionDefinitionMeta):
         # distinct from the class's repr (`pkg:IDim[horizontal]`)
         axis = ", cartesian_axis" if self.is_cartesian_axis else ""
         return f"DimensionDefinition({self.tag}, {self.kind}{axis})"
-
-    def __copy__(self) -> Self:
-        return self
-
-    def __deepcopy__(self, memo: Any) -> Self:
-        return self
 
     @classmethod
     def from_tag(

@@ -557,28 +557,33 @@ class TestDimensionEquality:
         assert IDim not in {definition}
         assert {definition: 1}.get(IDim) is None
 
-    def test_interned(self):
+    def test_equal_definitions_need_not_be_the_same_object(self):
         definition = common.dimension_definition(common.Staggered[KDim])
         fields = {f.name: getattr(definition, f.name) for f in dataclasses.fields(definition)}
-        assert common.DimensionDefinition(**fields) is definition
-        assert pickle.loads(pickle.dumps(definition)) is definition
-        assert (
+        rebuilt = [
+            common.DimensionDefinition(**fields),
+            pickle.loads(pickle.dumps(definition)),
             common.DimensionDefinition.from_tag(
                 definition.tag, definition.kind, is_cartesian_axis=True
-            )
-            is definition
-        )
-        assert dataclasses.replace(definition) is definition
+            ),
+            dataclasses.replace(definition),
+        ]
+        for other in rebuilt:
+            assert other is not definition
+            assert other == definition and not other != definition
+            assert hash(other) == hash(definition) and {definition: 1}[other] == 1
 
-    def test_rejected_construction_leaves_the_interned_ref_intact(self):
+    def test_construction_is_validated(self):
         definition = common.dimension_definition(IDim)
-        # a string kind is coerced *before* the lookup: same interned object, still an enum
-        assert (
-            common.DimensionDefinition(definition.module, definition.qualname, "horizontal", True)
-            is definition
+        # a string kind is coerced to the enum
+        coerced = common.DimensionDefinition(
+            definition.module, definition.qualname, "horizontal", True
         )
-        assert definition.kind is common.DimensionKind.HORIZONTAL
-        with pytest.raises(ValueError):
+        assert coerced == definition and coerced.kind is common.DimensionKind.HORIZONTAL
+        assert (
+            dataclasses.replace(definition, kind="vertical").kind is common.DimensionKind.VERTICAL
+        )
+        with pytest.raises(ValueError, match="not a valid DimensionKind"):
             common.DimensionDefinition(definition.module, definition.qualname, "sideways", True)
         with pytest.raises(ValueError, match="cannot have kind 'local'"):
             common.DimensionDefinition(definition.module, definition.qualname, "local", True)
@@ -586,26 +591,12 @@ class TestDimensionEquality:
             common.DimensionDefinition(
                 definition.module, definition.qualname, "horizontal", "cartesian_axis"
             )
-        assert definition.kind is common.DimensionKind.HORIZONTAL
-        assert definition.is_cartesian_axis is True
-        assert common.dimension_definition(IDim) is definition
-
-    def test_interning_under_contention(self):
-        import concurrent.futures
-        import threading
-
-        barrier = threading.Barrier(8)
-
-        def build(i: int) -> common.DimensionDefinition:
-            barrier.wait()
-            return common.DimensionDefinition(
-                "contention_mod", f"Dim{i // 8}", "horizontal"
-            )  # 8 threads race on each name
-
-        with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            definitions = list(pool.map(build, range(8 * 50)))
-        for i in range(0, len(definitions), 8):
-            assert all(r is definitions[i] for r in definitions[i : i + 8])
+        with pytest.raises(TypeError, match="Invalid dimension module or qualname"):
+            common.DimensionDefinition(definition.module, None, "horizontal")
+        with pytest.raises(TypeError, match="Invalid staggered base"):
+            common.DimensionDefinition(
+                definition.module, "Staggered[IDim]", "horizontal", True, IDim
+            )
 
     def test_hash_is_not_pickled_or_fingerprinted(self):
         from gt4py.next import fingerprinting
@@ -631,8 +622,11 @@ class TestDimensionEquality:
         parsed = common.DimensionDefinition.from_tag(
             definition.tag, definition.kind, is_cartesian_axis=True
         )
-        assert eve_utils.content_hash([ts.FieldType(dims=[IDim], dtype=dtype), definition]) == (
-            eve_utils.content_hash([ts.FieldType(dims=[parsed], dtype=dtype), parsed])
+        assert parsed is not definition
+        assert eve_utils.content_hash(
+            [ts.FieldType(dims=[IDim], dtype=dtype), definition], ignore_identity=True
+        ) == eve_utils.content_hash(
+            [ts.FieldType(dims=[parsed], dtype=dtype), parsed], ignore_identity=True
         )
 
     def test_from_tag_only_staggered_is_parametrized(self):

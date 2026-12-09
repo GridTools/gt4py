@@ -232,7 +232,7 @@ if __name__ == "__main__":
     context = multiprocessing.get_context("spawn")
     with concurrent.futures.ProcessPoolExecutor(1, mp_context=context) as pool:
         assert pool.submit(describe).result() == describe()
-        assert pool.submit(common.dimension_definition, Vertex).result() is common.dimension_definition(Vertex)
+        assert pool.submit(common.dimension_definition, Vertex).result() == common.dimension_definition(Vertex)
 
     e2v = gtx.as_connectivity([Edge, E2VDim], Vertex, np.array([[1, 0], [2, 1]], np.int32))
     out = gtx.zeros({Edge: 2})
