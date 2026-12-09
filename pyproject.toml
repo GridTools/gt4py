@@ -109,7 +109,7 @@ dependencies = [
   # TODO(havogt): check whether filelock upstream can avoid the audit hook, then drop the upper bound.
   'filelock>=3.18.0,<3.30',
   'frozendict>=2.3',
-  'gridtools-cpp>=2.3.9,==2.*',
+  'gridtools-cpp>=2.4.0,==2.*',
   'jinja2>=3.0.0',
   'lark>=1.1.2',
   'mako>=1.3',
