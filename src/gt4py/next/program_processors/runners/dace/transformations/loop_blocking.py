@@ -171,11 +171,6 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
     def _is_full_blocking(self) -> bool:
         return self.blocking_size == self.FULL_BLOCKING
 
-    def _effective_blocking_size(self, size) -> int:
-        if not self._is_full_column(size):
-            return self.blocking_size
-        return int(size) if not dace.symbolic.issymbolic(size) else size
-
     def can_be_applied(
         self,
         graph: Union[dace.SDFGState, dace.SDFG],
