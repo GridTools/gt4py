@@ -84,7 +84,9 @@ def set_dace_config(
     dace.Config.set("cache", value="single")
 
     # Disable detection of the CUDA architecture in DaCe, and instead use the one provided by GT4Py.
-    if device_arch := gtx_compilation_common.get_device_arch():
+    if device_type in (core_defs.DeviceType.CUDA, core_defs.DeviceType.ROCM) and (
+        device_arch := gtx_compilation_common.get_device_arch()
+    ):
         dace.Config.set("compiler.cuda.cuda_arch", value=device_arch)
         dace.Config.set("compiler.cuda.hip_arch", value=device_arch)
 
