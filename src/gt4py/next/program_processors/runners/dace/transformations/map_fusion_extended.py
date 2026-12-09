@@ -1125,6 +1125,7 @@ def _read_cost(graph: dace.SDFGState, entry: dace_nodes.MapEntry) -> _ReadCost:
             complete = False
             continue
         inputs = set(node.in_connectors)
+        # If j = k + offset and offset comes from an input, a[j] is still an indirect read.
         dependent = inputs.copy()
 
         def uses_input(expr: ast.AST, names: set[str]) -> bool:
@@ -1150,7 +1151,25 @@ def _read_cost(graph: dace.SDFGState, entry: dace_nodes.MapEntry) -> _ReadCost:
 
 
 class _OrderedVerticalSplit(VerticalSplitMapRange):
-    """Prefer a consumer with fewer input-dependent indices when its score is decisive."""
+    """Choose which legal reader to fuse with a producer.
+
+    For each visible array read, count the axes whose index depends on tasklet
+    input data. For example, if `k` is a map index and `offset` is loaded from
+    a field, `a[k + 1]` contributes zero and `a[k + offset]` contributes one.
+
+    For competing readers, the selection rule is::
+
+        readers = legal readers in the producer's output edge order
+        score each reader by (largest count for any one read, sum over all reads)
+        best = reader with the lowest score, comparing the largest count first
+        if best has a complete score and no other reader has the same score:
+            choose best
+        otherwise:
+            choose the first reader in readers
+
+    An incomplete score is a lower bound: reads we cannot inspect could add
+    to it. A fully scored reader can still win if it already beats that bound.
+    """
 
     def __init__(self, **options: Any) -> None:
         super().__init__(**options)
