@@ -1153,6 +1153,10 @@ def _read_cost(graph: dace.SDFGState, entry: dace_nodes.MapEntry) -> _ReadCost:
 class _OrderedVerticalSplit(VerticalSplitMapRange):
     """Choose which legal reader to fuse with a producer.
 
+    The tasklets inside a consuming map perform the array reads. Here, "reader"
+    means the consuming map as a whole. When several maps can fuse with the
+    producer, we compare how their tasklets index their input arrays.
+
     For each visible array read, count the axes whose index depends on tasklet
     input data. For example, if `k` is a map index and `offset` is loaded from
     a field, `a[k + 1]` contributes zero and `a[k + offset]` contributes one.
