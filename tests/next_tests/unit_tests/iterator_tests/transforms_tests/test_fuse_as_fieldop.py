@@ -594,3 +594,63 @@ def test_num_evaluations_counts_neighbors():
         (im.ensure_offset("C2E"), im.ensure_offset(0)),
     }
     assert fuse_as_fieldop._num_evaluations(shifts, {"C2E": c2e}) == 4
+
+
+def test_no_inline_shifted_zero_arg(uids: utils.IDGeneratorPool):
+    d1 = im.domain("cartesian_domain", {IDim: (1, 2)})
+    d2 = im.domain("cartesian_domain", {IDim: (0, 3)})
+    testee = _shifted_sum_of(im.as_fieldop(im.lambda_()(1), d2)(), d1)
+    actual = fuse_as_fieldop.FuseAsFieldOp.apply(
+        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+    )
+    assert actual == testee
+
+
+_Vertex = common.Dimension("Vertex")
+_Edge = common.Dimension("Edge")
+_KDim = common.Dimension("KDim", common.DimensionKind.VERTICAL)
+_E2V = common.NeighborConnectivityType(
+    domain=[_Edge, common.Dimension("E2VDim", common.DimensionKind.LOCAL)],
+    codomain=_Vertex,
+    skip_value=None,
+    dtype=None,
+    max_neighbors=2,
+)
+_float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+
+
+@pytest.mark.parametrize(
+    "other_input_type, inlined",
+    [
+        (ts.FieldType(dims=[_Vertex, _KDim], dtype=_float64), True),
+        (ts.FieldType(dims=[_Vertex], dtype=_float64), True),
+        (ts.FieldType(dims=[_KDim], dtype=_float64), False),
+        (_float64, False),
+    ],
+)
+def test_inline_through_neighbor_table_needs_horizontal_inputs(
+    uids: utils.IDGeneratorPool, other_input_type: ts.TypeSpec, inlined: bool
+):
+    vertex_domain = im.domain("unstructured_domain", {_Vertex: (0, 3), _KDim: (0, 1)})
+    edge_domain = im.domain("unstructured_domain", {_Edge: (0, 2), _KDim: (0, 1)})
+    producer = im.op_as_fieldop("plus", vertex_domain)(
+        im.ref("a", ts.FieldType(dims=[_Vertex, _KDim], dtype=_float64)),
+        im.ref("other", other_input_type),
+    )
+    testee = im.as_fieldop(
+        im.lambda_("p")(
+            im.plus(
+                im.deref(im.shift("E2V", 0)("p")),
+                im.deref(im.shift("E2V", 1)("p")),
+            )
+        ),
+        edge_domain,
+    )(producer)
+    actual = fuse_as_fieldop.FuseAsFieldOp.apply(
+        testee,
+        offset_provider_type={"E2V": _E2V},
+        allow_undeclared_symbols=True,
+        enable_cse=False,
+        uids=uids,
+    )
+    assert (actual.args == [im.ref("a"), im.ref("other")]) == inlined

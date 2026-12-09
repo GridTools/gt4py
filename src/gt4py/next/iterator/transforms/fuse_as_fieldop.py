@@ -234,6 +234,38 @@ def _op_count(stencil: itir.Expr) -> int:
     )
 
 
+def _has_neighbor_shift(
+    shifts: set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]],
+    offset_provider_type: common.OffsetProviderType,
+) -> bool:
+    return any(
+        isinstance(offset, itir.OffsetLiteral)
+        and isinstance(offset.value, str)
+        and isinstance(offset_provider_type.get(offset.value), common.NeighborConnectivityType)
+        for access in shifts
+        for offset in access
+    )
+
+
+def _can_recompute_shifted(
+    node: itir.FunCall,
+    shifts: set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]],
+    offset_provider_type: common.OffsetProviderType,
+) -> bool:
+    # a shifted lift takes its position from its first input, so it needs one
+    if not node.args:
+        return False
+    if not _has_neighbor_shift(shifts, offset_provider_type):
+        return True
+    # Domain inference translates the domain accessed in each input along the neighbor path, which
+    # fails for inputs without a horizontal dimension (scalars, vertical-only fields).
+    return all(
+        isinstance(arg.type, ts.FieldType)
+        and any(dim.kind == common.DimensionKind.HORIZONTAL for dim in arg.type.dims)
+        for arg in node.args
+    )
+
+
 def _arg_inline_predicate(
     node: itir.Expr,
     shifts: set[tuple[itir.OffsetLiteral | itir.CartesianOffset, ...]],
@@ -254,7 +286,7 @@ def _arg_inline_predicate(
             return True
         # inlining saves writing and reading back a temporary, but recomputes the argument at
         # every additional position it is accessed at
-        if is_applied_fieldop:
+        if is_applied_fieldop and _can_recompute_shifted(node, shifts, offset_provider_type):
             assert isinstance(node.fun, itir.FunCall)
             recomputed_ops = (_num_evaluations(shifts, offset_provider_type) - 1) * _op_count(
                 node.fun.args[0]
