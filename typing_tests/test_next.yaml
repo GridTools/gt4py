@@ -424,3 +424,21 @@
           reveal_type(first(a))
     out: |
       main:22:17: note: Revealed type is "type[main.V2E.Local]"
+
+  - case: multi_dimension_index
+    main: |
+      from gt4py import next as gtx
+
+      class Vertex(gtx.Index): ...
+      class Edge(gtx.Index): ...
+
+      class V2E(gtx.NeighborConnectivity[Vertex, Edge]):
+          class Local(gtx.LocalIndex): ...
+
+      position = gtx.MultiIndex(Vertex(3), V2E.Local(1))
+      reveal_type(position)
+      vertex, neighbor = position
+      reveal_type(neighbor)
+    out: |
+      main:10:13: note: Revealed type is "tuple[main.Vertex, main.V2E.Local, fallback=gt4py.next.common.dimensions.MultiIndex[main.Vertex, main.V2E.Local]]"
+      main:12:13: note: Revealed type is "main.V2E.Local"

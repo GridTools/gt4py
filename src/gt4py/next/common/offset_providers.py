@@ -485,11 +485,11 @@ get_offset_type: Callable[[TableTypes, str], connectivities.NeighborTableType] =
 
 def connectivity_key_over(
     offset_provider: OffsetProvider | TableTypes,
-    local_dim: dimensions.Dimension | dimensions.DimensionDefinition | dimensions.Tag,
+    local_dim: dimensions.Dimension | dimensions.DimensionDefinition,
 ) -> str:
     """
-    The key of a bound table whose local dimension is `local_dim` (a dimension, its definition or
-    a tag).
+    The key of a bound table whose local dimension is `local_dim` (a dimension class or its
+    definition).
 
     Neighbor reductions and sparse fields know only their local dimension, and take the neighbor
     count and the skip values from a table over it. That is the table keyed by the local
@@ -500,33 +500,25 @@ def connectivity_key_over(
     so which one does not matter.
 
     The search is structural, on the local dimension of each table, and needs no declaration.
-    It checks that the tables over `local_dim` agree (see `check_shared_local_dimensions`), which
-    is also how embedded execution, which never types its offset provider, notices tables that
-    do not.
+    The table keyed by the local dimension's tag is taken as is; any other table is over
+    `local_dim` if its local dimension equals `local_dim` as a definition, i.e. with the same
+    kind and Cartesian-axis flag, not only the same tag. It checks that the tables over
+    `local_dim` agree (see `check_shared_local_dimensions`), which is also how embedded
+    execution, which never types its offset provider, notices tables that do not.
 
     Raises:
         KeyError: If no bound table has `local_dim` as its local dimension.
         ValueError: If the tables over `local_dim` disagree.
     """
-    local_definition = (
-        None if isinstance(local_dim, str) else dimensions.dimension_definition(local_dim)
-    )
-    local_tag = local_dim if local_definition is None else local_definition.tag
-    assert isinstance(local_tag, str)
+    local_definition = dimensions.dimension_definition(local_dim)
+    local_tag = local_definition.tag
     check_shared_local_dimensions(offset_provider, local_tag)
     if local_tag in offset_provider:
         return local_tag
     candidates = [
         key
         for key, value in offset_provider.items()
-        if (table_local := _local_dimension_of_table(value)) is not None
-        # NOTE: by definition where there is one; the iterator-embedded sparse lists know only
-        # the tag
-        and (
-            table_local == local_definition
-            if local_definition is not None
-            else table_local.tag == local_tag
-        )
+        if _local_dimension_of_table(value) == local_definition
     ]
     if not candidates:
         raise KeyError(
