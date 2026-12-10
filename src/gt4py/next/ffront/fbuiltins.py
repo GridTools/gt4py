@@ -308,7 +308,7 @@ def scan(
     *,
     axis: common.Dimension,
     forward: bool = True,
-    init: core_defs.Scalar | common.Field | Tuple,
+    init: core_defs.Scalar | common.Field | named_collections.NamedCollection,
 ) -> Callable[..., common.Field | Tuple]:
     """
     Create a scan operator from a scan pass, to be called inside a field operator.
@@ -317,8 +317,8 @@ def scan(
         scan_pass: Field operator `(carry, *args) -> carry` on scalars (or tuples thereof).
         axis: Vertical dimension to scan along.
         forward: Scan direction.
-        init: Initial value of the carry: a constant, a scalar, or a field without the scan
-            dimension holding the initial value of each column. For tuple carries, each
+        init: Initial value of the carry: a scalar, or a field without the scan dimension
+            holding the initial value of each column. For tuple carries, each
             element may be any of these. For a named-collection carry, per-column values are
             given as a structurally equal named collection of fields.
 

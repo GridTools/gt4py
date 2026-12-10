@@ -11,11 +11,13 @@ import dataclasses
 from typing import NamedTuple, TypeAlias
 from collections.abc import Sequence
 
+import numpy as np
 import pytest
 
 import gt4py.next.ffront.type_specifications
 from gt4py.next import (
     Dimension,
+    as_field,
     DimensionKind,
     Field,
     FieldOffset,
@@ -824,6 +826,17 @@ def test_scan_operator_field_param():
         @scan_operator(axis=KDim, forward=True, init=0.0)
         def field_param(carry: float, inp: Field[[TDim, KDim], float64]) -> float:
             return carry
+
+
+def test_scan_operator_field_init():
+    init = as_field([TDim], np.zeros(3))
+    with pytest.raises(
+        errors.DSLError, match=r"'init' to scan operator 'field_init' must not be a field"
+    ):
+
+        @scan_operator(axis=KDim, forward=True, init=init)
+        def field_init(carry: float, inp: float) -> float:
+            return carry + inp
 
 
 def test_scan_call_not_called():

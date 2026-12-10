@@ -95,7 +95,7 @@ def _lower_scan_with_runtime_init(
     # It is passed as an extra argument instead and read on the first level, marked by a flag
     # in the carry: `carry = (is_initialized, state)`.
     carry, *arg_params = param_names
-    init_param = next(uids["__scan_init"])
+    init_param = next(uids["__scan_init_it"])
     state = next(uids["__scan_state"])
     definition = im.lambda_(carry, *arg_params, init_param)(
         im.let(state, im.if_(im.tuple_get(0, carry), im.tuple_get(1, carry), im.deref(init_param)))(
@@ -451,12 +451,16 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         param_names = list(node.type.definition.pos_or_kw_args)
         args: list[itir.Expr] = [im.ref(param) for param in param_names[1:]]
 
+        init_type = node.kwargs["init"].type
         init = self.visit(node.kwargs["init"], **kwargs)
-        if not symbol_ref_utils.collect_symbol_refs(init):
+        if not symbol_ref_utils.collect_symbol_refs(init) and not any(
+            isinstance(t, ts.FieldType) for t in type_info.primitive_constituents(init_type)
+        ):
             return im.lambda_(*param_names[1:])(
                 _lower_scan(scan_pass, param_names, forward, init, node.type.axis, args)
             )
 
+        # bound outside the lambda, so that it is not shadowed by the scan pass's parameters
         init_sym = next(self.uid_generator["__scan_init"])
         return im.let(init_sym, init)(
             im.lambda_(*param_names[1:])(

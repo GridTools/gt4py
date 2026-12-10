@@ -1033,6 +1033,43 @@ def test_scan_call():
     assert lowered.expr == reference
 
 
+def test_scan_call_runtime_init():
+    def foo(
+        a: gtx.Field[[TDim, KDim], float64], s: float64, init: gtx.Field[[TDim], float64]
+    ) -> gtx.Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, forward=False, init=init)(a, s)
+
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    lowered = FieldOperatorLowering.apply(parsed)
+
+    definition = im.lambda_("carry", "inp", "scalar", "__scan_init_it_0")(
+        im.let(
+            "__scan_state_0",
+            im.if_(
+                im.tuple_get(0, "carry"), im.tuple_get(1, "carry"), im.deref("__scan_init_it_0")
+            ),
+        )(
+            im.make_tuple(
+                True,
+                im.call("_scan_pass")("__scan_state_0", im.deref("inp"), im.deref("scalar")),
+            )
+        )
+    )
+    scan_op = im.let("__scan_init_0", "init")(
+        im.lambda_("inp", "scalar")(
+            im.tuple_get(
+                1,
+                im.as_fieldop(im.scan(definition, False, im.make_tuple(False, 0.0), KDim))(
+                    "inp", "scalar", "__scan_init_0"
+                ),
+            )
+        )
+    )
+    reference = im.call(scan_op)("a", "s")
+
+    assert lowered.expr == reference
+
+
 def test_scan_operator():
     @scan_operator(axis=KDim, forward=False, init=1.0)
     def foo(carry: float64, inp: float64, scalar: float64) -> float64:

@@ -216,8 +216,9 @@ def _check_scan_args(
             f"Argument 'init' to scan operator '{name}' must "
             "be an arithmetic type or a logical type or a composite of arithmetic and logical types.",
         )
-    # Like scan pass arguments, a named collection of fields is accepted for the structurally
-    # equal named collection of scalars (until named collections are generic).
+    # Like for scan pass arguments, named collections are compared structurally (until named
+    # collections are generic), e.g. to accept a named collection of fields for a named
+    # collection of scalars.
     init_type = type_info.tree_map_type(
         type_info.extract_dtype,
         result_collection_constructor=ffront_type_info.tree_map_type_constructor_drop_python_type,
@@ -239,7 +240,7 @@ def _check_scan_args(
         raise errors.DSLError(
             location,
             f"Argument 'init' to scan operator '{name}' must have same type as '{carry_arg_name}' argument: "
-            f"expected '{carry_type}', got '{init_type}'.",
+            f"expected '{carry_type}', got '{init.type}'.",
         )
     if not all(
         isinstance(t, ts.ScalarType)
@@ -349,6 +350,13 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_forward = self.visit(node.forward, **kwargs)
         new_init = self.visit(node.init, **kwargs)
         new_definition = self.visit(node.definition, **kwargs)
+        if any(
+            isinstance(t, ts.FieldType) for t in type_info.primitive_constituents(new_init.type)
+        ):
+            raise errors.DSLError(
+                new_init.location,
+                f"Argument 'init' to scan operator '{node.id}' must not be a field.",
+            )
         _check_scan_args(
             node.location,
             node.id,

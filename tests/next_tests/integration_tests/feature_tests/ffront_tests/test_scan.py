@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import gt4py.next as gtx
-from gt4py.next import errors, float64, int32, maximum, scan
+from gt4py.next import broadcast, errors, float64, int32, maximum, scan
 from gt4py.next.experimental import concat_where
 from gt4py.next.ffront.decorator import program, scan_operator
 
@@ -701,6 +701,80 @@ def test_scan_call_column_init(cartesian_case):
     @gtx.field_operator
     def testee(inp: cases.IKFloatField, init: cases.IFloatField) -> cases.IKFloatField:
         return scan(add, axis=KDim, forward=False, init=init)(inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    init = cartesian_case.as_field(
+        [IDim], np.arange(cartesian_case.default_sizes[IDim], dtype=float64) + 0.25
+    )
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+    backward_cumsum = np.flip(np.cumsum(np.flip(inp.asnumpy(), axis=1), axis=1), axis=1)
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        inp,
+        init,
+        out=out,
+        ref=init.asnumpy()[:, np.newaxis] + backward_cumsum,
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_broadcast_init(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField) -> cases.IKFloatField:
+        return scan(add, axis=KDim, init=broadcast(2.0, (IDim,)))(inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+
+    cases.verify(cartesian_case, testee, inp, out=out, ref=2.0 + np.cumsum(inp.asnumpy(), axis=1))
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_init_named_like_pass_param(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IFloatField, a: cases.IKFloatField) -> cases.IKFloatField:
+        return scan(add, axis=KDim, init=inp)(a)
+
+    inp = cartesian_case.as_field(
+        [IDim], np.arange(cartesian_case.default_sizes[IDim], dtype=float64) + 0.25
+    )
+    a = cases.allocate(cartesian_case, testee, "a")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        inp,
+        a,
+        out=out,
+        ref=inp.asnumpy()[:, np.newaxis] + np.cumsum(a.asnumpy(), axis=1),
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_nested_tuple_init(cartesian_case):
+    @gtx.field_operator
+    def nested(
+        carry: tuple[tuple[float, float], float], inp: float
+    ) -> tuple[tuple[float, float], float]:
+        return (carry[0][0] + inp, carry[0][1]), carry[1] + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField, init: cases.IFloatField) -> cases.IKFloatField:
+        return scan(nested, axis=KDim, forward=False, init=((init, 1.0), 0.0))(inp)[0][0]
 
     inp = cases.allocate(cartesian_case, testee, "inp")()
     init = cartesian_case.as_field(

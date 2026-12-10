@@ -47,7 +47,9 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
     ):
         scan_axis = self.axis
         all_args = [*args, *kwargs.values()]
-        domain_intersection = _intersect_scan_args(*all_args, self.init)
+        domain_intersection = _intersect_scan_args(
+            *(arguments.extract(arg) for arg in (*all_args, self.init))
+        )
         scan_range = next(
             (nr for nr in embedded_context.get_column_ranges() if nr.dim == scan_axis), None
         )
@@ -221,11 +223,7 @@ def _tuple_at(
 ) -> array_ops.NDValue | tuple[array_ops.NDValue | tuple, ...]:
     @named_collections.tree_map_named_collection
     def impl(field: common.Field | array_ops.NDValue) -> array_ops.NDValue:
-        res = (
-            field[tuple(p for p in pos if p.dim in field.domain.dims)].as_scalar()
-            if isinstance(field, common.Field)
-            else field
-        )
+        res = field[pos].as_scalar() if isinstance(field, common.Field) else field
         assert array_ops.is_scalar_like(res)
         return res
 
