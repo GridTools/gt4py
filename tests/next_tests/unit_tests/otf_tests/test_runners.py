@@ -659,7 +659,8 @@ def test_dimension_classes_are_pickled_as_definitions(monkeypatch):
     )
     blob = pickle.dumps([dim, common.Staggered[dim]])
 
-    # where `__main__` does not have the class, as in a worker: an equal stand-in
-    stand_in, staggered = pickle.loads(blob)
-    assert stand_in is not dim and stand_in == dim
-    assert staggered is common.Staggered[stand_in]
+    # where `__main__` does not have the class: found by its definition, not by its name (a
+    # worker, where no class has the definition, synthesizes one)
+    loaded, staggered = pickle.loads(blob)
+    assert loaded is dim
+    assert staggered is common.Staggered[dim]

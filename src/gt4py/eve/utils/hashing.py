@@ -95,6 +95,7 @@ def content_hash(
     *args: Any,
     hash_algorithm: xtyping.HashlibAlgorithm | None = None,
     pickler_type: type[pickle.Pickler] = pickle.Pickler,
+    ignore_identity: bool = False,
 ) -> str:
     """Stable content-based hash function using instance serialization data.
 
@@ -102,20 +103,34 @@ def content_hash(
     Unlike the builtin `hash` function, it is stable (same hash value across
     interpreter reboots and Python versions) and it does not use hash
     customizations on user classes (it uses `pickle` internally to get a byte
-    stream). The pickle protocol is pinned (:data:`CONTENT_HASH_PICKLE_PROTOCOL`)
+    stream). The pickle protocol is pinned (`_CONTENT_HASH_PICKLE_PROTOCOL`)
     so the byte stream does not depend on the running Python's default protocol.
 
-    Arguments:
-        hash_algorithm: object implementing the `hash algorithm` interface
-            from :mod:`hashlib`. Defaults to :class:`xxhash.xxh64`.
+    By default, the hash also depends on which objects in the arguments are
+    shared: `content_hash([x, x]) != content_hash([x, y])` even if `x == y`.
 
+    Args:
+        hash_algorithm: object implementing the `hash algorithm` interface
+            from `hashlib`. Defaults to `xxhash.xxh64`.
+        pickler_type: `pickle.Pickler` subclass used to serialize the arguments.
+        ignore_identity: hash equal values the same whether or not they are
+            the same object. The arguments must not contain reference cycles,
+            and the result differs from the default mode's hash.
+
+    Raises:
+        ValueError: with `ignore_identity=True`, on a reference cycle through
+            a list or a dict. Other cycles exhaust the stack.
     """
     if hash_algorithm is None:
         hash_algorithm = xxhash.xxh64()  # type: ignore[assignment]
     assert hash_algorithm is not None
 
     buf = io.BytesIO()
-    pickler_type(buf, protocol=_CONTENT_HASH_PICKLE_PROTOCOL).dump(args)
+    pickler = pickler_type(buf, protocol=_CONTENT_HASH_PICKLE_PROTOCOL)
+    if ignore_identity:
+        # Fast mode disables the pickler memo, the source of the back-references.
+        pickler.fast = True
+    pickler.dump(args)
 
     hash_algorithm.update(buf.getvalue())
     result = hash_algorithm.hexdigest()
