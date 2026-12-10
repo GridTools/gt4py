@@ -183,7 +183,7 @@ def function_signature_incompatibilities_fieldop(
     )
 
 
-def _tree_map_type_constructor_drop_python_type(
+def tree_map_type_constructor_drop_python_type(
     value: ts.CollectionTypeSpecT,
     elems: Iterable[ts.DataType | ts.DimensionType | ts.DeferredType],
 ) -> ts.CollectionTypeSpecT:
@@ -236,7 +236,7 @@ def _scan_param_promotion(
     # Once we support generic named collections, this special case will disappear.
     res = type_info.tree_map_type(
         _as_field,
-        result_collection_constructor=_tree_map_type_constructor_drop_python_type,
+        result_collection_constructor=tree_map_type_constructor_drop_python_type,
         with_path_arg=True,
     )(param)
     assert isinstance(res, (ts.FieldType, ts.TupleType, ts.NamedCollectionType))

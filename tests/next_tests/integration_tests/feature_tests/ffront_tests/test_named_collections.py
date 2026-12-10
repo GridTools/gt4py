@@ -372,6 +372,36 @@ def test_scan(cartesian_case, testee):
 
 
 @dataclasses.dataclass
+class StateColumnDataclass:
+    value: gtx.Field[[IDim], gtx.float32]
+
+
+@gtx.field_operator
+def scan_call_field_named_collection_init(
+    inp: gtx.Field[[IDim, KDim], gtx.float32], init: StateColumnDataclass
+) -> gtx.Field[[IDim, KDim], gtx.float32]:
+    return scan(_add_to_state_dataclass, axis=cases.KDim, init=init)(inp).value
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+@pytest.mark.uses_tuple_args
+def test_scan_call_field_named_collection_init(cartesian_case):
+    inp = cases.allocate(cartesian_case, scan_call_field_named_collection_init, "inp")()
+    init = cases.allocate(cartesian_case, scan_call_field_named_collection_init, "init")()
+    out = cases.allocate(cartesian_case, scan_call_field_named_collection_init, cases.RETURN)()
+
+    cases.verify(
+        cartesian_case,
+        scan_call_field_named_collection_init,
+        inp,
+        init,
+        out=out,
+        ref=init.value.asnumpy()[:, np.newaxis] + np.cumsum(inp.asnumpy(), axis=1),
+    )
+
+
+@dataclasses.dataclass
 class ScalarNamedCollection:
     value: gtx.float32
 

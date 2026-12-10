@@ -216,7 +216,12 @@ def _check_scan_args(
             f"Argument 'init' to scan operator '{name}' must "
             "be an arithmetic type or a logical type or a composite of arithmetic and logical types.",
         )
-    init_type = type_info.tree_map_type(type_info.extract_dtype)(init.type)
+    # Like scan pass arguments, a named collection of fields is accepted for the structurally
+    # equal named collection of scalars (until named collections are generic).
+    init_type = type_info.tree_map_type(
+        type_info.extract_dtype,
+        result_collection_constructor=ffront_type_info.tree_map_type_constructor_drop_python_type,
+    )(init.type)
     if not pass_type.pos_or_kw_args:
         raise errors.DSLError(
             location,
@@ -230,7 +235,7 @@ def _check_scan_args(
             f"Argument '{carry_arg_name}' to scan operator '{name}' must have same type as its return: "
             f"expected '{pass_type.returns}', got '{carry_type}'.",
         )
-    elif init_type != carry_type:
+    elif not type_info.is_compatible_type(init_type, carry_type):
         raise errors.DSLError(
             location,
             f"Argument 'init' to scan operator '{name}' must have same type as '{carry_arg_name}' argument: "

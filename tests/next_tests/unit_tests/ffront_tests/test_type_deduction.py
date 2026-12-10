@@ -961,6 +961,24 @@ def test_scan_call_runtime_named_collection_init():
     )
 
 
+@dataclasses.dataclass
+class _StateColumn:
+    value: Field[[TDim], float64]
+
+
+def test_scan_call_field_named_collection_init():
+    def field_named_collection_init(
+        a: Field[[TDim, KDim], float64], init: _StateColumn
+    ) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass_state, axis=KDim, init=init)(a).value
+
+    parsed = FieldOperatorParser.apply_to_function(field_named_collection_init)
+
+    assert parsed.type.returns == ts.FieldType(
+        dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
+
+
 def test_scan_call_wrong_init_type():
     def wrong_init_type(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, axis=KDim, init=0)(a)

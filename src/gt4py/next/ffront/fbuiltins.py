@@ -319,8 +319,8 @@ def scan(
         forward: Scan direction.
         init: Initial value of the carry: a constant, a scalar, or a field without the scan
             dimension holding the initial value of each column. For tuple carries, each
-            element may be any of these. A named-collection carry takes no fields, since its
-            constructor only accepts the declared scalar member types.
+            element may be any of these. For a named-collection carry, per-column values are
+            given as a structurally equal named collection of fields.
 
     Examples:
         >>> scan(my_pass, axis=KDim, forward=True, init=0.0)(a)  # doctest: +SKIP
