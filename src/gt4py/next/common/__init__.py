@@ -106,6 +106,7 @@ from gt4py.next.common.dimensions import (
     promote_dims as promote_dims,
     split_parametrized_tag as split_parametrized_tag,
     synthesize_dimension as synthesize_dimension,
+    tag_from_codegen_name as tag_from_codegen_name,
 )
 from gt4py.next.common.domains import (
     Domain as Domain,

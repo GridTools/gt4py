@@ -201,8 +201,10 @@ class _UnknownDim(common.Index):
     or resolved, so the unimportable qualname this gives its `tag` is harmless.
     """
 
+    # NOTE: in the body, since a dimension's definition is taken when it is declared
+    __qualname__ = "..."
 
-_UnknownDim.__qualname__ = "..."
+
 _UNKNOWN_DIM: Final = _UnknownDim
 
 
