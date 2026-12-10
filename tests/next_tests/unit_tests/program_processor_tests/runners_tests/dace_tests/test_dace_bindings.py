@@ -9,6 +9,9 @@
 """Test the bindings stage of the dace backend workflow."""
 
 import functools
+import textwrap
+import types
+from typing import Any
 
 import dace
 import numpy as np
@@ -308,12 +311,14 @@ def test_cartesian_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     ):
         testee_op(a, b, out=out, domain={IDim: (1, M - 1), JDim: (2, N - 2), KDim: (3, K - 3)})
 
+    # the expected bindings have symbolic strides, independent of the environment
     backend = dace_runner.make_dace_toolchain(
+        dace_runner.DaCeConfig(use_backend_allocator_layout=False),
         translation=functools.partial(
             dace_runner.make_dace_translator,
             use_metrics=use_metrics,
             disable_field_origin_on_program_arguments=use_zero_origin,
-        )
+        ),
     )
     monkeypatch.setattr(
         dace_workflow.compilation.DaCeCompiler,
@@ -364,12 +369,14 @@ def test_unstructured_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     def testee(a: cases.VField, b: cases.VField):
         testee_op(a, out=b)
 
+    # the expected bindings have symbolic strides, independent of the environment
     backend = dace_runner.make_dace_toolchain(
+        dace_runner.DaCeConfig(use_backend_allocator_layout=False),
         translation=functools.partial(
             dace_runner.make_dace_translator,
             use_metrics=use_metrics,
             disable_field_origin_on_program_arguments=use_zero_origin,
-        )
+        ),
     )
     monkeypatch.setattr(
         dace_workflow.compilation.DaCeCompiler,
@@ -406,15 +413,30 @@ def test_unstructured_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     assert np.all(b.asnumpy() == ref)
 
 
-def _sdfg_arglist_with_connectivity(conn_name: str) -> dict[str, dace.data.Data]:
+def _sdfg_arglist_with_connectivity(
+    conn_name: str, source_stride: Any = None
+) -> dict[str, dace.data.Data]:
     sdfg = dace.SDFG("connectivity_arg")
     sdfg.add_array(
         conn_name,
         (dace.symbol("n", dace.int32), 4),
         dace.int32,
-        strides=(dace.symbol("s0"), dace.symbol("s1")),
+        strides=(dace.symbol("s0") if source_stride is None else source_stride, dace.symbol("s1")),
     )
     return sdfg.arglist()
+
+
+def test_parse_gt_connectivities_constant_stride():
+    """The fast call checks the constant stride of a connectivity table, naming it."""
+    arglist = _sdfg_arglist_with_connectivity(
+        gtx_dace_args.connectivity_identifier("V2E"), source_stride=1
+    )
+    code = codegen.TextBlock()
+
+    dace_bindings._parse_gt_connectivities(code, arglist, connectivity_keys=("V2E",))
+
+    assert "if table_V2E.__gt_buffer_info__.elem_strides[0] != 1:" in code.text
+    assert "in dimension 0 of 'connectivity V2E'" in code.text
 
 
 def test_parse_gt_connectivities_looks_tables_up_by_key():
@@ -428,6 +450,33 @@ def test_parse_gt_connectivities_looks_tables_up_by_key():
 
     assert f'{_V2E_TABLE} = offset_provider["{V2EDim.tag}"]' in code.text
     assert E2VDim.tag not in code.text
+
+
+def test_constant_stride_mismatch_raises():
+    # The check must not be an `assert`, which `python -O` would remove.
+    sdfg = dace.SDFG("constant_stride_arg")
+    sdfg.add_array("a", (dace.symbol("n", dace.int32),), dace.float64, strides=(1,))
+    arglist = sdfg.arglist()
+    code = codegen.TextBlock()
+
+    dace_bindings._update_sdfg_array_strides(
+        code=code, sdfg_arglist=arglist, arg="arg", sdfg_arg_desc=arglist["a"], arg_label="a"
+    )
+
+    assert not any(line.lstrip().startswith("assert") for line in code.lines)
+    namespace: dict = {}
+    exec("def update(arg):\n" + textwrap.indent(code.text, "    "), namespace)
+
+    def make_arg(stride: int) -> types.SimpleNamespace:
+        return types.SimpleNamespace(
+            __gt_buffer_info__=types.SimpleNamespace(elem_strides=(stride,))
+        )
+
+    namespace["update"](make_arg(1))
+    with pytest.raises(
+        RuntimeError, match="Array stride mismatch in dimension 0 of 'a': expected 1, got 2"
+    ):
+        namespace["update"](make_arg(2))
 
 
 def test_parse_gt_connectivities_missing_key():

@@ -47,15 +47,20 @@ def get_array_shape_symbols(
 
 
 def get_array_stride_symbols(
-    array_desc: dace.data.Array, ndarray: core_defs.NDArrayObject
+    array_desc: dace.data.Array, ndarray: core_defs.NDArrayObject, arg_label: str
 ) -> dict[str, int]:
+    """Map the stride symbols of an SDFG array to the strides of `ndarray`."""
     array_symbols = {}
-    for array_stride, value in zip(array_desc.strides, ndarray.strides, strict=True):
+    for i, (array_stride, value) in enumerate(
+        zip(array_desc.strides, ndarray.strides, strict=True)
+    ):
         assert divmod(value, ndarray.itemsize)[1] == 0
         stride = value // ndarray.itemsize
         if gtx_dace_utils.is_compile_time_size(array_stride):
             if int(array_stride) != stride:
-                raise RuntimeError(f"Array stride mismatch: expected {array_stride}, got {stride}.")
+                raise RuntimeError(
+                    gtx_dace_utils.stride_mismatch_message(arg_label, i, int(array_stride), stride)
+                )
         else:
             assert isinstance(array_stride, dace.symbol)
             array_symbols[array_stride.name] = stride
@@ -80,7 +85,7 @@ def _get_args(sdfg: dace.SDFG, args: Sequence[Any]) -> dict[str, Any]:
         call_args[name] = call_arg
         if domain is not None:
             range_symbols |= get_field_domain_symbols(name, domain)
-            stride_symbols |= get_array_stride_symbols(sdfg.arrays[name], call_arg)
+            stride_symbols |= get_array_stride_symbols(sdfg.arrays[name], call_arg, arg_label=name)
     # sanity check in case range symbols are passed as explicit program arguments
     assert all(
         call_arg == range_symbols[param]
@@ -141,9 +146,12 @@ def get_sdfg_args(
 
     call_args = _get_args(sdfg, args)
     connectivity_args = get_sdfg_conn_args(sdfg, offset_provider)
+    offsets = {gtx_dace_args.connectivity_identifier(offset): offset for offset in offset_provider}
     for conn, ndarray in connectivity_args.items():
         call_args |= get_array_shape_symbols(sdfg.arrays[conn], ndarray)
-        call_args |= get_array_stride_symbols(sdfg.arrays[conn], ndarray)
+        call_args |= get_array_stride_symbols(
+            sdfg.arrays[conn], ndarray, arg_label=f"connectivity {offsets[conn]}"
+        )
     call_args |= connectivity_args
 
     if filter_args:

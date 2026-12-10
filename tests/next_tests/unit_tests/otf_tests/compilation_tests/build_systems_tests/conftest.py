@@ -12,7 +12,7 @@ import pytest
 
 import gt4py.next as gtx
 import gt4py.next.type_system.type_specifications as ts
-from gt4py.next import common, config
+from gt4py.next import common
 from gt4py.next.otf import artifacts
 from gt4py.next.otf.binding import cpp_interface, interface, nanobind
 
@@ -97,7 +97,5 @@ def program_source_example():
 def extension_source_example(program_source_example):
     return artifacts.ExtensionSource(
         program_source=program_source_example,
-        binding_source=nanobind.create_bindings(
-            program_source_example, config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE
-        ),
+        binding_source=nanobind.create_bindings(program_source_example, None),
     )

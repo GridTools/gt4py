@@ -7,7 +7,7 @@ tags: []
 - **Status**: accepted
 - **Authors**: Enrique González Paredes (@egparedes)
 - **Created**: 2026-09-18
-- **Updated**: 2026-12-07
+- **Updated**: 2026-12-09
 
 A concrete dimension becomes a **class**, and an index along it an **instance** of
 that class — the shape `enum.Enum` uses, where the class is the collection and
@@ -31,7 +31,8 @@ so `gtx.Field[gtx.Dims[IDim], gtx.float64]` is valid for any PEP 484 checker wit
 no GT4Py mypy plugin.
 
 The class statement is the DSL form of one `DimensionDefinition`, the value the toolchain
-works with: each declaration defines exactly one, and the class adds nothing to it. As
+works with: each declaration defines exactly one, each definition has at most one class, and
+the class adds nothing to it. As
 with any Python symbol, the same name in another module is a different dimension. The rest
 of this ADR (equality, pickling, the declaration rules) only aims to keep this
 correspondence clear and true in cases where the most heavily dynamic features of the
@@ -66,28 +67,32 @@ half).
 
 ## Decision
 
-### Identity is the qualified name; classes compare by definition
+### Identity is the qualified name; one class per definition
 
-Two dimension classes are the same dimension if and only if their definitions are equal:
-the same qualified name, `kind`, Cartesian axis flag and staggered base. Usually that is
-one class. It is also a class and its redefinition (a re-run notebook cell,
-`importlib.reload`), and a class and the stand-in the toolchain makes from its definition
-(consequence 1). One rule then holds from user code to the backends, in embedded and
-compiled execution alike: a field built before a dimension class was redefined, with
-exactly the same definition, works with a program declared after.
+Two dimensions are the same dimension if and only if their definitions are equal: the same
+qualified name, `kind`, Cartesian axis flag and staggered base. A definition has at most one
+class: the metaclass keeps a registry of the dimension classes by definition, and a
+declaration whose definition is already registered returns the registered class instead of
+the new one, taking over only the new declaration's docstring (the rest of a declaration is
+its definition). So a redefinition with the same definition (a re-run notebook cell,
+`importlib.reload`) *is* the class it redefines, and so is the class the toolchain makes from
+a definition (consequence 1), whether it is made before or after the declaration. One rule
+then holds from user code to the backends, in embedded and compiled execution alike: a field
+built before a dimension was redefined, with exactly the same definition, works with a
+program declared after.
 
-Python compares classes by identity, so this rule needs the metaclass: `==`, `!=` and `hash`
-between dimension classes follow it, and so do dict and set lookups. `is`, `isinstance`,
-`issubclass` and `match` keep Python's meaning: for a redefined `I`, `I_new is I_old` and
-`isinstance(I_new(0), I_old)` are false. Code that asks whether two dimensions are the same
-uses `==`. After a redefinition a result may carry either of
-the two equal classes, also when all its inputs use the new one, since some helpers cache
-their results.
+Dimension classes therefore compare by identity, like all Python classes: `==`, `is`,
+`hash`, `isinstance`, `issubclass` and `match` agree, and so do dict and set lookups and the
+`typing` caches (`Field[Dims[I]]` after a re-run). A declaration with the same qualified name
+and another definition, e.g. another `kind`, makes a different class; both stay registered,
+and lowering a program that uses both fails, since they share a tag. The staggered partner of
+an axis is made on the first `Staggered[K]` and registered like any dimension, so the partner
+of a redeclared axis is its existing partner.
 
 A dimension is declared with a `class` statement. A plain call of the metaclass (e.g. in a
 factory function) is rejected: two such classes could share a tag while being meant as
 different dimensions. This guards against accidents only: a caller that sets `__qualname__`
-itself passes, as the toolchain's stand-ins do.
+itself passes, as the classes the toolchain synthesizes do.
 
 The body of a dimension class is empty, apart from a docstring and `kind`: methods,
 attributes and annotations are rejected. A dimension is what its definition holds, and a class
@@ -96,27 +101,36 @@ class statement adds to a dimension has to go into the definition, a dimension s
 exactly one of `Index` and `CartesianIndex` (which are not dimensions
 themselves), and its `kind` cannot be changed after the declaration.
 
-Two alternatives were considered and rejected:
+Three alternatives were considered and rejected:
 
-- **Class identity** (`==` is `is`). The toolchain compares definitions, so compiled backends
-  accept a field built on the old class after a re-run. Rejecting it in user code as well
-  needs a separate check at every program call, which has to find the class behind every
-  definition of the program and of its arguments. Without that check embedded execution fails
-  where compiled execution works.
+- **Class identity without a registry.** A re-run makes a new class, which would be a new,
+  different dimension. The toolchain compares definitions, so compiled backends accept a
+  field built on the old class after a re-run. Rejecting it in user code as well needs a
+  separate check at every program call, which has to find the class behind every definition
+  of the program and of its arguments. Without that check embedded execution fails where
+  compiled execution works. The registry keeps class identity and removes this mismatch: the
+  re-run returns the old class.
+- **Distinct classes that compare by definition** (`==` and `hash` on the metaclass follow the
+  definition). Python's other comparisons do not: `is`, `isinstance` and `match` tell a class
+  from its redefinition, so code has to compare dimensions with `==`; `typing` caches return
+  aliases holding the old class after a re-run; and a result may carry either of two equal
+  classes, since some helpers cache their results.
 - **`(name, kind)` equality on the unqualified name, with an interning registry.**
   Dimensions declared independently in two modules under the same name would be
-  interchangeable. It needs a name-keyed registry, and cannot give a dimension nested
-  inside another declaration a unique name without further convention, which the
-  connectivity work requires.
+  interchangeable, and a dimension nested inside another declaration cannot get a unique
+  name without further convention, which the connectivity work requires. The registry of
+  the decision is keyed by the full definition, which holds the qualified name.
 
-One cost of comparing by definition: `typing` caches `Field[Dims[I]]`, so after `I` is redefined
-it returns the alias holding the old class. Type checkers never see this, and the two
-classes are the same dimension.
+The costs of the registry: a dimension class lives as long as the process, and the registry
+is shared by all threads. It has no lock: a class is only added with `dict.setdefault`, which
+in CPython inserts it or returns the registered one in a single step, and nothing is built from
+a class before it is registered. The definition is taken when a dimension is declared, so the
+class cannot be renamed afterwards (assigning `__qualname__` raises).
 
 ### Two levels: classes in user code, `DimensionDefinition` values in the toolchain
 
 User code, embedded execution and program calls work on classes. Type specifications, the
-IR and the backends instead carry a `DimensionDefinition`: an immutable, interned value with the
+IR and the backends instead carry a `DimensionDefinition`: an immutable value with the
 class's module, qualname,
 `kind`, whether it is a Cartesian axis and, for a staggered dimension, its base. The
 conversion happens once per class, where classes enter the toolchain (type translation
@@ -130,18 +144,19 @@ classes, and a compile task pickles those as definitions (consequence 3).
 ### Consequences of the tag being a qualified name
 
 1. **Nothing is imported from a tag.** Where the toolchain needs a class for a definition, it
-   synthesizes one with that definition, which is equal to the class the definition came from. The
-   roundtrip backend does so to run the generated program embedded. Fingerprints use only
-   the definition, so the stand-in and the class agree.
+   takes the registered class with that definition, and synthesizes one if the process has
+   none; a later declaration of the dimension returns that synthesized class. The roundtrip
+   backend does so to run the generated program embedded. Fingerprints use only the
+   definition, so they do not depend on which of the two made the class.
 
 2. **Dimensions are declared at module level.** `__init_subclass__` rejects a `<locals>`
    qualname, so that a tag names one declaration.
 
-3. **A dimension class is pickled as its definition.** Loading gives the loaded class with that
-   definition if there is one, and else a synthesized, equal one. So a dimension does not have to
-   be importable where it is loaded: one declared in an **interactive `__main__`** (a
-   notebook, the REPL, `python -c`) reaches a compile worker, or any other process, like
-   every other. It needs no registry.
+3. **A dimension class is pickled as its definition.** Loading gives the class with that
+   definition in the loading process, as in consequence 1: the registered one, or else a
+   synthesized one. So a dimension does not have to be importable where it is loaded: one
+   declared in an **interactive `__main__`** (a notebook, the REPL, `python -c`) reaches a
+   compile worker, or any other process, like every other. Nothing is looked up by name.
 
 4. **Cache fingerprints depend on module paths.** A dimension is fingerprinted by
    qualified name, `kind` and Cartesian axis flag (a staggered one through its base), so
@@ -157,8 +172,8 @@ classes, and a compile task pickles those as definitions (consequence 3).
    names no importable type, and the prefix cannot recover the base dimension's
    module. `Staggered[D]` replaces it and supersedes that part of ADR 0026.
 
-   `Staggered[KDim]` is a **real class**, built once when `KDim` is declared and kept on
-   it (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
+   `Staggered[KDim]` is a **real class**, built and registered once when `KDim` is declared,
+   and kept on it (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
    dimension, so it does not subclass `KDim` and only inherits its `kind`. It keeps its
    base, and its tag is `<owner tag>[<base tag>]`, so its definition is rebuilt from the tag
    without importing anything.
@@ -215,15 +230,16 @@ User-facing diagnostics use `cls.__qualname__` by default, so a field reads like
 
 ### `==` between dimensions
 
-`I == J` is `True` for classes with equal definitions (see Decision). With an integer, `I == 5`
-builds a `Domain` instead, for `concat_where`. A class and a `DimensionDefinition` are never
-equal: comparing them is a missed conversion and raises `TypeError`, and a class hashes
-differently from its definition.
+`I == J` is `I is J`, which holds exactly for equal definitions (see Decision). With an
+integer, `I == 5` builds a `Domain` instead, for `concat_where`. A class and a `DimensionDefinition` are never
+equal: comparing them is a missed conversion and raises `TypeError`. A class hashes by
+identity and its definition by value, so a dict or set lookup of one with the other finds
+nothing.
 
 ## Alternatives considered
 
-- **Class identity**, and **`(name, kind)` equality with an interning registry.** See
-  Decision.
+- **Class identity without a registry**, **distinct classes that compare by definition**,
+  and **`(name, kind)` equality with an interning registry.** See Decision.
 
 ## References
 

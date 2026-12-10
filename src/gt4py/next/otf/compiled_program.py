@@ -421,7 +421,8 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
                 (
                     tuple(type_translation.from_value(arg) for arg in canonical_args),
                     {k: type_translation.from_value(v) for k, v in canonical_kwargs.items()},
-                )
+                ),
+                ignore_identity=True,
             )
         else:
             arg_specialization_key = None
@@ -654,7 +655,9 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
         key = (
             self._argument_descriptor_cache_key_from_descriptors(argument_descriptor_contexts),
             common.hash_offset_provider_items_by_id(offset_provider),
-            eve_utils.content_hash(arg_specialization_info) if self._is_generic else None,
+            eve_utils.content_hash(arg_specialization_info, ignore_identity=True)
+            if self._is_generic
+            else None,
         )
         assert call_key is None or call_key == key
 
