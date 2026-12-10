@@ -23,8 +23,8 @@ from collections.abc import Callable, Hashable, Sequence
 from typing import Any, Generic, TypeAlias, TypeVar
 
 from gt4py._core import definitions as core_defs
-from gt4py.eve import extended_typing as xtyping, utils as eve_utils
-from gt4py.next import backend as gtx_backend, common, errors, utils as gtx_utils
+from gt4py.eve import utils as eve_utils, xtyping
+from gt4py.next import backend as gtx_backend, common, config, errors, utils as gtx_utils
 from gt4py.next.ffront import (
     stages as ffront_stages,
     type_info as ffront_type_info,
@@ -32,7 +32,7 @@ from gt4py.next.ffront import (
     type_translation,
 )
 from gt4py.next.instrumentation import hook_machinery, metrics
-from gt4py.next.otf import arguments, compilation_tasks, runners, stages
+from gt4py.next.otf import arguments, artifacts, compilation_tasks, runners
 from gt4py.next.type_system import type_info, type_specifications as ts
 from gt4py.next.utils import tree_map
 
@@ -114,7 +114,7 @@ def compile_variant_hook(
             },
         )
 
-    if __debug__:
+    if __debug__ and config.WARN_PYTHON_DEBUG_MODE:
         # Note: We set the stack level to point to something internally as we don't want to show this warning for every program call.
         # It's an ad-hoc pragmatic choice that could be revisited in the future.
         warnings.warn(
@@ -157,7 +157,7 @@ def compiled_program_call_context(
 # In-flight compilations (future -> "program (backend)" label). Weak keys: a
 # future disappears here once its pool consumed or dropped it.
 _ongoing_compilations: weakref.WeakKeyDictionary[
-    concurrent.futures.Future[stages.CompilationArtifact], str
+    concurrent.futures.Future[artifacts.CompilationArtifact], str
 ] = weakref.WeakKeyDictionary()
 
 
@@ -360,12 +360,12 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
     #: Note: The list is not ordered.
     argument_descriptor_mapping: dict[type[arguments.ArgStaticDescriptor], Sequence[str]] | None
     # store for the compiled programs
-    compiled_programs: dict[CompiledProgramsKey, stages.ExecutableProgram] = dataclasses.field(
+    compiled_programs: dict[CompiledProgramsKey, artifacts.ExecutableProgram] = dataclasses.field(
         default_factory=dict, init=False
     )
 
     _compilation_jobs: dict[
-        CompiledProgramsKey, concurrent.futures.Future[stages.CompilationArtifact]
+        CompiledProgramsKey, concurrent.futures.Future[artifacts.CompilationArtifact]
     ] = dataclasses.field(default_factory=dict, init=False)
 
     @functools.cached_property
@@ -421,7 +421,8 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
                 (
                     tuple(type_translation.from_value(arg) for arg in canonical_args),
                     {k: type_translation.from_value(v) for k, v in canonical_kwargs.items()},
-                )
+                ),
+                ignore_identity=True,
             )
         else:
             arg_specialization_key = None
@@ -487,8 +488,8 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
         )
 
     def _load_artifact(
-        self, artifact_future: concurrent.futures.Future[stages.CompilationArtifact]
-    ) -> stages.ExecutableProgram:
+        self, artifact_future: concurrent.futures.Future[artifacts.CompilationArtifact]
+    ) -> artifacts.ExecutableProgram:
         artifact = artifact_future.result()  # re-raises errors from the compilation worker
         try:
             return self.backend.load_artifact(artifact)
@@ -652,7 +653,9 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
         key = (
             self._argument_descriptor_cache_key_from_descriptors(argument_descriptor_contexts),
             common.hash_offset_provider_items_by_id(offset_provider),
-            eve_utils.content_hash(arg_specialization_info) if self._is_generic else None,
+            eve_utils.content_hash(arg_specialization_info, ignore_identity=True)
+            if self._is_generic
+            else None,
         )
         assert call_key is None or call_key == key
 
@@ -674,7 +677,6 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
 
         compile_time_args = arguments.CompileTimeArgs(
             offset_provider=offset_provider,
-            column_axis=None,  # TODO(havogt): column_axis seems to a unused, even for programs with scans
             args=arg_types,
             kwargs=kwarg_types,
             argument_descriptor_contexts=argument_descriptor_contexts,

@@ -29,6 +29,8 @@ from gt4py.next import (
     max_over,
     min_over,
     neighbor_sum,
+    scan,
+    scan_operator,
     where,
 )
 from gt4py.next.ffront import type_specifications as ts_ffront
@@ -41,16 +43,19 @@ from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms import inline_lambdas
 from gt4py.next.type_system import type_specifications as ts, type_translation
 from gt4py.next.iterator import ir as itir
+from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
 
-Edge = gtx.Dimension("Edge")
-Vertex = gtx.Dimension("Vertex")
-V2EDim = gtx.Dimension("V2E", gtx.DimensionKind.LOCAL)
 V2E = gtx.FieldOffset("V2E", source=Edge, target=(Vertex, V2EDim))
 
 TDim = gtx.Dimension("TDim")
 TOff = gtx.FieldOffset("TDim", source=TDim, target=(TDim,))
+#: An offset whose tag differs from the name of the Python variable it is bound to, and
+#: from the name of its local dimension. Lowering must emit the *tag*.
+RenamedV2EDim = gtx.Dimension("RenamedLocal", gtx.DimensionKind.LOCAL)
+renamed_v2e = gtx.FieldOffset("RenamedTag", source=Edge, target=(Vertex, RenamedV2EDim))
 UDim = gtx.Dimension("UDim")
+KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
 
 def test_return():
@@ -782,6 +787,34 @@ def test_premap_to_local_field():
     assert lowered.expr == reference
 
 
+def test_unstructured_shift_lowering_emits_offset_tag_not_variable_name():
+    """The IR shift tag is the offset's tag, not the variable the offset is bound to."""
+
+    def foo(edge_f: gtx.Field[[Edge], float64]):
+        return edge_f(renamed_v2e[1])
+
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    lowered = FieldOperatorLowering.apply(parsed)
+
+    reference = im.as_fieldop(im.lambda_("__it")(im.deref(im.shift("RenamedTag", 1)("__it"))))(
+        "edge_f"
+    )
+
+    assert lowered.expr == reference
+
+
+def test_unstructured_neighbors_lowering_emits_offset_tag_not_variable_name():
+    def foo(edge_f: gtx.Field[[Edge], float64]):
+        return edge_f(renamed_v2e)
+
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    lowered = FieldOperatorLowering.apply(parsed)
+
+    reference = im.as_fieldop_neighbors("RenamedTag", "edge_f")
+
+    assert lowered.expr == reference
+
+
 def test_reduction_lowering_neighbor_sum():
     def foo(edge_f: gtx.Field[[Edge], float64]):
         return neighbor_sum(edge_f(V2E), axis=V2EDim)
@@ -970,3 +1003,48 @@ def test_named_collections():
     lowered = FieldOperatorLowering.apply(parsed)
 
     # assert False  # TODO
+
+
+@gtx.field_operator
+def _scan_pass(carry: float64, inp: float64, scalar: float64) -> float64:
+    return carry + inp * scalar
+
+
+def _scan_definition(scan_pass: itir.Expr) -> itir.Lambda:
+    return im.lambda_("carry", "inp", "scalar")(
+        im.call(scan_pass)("carry", im.deref("inp"), im.deref("scalar"))
+    )
+
+
+def test_scan_call():
+    def foo(a: gtx.Field[[TDim, KDim], float64], s: float64) -> gtx.Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, forward=False, init=1.0)(a, s)
+
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    lowered = FieldOperatorLowering.apply(parsed)
+
+    scan_op = im.lambda_("inp", "scalar")(
+        im.as_fieldop(
+            im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim)
+        )("inp", "scalar")
+    )
+    reference = im.call(scan_op)("a", "s")
+
+    assert lowered.expr == reference
+
+
+def test_scan_operator():
+    @scan_operator(axis=KDim, forward=False, init=1.0)
+    def foo(carry: float64, inp: float64, scalar: float64) -> float64:
+        return carry + inp * scalar
+
+    lowered = FieldOperatorLowering.apply(foo.foast_stage.foast_node)
+
+    scan_pass = im.lambda_("carry", "inp", "scalar")(
+        im.plus("carry", im.multiplies_("inp", "scalar"))
+    )
+    reference = im.as_fieldop(
+        im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim)
+    )("inp", "scalar")
+
+    assert lowered.expr == reference

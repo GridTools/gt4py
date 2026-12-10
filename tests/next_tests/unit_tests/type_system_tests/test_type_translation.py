@@ -16,12 +16,13 @@ import pytest
 import gt4py.next as gtx
 from gt4py import eve
 from gt4py._core import definitions as core_defs
-from gt4py.eve import extended_typing as xtyping, utils as eve_utils
+from gt4py.eve import utils as eve_utils, xtyping
 from gt4py.next import common
 from gt4py.next.type_system import type_specifications as ts, type_translation
 from gt4py.next import constructors
 
 from next_tests.artifacts import custom_named_collections as cnc
+from next_tests.integration_tests.cases_utils import IDim, JDim
 
 
 class CustomInt32DType:
@@ -29,9 +30,6 @@ class CustomInt32DType:
     def dtype(self) -> np.dtype:
         return np.dtype(np.int32)
 
-
-IDim = gtx.Dimension("IDim")
-JDim = gtx.Dimension("JDim")
 
 # -- PEP 695 type aliases --
 type IFloatFieldAlias = gtx.Field[gtx.Dims[IDim], float]
@@ -100,7 +98,7 @@ def _make_type_string_for_container(cls: type) -> str:
         (
             gtx.Field[[IDim, JDim], float],
             ts.FieldType(
-                dims=[gtx.Dimension("IDim"), gtx.Dimension("JDim")],
+                dims=[IDim, JDim],
                 dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64),
             ),
         ),
@@ -510,3 +508,17 @@ def test_broken_type_alias_annotation_reports_the_underlying_cause():
         type_translation.from_type_hint(BrokenAlias)
 
     assert "foat64" in str(exc_info.value)
+
+
+class _DeferredTypeValue:
+    def __gt_type__(self) -> ts.DeferredType:
+        return ts.DeferredType(constraint=ts.FunctionType)
+
+
+def test_from_value_deferred_type():
+    with pytest.raises(ValueError, match="Impossible to map"):
+        type_translation.from_value(_DeferredTypeValue())
+
+    assert type_translation.from_value(
+        _DeferredTypeValue(), allow_deferred=True
+    ) == ts.DeferredType(constraint=ts.FunctionType)

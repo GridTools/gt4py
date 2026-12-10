@@ -8,7 +8,7 @@
 
 
 import re
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import pytest
 
@@ -29,6 +29,7 @@ from next_tests.fixtures.past_common import (
     float64,
     identity_def,
     invalid_call_sig_program_def,
+    make_tuple_op,
 )
 
 
@@ -173,6 +174,70 @@ def test_copy_restrict_lowering(copy_restrict_program_def, gtir_identity_fundef)
     program_pattern.match(itir_node, raise_exception=True)
 
 
+class Bounds(NamedTuple):
+    lower: gtx.int32
+    upper: gtx.int32
+
+
+class NestedBounds(NamedTuple):
+    scale: gtx.int32
+    i: Bounds
+
+
+def test_named_collection_attribute_in_domain(identity_def, gtir_identity_fundef):
+    identity = gtx.field_operator(identity_def)
+
+    def program(
+        in_field: gtx.Field[[IDim], float64],
+        out: gtx.Field[[IDim], float64],
+        bounds: NestedBounds,
+    ):
+        identity(in_field, out=out, domain={IDim: (bounds.i.lower, bounds.i.upper)})
+
+    itir_node = ProgramLowering.apply(
+        ProgramParser.apply_to_function(program),
+        function_definitions=[gtir_identity_fundef],
+        grid_type=gtx.GridType.CARTESIAN,
+    )
+
+    assert itir_node.body[0].domain == im.domain(
+        gtx.GridType.CARTESIAN,
+        {
+            IDim: (
+                im.tuple_get(0, im.tuple_get(1, "bounds")),
+                im.tuple_get(1, im.tuple_get(1, "bounds")),
+            )
+        },
+    )
+
+
+def test_tuple_subscript_in_domain(identity_def, gtir_identity_fundef):
+    identity = gtx.field_operator(identity_def)
+
+    def program(
+        in_field: gtx.Field[[IDim], float64],
+        out: gtx.Field[[IDim], float64],
+        t: tuple[gtx.int32, tuple[gtx.int32, gtx.int32]],
+    ):
+        identity(in_field, out=out, domain={IDim: (t[0], t[-1][-1])})
+
+    itir_node = ProgramLowering.apply(
+        ProgramParser.apply_to_function(program),
+        function_definitions=[gtir_identity_fundef],
+        grid_type=gtx.GridType.CARTESIAN,
+    )
+
+    assert itir_node.body[0].domain == im.domain(
+        gtx.GridType.CARTESIAN,
+        {IDim: (im.tuple_get(0, "t"), im.tuple_get(1, im.tuple_get(1, "t")))},
+    )
+
+
+make_tuple_op_definition = itir.FunctionDefinition(
+    id="make_tuple_op", params=[itir.Sym(id="inp")], expr=im.make_tuple("inp", "inp")
+)
+
+
 def test_tuple_constructed_in_out_with_slicing(make_tuple_op):
     def tuple_program(
         inp: gtx.Field[[IDim], float64],
@@ -182,13 +247,15 @@ def test_tuple_constructed_in_out_with_slicing(make_tuple_op):
         make_tuple_op(inp, out=(out1[1:], out2[1:]))
 
     parsed = ProgramParser.apply_to_function(tuple_program)
-    ProgramLowering.apply(parsed, function_definitions=[], grid_type=gtx.GridType.CARTESIAN)
+    ProgramLowering.apply(
+        parsed, function_definitions=[make_tuple_op_definition], grid_type=gtx.GridType.CARTESIAN
+    )
 
 
 @pytest.mark.xfail(
     reason="slicing is only allowed if all fields are sliced in the same way."
 )  # see ADR 10
-def test_tuple_constructed_in_out_with_slicing(make_tuple_op):
+def test_tuple_constructed_in_out_with_one_sliced_output(make_tuple_op):
     def tuple_program(
         inp: gtx.Field[[IDim], float64],
         out1: gtx.Field[[IDim], float64],
@@ -196,8 +263,13 @@ def test_tuple_constructed_in_out_with_slicing(make_tuple_op):
     ):
         make_tuple_op(inp, out=(out1[1:], out2))
 
-    parsed = ProgramParser.apply_to_function(tuple_program)
-    ProgramLowering.apply(parsed, function_definitions=[], grid_type=gtx.GridType.CARTESIAN)
+    with pytest.raises(errors.DSLError):
+        parsed = ProgramParser.apply_to_function(tuple_program)
+        ProgramLowering.apply(
+            parsed,
+            function_definitions=[make_tuple_op_definition],
+            grid_type=gtx.GridType.CARTESIAN,
+        )
 
 
 @pytest.mark.xfail

@@ -25,7 +25,7 @@ from dace.sdfg import nodes as dace_nodes
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import config
-from gt4py.next.otf import code_specs, stages
+from gt4py.next.otf import artifacts
 from gt4py.next.otf.binding import interface
 from gt4py.next.program_processors.runners.dace.workflow import (
     compilation as dace_wf_compilation,
@@ -88,18 +88,18 @@ def program_source() -> dace_wf_compilation.SDFGExtensionSource:
     Using a real source (rather than a `MagicMock`) lets the unmocked `get_cache_folder`
     fingerprint the program source for the build-folder name.
     """
-    program_source = stages.ProgramSource(
+    program_source = artifacts.ProgramSource(
         entry_point=interface.Function("gpu_program", parameters=()),
         source_code=_make_sdfg_with_gpu_map().to_json(),
         library_deps=(),
-        code_spec=code_specs.SDFGCodeSpec(),
+        code_spec=artifacts.SDFGCodeSpec(),
     )
-    binding_source = stages.BindingSource(source_code="", library_deps=())
-    return stages.ExtensionSource(program_source=program_source, binding_source=binding_source)
+    binding_source = artifacts.BindingSource(source_code="", library_deps=())
+    return artifacts.ExtensionSource(program_source=program_source, binding_source=binding_source)
 
 
 def _run_compiler(
-    inp: stages.ExtensionSource,
+    inp: artifacts.ExtensionSource,
     *,
     add_gpu_trace_markers: bool = False,
     cmake_build_type: config.CMakeBuildType = config.CMakeBuildType.RELEASE,
@@ -248,6 +248,30 @@ def test_compiler_flags_change_artifact(
     # The differing `dace_config_nondefaults` make the two compilers fingerprint differently,
     # so `get_cache_folder` names two distinct artifacts.
     assert artifact_default.library_path != artifact_custom.library_path
+
+
+@pytest.mark.parametrize(
+    "device_type, queries_device",
+    [
+        (core_defs.DeviceType.CPU, False),
+        (core_defs.DeviceType.CUDA, True),
+        (core_defs.DeviceType.ROCM, True),
+    ],
+)
+def test_device_is_queried_only_on_first_use_for_gpu(device_type, queries_device):
+    # Toolchains are constructed at import; a device query there creates a CUDA context.
+    with mock.patch.object(
+        dace_wf_compilation.gtx_wfdcommon.gtx_compilation_common, "get_device_arch"
+    ) as get_device_arch:
+        compiler = dace_wf_compilation.DaCeCompiler(
+            bind_func_name="bind",
+            cache_lifetime=config.BuildCacheLifetime.SESSION,
+            device_type=device_type,
+        )
+        get_device_arch.assert_not_called()
+
+        compiler.dace_config_nondefaults  # noqa: B018 [useless-expression]
+        assert get_device_arch.called == queries_device
 
 
 def test_cmake_build_type_changes_artifact(program_source):

@@ -8,12 +8,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Final
 
 import dace
 
 from gt4py.eve import codegen
-from gt4py.next.otf import code_specs, stages
+from gt4py.next.otf import artifacts
 from gt4py.next.program_processors.runners.dace import (
     sdfg_args as gtx_dace_args,
     sdfg_utils as gtx_dace_utils,
@@ -40,15 +41,25 @@ def _update_sdfg_array_strides(
     sdfg_arglist: dict[str, dace.data.Data],
     arg: str,
     sdfg_arg_desc: dace.data.Array,
-    sdfg_arg_index: int,
+    arg_label: str,
 ) -> None:
+    """
+    Emit Python code to set the strides of an array argument in the SDFG arglist.
+
+    `arg_label` names the argument in the error raised when the array does not
+    have the constant stride the SDFG was specialized for.
+    """
     for i, array_stride in enumerate(sdfg_arg_desc.strides):
         arg_stride = f"{arg}.__gt_buffer_info__.elem_strides[{i}]"
         if gtx_dace_utils.is_compile_time_size(array_stride):
-            # The array stride is set to constant value in this dimension.
-            code.append(
-                f"assert {_cb_sdfg_argtypes}[{sdfg_arg_index}].strides[{i}] == {arg_stride}"
-            )
+            # The SDFG was specialized for a constant stride in this dimension.
+            expected_stride = int(array_stride)
+            prefix, suffix = gtx_dace_utils.stride_mismatch_message(
+                arg_label, i, expected_stride, "\0"
+            ).split("\0")
+            code.append(f"if {arg_stride} != {expected_stride}:")
+            with code.indented():
+                code.append(f"raise RuntimeError({prefix!r} + str({arg_stride}) + {suffix!r})")
         else:
             # The strides of a global array are defined by a sequence of SDFG symbols.
             _parse_gt_param(
@@ -178,7 +189,13 @@ def _parse_gt_param(
                                 code=code,
                                 sdfg_arglist=sdfg_arglist,
                             )
-                _update_sdfg_array_strides(code, sdfg_arglist, arg, sdfg_arg_desc, sdfg_arg_index)
+                _update_sdfg_array_strides(
+                    code=code,
+                    sdfg_arglist=sdfg_arglist,
+                    arg=arg,
+                    sdfg_arg_desc=sdfg_arg_desc,
+                    arg_label=param_name,
+                )
 
         elif isinstance(param_type, ts.ScalarType):
             assert isinstance(sdfg_arg_desc, dace.data.Scalar)
@@ -194,20 +211,29 @@ def _parse_gt_param(
 
 
 def _parse_gt_connectivities(
-    code: codegen.TextBlock, sdfg_arglist: dict[str, dace.data.Data]
+    code: codegen.TextBlock,
+    sdfg_arglist: dict[str, dace.data.Data],
+    connectivity_keys: Sequence[str],
 ) -> None:
+    offsets = {
+        gtx_dace_args.connectivity_identifier(offset): offset for offset in connectivity_keys
+    }
     for sdfg_arg_index, (arg_name, arg_desc) in enumerate(sdfg_arglist.items()):
         if gtx_dace_args.is_connectivity_identifier(arg_name):
+            # a missed table would keep a stale pointer on fast-call, so fail instead
+            if (offset := offsets.get(arg_name)) is None:
+                raise ValueError(
+                    f"No offset-provider key for connectivity argument '{arg_name}': the translation"
+                    " step must list it in 'SDFGCodeSpec.connectivity_keys'."
+                )
             assert isinstance(arg_desc, dace.data.Array)
             assert len(arg_desc.shape) == 2
             assert gtx_dace_utils.is_compile_time_size(arg_desc.shape[1])
             origin_size_arg = arg_desc.shape[0]
             assert len(origin_size_arg.free_symbols) == 1
             origin_size_param = next(iter(origin_size_arg.free_symbols))
-            m = gtx_dace_args.CONNECTIVITY_INDENTIFIER_RE.match(arg_name)
-            assert m is not None
-            conn_arg = f"{_cb_neighbor_table}_{m[1]}"
-            code.append(f'{conn_arg} = {_cb_offset_provider}["{m[1]}"]')
+            conn_arg = f"{_cb_neighbor_table}_{offset}"
+            code.append(f'{conn_arg} = {_cb_offset_provider}["{offset}"]')
             _update_sdfg_array_ptr(code, conn_arg, sdfg_arg_index)
             _parse_gt_param(  # set the size in the horizontal dimension
                 param_name=origin_size_param,
@@ -217,18 +243,18 @@ def _parse_gt_connectivities(
                 sdfg_arglist=sdfg_arglist,
             )
             _update_sdfg_array_strides(
-                code,
-                sdfg_arglist,
-                conn_arg,
-                arg_desc,
-                sdfg_arg_index,
+                code=code,
+                sdfg_arglist=sdfg_arglist,
+                arg=conn_arg,
+                sdfg_arg_desc=arg_desc,
+                arg_label=f"connectivity {offset}",
             )
 
 
 def _create_sdfg_bindings(
-    program_source: stages.ProgramSource[code_specs.SDFGCodeSpec],
+    program_source: artifacts.ProgramSource[artifacts.SDFGCodeSpec],
     bind_func_name: str,
-) -> stages.BindingSource[code_specs.SDFGCodeSpec, code_specs.PythonCodeSpec]:
+) -> artifacts.BindingSource[artifacts.SDFGCodeSpec, artifacts.PythonCodeSpec]:
     """
     Creates a Python translation function to convert the GT4Py arguments list
     to the SDFG calling convention.
@@ -283,21 +309,21 @@ def _create_sdfg_bindings(
         # where, due to limited lifetime of the fixtures, the connectivity fields
         # might get reallocated. In order to avoid problems, we update the connectivity
         # arrays as well in SDFG fastcall.
-        _parse_gt_connectivities(code, sdfg_arglist)
+        _parse_gt_connectivities(code, sdfg_arglist, program_source.code_spec.connectivity_keys)
 
-    return stages.BindingSource(code.text, library_deps=tuple())
+    return artifacts.BindingSource(code.text, library_deps=tuple())
 
 
 def bind_sdfg(
-    inp: stages.ProgramSource[code_specs.SDFGCodeSpec],
+    inp: artifacts.ProgramSource[artifacts.SDFGCodeSpec],
     bind_func_name: str,
-) -> stages.ExtensionSource[code_specs.SDFGCodeSpec, code_specs.PythonCodeSpec]:
+) -> artifacts.ExtensionSource[artifacts.SDFGCodeSpec, artifacts.PythonCodeSpec]:
     """
     Method to be used as workflow stage for generation of SDFG bindings.
 
     Refer to `_create_sdfg_bindings` documentation.
     """
-    return stages.ExtensionSource(
+    return artifacts.ExtensionSource(
         program_source=inp,
         binding_source=_create_sdfg_bindings(inp, bind_func_name),
     )
