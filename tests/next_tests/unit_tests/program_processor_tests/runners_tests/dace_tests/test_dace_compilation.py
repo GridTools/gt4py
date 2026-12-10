@@ -252,7 +252,11 @@ def test_compiler_flags_change_artifact(
 
 @pytest.mark.parametrize(
     "device_type, queries_device",
-    [(core_defs.DeviceType.CPU, False), (core_defs.DeviceType.CUDA, True)],
+    [
+        (core_defs.DeviceType.CPU, False),
+        (core_defs.DeviceType.CUDA, True),
+        (core_defs.DeviceType.ROCM, True),
+    ],
 )
 def test_device_is_queried_only_on_first_use_for_gpu(device_type, queries_device):
     # Toolchains are constructed at import; a device query there creates a CUDA context.
