@@ -59,15 +59,18 @@ import os
 
 def open_device_files():
     paths = (os.path.realpath(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd"))
-    return sorted(p for p in paths if p.startswith("/dev/nvidia"))
+    # NVIDIA: /dev/nvidia*; AMD (ROCm): /dev/kfd and /dev/dri/renderD*
+    return sorted(p for p in paths if p.startswith(("/dev/nvidia", "/dev/kfd", "/dev/dri/")))
+
+import cupy
 """
 
 
 @pytest.mark.requires_gpu
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/fd")
-def test_import_creates_no_cuda_context():
+def test_import_creates_no_gpu_context():
     # Spawned compile workers import gt4py.next before their initializer hides the GPU,
-    # so a CUDA context created at import costs one context per worker.
+    # so a GPU context created at import costs one context per worker.
     script = (
         _OPEN_DEVICE_FILES
         + """
@@ -75,12 +78,11 @@ import gt4py.next
 import gt4py.next.program_processors.runners.dace
 print(open_device_files())
 
-import cupy
 cupy.cuda.Device(0).compute_capability
 print(open_device_files())
 """
     )
-    env = {k: v for k, v in os.environ.items() if k != "CUDAARCHS"}
+    env = {k: v for k, v in os.environ.items() if k not in ("CUDAARCHS", "HIPARCHS")}
     result = subprocess.run(
         [sys.executable, "-c", script], env=env, capture_output=True, text=True, check=True
     )
@@ -92,7 +94,7 @@ print(open_device_files())
 
 @pytest.mark.requires_gpu
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/fd")
-def test_dace_cpu_program_creates_no_cuda_context(tmp_path):
+def test_dace_cpu_program_creates_no_gpu_context(tmp_path):
     script = (
         _OPEN_DEVICE_FILES
         + """
@@ -113,9 +115,12 @@ out = gtx.zeros({I: 4}, dtype=gtx.float64)
 program(gtx.ones({I: 4}, dtype=gtx.float64), out, offset_provider={})
 assert (out.asnumpy() == 2.0).all()
 print(open_device_files())
+
+cupy.cuda.Device(0).compute_capability
+print(open_device_files())
 """
     )
-    env = {k: v for k, v in os.environ.items() if k != "CUDAARCHS"}
+    env = {k: v for k, v in os.environ.items() if k not in ("CUDAARCHS", "HIPARCHS")}
     env |= {"GT4PY_BUILD_CACHE_DIR": str(tmp_path / "cache"), "GT4PY_BUILD_JOBS_MODE": "serial"}
     script_path = tmp_path / "dace_cpu_program.py"  # gt4py parses the program from its source file
     script_path.write_text(script)
@@ -123,4 +128,7 @@ print(open_device_files())
         [sys.executable, str(script_path)], env=env, capture_output=True, text=True, check=True
     )
 
-    assert result.stdout.strip() == "[]"
+    after_program, after_device_query = result.stdout.strip().splitlines()
+
+    assert after_program == "[]"
+    assert after_device_query != "[]"  # the check can see a context
