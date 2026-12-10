@@ -1,9 +1,6 @@
 name: "Test Package Root"
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main

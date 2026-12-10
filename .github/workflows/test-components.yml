@@ -1,9 +1,6 @@
 name: "Test code components (CPU)"
 
 on:
-  push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
