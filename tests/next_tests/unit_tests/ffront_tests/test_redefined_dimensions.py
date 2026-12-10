@@ -7,13 +7,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-A redefined dimension is the same dimension: old and new classes can be mixed in a call.
+A redefined dimension is the same dimension: arguments built before the redefinition still work.
 
-A notebook cell re-run redefines a dimension with the same kind, so the new class has a
-`DimensionDefinition` equal to the old one and compares equal to it. Arguments built on the old class are
-accepted by operators declared on the new one, in embedded and compiled mode alike. The dimensions
-come from another module, `_redefinable_dims`, which is reloaded (the "re-run") after the arguments
-of the first run were built.
+A notebook cell re-run declares a dimension again with the same kind, so the declaration has the
+`DimensionDefinition` of the existing class and returns that class. Arguments built before the
+re-run are accepted by operators declared after it, in embedded and compiled mode alike. The
+dimensions come from another module, `_redefinable_dims`, which is reloaded (the "re-run") after
+the arguments of the first run were built.
 """
 
 import dataclasses
@@ -35,7 +35,7 @@ old_i = gtx.as_field([old_classes["IDim"]], np.ones(4))
 old_k = gtx.as_field([old_classes["KDim"]], np.ones(4))
 old_i_half = gtx.as_field([common.Staggered[old_classes["IDim"]]], np.ones(4))
 
-# --- the re-run: new classes, equal definitions; everything below is declared on them
+# --- the re-run: the same definitions, so the same classes; everything below is declared on them
 dims = importlib.reload(dims)
 IDim, KDim, Vertex, Edge, V2EDim = dims.IDim, dims.KDim, dims.Vertex, dims.Edge, dims.V2EDim
 V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
@@ -108,9 +108,10 @@ BACKENDS = pytest.mark.parametrize(
 
 
 def test_redefinition_is_the_same_dimension():
-    assert old_classes["IDim"] is not IDim
-    assert old_classes["IDim"] == IDim
-    assert common.dimension_definition(old_classes["IDim"]) == common.dimension_definition(IDim)
+    for name, old_class in old_classes.items():
+        assert getattr(dims, name) is old_class
+    assert common.Staggered[old_classes["IDim"]] is common.Staggered[IDim]
+    assert old_i.domain.dims == (IDim,)
 
 
 @pytest.mark.parametrize(
