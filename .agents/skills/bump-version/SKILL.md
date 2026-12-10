@@ -76,8 +76,8 @@ File-location tie-breakers:
     `program_processors/runners/experimental`).
   - `#### Other` — everything else: examples, docs-adjacent items,
     anything not fitting the other subtopics.
-  Review next PRs both to write their bullets and to ensure none belong in
-  `General` or `Cartesian`.
+    Review next PRs both to write their bullets and to ensure none belong in
+    `General` or `Cartesian`.
 
 Exclude entirely when purely internal with no user-visible effect:
 

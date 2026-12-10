@@ -22,9 +22,8 @@ Notable changes to this project will be documented in this file. The format is b
 
 - Import `gt4py.next` and compile DaCe CPU programs without creating a GPU device context.
 - Keep float32 literals in the field's precision in DaCe programs.
-- Fix unit-stride handling for fields passed as tuple arguments in DaCe programs.
-- Default to persistent memory for the DaCe CPU backend.
-- Expose connectivity keys for the bindings and an `as_map_variable` helper.
+- Fix unit-stride handling for tuple arguments in DaCe programs.
+- Default to persistent memory for temporary fields in the DaCe CPU backend.
 - Reduce indirect indexing for operators that share an output field.
 - Infer static unit strides from the backend allocator layout.
 - Include dimensions of unused field parameters in GTFN code generation.
