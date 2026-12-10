@@ -34,7 +34,7 @@ Notable changes to this project will be documented in this file. The format is b
 
 - Speed up the JAX JIT call path by avoiding runtime-checkable protocol checks.
 
-#### General
+#### Other
 
 - Ship a shallow-water model example under `examples/next`, executed.
 
