@@ -311,7 +311,7 @@ class NamespaceProxy(ts.TypeSpec):
         return NamespaceProxy(self._object)  # don't deep copy the module
 
 
-def from_value(value: Any) -> ts.TypeSpec:
+def from_value(value: Any, *, allow_deferred: bool = False) -> ts.TypeSpec:
     """
     Make a typespec from a Python value.
 
@@ -320,13 +320,22 @@ def from_value(value: Any) -> ts.TypeSpec:
     which cannot be handled directly by `from_type_hint`
     (like `int` values, which could be either `int32` or `int64`
     depending on their value).
+
+    Args:
+        value: The value to translate.
+        allow_deferred: Accept a `DeferredType` declared by the value's `__gt_type__`, e.g.
+            for a higher-order builtin whose type is only resolved where it is used.
     """
+    # TODO(tehrengruber): Replace `allow_deferred` by a generic type for such values and allow
+    #  generics here.
     # TODO(tehrengruber): use protocol from gt4py.next.common when available
     #  instead of importing from the embedded implementation
     # TODO(tehrengruber): What we expect here currently is a GTCallable. Maybe
     #  we should check for the protocol in the future?
     if hasattr(value, "__gt_type__"):
         symbol_type = value.__gt_type__()
+        if allow_deferred and isinstance(symbol_type, ts.DeferredType):
+            return symbol_type
     elif isinstance(value, int) and not isinstance(value, bool):
         symbol_type = None
         for candidate_type in [
