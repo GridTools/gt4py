@@ -73,44 +73,12 @@ def _lower_scan(
     axis: common.Dimension,
     args: list[itir.Expr],
 ) -> itir.Expr:
-    """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
+    """Lower to `as_fieldop(scan(...))(init, *args)`, `param_names` being the carry and the arguments."""
     carry, *arg_params = param_names
     definition = im.lambda_(carry, *arg_params)(
         im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
     )
-    return im.as_fieldop(im.scan(definition, forward, init, axis))(*args)
-
-
-def _lower_scan_with_runtime_init(
-    scan_pass: itir.Expr,
-    param_names: list[str],
-    forward: itir.Expr,
-    init: itir.Expr,
-    axis: common.Dimension,
-    args: list[itir.Expr],
-    carry_type: ts.TypeSpec,
-    uids: utils.IDGeneratorPool,
-) -> itir.Expr:
-    # A stencil may not reference outer symbols, so a non-literal `init` cannot seed the scan.
-    # It is passed as an extra argument instead and read on the first level, marked by a flag
-    # in the carry: `carry = (is_initialized, state)`.
-    carry, *arg_params = param_names
-    init_param = next(uids["__scan_init_it"])
-    state = next(uids["__scan_state"])
-    definition = im.lambda_(carry, *arg_params, init_param)(
-        im.let(state, im.if_(im.tuple_get(0, carry), im.tuple_get(1, carry), im.deref(init_param)))(
-            im.make_tuple(
-                im.literal_from_value(True),
-                im.call(scan_pass)(state, *(im.deref(param) for param in arg_params)),
-            )
-        )
-    )
-    placeholder = type_info.tree_map_type(
-        lambda type_: im.literal_from_value(tt.as_dtype(type_).scalar_type(0)),
-        result_collection_constructor=lambda _, elems: im.make_tuple(*elems),
-    )(carry_type)
-    seed = im.make_tuple(im.literal_from_value(False), placeholder)
-    return im.tuple_get(1, im.as_fieldop(im.scan(definition, forward, seed, axis))(*args, init))
+    return im.as_fieldop(im.scan(definition, forward, axis))(init, *args)
 
 
 @dataclasses.dataclass
@@ -451,29 +419,16 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         param_names = list(node.type.definition.pos_or_kw_args)
         args: list[itir.Expr] = [im.ref(param) for param in param_names[1:]]
 
-        init_type = node.kwargs["init"].type
         init = self.visit(node.kwargs["init"], **kwargs)
-        if not symbol_ref_utils.collect_symbol_refs(init) and not any(
-            isinstance(t, ts.FieldType) for t in type_info.primitive_constituents(init_type)
-        ):
+        if not symbol_ref_utils.collect_symbol_refs(init):
             return im.lambda_(*param_names[1:])(
                 _lower_scan(scan_pass, param_names, forward, init, node.type.axis, args)
             )
-
         # bound outside the lambda, so that it is not shadowed by the scan pass's parameters
         init_sym = next(self.uid_generator["__scan_init"])
         return im.let(init_sym, init)(
             im.lambda_(*param_names[1:])(
-                _lower_scan_with_runtime_init(
-                    scan_pass,
-                    param_names,
-                    forward,
-                    im.ref(init_sym),
-                    node.type.axis,
-                    args,
-                    node.type.definition.returns,
-                    self.uid_generator,
-                )
+                _lower_scan(scan_pass, param_names, forward, im.ref(init_sym), node.type.axis, args)
             )
         )
 

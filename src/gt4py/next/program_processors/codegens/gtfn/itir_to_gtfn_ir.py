@@ -21,6 +21,7 @@ from gt4py.next.iterator.ir_utils import (
     ir_makers as im,
     misc as ir_utils_misc,
 )
+from gt4py.next.iterator.transforms import lower_scan_field_seed
 from gt4py.next.iterator.type_system import inference as itir_type_inference
 from gt4py.next.otf import cpp_utils
 from gt4py.next.program_processors.codegens.gtfn.gtfn_ir import (
@@ -256,6 +257,9 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         if not isinstance(node, itir.Program):
             raise TypeError(f"Expected a 'Program', got '{type(node).__name__}'.")
 
+        node = itir_type_inference.infer(node, offset_provider_type=offset_provider_type)
+        # the seed of a gridtools scan is one value for all columns
+        node = lower_scan_field_seed.lower_scan_field_seed(node)
         node = itir_type_inference.infer(node, offset_provider_type=offset_provider_type)
         grid_type = ir_utils_misc.grid_type_from_program(node)
         if grid_type == common.GridType.UNSTRUCTURED:
@@ -542,7 +546,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         assert cpm.is_applied_as_fieldop(node.expr), node.expr
         stencil = node.expr.fun.args[0]
         domain = node.domain
-        inputs = node.expr.args
+        seed_args, inputs = ir_utils_misc.split_scan_seed(node.expr)
         lowered_inputs = []
         for input_ in inputs:
             lowered_input = self.visit(input_, **kwargs)
@@ -582,9 +586,9 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 function=SymRef(id=scan_id),
                 output=0,
                 inputs=[i + 1 for i, _ in enumerate(inputs)],
-                init=self.visit(stencil.args[2], **kwargs),
+                init=self.visit(seed_args[0], **kwargs),
             )
-            axis = stencil.args[3]
+            axis = stencil.args[2]
             assert isinstance(axis, itir.AxisLiteral)
             return ScanExecution(
                 backend=backend,

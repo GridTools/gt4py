@@ -30,7 +30,6 @@ def scan():
                 ),
             ),
             im.literal("True", "bool"),
-            im.literal("0.0", "float64"),
             im.axis_literal(common.Dimension("KDim", common.DimensionKind.VERTICAL)),
         ],
     )
@@ -50,7 +49,8 @@ def test_trivial(is_scan_context):
 
 def test_scan(scan):
     testee = ir.FunCall(
-        fun=ir.FunCall(fun=ir.SymRef(id="lift"), args=[scan]), args=[ir.SymRef(id="it")]
+        fun=ir.FunCall(fun=ir.SymRef(id="lift"), args=[scan]),
+        args=[im.literal("0.0", "float64"), ir.SymRef(id="it")],
     )
     assert not is_eligible_for_inlining(testee, False)
 
@@ -59,10 +59,11 @@ def test_scan_with_lifted_arg(scan):
     testee = ir.FunCall(
         fun=ir.FunCall(fun=ir.SymRef(id="lift"), args=[scan]),
         args=[
+            im.literal("0.0", "float64"),
             ir.FunCall(
                 fun=ir.FunCall(fun=ir.SymRef(id="lift"), args=[ir.SymRef(id="deref")]),
                 args=[ir.SymRef(id="x")],
-            )
+            ),
         ],
     )
     assert not is_eligible_for_inlining(testee, False)

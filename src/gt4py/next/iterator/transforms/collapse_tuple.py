@@ -569,10 +569,11 @@ class CollapseTuple(
         for arg in node.args:
             itir_type_inference.reinfer(arg)
 
-        if not any(isinstance(arg.type, ts.TupleType) for arg in node.args):
+        node = ir_misc.canonicalize_as_fieldop(node)
+        seed_args, args = ir_misc.split_scan_seed(node)
+        if not any(isinstance(arg.type, ts.TupleType) for arg in args):
             return None
 
-        node = ir_misc.canonicalize_as_fieldop(node)
         stencil, restore_scan = ir_misc.unwrap_scan(
             node.fun.args[0]  # type: ignore[attr-defined] # ensured by cpm.is_applied_as_fieldop
         )
@@ -585,7 +586,7 @@ class CollapseTuple(
         new_params: list[itir.Sym] = []
         new_args: list[itir.Expr] = []
         reserved_names = set(symbol_ref_utils.collect_symbol_refs(node))
-        for param, arg in zip(stencil.params, node.args, strict=True):
+        for param, arg in zip(stencil.params, args, strict=True):
             if isinstance(arg.type, ts.TupleType):
                 assert isinstance(param.type, it_ts.IteratorType)
                 remapped_arg_name = ir_misc.unique_symbol(
@@ -638,4 +639,6 @@ class CollapseTuple(
             new_body = self.visit(new_body, **kwargs)
         new_stencil = restore_scan(im.lambda_(*new_params)(new_body))
 
-        return im.let(*remapped_args.items())(im.as_fieldop(new_stencil, domain)(*new_args))
+        return im.let(*remapped_args.items())(
+            im.as_fieldop(new_stencil, domain)(*seed_args, *new_args)
+        )

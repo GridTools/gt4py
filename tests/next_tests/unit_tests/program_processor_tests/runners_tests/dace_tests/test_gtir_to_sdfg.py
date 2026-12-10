@@ -2315,10 +2315,9 @@ def test_gtir_scan(id, use_symbolic_column_size):
                             )
                         ),
                         True,
-                        im.make_tuple(0.0, True),
                         KDim,
                     )
-                )("x"),
+                )(im.make_tuple(0.0, True), "x"),
                 domain=im.make_tuple(domain, domain),
                 target=im.make_tuple(gtir.SymRef(id="y"), gtir.SymRef(id="z")),
             )
@@ -2380,10 +2379,9 @@ def test_gtir_scan_single_level_output():
                             ),
                         ),
                         True,
-                        im.make_tuple(VAL0, VAL1),
                         KDim,
                     )
-                )("x"),
+                )(im.make_tuple(VAL0, VAL1), "x"),
                 domain=im.make_tuple(full_domain, one_level_domain),
                 target=im.make_tuple(gtir.SymRef(id="y"), gtir.SymRef(id="z")),
             )
@@ -2440,10 +2438,9 @@ def test_gtir_scan_float32_literal():
                             )
                         ),
                         True,
-                        im.literal("0.0", "float32"),
                         KDim,
                     )
-                )("x"),
+                )(im.literal("0.0", "float32"), "x"),
                 domain=domain,
                 target=gtir.SymRef(id="y"),
             )

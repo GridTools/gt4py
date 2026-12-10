@@ -121,17 +121,19 @@ def unwrap_scan(
     identity function. This function allows treating a scan stencil like a regular stencil during
     a transformation avoiding the complexity introduced by the different IR format.
 
+    The scan's seed, the first argument of the applied `as_fieldop`, is not a parameter of the
+    stencil part, see `split_scan_seed`.
+
     >>> scan = im.scan(
     ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))),
     ...     True,
-    ...     0.0,
     ...     common.Dimension("K", common.DimensionKind.VERTICAL),
     ... )
     >>> stencil, back_trafo = unwrap_scan(scan)
     >>> str(stencil)
     'λ(arg) → state + ·arg'
     >>> str(back_trafo(stencil))
-    'scan(λ(state, arg) → state + ·arg, True, 0.0, Kᵥ)'
+    'scan(λ(state, arg) → state + ·arg, True, Kᵥ)'
 
     In case a regular stencil is given it is returned as-is:
 
@@ -140,7 +142,7 @@ def unwrap_scan(
     >>> assert stencil == deref_stencil
     """
     if cpm.is_call_to(stencil, "scan"):
-        scan_pass, direction, init, axis = stencil.args
+        scan_pass, direction, axis = stencil.args
         assert isinstance(scan_pass, itir.Lambda) and isinstance(axis, itir.AxisLiteral)
         # remove scan pass state to be used by caller
         state_param = scan_pass.params[0]
@@ -154,12 +156,31 @@ def unwrap_scan(
                     )
                 )
             )
-            return im.scan(new_scan_pass, direction, init, axis)
+            return im.scan(new_scan_pass, direction, axis)
 
         return stencil_like, restore_scan
 
     assert isinstance(stencil, itir.Lambda)
     return stencil, lambda s: s
+
+
+def split_scan_seed(node: itir.FunCall) -> tuple[list[itir.Expr], list[itir.Expr]]:
+    """
+    Split the arguments of an applied `as_fieldop` into the scan seed and the stencil arguments.
+
+    The seed of a scan is the first argument; it is read by the scan itself, not by its pass.
+
+    >>> K = common.Dimension("K", common.DimensionKind.VERTICAL)
+    >>> scan = im.scan(im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))), True, K)
+    >>> split_scan_seed(im.as_fieldop(scan)(0.0, "a"))
+    ([Literal(value='0.0', type=ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None))], [SymRef(id=SymbolRef('a'))])
+    >>> split_scan_seed(im.as_fieldop("deref")("a"))
+    ([], [SymRef(id=SymbolRef('a'))])
+    """
+    assert cpm.is_applied_as_fieldop(node)
+    if cpm.is_call_to(node.fun.args[0], "scan"):
+        return node.args[:1], node.args[1:]
+    return [], list(node.args)
 
 
 def with_altered_arg(node: itir.FunCall, arg_idx: int, new_arg: itir.Expr | str) -> itir.FunCall:

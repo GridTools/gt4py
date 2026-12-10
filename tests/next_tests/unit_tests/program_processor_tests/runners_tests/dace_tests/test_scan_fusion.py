@@ -52,7 +52,6 @@ def make_program(levels=17, forward=True, shift_axis=K):
             )
         ),
         forward,
-        im.make_tuple(1.0, 2.0),
         K,
     )
     return ir.Program(
@@ -62,7 +61,7 @@ def make_program(levels=17, forward=True, shift_axis=K):
         params=[im.sym(name, FTYPE) for name in ("x", "y", "z")],
         body=[
             ir.SetAt(
-                expr=im.as_fieldop(scan, domain)(coefficient, other),
+                expr=im.as_fieldop(scan, domain)(im.make_tuple(1.0, 2.0), coefficient, other),
                 domain=im.make_tuple(domain, domain),
                 target=im.make_tuple("y", "z"),
             )
@@ -196,7 +195,6 @@ def make_staggered_program(input_dim, scan_dim, levels=80, forward=True, mixed=F
             )
         ),
         forward,
-        0.75,
         scan_dim,
     )
     return ir.Program(
@@ -206,7 +204,7 @@ def make_staggered_program(input_dim, scan_dim, levels=80, forward=True, mixed=F
         params=[im.sym("x", input_type), im.sym("u", output_type), im.sym("y", output_type)],
         body=[
             ir.SetAt(
-                expr=im.as_fieldop(scan, domain)(coefficient, "u"),
+                expr=im.as_fieldop(scan, domain)(0.75, coefficient, "u"),
                 domain=domain,
                 target=im.ref("y"),
             )
@@ -365,14 +363,14 @@ def make_chained_program():
     call = program.body[0].expr
     domain = call.fun.args[1]
     upstream = im.as_fieldop(im.lambda_("v")(im.multiplies_(7.0, im.deref("v"))), domain)("x")
-    call.args[0] = im.as_fieldop(im.lambda_("v")(im.plus(3.0, im.deref("v"))), domain)(upstream)
+    call.args[1] = im.as_fieldop(im.lambda_("v")(im.plus(3.0, im.deref("v"))), domain)(upstream)
     return pass_manager.apply_fieldview_transforms(program, offset_provider={})
 
 
 def test_fuses_immediate_inputs_without_recursively_fusing_upstream():
     program = make_chained_program()
     before = copy.deepcopy(program)
-    upstream = copy.deepcopy(program.body[0].expr.args[0].args[0])
+    upstream = copy.deepcopy(program.body[0].expr.args[1].args[0])
     result = scan_fusion.fuse_scan_inputs(program, offset_provider_type={})
     call = next(
         node
@@ -380,7 +378,7 @@ def test_fuses_immediate_inputs_without_recursively_fusing_upstream():
         if cpm.is_applied_as_fieldop(node) and cpm.is_call_to(node.fun.args[0], "scan")
     )
     assert upstream in call.args
-    assert all(arg not in call.args for arg in before.body[0].expr.args)
+    assert all(arg not in call.args for arg in before.body[0].expr.args[1:])
     assert program == before
 
 
@@ -410,7 +408,7 @@ def make_scoped_program():
     wrapper = ir.FunctionDefinition(
         id="scan_wrapper",
         params=[im.sym("a"), im.sym("b")],
-        expr=im.as_fieldop(call.fun.args[0])("a", "b"),
+        expr=im.as_fieldop(call.fun.args[0])(call.args[0], "a", "b"),
     )
     upstream = ir.FunctionDefinition(
         id="prepare_wind",

@@ -461,7 +461,7 @@ def translate_scan_fieldop(
     )
 
     # parse scan parameters
-    assert len(scan_expr.args) == 4
+    assert len(scan_expr.args) == 3
     stencil_expr = scan_expr.args[0]
     assert isinstance(stencil_expr, gtir.Lambda)
 
@@ -474,19 +474,18 @@ def translate_scan_fieldop(
     assert isinstance(scan_expr.args[1], gtir.Literal) and ti.is_logical(scan_expr.args[1].type)
     scan_forward = scan_expr.args[1].value == "True"
 
-    # params[2]: the expression that computes the value for scan initialization
-    init_expr = scan_expr.args[2]
-    # visit the initialization value of the scan expression
-    init_data = sdfg_builder.visit(init_expr, ctx=ctx)
+    # params[2]: the scan dimension
+    assert isinstance(scan_expr.args[2], gtir.AxisLiteral)
+    scan_dim = ir_misc.dim_from_axis_literal(scan_expr.args[2])
 
-    # params[3]: the scan dimension
-    assert isinstance(scan_expr.args[3], gtir.AxisLiteral)
-    scan_dim = ir_misc.dim_from_axis_literal(scan_expr.args[3])
+    # the first argument of the field operator is the value for scan initialization
+    seed_expr, *arg_exprs = node.args
+    init_data = sdfg_builder.visit(seed_expr, ctx=ctx)
 
     # define the symbols passed as parameter to the lambda expression, which consists
     # of the carry argument and all lambda function arguments
     lambda_arg_types: list[ts.DataType] = [scan_carry_type] + [
-        arg.type for arg in node.args if isinstance(arg.type, ts.DataType)
+        arg.type for arg in arg_exprs if isinstance(arg.type, ts.DataType)
     ]
     lambda_params = [
         im.sym(p.id, arg_type)
@@ -509,7 +508,7 @@ def translate_scan_fieldop(
     # visit the arguments to be passed to the lambda expression
     # this must be executed before visiting the lambda expression, in order to populate
     # the data descriptor with the correct field domain offsets for field arguments
-    lambda_args = [sdfg_builder.visit(arg, ctx=ctx) for arg in node.args]
+    lambda_args = [sdfg_builder.visit(arg, ctx=ctx) for arg in arg_exprs]
     lambda_args_mapping = [
         (im.sym(_scan_input_name(scan_carry), scan_carry_type), init_data),
     ] + [
