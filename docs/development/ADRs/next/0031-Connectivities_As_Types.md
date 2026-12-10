@@ -50,12 +50,10 @@ and skip values were never checked against the `FieldOffset` declaration.
   neighbors. Its metaclass, `ConnectivityMeta`, forbids instantiation and
   requires a `class` statement at module level, like a dimension (ADR 0030). The
   two dimensions are the class attributes `V2E.domain` and `V2E.codomain`; both
-  must be non-local dimensions. They are *equal* to the classes written in the
-  bases, not necessarily identical: `NeighborConnectivity[Vertex, Edge]` goes
-  through the cached subscription of `typing`, and a re-run `Vertex` with the
-  same definition hits the cache entry of the old one. Dimensions with equal
-  definitions are the same dimension (ADR 0030), so nothing compares them by
-  identity.
+  must be non-local dimensions. They are the classes written in the bases: a
+  dimension definition has one class (ADR 0030), so a re-run `Vertex` is the
+  old class, and the subscription `NeighborConnectivity[Vertex, Edge]`, which
+  `typing` caches, holds it.
 - The body of a declaration is its local dimension `Local` and a docstring,
   nothing else. `Local` is required, and must be a dimension of kind `LOCAL`.
 - `max_neighbors` and `min_neighbors` are optional class keywords, not type
