@@ -41,15 +41,25 @@ def _update_sdfg_array_strides(
     sdfg_arglist: dict[str, dace.data.Data],
     arg: str,
     sdfg_arg_desc: dace.data.Array,
-    sdfg_arg_index: int,
+    arg_label: str,
 ) -> None:
+    """
+    Emit Python code to set the strides of an array argument in the SDFG arglist.
+
+    `arg_label` names the argument in the error raised when the array does not
+    have the constant stride the SDFG was specialized for.
+    """
     for i, array_stride in enumerate(sdfg_arg_desc.strides):
         arg_stride = f"{arg}.__gt_buffer_info__.elem_strides[{i}]"
         if gtx_dace_utils.is_compile_time_size(array_stride):
-            # The array stride is set to constant value in this dimension.
-            code.append(
-                f"assert {_cb_sdfg_argtypes}[{sdfg_arg_index}].strides[{i}] == {arg_stride}"
-            )
+            # The SDFG was specialized for a constant stride in this dimension.
+            expected_stride = int(array_stride)
+            prefix, suffix = gtx_dace_utils.stride_mismatch_message(
+                arg_label, i, expected_stride, "\0"
+            ).split("\0")
+            code.append(f"if {arg_stride} != {expected_stride}:")
+            with code.indented():
+                code.append(f"raise RuntimeError({prefix!r} + str({arg_stride}) + {suffix!r})")
         else:
             # The strides of a global array are defined by a sequence of SDFG symbols.
             _parse_gt_param(
@@ -179,7 +189,13 @@ def _parse_gt_param(
                                 code=code,
                                 sdfg_arglist=sdfg_arglist,
                             )
-                _update_sdfg_array_strides(code, sdfg_arglist, arg, sdfg_arg_desc, sdfg_arg_index)
+                _update_sdfg_array_strides(
+                    code=code,
+                    sdfg_arglist=sdfg_arglist,
+                    arg=arg,
+                    sdfg_arg_desc=sdfg_arg_desc,
+                    arg_label=param_name,
+                )
 
         elif isinstance(param_type, ts.ScalarType):
             assert isinstance(sdfg_arg_desc, dace.data.Scalar)
@@ -227,11 +243,11 @@ def _parse_gt_connectivities(
                 sdfg_arglist=sdfg_arglist,
             )
             _update_sdfg_array_strides(
-                code,
-                sdfg_arglist,
-                conn_arg,
-                arg_desc,
-                sdfg_arg_index,
+                code=code,
+                sdfg_arglist=sdfg_arglist,
+                arg=conn_arg,
+                sdfg_arg_desc=arg_desc,
+                arg_label=f"connectivity {offset}",
             )
 
 

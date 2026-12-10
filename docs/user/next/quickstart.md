@@ -131,8 +131,9 @@ The same field operator can be compiled to optimized code by a **backend**.
 `with_backend` returns a new version of the operator bound to that backend, here
 `gtx.gtfn_cpu`, which generates C++ code using the
 [GridTools library](https://gridtools.github.io/gridtools/latest/index.html).
-The backend can also be passed as `allocator` when creating fields, so that
-they get the memory layout the backend prefers:
+The backend is also passed as `allocator` when creating fields, so that they get
+the memory layout the backend requires (see
+[Allocating for a backend](python/grids-and-fields.md#allocating-for-a-backend)):
 
 ```{code-cell} ipython3
 ---

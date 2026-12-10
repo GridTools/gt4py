@@ -73,6 +73,25 @@ def get_map_variable(dim: gtx_common.Dimension) -> str:
     return f"i_{dim.value}_gtx_{dim.kind}{suffix}"
 
 
+def get_dimension_from_map_variable(
+    map_variable: str, kind: gtx_common.DimensionKind
+) -> gtx_common.Dimension:
+    """
+    Recover the dimension of a map variable, see `get_map_variable()`.
+
+    Note that the map variable does not distinguish a staggered dimension from its base
+    dimension, therefore the result is always the base dimension.
+
+    Args:
+        map_variable: Name of the map variable.
+        kind: The kind of the dimension, has to be horizontal or vertical.
+    """
+    assert kind != gtx_common.DimensionKind.LOCAL
+    return gtx_common.Dimension(
+        map_variable.removeprefix("i_").removesuffix(f"_{kind}").removesuffix("_gtx"), kind
+    )
+
+
 def make_tasklet_connector_for(name: str) -> str:
     """
     Format tasklet connector name based on the naming convention to avoid conflicts with GTIR program symbols.

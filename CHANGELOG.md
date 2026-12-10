@@ -2,6 +2,41 @@
 
 Notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.2.7] - 2026-12-10
+
+### General
+
+- Require gridtools-cpp>=2.4.0, nanobind>=2.0 and filelock\<3.30.
+- Add a `lazy_import_module` utility to `eve` for lazily importing modules and subpackages.
+
+### Next
+
+#### Frontend
+
+- Accept named collections as program arguments.
+- Allow open bounds in named slices.
+- Add readable infinite ranges, a printed-IR round trip and a `cartesian_shift` helper.
+- Rename `NamedIndex` to `Index` and `NamedRange` to `IndexRange`.
+
+#### Backend
+
+- Import `gt4py.next` and compile DaCe CPU programs without creating a GPU device context.
+- Keep float32 literals in the field's precision in DaCe programs.
+- Fix unit-stride handling for tuple arguments in DaCe programs.
+- Default to persistent memory for temporary fields in the DaCe CPU backend.
+- Reduce indirect indexing for operators that share an output field.
+- Infer static unit strides from the backend allocator layout.
+- Include dimensions of unused field parameters in GTFN code generation.
+- Avoid name clashes between program parameters and generated wrapper identifiers.
+
+#### Embedded
+
+- Speed up the JAX JIT call path by avoiding runtime-checkable protocol checks.
+
+#### Other
+
+- Ship a shallow-water model example under `examples/next`, executed.
+
 ## [1.2.6] - 2026-11-24
 
 ### General
