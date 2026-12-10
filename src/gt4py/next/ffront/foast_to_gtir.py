@@ -26,7 +26,7 @@ from gt4py.next.ffront.foast_passes import utils as foast_utils
 from gt4py.next.ffront.stages import ConcreteFOASTOperatorDef, FOASTOperatorDef
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next.iterator.transforms import constant_folding
+from gt4py.next.iterator.transforms import constant_folding, symbol_ref_utils
 from gt4py.next.otf import arguments, toolchain, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts, type_translation as tt
 
@@ -451,21 +451,14 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         param_names = list(node.type.definition.pos_or_kw_args)
         args: list[itir.Expr] = [im.ref(param) for param in param_names[1:]]
 
-        init = node.kwargs["init"]
-        if foast_utils.is_literal(init):
+        init = self.visit(node.kwargs["init"], **kwargs)
+        if not symbol_ref_utils.collect_symbol_refs(init):
             return im.lambda_(*param_names[1:])(
-                _lower_scan(
-                    scan_pass,
-                    param_names,
-                    forward,
-                    self.visit(init, **kwargs),
-                    node.type.axis,
-                    args,
-                )
+                _lower_scan(scan_pass, param_names, forward, init, node.type.axis, args)
             )
 
         init_sym = next(self.uid_generator["__scan_init"])
-        return im.let(init_sym, self.visit(init, **kwargs))(
+        return im.let(init_sym, init)(
             im.lambda_(*param_names[1:])(
                 _lower_scan_with_runtime_init(
                     scan_pass,
