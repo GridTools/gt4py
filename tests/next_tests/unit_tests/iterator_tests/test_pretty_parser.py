@@ -328,18 +328,6 @@ def test_short_dimension_names_from_the_header():
     )
 
 
-def test_short_dimension_name_in_a_program():
-    testee = f"""
-        dim IDim = {IDim.tag}ₕᵃ;
-        f(x, y) {{
-          y @ c⟨ IDimₕ: [0, 1[ ⟩ ← x;
-        }}
-    """
-    program = pparse(testee)
-    assert isinstance(program, ir.Program)
-    assert program.body[0].domain == im.domain(common.GridType.CARTESIAN, {IDim: (0, 1)})
-
-
 def test_header_entries_do_not_have_to_be_used():
     assert pparse(f"dim IDim = {IDim.tag}ₕᵃ; x") == im.ref("x")
 

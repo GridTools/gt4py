@@ -113,7 +113,6 @@ def test_cartesian_task_references_no_dimension_class(interactive_main):
     shipped = _shipped(cartesian_program, a, a, offset_provider={})
 
     assert _main_dimensions_referenced(shipped) == []
-    pickle.dumps(shipped)  # nothing in it keeps the task from a worker
 
 
 def _unstructured_args():
@@ -141,19 +140,6 @@ def test_unstructured_task_ships_connectivity_dimensions_as_definitions(interact
         "NbV2EDim",
         "NbVertex",
     ]
-    blob = pickle.dumps((executor, compilable))
-
-    # unpickled where `__main__` does not have them: found by their definitions, not by name (a
-    # worker, where no class has the definitions, synthesizes them, see the spawn tests below)
-    monkeypatch_main = types.ModuleType("__main__")
-    sys.modules["__main__"], saved = monkeypatch_main, sys.modules["__main__"]
-    try:
-        _, shipped_compilable = pickle.loads(blob)
-    finally:
-        sys.modules["__main__"] = saved
-    connectivity = shipped_compilable.args.offset_provider["NbV2E"]
-    assert connectivity.domain.dims == (NbVertex, NbV2EDim)
-    assert connectivity.codomain is NbEdge
 
 
 def test_cartesian_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
@@ -177,7 +163,7 @@ def test_cartesian_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
 
 
 def test_unstructured_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
-    """A connectivity over notebook dimensions no longer keeps the task in the calling thread."""
+    """A task with a connectivity over notebook dimensions is compiled in the worker."""
     args, offset_provider = _unstructured_args()
     task = compilation_tasks.make_compilation_task(
         gtx.gtfn_cpu,

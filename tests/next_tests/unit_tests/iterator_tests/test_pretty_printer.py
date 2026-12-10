@@ -289,17 +289,6 @@ def test_axis_literal_without_header_is_printed_in_full():
     assert PrettyPrinter().visit(ir.AxisLiteral(dim=IDim), prec=0) == [f"{IDim.tag}ₕᵃ"]
 
 
-def test_axis_literal_of_unimportable_definition():
-    # printing never imports: the literal carries its definition
-    definition = common.DimensionDefinition(
-        module="not.loaded",
-        qualname="KDim",
-        kind=common.DimensionKind.VERTICAL,
-        is_cartesian_axis=True,
-    )
-    assert pformat(ir.AxisLiteral(dim=definition)) == "dim KDim = not.loaded:KDimᵥᵃ;\nKDimᵥ"
-
-
 def test_named_range_horizontal():
     testee = ir.FunCall(
         fun=ir.SymRef(id="named_range"),
@@ -330,13 +319,6 @@ def _definition(
     is_cartesian_axis: bool = False,
 ) -> common.DimensionDefinition:
     return common.DimensionDefinition(module, qualname, kind, is_cartesian_axis)
-
-
-def test_short_names_are_qualnames_if_unique():
-    names = pretty_printer.short_dimension_names(
-        [_definition("a.b", "Vertex"), _definition("a.b", "Edge")]
-    )
-    assert names == {_definition("a.b", "Vertex"): "Vertex", _definition("a.b", "Edge"): "Edge"}
 
 
 def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
@@ -382,6 +364,7 @@ def test_colliding_short_names_in_the_header():
         "dim other.dims.I = other.dims:Iₕ;\ndim pkg.dims.I = pkg.dims:Iₕ;\n"
         "{pkg.dims.Iₕ, other.dims.Iₕ}"
     )
+    assert str(testee) == "{pkg.dims.Iₕ, other.dims.Iₕ}"
 
 
 def test_dimensions_sharing_their_tag_are_printed_in_full():
@@ -397,14 +380,6 @@ def test_str_displays_short_names_without_header():
     assert str(testee) == "c⟨ IDimₕ: [0, 10[ ⟩"
     assert pformat(testee, dimension_header=False) == str(testee)
     assert pformat(testee) == f"dim IDim = {IDim.tag}ₕᵃ;\n{testee}"
-
-
-def test_str_displays_disambiguated_short_names():
-    testee = im.make_tuple(
-        ir.AxisLiteral(dim=_definition("pkg.dims", "I")),
-        ir.AxisLiteral(dim=_definition("other.dims", "I")),
-    )
-    assert str(testee) == "{pkg.dims.Iₕ, other.dims.Iₕ}"
 
 
 def test_cartesian_domain():

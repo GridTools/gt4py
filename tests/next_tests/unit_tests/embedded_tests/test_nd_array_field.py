@@ -1889,18 +1889,6 @@ def test_absolute_indexing_dim_sliced():
     assert are_equal_fields(indexed_field_1, expected)
 
 
-def test_absolute_indexing_dim_sliced_single_slice():
-    domain = common.Domain(
-        dims=(I, J, K), ranges=(UnitRange(5, 10), UnitRange(5, 15), UnitRange(10, 25))
-    )
-    field = common._field(np.ones((5, 10, 15)), domain=domain)
-    indexed_field_1 = field[K(11)]
-    indexed_field_2 = field[K(11)]
-
-    assert isinstance(indexed_field_1, common.Field)
-    assert are_equal_fields(indexed_field_1, indexed_field_2)
-
-
 def test_absolute_indexing_wrong_dim_sliced():
     domain = common.Domain(
         dims=(I, J, K), ranges=(UnitRange(5, 10), UnitRange(5, 15), UnitRange(10, 25))

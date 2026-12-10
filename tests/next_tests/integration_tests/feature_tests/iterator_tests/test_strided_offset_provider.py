@@ -26,9 +26,6 @@ class LocA(gtx.Index): ...
 class LocAB(gtx.Index): ...
 
 
-class LocB(gtx.Index): ...
-
-
 LocA2LocAB = offset("O")
 LocA2LocAB_offset_provider = StridedConnectivityField(
     domain_dims=(LocA, Dummy),

@@ -12,9 +12,7 @@ import textwrap
 import pytest
 
 from gt4py.next import (
-    Dimension,
     CartesianIndex,
-    Index,
     DimensionKind,
     Field,
     field_operator,

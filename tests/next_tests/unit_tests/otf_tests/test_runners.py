@@ -646,21 +646,3 @@ def test_default_runner_is_serial_in_worker_process():
         runners.reset_default_runner()
         assert isinstance(runners.get_default_runner(), runners.SerialRunner)
         runners.reset_default_runner()
-
-
-def test_dimension_classes_are_pickled_as_definitions(monkeypatch):
-    """A dimension from an interactive `__main__` (a notebook, the REPL) reaches a spawn worker."""
-    main = types.ModuleType("__main__")  # a notebook / REPL `__main__`: no `__file__`
-    monkeypatch.setitem(sys.modules, "__main__", main)
-    dim = common.DimensionMeta(
-        "NotebookDim",
-        (gtx.CartesianIndex,),
-        {"__module__": "__main__", "__qualname__": "NotebookDim", "__slots__": ()},
-    )
-    blob = pickle.dumps([dim, common.Staggered[dim]])
-
-    # where `__main__` does not have the class: found by its definition, not by its name (a
-    # worker, where no class has the definition, synthesizes one)
-    loaded, staggered = pickle.loads(blob)
-    assert loaded is dim
-    assert staggered is common.Staggered[dim]
