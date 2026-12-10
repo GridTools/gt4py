@@ -11,7 +11,7 @@
 import dace
 import pytest
 
-from gt4py.next.program_processors.runners.dace import sdfg_callable
+from gt4py.next.program_processors.runners.dace import sdfg_callable, sdfg_utils
 
 
 def test_dace_shape_mismatch():
@@ -40,5 +40,6 @@ def test_dace_stride_mismatch():
 
     ndarray = MockNDArray()
 
-    with pytest.raises(RuntimeError, match="Array stride mismatch: expected 1, got 2."):
-        sdfg_callable.get_array_stride_symbols(array_desc, ndarray)
+    with pytest.raises(RuntimeError) as excinfo:
+        sdfg_callable.get_array_stride_symbols(array_desc, ndarray, arg_label="test_array")
+    assert str(excinfo.value) == sdfg_utils.stride_mismatch_message("test_array", 1, 1, 2)

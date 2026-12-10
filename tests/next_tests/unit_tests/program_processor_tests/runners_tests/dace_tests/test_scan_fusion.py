@@ -76,7 +76,6 @@ def translate(program, enabled, **extra_options):
         auto_optimize=True,
         auto_optimize_args={"fuse_scan_inputs": enabled, **extra_options},
         sync_sdfg_call=True,
-        unstructured_horizontal_has_unit_stride=False,
         use_metrics=False,
     )
     return translator.generate_sdfg(program, offset_provider={})
@@ -227,7 +226,6 @@ def test_compiled_staggered_scan_fusion(tmp_path, input_dim, forward, mixed, lev
         auto_optimize=True,
         auto_optimize_args={"fuse_scan_inputs": True},
         sync_sdfg_call=True,
-        unstructured_horizontal_has_unit_stride=False,
         use_metrics=False,
     ).generate_sdfg(program, offset_provider={})
     graph.validate()
@@ -586,7 +584,6 @@ def test_invalid_scan_fusion_scope_is_rejected():
             auto_optimize=True,
             auto_optimize_args={"fuse_scan_inputs": True, "scan_fusion_scope": "field_operators"},
             sync_sdfg_call=True,
-            unstructured_horizontal_has_unit_stride=False,
             use_metrics=False,
         )
 

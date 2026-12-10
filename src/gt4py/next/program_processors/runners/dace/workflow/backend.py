@@ -13,7 +13,7 @@ import functools
 import warnings
 from typing import Any
 
-from gt4py.next import backend, config
+from gt4py.next import backend
 from gt4py.next.otf import artifacts
 from gt4py.next.program_processors.runners.dace.workflow import (
     common as gtx_wfdcommon,
@@ -85,7 +85,6 @@ def make_dace_backend(
     optimization_args: dict[str, Any] | None = None,
     external_gpu_stream: gtx_wfdcommon.GPUStreamHandle | None = None,
     external_workspace: gtx_wfdcommon.ExternalWorkspace | None = None,
-    unstructured_horizontal_has_unit_stride: bool = config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE,
     use_metrics: bool = True,
     use_zero_origin: bool = False,
     use_max_domain_range_on_unstructured_shift: bool | None = None,
@@ -114,8 +113,6 @@ def make_dace_backend(
             generated code. If not provided, the default stream is used.
         external_workspace: Workspace memory externally allocated, which is used
             for SDFG's transient arrays when `transient_memory_mode` is `EXTERNAL`.
-        unstructured_horizontal_has_unit_stride: When the memory layout has unit stride
-            in the horizontal dimension, replace the field stride symbol with '1'.
         use_metrics: Add SDFG instrumentation to collect the metric for stencil
             compute time.
         use_zero_origin: Can be set to `True` when all fields passed as program
@@ -146,7 +143,6 @@ def make_dace_backend(
             auto_optimize=auto_optimize,
             external_workspace=external_workspace,
             external_gpu_stream=external_gpu_stream,
-            unstructured_horizontal_has_unit_stride=unstructured_horizontal_has_unit_stride,
         ),
         translation=functools.partial(
             gtx_wfdfactory.make_dace_translator,
