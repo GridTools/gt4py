@@ -33,7 +33,7 @@ from gt4py.next.common import dimensions, domains
 
 if TYPE_CHECKING:
     import gt4py.next.ffront.fbuiltins as fbuiltins
-    from gt4py.next.common.connectivities import Connectivity
+    from gt4py.next.common.connectivities import Connectivity, NeighborConnectivity
 
     _Value: TypeAlias = "Field" | core_defs.ScalarT
     _P = ParamSpec("_P")
@@ -105,7 +105,9 @@ class Field(GTFieldInterface, Protocol[dimensions.DimsT, core_defs.ScalarT]):
     def as_scalar(self) -> core_defs.ScalarT: ...
 
     @abc.abstractmethod
-    def premap(self, index_field: Connectivity | fbuiltins.FieldOffset) -> Field: ...
+    def premap(
+        self, index_field: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity]
+    ) -> Field: ...
 
     @abc.abstractmethod
     def restrict(self, item: dimensions.AnyIndexSpec) -> Self: ...
@@ -113,8 +115,8 @@ class Field(GTFieldInterface, Protocol[dimensions.DimsT, core_defs.ScalarT]):
     @abc.abstractmethod
     def __call__(
         self,
-        index_field: Connectivity | fbuiltins.FieldOffset,
-        *args: Connectivity | fbuiltins.FieldOffset,
+        index_field: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity],
+        *args: Connectivity | fbuiltins.FieldOffset | type[NeighborConnectivity],
     ) -> Field: ...
 
     @abc.abstractmethod

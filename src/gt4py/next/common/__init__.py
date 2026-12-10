@@ -20,7 +20,8 @@ and the lazy imports used by the `Dimension` operators (see `dimensions`).
    and indices.
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
-5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.
+5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`, and the
+   `NeighborConnectivity` declarations with their refs.
 6. `offset_providers`: offset provider types and helpers.
 
 The names of the submodules are re-exported here, so `common.X` keeps working.
@@ -35,14 +36,21 @@ from gt4py.next.common.connectivities import (
     _DEFAULT_SKIP_VALUE as _DEFAULT_SKIP_VALUE,
     CartesianConnectivity as CartesianConnectivity,
     Connectivity as Connectivity,
+    ConnectivityMeta as ConnectivityMeta,
+    ConnectivityRef as ConnectivityRef,
     ConnectivityType as ConnectivityType,
     GatherConnectivity as GatherConnectivity,
-    NeighborConnectivityType as NeighborConnectivityType,
+    NeighborConnectivity as NeighborConnectivity,
     NeighborTable as NeighborTable,
+    NeighborTableType as NeighborTableType,
     _connectivity as _connectivity,
     _field as _field,
+    check_neighbor_table as check_neighbor_table,
     connectivity_for_cartesian_shift as connectivity_for_cartesian_shift,
+    connectivity_ref as connectivity_ref,
     is_neighbor_table as is_neighbor_table,
+    local_dimension_of as local_dimension_of,
+    neighbor_table_type as neighbor_table_type,
 )
 from gt4py.next.common.dimensions import (
     AbsoluteIndexElement as AbsoluteIndexElement,
@@ -69,6 +77,7 @@ from gt4py.next.common.dimensions import (
     IndexSelection as IndexSelection,
     IndexSlice as IndexSlice,
     IntIndex as IntIndex,
+    LocalIndex as LocalIndex,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
@@ -118,14 +127,15 @@ from gt4py.next.common.fields import (
 from gt4py.next.common.offset_providers import (
     OffsetProvider as OffsetProvider,
     OffsetProviderElem as OffsetProviderElem,
-    OffsetProviderType as OffsetProviderType,
-    OffsetProviderTypeElem as OffsetProviderTypeElem,
+    TableTypes as TableTypes,
+    check_shared_local_dimensions as check_shared_local_dimensions,
+    connectivity_key_over as connectivity_key_over,
     get_offset as get_offset,
     get_offset_type as get_offset_type,
     has_offset as has_offset,
     hash_offset_provider_items_by_id as hash_offset_provider_items_by_id,
     is_offset_provider as is_offset_provider,
-    is_offset_provider_type as is_offset_provider_type,
+    is_table_types as is_table_types,
     normalize_symbolic_domain_sizes as normalize_symbolic_domain_sizes,
     offset_provider_to_type as offset_provider_to_type,
 )

@@ -229,6 +229,15 @@ _COMMON_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
         if "base" in obj.__dict__
         else EmptyDeconstruction.from_reference(obj)
     ),
+    # A connectivity declaration is a class, fingerprinted like a dimension by its ref, without
+    # resolving its name: a redefinition with the same ref is the same connectivity, one with other
+    # dimensions or counts (a re-run notebook cell) is another (ADR 0031). The bare
+    # `NeighborConnectivity` base is an ordinary class.
+    common.ConnectivityMeta: lambda obj: (
+        Deconstruction.from_pieces(common.connectivity_ref(obj), state=b"connectivity")
+        if obj is not common.NeighborConnectivity
+        else EmptyDeconstruction.from_reference(obj)
+    ),
     type(None): lambda obj: EmptyDeconstruction.from_typed_value(type(None)),
     bool: lambda obj: EmptyDeconstruction.from_typed_value(bool, b"1" if obj else b"0"),
     int: lambda obj: EmptyDeconstruction.from_typed_value(type(obj), str(int(obj)).encode()),

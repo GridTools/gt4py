@@ -23,6 +23,7 @@ Writing a new ADR is simple:
 - [0023 - Fingerprinting](0023-Fingerprinting.md)
 - [0026 - Staggered Dimensions](0026-Staggered_Dimensions.md)
 - [0030 - Dimensions as Nominal Types](0030-Dimensions_As_Nominal_Types.md)
+- [0031 - Connectivities as Types](0031-Connectivities_As_Types.md)
 
 ### Frontend and Parsing #frontend
 

@@ -94,10 +94,17 @@ class IndexType(TypeSpec):
         return f"Index[{self.dim}]"
 
 
-class OffsetType(TypeSpec):
-    # TODO(havogt): replace by ConnectivityType
-    source: common.DimensionDefinition = dimension_field()
-    target: (
+class ShiftType(TypeSpec):
+    """
+    The type of a shift: it takes a field over `codomain` to a field over `domain`.
+
+    `domain` has one dimension for a Cartesian shift (`KDim + 1`) and for a single neighbor
+    (`V2E[i]`), and two -- the connectivity's domain and its local dimension -- for all
+    neighbors (`V2E`).
+    """
+
+    codomain: common.DimensionDefinition = dimension_field()
+    domain: (
         tuple[common.DimensionDefinition]
         | tuple[common.DimensionDefinition, common.DimensionDefinition]
     ) = eve_datamodels.field(converter=_dims_tuple)
@@ -106,7 +113,12 @@ class OffsetType(TypeSpec):
 
     def __str__(self) -> str:
         tag = "" if self.tag is None else f"{self.tag}: "
-        return f"Offset[{tag}{self.source}, {self.target}]"
+        domain = (
+            str(self.domain[0])
+            if len(self.domain) == 1
+            else f"({', '.join(str(dim) for dim in self.domain)})"
+        )
+        return f"Shift[{tag}{self.codomain} -> {domain}]"
 
 
 class ScalarKind(eve_types.IntEnum):

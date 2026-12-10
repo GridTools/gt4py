@@ -33,12 +33,15 @@ from .common import (
     Field,
     GridType,
     Index,
+    LocalIndex,
+    NeighborConnectivity,
     Staggered,
     UnitRange,
     as_non_staggered,
     domain,
     flip_staggered,
     is_staggered,
+    local_dimension_of,
     unit_range,
 )
 from .constructors import FieldConstructor, as_connectivity, as_field, empty, full, ones, zeros
@@ -125,6 +128,8 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all]
     "AnyCartesianIndex",
     "CartesianIndex",
     "DimensionKind",
+    "LocalIndex",
+    "NeighborConnectivity",
     "Staggered",
     "Dims",
     "Field",
@@ -136,6 +141,7 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all]
     "unit_range",
     "UnitRange",
     "is_staggered",
+    "local_dimension_of",
     "flip_staggered",
     "as_non_staggered",
     # from constructors

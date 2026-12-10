@@ -305,7 +305,7 @@ def check_consistent_dimension_definitions(
 
 def check_program_dimension_definitions(
     program: itir.Program,
-    offset_provider_type: common.OffsetProviderType,
+    offset_provider_type: common.TableTypes,
 ) -> None:
     """
     Reject a program in which two different `DimensionDefinition`s share a tag.
@@ -322,6 +322,6 @@ def check_program_dimension_definitions(
                 if isinstance(type_, ts.FieldType):
                     definitions.extend(type_.dims)
     for conn_type in offset_provider_type.values():
-        if isinstance(conn_type, common.ConnectivityType):
+        if isinstance(conn_type, (common.ConnectivityType, common.NeighborTableType)):
             definitions.extend((*conn_type.domain, conn_type.codomain))
     check_consistent_dimension_definitions(definitions)

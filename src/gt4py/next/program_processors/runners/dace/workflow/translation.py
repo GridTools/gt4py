@@ -48,7 +48,7 @@ def _field_params(ir: itir.Program) -> list[tuple[str, ts.FieldType]]:
 def find_constant_symbols(
     ir: itir.Program,
     sdfg: dace.SDFG,
-    offset_provider_type: common.OffsetProviderType,
+    offset_provider_type: common.TableTypes,
     disable_field_origin_on_program_arguments: bool,
     layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> dict[str, int]:
@@ -75,7 +75,7 @@ def find_constant_symbols(
         # Same for connectivity tables, whose dimensions are `(source_dim, neighbor_dim)`
         for offset, conn_type in offset_provider_type.items():
             if (
-                isinstance(conn_type, common.NeighborConnectivityType)
+                isinstance(conn_type, common.NeighborTableType)
                 and (conn_id := gtx_dace_args.connectivity_identifier(offset)) in sdfg.arrays
             ):
                 assert not sdfg.arrays[conn_id].transient

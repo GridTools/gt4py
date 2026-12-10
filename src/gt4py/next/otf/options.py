@@ -32,7 +32,7 @@ class CompilationOptions:
     #: when jitting is enabled, or on a call to `compile`.
     static_params: Sequence[str] | None = None
 
-    # TODO(ricoh): replace with common.OffsetProviderType once the temporary pass doesn't require the runtime information
+    # TODO(ricoh): replace with common.TableTypes once the temporary pass doesn't require the runtime information
     #: A dictionary holding static/compile-time information about the offset providers.
     #: Used as the offset provider in `compile` when none is passed explicitly.
     connectivities: common.OffsetProvider | None = None

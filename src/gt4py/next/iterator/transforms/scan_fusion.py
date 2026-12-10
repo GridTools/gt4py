@@ -140,7 +140,7 @@ class _LiftScanShifts(eve.NodeTranslator):
 
 
 def normalize_scan_producers(
-    program: ir.Program, *, offset_provider_type: common.OffsetProviderType
+    program: ir.Program, *, offset_provider_type: common.TableTypes
 ) -> ir.Program:
     """Combine scan-input expressions within their original function scope.
 
@@ -261,7 +261,7 @@ def normalize_scan_producers(
 def fuse_scan_inputs(
     program: ir.Program,
     *,
-    offset_provider_type: common.OffsetProviderType,
+    offset_provider_type: common.TableTypes,
 ) -> ir.Program:
     """Fuse immediate producer expressions into scans.
 
