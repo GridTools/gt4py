@@ -39,6 +39,7 @@ from gt4py.next.ffront.func_to_foast import FieldOperatorParser
 from gt4py.next.type_system import type_specifications as ts
 
 from next_tests.artifacts import custom_named_collections as cnc
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
 
 # Meaningless dimensions, used for tests.
 TDim = Dimension("TDim")
@@ -564,8 +565,6 @@ def test_as_offset_non_cartesian():
     with pytest.raises(errors.DSLError, match="Cartesian"):
         _ = FieldOperatorParser.apply_to_function(as_offset_neighbor)
 
-    IDim = Dimension("IDim")
-    JDim = Dimension("JDim")
     IfromJ = FieldOffset("IfromJ", source=IDim, target=(JDim,))
 
     def as_offset_cross_dim(a: Field[[IDim], float], b: Field[[IDim], int]):
@@ -803,9 +802,6 @@ def test_concat_where_wrong_structure_nested():
         parsed = FieldOperatorParser.apply_to_function(testee)
 
 
-KDim = Dimension("KDim", kind=DimensionKind.VERTICAL)
-
-
 @field_operator
 def _scan_pass(carry: float, inp: float) -> float:
     return carry + inp
@@ -845,15 +841,31 @@ def test_scan_call_missing_axis():
     def missing_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, init=0.0)(a)
 
-    with pytest.raises(errors.DSLError, match=r"Missing argument\(s\) 'axis' to 'scan'"):
+    with pytest.raises(errors.DSLError, match=r"missing a required .*argument: 'axis'"):
         _ = FieldOperatorParser.apply_to_function(missing_axis)
+
+
+def test_scan_call_axis_positional():
+    def axis_positional(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, KDim, init=0.0)(a)
+
+    with pytest.raises(errors.DSLError, match=r"Invalid arguments to 'scan': too many positional"):
+        _ = FieldOperatorParser.apply_to_function(axis_positional)
+
+
+def test_scan_call_unexpected_kwarg():
+    def unexpected_kwarg(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, init=0.0, backward=True)(a)
+
+    with pytest.raises(errors.DSLError, match=r"unexpected keyword argument 'backward'"):
+        _ = FieldOperatorParser.apply_to_function(unexpected_kwarg)
 
 
 def test_scan_call_missing_init():
     def missing_init(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, axis=KDim)(a)
 
-    with pytest.raises(errors.DSLError, match=r"Missing argument\(s\) 'init' to 'scan'"):
+    with pytest.raises(errors.DSLError, match=r"missing a required .*argument: 'init'"):
         _ = FieldOperatorParser.apply_to_function(missing_init)
 
 
@@ -915,6 +927,40 @@ def test_scan_call_init_dims_not_in_result():
         _ = FieldOperatorParser.apply_to_function(init_dims_not_in_result)
 
 
+@dataclasses.dataclass
+class _State:
+    value: float64
+
+
+@field_operator
+def _scan_pass_state(carry: _State, inp: float) -> _State:
+    return _State(value=carry.value + inp)
+
+
+def test_scan_call_named_collection_init():
+    def named_collection_init(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass_state, axis=KDim, init=_State(value=0.0))(a).value
+
+    parsed = FieldOperatorParser.apply_to_function(named_collection_init)
+
+    assert parsed.type.returns == ts.FieldType(
+        dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
+
+
+def test_scan_call_runtime_named_collection_init():
+    def runtime_named_collection_init(
+        a: Field[[TDim, KDim], float64], init: float64
+    ) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass_state, axis=KDim, init=_State(value=init))(a).value
+
+    parsed = FieldOperatorParser.apply_to_function(runtime_named_collection_init)
+
+    assert parsed.type.returns == ts.FieldType(
+        dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
+
+
 def test_scan_call_wrong_init_type():
     def wrong_init_type(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, axis=KDim, init=0)(a)
@@ -929,3 +975,53 @@ def test_scan_call_pass_not_a_field_operator():
 
     with pytest.raises(errors.DSLError, match=r"The scan pass must be a field operator"):
         _ = FieldOperatorParser.apply_to_function(pass_is_builtin)
+
+
+def test_scan_call_without_field_args():
+    def scalar_args(a: float64) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, init=0.0)(a)
+
+    with pytest.raises(
+        errors.DSLError,
+        match=r"Scan operator '_scan_pass' must be called with at least one field argument",
+    ):
+        _ = FieldOperatorParser.apply_to_function(scalar_args)
+
+
+def _tuple_index_non_literal(t: tuple[int32, int32], i: int32) -> int32:
+    return t[i]
+
+
+def _tuple_index_out_of_range(t: tuple[int32, int32]) -> int32:
+    return t[2]
+
+
+def _tuple_index_negative_out_of_range(t: tuple[int32, int32]) -> int32:
+    return t[-3]
+
+
+def _tuple_index_bool(t: tuple[int32, int32]) -> int32:
+    return t[True]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        _tuple_index_non_literal,
+        _tuple_index_out_of_range,
+        _tuple_index_negative_out_of_range,
+        _tuple_index_bool,
+    ],
+)
+def test_invalid_tuple_index(definition):
+    with pytest.raises(errors.DSLError, match="Tuples need to be indexed with literal integers"):
+        _ = FieldOperatorParser.apply_to_function(definition)
+
+
+def test_negative_tuple_index_type():
+    def negative_index(t: tuple[int32, int64]) -> int64:
+        return t[-1]
+
+    parsed = FieldOperatorParser.apply_to_function(negative_index)
+
+    assert parsed.body.stmts[-1].value.type == ts.ScalarType(kind=ts.ScalarKind.INT64)

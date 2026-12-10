@@ -54,7 +54,7 @@ Symmetrically, let `ihalf_field` be defined on `I − ½` (i.e. on `IHalf`). The
 example above, `IHalf(0)` therefore sits at `0 − ½ = −½`, i.e. it is the index of
 the edge just below the cell `I(0)`. The memory layout is identical to any normal
 field; the "half" is purely how the index is interpreted geometrically. This
-index arithmetic is encoded in `common.connectivity_for_cartesian_shift`.
+index arithmetic is encoded in `common.cartesian_shift`.
 
 ## Encoding
 
@@ -79,7 +79,7 @@ through the `is_staggered` / `flip_staggered` / `as_non_staggered` helpers
 
 **A dimension and its staggered counterpart must not appear together** in the
 same field or domain. This follows directly from the geometric meaning of
-staggered dimension and is enforced by `check_dims` (`common.py`), which
+staggered dimension and is enforced by `check_dims` (`common`), which
 raises otherwise. Other functions may rely on this, e.g `order_dimensions` just orders
 by the `as_non_staggered` name.
 
@@ -92,7 +92,7 @@ correspondingly emits the base dimension name.
 
 The reason is that gtfn lowers a shift to an integer offset along a SID axis, and
 a half-integer shift produces exactly such an offset (see
-`connectivity_for_cartesian_shift`). But a staggered shift also *relocates* the
+`cartesian_shift`). But a staggered shift also *relocates* the
 field onto the staggered dimension, a different axis identity. If the staggered
 dimension had its own tag, reproducing that would require not just shifting the
 SID but also *renaming* its axis from the base tag to the staggered tag — which

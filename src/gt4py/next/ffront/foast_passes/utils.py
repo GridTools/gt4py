@@ -83,6 +83,7 @@ def expr_to_index(expr: foast.Expr) -> int:
     raise ValueError(f"Not an index: '{expr}'.")
 
 
+# TODO(havogt): check if this function can be removed in a follow-up cleanup.
 def is_literal(expr: foast.Expr) -> bool:
     """Whether `expr` is a constant, or a tuple, unary operation or type constructor of constants."""
     match expr:
@@ -93,5 +94,5 @@ def is_literal(expr: foast.Expr) -> bool:
         case foast.UnaryOp():
             return is_literal(expr.operand)
         case foast.Call(func=foast.Name(type=ts.ConstructorType())):
-            return all(is_literal(arg) for arg in expr.args)
+            return all(is_literal(arg) for arg in (*expr.args, *expr.kwargs.values()))
     return False

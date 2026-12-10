@@ -14,13 +14,7 @@ from typing_extensions import TypeIs
 from gt4py._core import definitions as core_defs
 from gt4py.eve import xtyping
 from gt4py.next import common, errors, field_utils, named_collections, utils
-from gt4py.next.embedded import (
-    array_ops,
-    common as embedded_common,
-    context as embedded_context,
-    nd_array_field,
-)
-from gt4py.next.ffront import fbuiltins
+from gt4py.next.embedded import array_ops, common as embedded_common, context as embedded_context
 from gt4py.next.otf import arguments
 from gt4py.next.type_system import type_info, type_specifications as ts, type_translation
 
@@ -62,8 +56,8 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
                 f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
             )
         if scan_axis in domain_intersection.dims:
-            scan_range = common.NamedRange(
-                scan_axis, scan_range.unit_range & domain_intersection[scan_axis].unit_range
+            scan_range = common.IndexRange(
+                scan_axis, scan_range.value & domain_intersection[scan_axis].value
             )
         non_scan_domain = common.Domain(*[nr for nr in domain_intersection if nr.dim != scan_axis])
 
@@ -86,10 +80,10 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
             ),
         )
 
-        def scan_loop(hpos: Sequence[common.NamedIndex]) -> None:
+        def scan_loop(hpos: Sequence[common.Index]) -> None:
             acc = cast(xtyping.MaybeNestedInTuple[core_defs.ScalarT], _tuple_at(hpos, self.init))
-            for k in scan_range.unit_range if self.forward else reversed(scan_range.unit_range):
-                pos = (*hpos, common.NamedIndex(scan_axis, k))
+            for k in scan_range.value if self.forward else reversed(scan_range.value):
+                pos = (*hpos, common.Index(scan_axis, k))
                 new_args = [_tuple_at(pos, arg) for arg in args]
                 new_kwargs = {k: _tuple_at(pos, v) for k, v in kwargs.items()}
                 acc = self.fun(acc, *new_args, **new_kwargs)  # type: ignore[arg-type] # need to express that the first argument is the same type as the return
@@ -166,8 +160,8 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
 
 def _get_vertical_ranges(
     domain: xtyping.MaybeNestedInTuple[common.Domain],
-) -> tuple[common.NamedRange, ...]:
-    ranges: dict[common.Dimension, common.NamedRange] = {}
+) -> tuple[common.IndexRange, ...]:
+    ranges: dict[common.Dimension, common.IndexRange] = {}
     ambiguous: set[common.Dimension] = set()
     for d in utils.flatten_nested_tuple((domain,)):
         for nr in d:
@@ -210,7 +204,7 @@ def _is_maybe_nested_in_tuple_of_scalars(
 
 
 def _tuple_assign_value(
-    pos: Sequence[common.NamedIndex],
+    pos: Sequence[common.Index],
     target: xtyping.MaybeNestedInTuple[common.MutableField],
     source: xtyping.MaybeNestedInTuple[array_ops.NDValue],
 ) -> None:
@@ -222,7 +216,7 @@ def _tuple_assign_value(
 
 
 def _tuple_at(
-    pos: Sequence[common.NamedIndex],
+    pos: Sequence[common.Index],
     field: xtyping.MaybeNestedInTuple[common.Field | array_ops.NDValue],
 ) -> array_ops.NDValue | tuple[array_ops.NDValue | tuple, ...]:
     @named_collections.tree_map_named_collection
@@ -236,20 +230,3 @@ def _tuple_at(
         return res
 
     return impl(field)  # type: ignore[return-value]
-
-
-def _scan(
-    scan_pass: Callable,
-    axis: common.Dimension,
-    forward: bool,
-    init: core_defs.Scalar | tuple,
-    /,
-    *args: Any,
-    **kwargs: Any,
-) -> common.Field | tuple:
-    return ScanOperator(scan_pass, forward, init, axis)(*args, **kwargs)
-
-
-# Registered here, not in `nd_array_field` like the other builtins: `nd_array_field` cannot
-# import this module, which depends on it through `field_utils`.
-nd_array_field.register_builtin(fbuiltins.scan, _scan)

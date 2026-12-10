@@ -241,7 +241,7 @@ class FieldOperatorParser(DialectParser[foast.FunctionDefinition]):
         closure_var_symbols: list[foast.Symbol] = []
         for name in self.closure_vars.keys():
             try:
-                type_ = type_translation.from_value(self.closure_vars[name])
+                type_ = type_translation.from_value(self.closure_vars[name], allow_deferred=True)
                 closure_var_symbols.append(
                     foast.Symbol(
                         id=name,

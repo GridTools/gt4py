@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import inspect
 import textwrap
 from typing import Any, Optional, Sequence, TypeAlias, TypeVar, cast
 
@@ -18,6 +19,7 @@ from gt4py.next.ffront import (
     dialect_ast_enums,
     experimental,
     fbuiltins,
+    type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
@@ -143,7 +145,12 @@ class FieldOperatorTypeDeductionCompletnessValidator(NodeVisitor):
         self.generic_visit(node, incomplete_nodes=incomplete_nodes)
 
         if hasattr(node, "type") and not type_info.is_concrete(node.type):
-            incomplete_nodes.append(node)
+            # closure variables with a deferred type (e.g. `scan`) are resolved at each use
+            if not (
+                isinstance(node, foast.Symbol)
+                and node.namespace == dialect_ast_enums.Namespace.CLOSURE
+            ):
+                incomplete_nodes.append(node)
 
 
 def _no_implicit_conversion_diagnostic(left: foast.Expr, right: foast.Expr) -> dict[str, Any]:
@@ -175,8 +182,8 @@ def _check_scan_args(
     axis: foast.Expr,
     forward: Optional[foast.Expr],
     init: foast.Expr,
-) -> Dimension:
-    """Check the arguments of a scan operator and return its axis. An absent `forward` is checked by its default."""
+) -> None:
+    """Check the arguments of a scan operator. An absent `forward` is checked by its default."""
     if not isinstance(axis.type, ts.DimensionType):
         raise errors.DSLError(
             axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
@@ -186,7 +193,7 @@ def _check_scan_args(
             axis.location,
             f"Argument 'axis' to scan operator '{name}' must be a vertical dimension.",
         )
-    if forward is not None and not foast_utils.is_literal(forward):
+    if forward is not None and not isinstance(forward, foast.Constant):
         raise errors.DSLError(
             forward.location,
             f"Argument 'forward' to scan operator '{name}' must be a compile-time constant.",
@@ -239,7 +246,6 @@ def _check_scan_args(
         raise errors.DSLError(
             location, f"Scan operator '{name}' must take and return scalars or tuples of scalars."
         )
-    return axis.type.dim
 
 
 def _check_scan_column_init(
@@ -349,7 +355,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_forward = self.visit(node.forward, **kwargs)
         new_init = self.visit(node.init, **kwargs)
         new_definition = self.visit(node.definition, **kwargs)
-        axis = _check_scan_args(
+        _check_scan_args(
             node.location,
             node.id,
             new_definition.type,
@@ -358,7 +364,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             init=new_init,
         )
 
-        new_type = ts_ffront.ScanOperatorType(axis=axis, definition=new_definition.type)
+        new_type = ts_ffront.ScanOperatorType(
+            axis=new_axis.type.dim, definition=new_definition.type
+        )
         return foast.ScanOperator(
             id=node.id,
             axis=new_axis,
@@ -374,21 +382,10 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     ) -> foast.Call:
         """Type `scan(pass, axis=..., forward=..., init=...)`, the callee of a call-site scan."""
         new_func = self.visit(node.func, **kwargs)
-        if len(node.args) != 1:
-            raise errors.DSLError(
-                node.location,
-                f"'scan' takes exactly one positional argument (the scan pass), got {len(node.args)}.",
-            )
-        if unexpected := set(node.kwargs) - {"axis", "forward", "init"}:
-            raise errors.DSLError(
-                node.location,
-                f"Unexpected keyword argument(s) {', '.join(sorted(unexpected))} to 'scan'.",
-            )
-        if missing := [name for name in ("axis", "init") if name not in node.kwargs]:
-            raise errors.DSLError(
-                node.location,
-                f"Missing argument(s) {', '.join(repr(name) for name in missing)} to 'scan'.",
-            )
+        try:
+            inspect.signature(fbuiltins.scan.function).bind(*node.args, **node.kwargs)
+        except TypeError as err:
+            raise errors.DSLError(node.location, f"Invalid arguments to 'scan': {err}.") from err
         new_pass = self.visit(node.args[0], **kwargs)
         if not isinstance(new_pass.type, ts_ffront.FieldOperatorType):
             raise errors.DSLError(
@@ -398,7 +395,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         pass_type = new_pass.type.definition
 
         new_kwargs = {name: self.visit(arg, **kwargs) for name, arg in node.kwargs.items()}
-        axis = _check_scan_args(
+        _check_scan_args(
             node.location,
             str(new_pass),
             pass_type,
@@ -406,14 +403,28 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             forward=new_kwargs.get("forward"),
             init=new_kwargs["init"],
         )
-        _check_scan_column_init(new_kwargs["init"], axis, scan_arg_types)
+        _check_scan_column_init(new_kwargs["init"], new_kwargs["axis"].type.dim, scan_arg_types)
 
+        scan_op_type = ts_ffront.ScanOperatorType(
+            axis=new_kwargs["axis"].type.dim, definition=pass_type
+        )
+        # resolve the deferred type of `scan` for this call
+        new_func = foast.Name(
+            id=new_func.id,
+            location=new_func.location,
+            type=ts.FunctionType(
+                pos_only_args=[new_pass.type],
+                pos_or_kw_args={},
+                kw_only_args={name: arg.type for name, arg in new_kwargs.items()},
+                returns=scan_op_type,
+            ),
+        )
         return foast.Call(
             func=new_func,
             args=[new_pass],
             kwargs=new_kwargs,
             location=node.location,
-            type=ts_ffront.ScanOperatorType(axis=axis, definition=pass_type),
+            type=scan_op_type,
         )
 
     def visit_Name(self, node: foast.Name, **kwargs: Any) -> foast.Name:
@@ -566,15 +577,14 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_type: Optional[ts.TypeSpec] = None
 
         match new_value.type:
-            case ts.TupleType(types=types):
+            case ts.TupleType():
                 try:
                     index = foast_utils.expr_to_index(node.index)
-                except ValueError as ex:
-                    raise errors.DSLError(
-                        node.location,
-                        f"Tuples need to be indexed with literal integers, got '{node.index}'.",
-                    ) from ex
-                new_type = types[index]
+                except ValueError:
+                    index = None
+                new_type = ffront_type_info.tuple_element_type(
+                    new_value.type, index, location=node.location, index_repr=str(node.index)
+                )
             case ts.OffsetType(source=source, target=(target1, target2), tag=tag):
                 if not target2.kind == DimensionKind.LOCAL:
                     raise errors.DSLError(
@@ -837,8 +847,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                         )
                     ],
                 )
-            conn = common.connectivity_for_cartesian_shift(left.type.dim, offset_index)
-            return ts.OffsetType(source=conn.codomain, target=(conn.domain_dim,))
+            _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            return ts.OffsetType(source=codomain, target=(left.type.dim,))
         else:
             raise errors.DSLError(node.location, err_msg)
 
@@ -876,6 +886,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         return foast.TupleExpr(elts=new_elts, type=new_type, location=node.location)
 
     def visit_Call(self, node: foast.Call, **kwargs: Any) -> foast.Call:
+        # TODO(havogt): This limitation will be removed with general higher-order function support.
         if _is_scan_builtin(node.func):
             raise errors.DSLError(
                 node.location,
@@ -885,11 +896,18 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_args = self.visit(node.args, **kwargs)
         new_kwargs = self.visit(node.kwargs, **kwargs)
         if isinstance(node.func, foast.Call) and _is_scan_builtin(node.func.func):
-            new_func = self._visit_scan_call(
-                node.func,
-                scan_arg_types=[arg.type for arg in [*new_args, *new_kwargs.values()]],
-                **kwargs,
-            )
+            scan_arg_types = [arg.type for arg in [*new_args, *new_kwargs.values()]]
+            new_func = self._visit_scan_call(node.func, scan_arg_types=scan_arg_types, **kwargs)
+            if not any(
+                isinstance(t, ts.FieldType)
+                for arg_type in scan_arg_types
+                for t in type_info.primitive_constituents(arg_type)
+            ):
+                raise errors.DSLError(
+                    node.location,
+                    f"Scan operator '{new_func.args[0]}' must be called with at least one field "
+                    "argument.",
+                )
         else:
             new_func = self.visit(node.func, **kwargs)
 

@@ -37,7 +37,7 @@ from gt4py.next.ffront import experimental, fbuiltins
 def _ops_of(*values: Any) -> array_ops.ArrayOps:
     # TODO(havogt): the first field's array library decides, so mixing libraries depends on the
     #   order of the operands; reject mixed libraries or define a priority instead.
-    for v in utils.flatten_nested_tuple(values):
+    for v in values:
         if isinstance(v, NdArrayField):
             return array_ops.of(v._ndarray)
     raise AssertionError("No 'NdArrayField' found in the arguments.")
@@ -604,7 +604,7 @@ def _domain_premap(data: NdArrayField, *connectivities: common.Connectivity) -> 
                 f"but got '{data.domain}'."
             )
 
-        current_range: common.UnitRange = data.domain[dim_idx].unit_range
+        current_range: common.UnitRange = data.domain[dim_idx].value
         new_ranges = connectivity._inverse_image(current_range)
         new_domain = new_domain.replace(dim_idx, *new_ranges)
 
@@ -620,21 +620,19 @@ def _gather_output_domain(
     for conn in connectivities:
         cod = conn.codomain
         # the connectivity's domain, restricted to where it maps into the codomain's range
-        narrowed = {
-            nr.dim: nr.unit_range for nr in conn._inverse_image(field_domain[cod].unit_range)
-        }
+        narrowed = {nr.dim: nr.value for nr in conn._inverse_image(field_domain[cod].value)}
         # dimensions the connectivity adds that are not in the field yet
         introduced = [
-            common.NamedRange(dim, rng) for dim, rng in narrowed.items() if dim not in domain.dims
+            common.IndexRange(dim, rng) for dim, rng in narrowed.items() if dim not in domain.dims
         ]
-        result: list[common.NamedRange] = []
+        result: list[common.IndexRange] = []
         for nr in domain:
             if nr.dim == cod:  # the codomain expands into the connectivity's domain dimensions
                 if cod in narrowed:  # keep the codomain itself when it maps to itself
-                    result.append(common.NamedRange(cod, nr.unit_range & narrowed[cod]))
+                    result.append(common.IndexRange(cod, nr.value & narrowed[cod]))
                 result.extend(introduced)
             elif nr.dim in narrowed:  # a dimension shared with the connectivity: narrow it
-                result.append(common.NamedRange(nr.dim, nr.unit_range & narrowed[nr.dim]))
+                result.append(common.IndexRange(nr.dim, nr.value & narrowed[nr.dim]))
             else:
                 result.append(nr)
         domain = common.Domain(*result)
@@ -676,7 +674,7 @@ def _gather_premap(data: NdArrayField, *connectivities: common.GatherConnectivit
             conn = conn if sub_domain == conn.domain else conn.restrict(sub_domain)
             index, index_dims = ops.asarray(conn.ndarray), conn.domain.dims
         else:
-            unit_range = new_domain[dim].unit_range
+            unit_range = new_domain[dim].value
             index = xp.arange(unit_range.start, unit_range.stop, device=ops.device(buffer))
             index_dims = (dim,)
         if index_dims != gathered:
@@ -684,7 +682,7 @@ def _gather_premap(data: NdArrayField, *connectivities: common.GatherConnectivit
         if stride != 1:  # in int64, so that the linear index cannot overflow
             index = xp.astype(index, xp.int64) * stride
         indices.append(index)
-        offset += data.domain[axis].unit_range.start * stride
+        offset += data.domain[axis].value.start * stride
         stride *= buffer.shape[axis]
 
     if hi - lo > 1:
@@ -711,7 +709,7 @@ def _lay_out(
     order = sorted(range(len(dims)), key=lambda i: target_dims.index(dims[i]))
     if order != list(range(len(dims))):
         array = xp.permute_dims(array, tuple(order))
-    shape = tuple(len(domain[d].unit_range) if d in dims else 1 for d in target_dims)
+    shape = tuple(len(domain[d].value) if d in dims else 1 for d in target_dims)
     return xp.reshape(array, shape)
 
 
@@ -742,7 +740,7 @@ def _identity_index_array(
     """Index array selecting `dim` unchanged over `domain`, in the field's index space, on the device of `like`."""
     xp = ops.xp
     d_idx = domain.dim_index(dim, allow_missing=False)
-    unit_range = domain[d_idx].unit_range
+    unit_range = domain[d_idx].value
     indices = xp.arange(
         unit_range.start,
         unit_range.stop,
@@ -800,24 +798,22 @@ def _inverse_image_box(
 _builtin_implementations: dict[fbuiltins.BuiltInFunction, Callable[..., Any]] = {}
 
 
-def register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., Any]) -> None:
+def _register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., Any]) -> None:
     """Register `impl` for `builtin`, unless the `ArrayOps` of the first field argument replaces it."""
 
     def dispatch(*args: Any, **kwargs: Any) -> Any:
-        return _ops_of(*args, *kwargs.values()).builtin_overrides.get(builtin, impl)(
-            *args, **kwargs
-        )
+        return _ops_of(*args).builtin_overrides.get(builtin, impl)(*args, **kwargs)
 
     dispatch.__name__ = getattr(impl, "__name__", builtin.name)
     assert builtin not in _builtin_implementations
     _builtin_implementations[builtin] = dispatch
 
 
-register_builtin(
+_register_builtin(
     fbuiltins.abs,
     NdArrayField.__abs__,
 )
-register_builtin(
+_register_builtin(
     fbuiltins.power,
     NdArrayField.__pow__,
 )
@@ -829,21 +825,21 @@ for name in (
 ):
     if name in ["abs", "power"]:
         continue
-    register_builtin(getattr(fbuiltins, name), _make_builtin(name, name))
+    _register_builtin(getattr(fbuiltins, name), _make_builtin(name, name))
 
-register_builtin(
+_register_builtin(
     fbuiltins.minimum,
     _make_builtin("minimum", "minimum"),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.maximum,
     _make_builtin("maximum", "maximum"),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.fmod,
     _make_builtin("fmod", "fmod"),
 )
-register_builtin(fbuiltins.where, _make_builtin("where", "where"))
+_register_builtin(fbuiltins.where, _make_builtin("where", "where"))
 
 
 def _to_field(value: common.Field | core_defs.Scalar, like: NdArrayField) -> common.Field:
@@ -886,19 +882,19 @@ def _intersect_fields(
 def _stack_domains(*domains: common.Domain, dim: common.Dimension) -> common.Domain:
     if not domains:
         return common.Domain()
-    dim_start = domains[0][dim].unit_range.start
-    dim_stop = domains[-1][dim].unit_range.stop
-    return domains[0].replace(dim, common.NamedRange(dim, common.UnitRange(dim_start, dim_stop)))
+    dim_start = domains[0][dim].value.start
+    dim_stop = domains[-1][dim].value.stop
+    return domains[0].replace(dim, common.IndexRange(dim, common.UnitRange(dim_start, dim_stop)))
 
 
 def _concat(*fields: common.Field, dim: common.Dimension) -> common.Field:
     # TODO(havogt): this function could be extended to a general concat
     # currently only concatenate along the given dimension
-    sorted_fields = sorted(fields, key=lambda f: f.domain[dim].unit_range.start)
+    sorted_fields = sorted(fields, key=lambda f: f.domain[dim].value.start)
 
     for prev, curr in itertools.pairwise(sorted_fields):
-        left = prev.domain[dim].unit_range.stop
-        right = curr.domain[dim].unit_range.start
+        left = prev.domain[dim].value.stop
+        right = curr.domain[dim].value.start
         if left > right:
             raise ValueError("Fields to concatenate must not overlap.")
         if left < right:
@@ -986,7 +982,7 @@ def _concat_where(
     return _concat(*f_slices, *t_slices, dim=domain_dim)
 
 
-register_builtin(experimental.concat_where, _concat_where)
+_register_builtin(experimental.concat_where, _concat_where)
 
 
 def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> common.Connectivity:
@@ -1010,7 +1006,7 @@ def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> com
     )
 
 
-register_builtin(experimental.as_offset, _as_offset)
+_register_builtin(experimental.as_offset, _as_offset)
 
 
 def _make_reduction(
@@ -1042,7 +1038,7 @@ def _make_reduction(
         # unlike the other dimensions, the neighbor dimension is not intersected: a reduction
         # needs the field at every neighbor of the table
         neighbors, table_neighbors = field.domain[axis], offset_definition.domain[axis]
-        if not neighbors.unit_range >= table_neighbors.unit_range:
+        if not neighbors.value >= table_neighbors.value:
             raise ValueError(
                 f"Field has neighbors '{neighbors}', which do not cover the neighbors "
                 f"'{table_neighbors}' of the connectivity."
@@ -1052,8 +1048,7 @@ def _make_reduction(
         new_domain = common.Domain(*[nr for nr in domain if nr.dim != axis])
         if new_domain.is_empty():
             shape = tuple(
-                len(nr.unit_range) if common.UnitRange.is_finite(nr.unit_range) else 1
-                for nr in new_domain
+                len(nr.value) if common.UnitRange.is_finite(nr.value) else 1 for nr in new_domain
             )
             empty = ops.xp.empty(
                 shape, dtype=ops.dtype(field.dtype.scalar_type), device=ops.device(field.ndarray)
@@ -1066,8 +1061,7 @@ def _make_reduction(
         if offset_definition.skip_value is None:
             # a field broadcast (size 1) along a dimension of the table is expanded to its extent
             table_shape = tuple(
-                len(nr.unit_range) if nr.dim in offset_definition.domain.dims else 1
-                for nr in domain
+                len(nr.value) if nr.dim in offset_definition.domain.dims else 1 for nr in domain
             )
             neighbor_values = ops.xp.broadcast_to(
                 field.ndarray, np.broadcast_shapes(field.ndarray.shape, table_shape)
@@ -1088,7 +1082,7 @@ def _make_reduction(
     return _builtin_op
 
 
-register_builtin(
+_register_builtin(
     fbuiltins.neighbor_sum,
     _make_reduction(
         "neighbor_sum",
@@ -1097,7 +1091,7 @@ register_builtin(
         lambda x: x.dtype.scalar_type(0),
     ),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.max_over,
     _make_reduction(
         "max_over",
@@ -1105,7 +1099,7 @@ register_builtin(
         lambda x: array_ops.of(x._ndarray).xp.min(x._ndarray),
     ),
 )
-register_builtin(
+_register_builtin(
     fbuiltins.min_over,
     _make_reduction(
         "min_over",
@@ -1153,15 +1147,15 @@ def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) 
     if field.domain.dims == new_dimensions:
         return field
     domain_slice: list[slice | None] = []
-    named_ranges = []
+    index_ranges = []
     for dim in new_dimensions:
         if (pos := embedded_common._find_index_of_dim(dim, field.domain)) is not None:
             domain_slice.append(slice(None))
-            named_ranges.append(common.NamedRange(dim, field.domain[pos].unit_range))
+            index_ranges.append(common.IndexRange(dim, field.domain[pos].value))
         else:
             domain_slice.append(None)
-            named_ranges.append(common.NamedRange(dim, common.UnitRange.infinite()))
-    return common._field(field.ndarray[tuple(domain_slice)], domain=common.Domain(*named_ranges))
+            index_ranges.append(common.IndexRange(dim, common.UnitRange.infinite()))
+    return common._field(field.ndarray[tuple(domain_slice)], domain=common.Domain(*index_ranges))
 
 
 def _builtins_broadcast(
@@ -1172,7 +1166,7 @@ def _builtins_broadcast(
     raise AssertionError("Scalar case not reachable from 'fbuiltins.broadcast'.")
 
 
-register_builtin(fbuiltins.broadcast, _builtins_broadcast)
+_register_builtin(fbuiltins.broadcast, _builtins_broadcast)
 
 
 def _astype(field: common.Field | core_defs.ScalarT | tuple, type_: type) -> NdArrayField:
@@ -1184,17 +1178,17 @@ def _astype(field: common.Field | core_defs.ScalarT | tuple, type_: type) -> NdA
     raise AssertionError("This is the NdArrayField implementation of 'fbuiltins.astype'.")
 
 
-register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # because fbuiltins.astype is overloaded
+_register_builtin(fbuiltins.astype, _astype)  # type: ignore[arg-type]  # because fbuiltins.astype is overloaded
 
 
 def _get_slices_from_domain_slice(
     domain: common.Domain,
-    domain_slice: common.Domain | Sequence[common.NamedRange | common.NamedIndex],
+    domain_slice: common.Domain | Sequence[common.IndexRange | common.Index],
 ) -> common.RelativeIndexSequence:
-    """Generate slices for sub-array extraction based on named ranges or named indices within a Domain.
+    """Generate slices for sub-array extraction based on index ranges or indices within a Domain.
 
     This function generates a tuple of slices that can be used to extract sub-arrays from a field. The provided
-    named ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
+    index ranges or indices specify the dimensions and ranges of the sub-arrays to be extracted.
 
     Args:
         domain (common.Domain): The Domain object representing the original field.
@@ -1202,7 +1196,7 @@ def _get_slices_from_domain_slice(
 
     Returns:
         tuple[slice | int | None, ...]: A tuple of slices representing the sub-array extraction along each dimension
-                                       specified in the Domain. If a dimension is not included in the named indices
+                                       specified in the Domain. If a dimension is not included in the indices
                                        or ranges, a None is used to indicate expansion along that axis.
     """
     slice_indices: list[slice | common.IntIndex] = []
@@ -1233,14 +1227,17 @@ def _compute_slice(
         ValueError: If `new_rng` is not an integer or a UnitRange.
     """
     if isinstance(rng, common.UnitRange):
+        # an open side of `rng` selects up to the field's own bound on that side (`None`)
         start = (
             rng.start - domain.ranges[pos].start
             if common.UnitRange.is_left_finite(domain.ranges[pos])
+            and common.UnitRange.is_left_finite(rng)
             else None
         )
         stop = (
             rng.stop - domain.ranges[pos].start
             if common.UnitRange.is_right_finite(domain.ranges[pos])
+            and common.UnitRange.is_right_finite(rng)
             else None
         )
         return slice(start, stop)

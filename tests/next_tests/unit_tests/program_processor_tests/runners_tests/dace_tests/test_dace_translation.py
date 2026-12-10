@@ -169,7 +169,11 @@ def _make_cartesian_program(program_id: str) -> itir.Program:
     "grid_type", [gtx_common.GridType.CARTESIAN, gtx_common.GridType.UNSTRUCTURED]
 )
 def test_translation_grid_type(grid_type):
-    """The emitted SDFG has unit stride on the horizontal dimension only for unstructured programs."""
+    """
+    The emitted SDFG has unit stride on the horizontal dimension only for unstructured programs.
+
+    The code spec lists the offset-provider keys of the connectivity tables the SDFG takes.
+    """
     if grid_type == gtx_common.GridType.UNSTRUCTURED:
         ir = _make_unstructured_program("translation_grid_type_unstructured")
         offset_provider = skip_value_mesh(None).offset_provider
@@ -178,6 +182,8 @@ def test_translation_grid_type(grid_type):
             "y": ("1", "__y_KDim_stride"),
             "gt_conn_V2E": ("1", "__gt_conn_V2E_neighbor_stride"),
         }
+        # the mesh provides more offsets, but the program only takes the 'V2E' table
+        expected_connectivity_keys = ("V2E",)
     else:
         ir = _make_cartesian_program("translation_grid_type_cartesian")
         offset_provider = {}
@@ -185,6 +191,7 @@ def test_translation_grid_type(grid_type):
             "x": ("__x_IDim_stride", "__x_JDim_stride"),
             "y": ("__y_IDim_stride", "__y_JDim_stride"),
         }
+        expected_connectivity_keys = ()
 
     compilable_program = otf_workflow.ConcreteArtifact(
         data=ir,
@@ -213,6 +220,7 @@ def test_translation_grid_type(grid_type):
         if not desc.transient
     }
     assert strides == expected_strides
+    assert program_source.code_spec.connectivity_keys == expected_connectivity_keys
 
 
 @pytest.mark.parametrize("has_unit_stride", [False, True])
