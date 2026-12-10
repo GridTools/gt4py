@@ -477,6 +477,40 @@ def test_flatten_as_fieldop_args_scan(uids: utils.IDGeneratorPool):
     assert actual == expected
 
 
+def test_flatten_as_fieldop_args_scan_keeps_tuple_seed(uids: utils.IDGeneratorPool):
+    it_type = it_ts.IteratorType(
+        position_dims=[KDim],
+        defined_dims=[],
+        element_type=ts.TupleType(types=[int_type, int_type]),
+    )
+    testee = im.as_fieldop(
+        im.scan(
+            im.lambda_("state", im.sym("it", it_type))(
+                im.make_tuple(im.tuple_get(0, im.deref("it")), im.tuple_get(1, "state"))
+            ),
+            True,
+            KDim,
+        )
+    )(im.make_tuple(0, 0), im.make_tuple(1, 2))
+    expected = im.as_fieldop(
+        im.scan(
+            im.lambda_("state", "__ct_flat_el_0_it", "__ct_flat_el_1_it")(
+                im.make_tuple(im.deref("__ct_flat_el_0_it"), im.tuple_get(1, "state"))
+            ),
+            True,
+            KDim,
+        )
+    )(im.make_tuple(0, 0), 1, 2)
+    actual = CollapseTuple.apply(
+        testee,
+        enabled_transformations=~CollapseTuple.Transformation.PROPAGATE_TO_IF_ON_TUPLES,
+        allow_undeclared_symbols=True,
+        within_stencil=False,
+        uids=uids,
+    )
+    assert actual == expected
+
+
 def test_flatten_as_fieldop_args_no_capture_of_remapped_args(uids: utils.IDGeneratorPool):
     # The first application flattens `d` one level and keeps the `let` binding it, the second
     # flattens `d[0]` inside that `let`. Reusing the name of the outer binding there would

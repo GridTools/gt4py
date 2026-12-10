@@ -400,6 +400,21 @@ def test_no_inline_into_scan(uids: utils.IDGeneratorPool):
     assert actual == testee
 
 
+def test_no_fusion_of_scan_seed(uids: utils.IDGeneratorPool):
+    ij_field_type = ts.FieldType(dims=[IDim, JDim], dtype=field_type.dtype)
+    d = im.domain("cartesian_domain", {IDim: (0, 1), JDim: (0, 1)})
+    scan = im.scan(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, JDim)
+    seed = im.as_fieldop("deref", im.domain("cartesian_domain", {IDim: (0, 1)}))(
+        im.ref("s", field_type)
+    )
+    testee = im.as_fieldop(scan, d)(seed, im.as_fieldop("deref", d)(im.ref("a", ij_field_type)))
+    expected = im.as_fieldop(scan, d)(seed, im.ref("a", ij_field_type))
+    actual = fuse_as_fieldop.FuseAsFieldOp.apply(
+        testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
+    )
+    assert actual == expected
+
+
 def test_opage_arg_deduplication(uids: utils.IDGeneratorPool):
     d = im.domain("cartesian_domain", {IDim: (0, 1)})
     testee = im.op_as_fieldop("plus", d)(im.as_fieldop("deref", d)(im.index(IDim)), im.index(IDim))

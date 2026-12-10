@@ -663,7 +663,7 @@ def reduce(op, expr):
     return call(call("reduce")(op, expr))
 
 
-def scan(expr, forward, axis: itir.Expr | common.Dimension):
+def scan(expr, forward, axis: itir.AxisLiteral | common.Dimension):
     """Create a `scan` call. Its seed is the first argument of the applied field operator."""
     return call("scan")(expr, forward, axis)
 

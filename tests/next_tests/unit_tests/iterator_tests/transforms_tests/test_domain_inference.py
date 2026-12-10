@@ -1163,6 +1163,23 @@ def test_scan():
     )
 
 
+def test_scan_field_seed():
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11), KDim: (0, 5)})
+    scan = im.scan(im.lambda_("state", "it")(im.plus("state", im.deref("it"))), True, KDim)
+    testee = im.as_fieldop(scan)(im.ref("seed", float_i_field), im.ref("a", float_ik_field))
+    expected = im.as_fieldop(scan, domain)(
+        im.ref("seed", float_i_field), im.ref("a", float_ik_field)
+    )
+
+    run_test_expr(
+        testee,
+        expected,
+        domain,
+        {"seed": {IDim: (0, 11)}, "a": {IDim: (0, 11), KDim: (0, 5)}},
+    )
+
+
 def test_symbolic_domain_sizes(unstructured_offset_provider):
     stencil = im.lambda_("arg0")(im.deref(im.shift("E2V", 1)("arg0")))
     domain = im.domain(common.GridType.UNSTRUCTURED, {Edge: (0, 1)})

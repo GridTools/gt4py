@@ -90,8 +90,8 @@ class ScanPassDefinition(Node, SymbolTableTrait):
     expr: Expr
     forward: bool
     projector: Optional[Lambda]
-    #: Pass of the first level, if the seed is read from an input there.
-    prologue: Optional[Lambda] = None
+    #: Pass of the first level, taking `params`, if the seed is read from an input there.
+    prologue: Optional[Expr] = None
 
 
 class TaggedValues(Node):

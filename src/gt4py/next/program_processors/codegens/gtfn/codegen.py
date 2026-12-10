@@ -203,8 +203,10 @@ class GTFNCodegen(codegen.TemplatedGenerator):
                 }, ${projector if _this_node.projector is not None else '::gridtools::host_device::identity()'});
             }
             %if _this_node.prologue is not None:
-            static GT_FUNCTION auto prologue() {
-                return ::gridtools::tuple(gtfn::scan_pass(${prologue}, ${projector if _this_node.projector is not None else '::gridtools::host_device::identity()'}));
+            static constexpr GT_FUNCTION auto prologue() {
+                return ::gridtools::tuple(gtfn::scan_pass([](${','.join('auto const& ' + p for p in params)}) {
+                    return ${prologue};
+                }, ${projector if _this_node.projector is not None else '::gridtools::host_device::identity()'}));
             }
             %endif
         };

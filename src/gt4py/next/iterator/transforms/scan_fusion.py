@@ -160,18 +160,21 @@ def normalize_scan_producers(
     It changes producer expressions but leaves scan fusion to `fuse_scan_inputs`,
     where output-alias checks, input selection and shift lifting still apply.
     """
-    scan_names = {
-        str(function.id)
-        for function in program.function_definitions
-        if cpm.is_applied_as_fieldop(function.expr)
-        and cpm.is_call_to(function.expr.fun.args[0], "scan")
-        and len(ir_misc.split_scan_seed(function.expr)[1]) == len(function.params)
-        and all(
+
+    def is_scan_wrapper(function: ir.FunctionDefinition) -> bool:
+        if not (
+            cpm.is_applied_as_fieldop(function.expr)
+            and cpm.is_call_to(function.expr.fun.args[0], "scan")
+        ):
+            return False
+        _, args = ir_misc.split_scan_seed(function.expr)
+        return len(args) == len(function.params) and all(
             isinstance(arg, ir.SymRef) and arg.id == param.id
-            for arg, param in zip(
-                ir_misc.split_scan_seed(function.expr)[1], function.params, strict=True
-            )
+            for arg, param in zip(args, function.params, strict=True)
         )
+
+    scan_names = {
+        str(function.id) for function in program.function_definitions if is_scan_wrapper(function)
     }
     if not scan_names:
         return program

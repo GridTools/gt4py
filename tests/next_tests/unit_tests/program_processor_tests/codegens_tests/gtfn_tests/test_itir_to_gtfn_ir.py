@@ -158,18 +158,70 @@ def test_scan_field_seed():
     assert execution.args[1:] == [gtfn_ir.SymRef(id="a"), gtfn_ir.SymRef(id="seed")]
     assert scan.inputs == [1, 2]
     assert [str(p.id) for p in scan_def.params] == ["carry", "a", "__scan_seed"]
-    assert scan_def.prologue == gtfn_ir.Lambda(
+    assert scan_def.prologue == it2gtfn.GTFN_lowering(
+        grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}
+    ).visit(
+        im.let("__scan_seed_value", im.deref("__scan_seed"))(
+            im.let("carry", "__scan_seed_value")(im.plus("carry", im.deref("a")))
+        )
+    )
+
+
+def test_scan_tuple_field_seed():
+    float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    seed_type = ts.TupleType(
+        types=[ts.FieldType(dims=[Cell], dtype=float64), ts.TupleType(types=[float64, float64])]
+    )
+    column_type = ts.FieldType(dims=[Cell, KDim], dtype=float64)
+    domain = im.domain(common.GridType.CARTESIAN, {Cell: (0, 10), KDim: (0, 5)})
+    testee = itir.Program(
+        id="testee",
+        function_definitions=[],
         params=[
-            gtfn_ir.Sym(id="__scan_unused_carry"),
-            gtfn_ir.Sym(id="a"),
-            gtfn_ir.Sym(id="__scan_seed"),
+            im.sym("seed", seed_type),
+            im.sym("a", column_type),
+            im.sym(
+                "out",
+                ts.TupleType(types=[column_type, ts.TupleType(types=[column_type, column_type])]),
+            ),
         ],
-        expr=gtfn_ir.FunCall(
-            fun=gtfn_ir.Lambda(params=[gtfn_ir.Sym(id="carry")], expr=scan_def.expr),
-            args=[
-                gtfn_ir.FunCall(
-                    fun=gtfn_ir.SymRef(id="deref"), args=[gtfn_ir.SymRef(id="__scan_seed")]
-                )
-            ],
-        ),
+        declarations=[],
+        body=[
+            itir.SetAt(
+                # the pass returns a part of the carry unchanged
+                expr=im.as_fieldop(
+                    im.scan(
+                        im.lambda_("carry", "a")(
+                            im.make_tuple(
+                                im.plus(im.tuple_get(0, "carry"), im.deref("a")),
+                                im.tuple_get(1, "carry"),
+                            )
+                        ),
+                        True,
+                        KDim,
+                    ),
+                    domain,
+                )("seed", "a"),
+                domain=domain,
+                target=im.ref("out"),
+            )
+        ],
+    )
+
+    result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={})
+
+    (scan_def,) = (
+        f for f in result.function_definitions if isinstance(f, gtfn_ir.ScanPassDefinition)
+    )
+    # the carry is a copy of the seed values, not the tuple of references `deref` returns
+    copied_seed = scan_def.prologue.fun.expr.args[0]
+    lowering = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, offset_provider_type={})
+    assert copied_seed == lowering.visit(
+        im.make_tuple(
+            im.tuple_get(0, "__scan_seed_value"),
+            im.make_tuple(
+                im.tuple_get(0, im.tuple_get(1, "__scan_seed_value")),
+                im.tuple_get(1, im.tuple_get(1, "__scan_seed_value")),
+            ),
+        )
     )

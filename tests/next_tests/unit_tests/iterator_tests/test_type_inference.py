@@ -248,6 +248,33 @@ def expression_test_cases():
             )(0.0, im.ref("inp", float_k_field)),
             float_k_field,
         ),
+        # one seed per column
+        (
+            im.as_fieldop(
+                im.scan(im.lambda_("state", "inp")(im.plus("state", im.deref("inp"))), True, KDim),
+                vertex_k_domain,
+            )(im.ref("seed", float_vertex_field), im.ref("inp", float_vertex_k_field)),
+            float_vertex_k_field,
+        ),
+        (
+            im.as_fieldop(
+                im.scan(
+                    im.lambda_("state", "inp")(
+                        im.make_tuple(
+                            im.plus(im.tuple_get(0, "state"), im.deref("inp")),
+                            im.tuple_get(1, "state"),
+                        )
+                    ),
+                    True,
+                    KDim,
+                ),
+                vertex_k_domain,
+            )(
+                im.make_tuple(im.ref("seed", float_vertex_field), 1.0),
+                im.ref("inp", float_vertex_k_field),
+            ),
+            ts.TupleType(types=[float_vertex_k_field, float_vertex_k_field]),
+        ),
         (
             im.as_fieldop(im.lambda_("x")(im.deref("x")))(
                 im.ref("inp", ts.DeferredType(constraint=None))
@@ -341,6 +368,16 @@ def test_expression_type_as_fieldop_no_domain(test_case):
         allow_undeclared_symbols=True,
     )
     assert result_with_domain.type == result_without_domain.type == expected_type
+
+
+def test_scan_seed_on_scan_dimension():
+    testee = im.as_fieldop(
+        im.scan(im.lambda_("state", "inp")(im.plus("state", im.deref("inp"))), True, KDim),
+        im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 1), KDim: (0, 1)}),
+    )(im.ref("seed", float_vertex_k_field), im.ref("inp", float_vertex_k_field))
+
+    with pytest.raises(ValueError, match="seed"):
+        itir_type_inference.infer(testee, offset_provider_type={}, allow_undeclared_symbols=True)
 
 
 def test_adhoc_polymorphism():

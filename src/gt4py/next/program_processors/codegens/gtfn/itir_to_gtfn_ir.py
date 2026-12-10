@@ -145,24 +145,35 @@ def _is_scan(node: itir.Node) -> TypeGuard[itir.FunCall]:
     return isinstance(node, itir.FunCall) and node.fun == itir.SymRef(id="scan")
 
 
-def _read_seed_on_first_level(scan_pass: itir.Lambda) -> tuple[itir.Lambda, itir.Lambda]:
+def _read_seed_on_first_level(
+    scan_pass: itir.Lambda, seed_type: ts.TypeSpec
+) -> tuple[itir.Lambda, itir.Expr]:
     """
-    Split a scan pass into a body and a prologue that take the seed as their last argument.
+    Split a scan pass into a body and the body of a prologue, which take the seed as last argument.
 
     The prologue runs on the first level and reads the seed, the body ignores it::
 
         λ(carry, a) → f(carry, a)
         →
         body:     λ(carry, a, s) → f(carry, a)
-        prologue: λ(_, a, s) → let carry = ·s in f(carry, a)
+        prologue: λ(carry, a, s) → let carry = copy(·s) in f(carry, a)
     """
     carry, *params = (str(p.id) for p in scan_pass.params)
     reserved = {*symbol_ref_utils.collect_symbol_refs(scan_pass), carry, *params}
     seed = ir_utils_misc.unique_symbol("__scan_seed", reserved)
-    unused_carry = ir_utils_misc.unique_symbol("__scan_unused_carry", reserved | {seed})
+    seed_value = ir_utils_misc.unique_symbol("__scan_seed_value", reserved | {seed})
+
+    # `deref` of a tuple of fields is a tuple of references, which must not end up in the carry
+    def copy(expr: itir.Expr, type_: ts.TypeSpec) -> itir.Expr:
+        if isinstance(type_, ts.TupleType):
+            return im.make_tuple(
+                *(copy(im.tuple_get(i, expr), t) for i, t in enumerate(type_.types))
+            )
+        return expr
+
     body = im.lambda_(carry, *params, seed)(scan_pass.expr)
-    prologue = im.lambda_(unused_carry, *params, seed)(
-        im.let(carry, im.deref(seed))(scan_pass.expr)
+    prologue = im.let(seed_value, im.deref(seed))(
+        im.let(carry, copy(im.ref(seed_value), seed_type))(scan_pass.expr)
     )
     return body, prologue
 
@@ -597,14 +608,14 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             assert isinstance(scan_pass, itir.Lambda)
             assert isinstance(seed.type, ts.TypeSpec)
             init: Optional[Expr] = None
-            prologue: Optional[Lambda] = None
+            prologue: Optional[Expr] = None
             if any(
                 isinstance(t, ts.FieldType) for t in type_info.primitive_constituents(seed.type)
             ):
                 # a gridtools scan is seeded with one value for all columns, so a per-column
                 # seed is an input read on the first level
                 lowered_inputs.append(lower_input(seed))
-                scan_pass, itir_prologue = _read_seed_on_first_level(scan_pass)
+                scan_pass, itir_prologue = _read_seed_on_first_level(scan_pass, seed.type)
                 prologue = self.visit(itir_prologue, **kwargs)
             else:
                 init = self.visit(seed, **kwargs)

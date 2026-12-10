@@ -26,7 +26,7 @@ from gt4py.next.ffront.foast_passes import utils as foast_utils
 from gt4py.next.ffront.stages import ConcreteFOASTOperatorDef, FOASTOperatorDef
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next.iterator.transforms import constant_folding, symbol_ref_utils
+from gt4py.next.iterator.transforms import constant_folding
 from gt4py.next.otf import arguments, toolchain, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts, type_translation as tt
 
@@ -140,9 +140,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     ) -> itir.FunctionDefinition:
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
 
-        # We are lowering node.forward and node.init to iterators, but here we expect values -> `deref`.
-        # In iterator IR we didn't properly specify if this is legal,
-        # however after lift-inlining the expressions are transformed back to literals.
         forward = self.visit(node.forward, **kwargs)
         init = self.visit(node.init, **kwargs)
 
@@ -420,10 +417,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         args: list[itir.Expr] = [im.ref(param) for param in param_names[1:]]
 
         init = self.visit(node.kwargs["init"], **kwargs)
-        if not symbol_ref_utils.collect_symbol_refs(init):
-            return im.lambda_(*param_names[1:])(
-                _lower_scan(scan_pass, param_names, forward, init, node.type.axis, args)
-            )
         # bound outside the lambda, so that it is not shadowed by the scan pass's parameters
         init_sym = next(self.uid_generator["__scan_init"])
         return im.let(init_sym, init)(

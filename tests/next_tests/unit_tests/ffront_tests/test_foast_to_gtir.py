@@ -1023,9 +1023,11 @@ def test_scan_call():
     parsed = FieldOperatorParser.apply_to_function(foo)
     lowered = FieldOperatorLowering.apply(parsed)
 
-    scan_op = im.lambda_("inp", "scalar")(
-        im.as_fieldop(im.scan(_scan_definition("_scan_pass"), False, KDim))(
-            im.literal_from_value(1.0), "inp", "scalar"
+    scan_op = im.let("__scan_init_0", im.literal_from_value(1.0))(
+        im.lambda_("inp", "scalar")(
+            im.as_fieldop(im.scan(_scan_definition("_scan_pass"), False, KDim))(
+                "__scan_init_0", "inp", "scalar"
+            )
         )
     )
     reference = im.call(scan_op)("a", "s")
@@ -1033,7 +1035,7 @@ def test_scan_call():
     assert lowered.expr == reference
 
 
-def test_scan_call_runtime_init():
+def test_scan_call_field_init():
     def foo(
         a: gtx.Field[[TDim, KDim], float64], s: float64, init: gtx.Field[[TDim], float64]
     ) -> gtx.Field[[TDim, KDim], float64]:
