@@ -11,6 +11,7 @@
 import functools
 import textwrap
 import types
+from typing import Any
 
 import dace
 import numpy as np
@@ -401,15 +402,30 @@ def test_unstructured_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     assert np.all(b.asnumpy() == ref)
 
 
-def _sdfg_arglist_with_connectivity(conn_name: str) -> dict[str, dace.data.Data]:
+def _sdfg_arglist_with_connectivity(
+    conn_name: str, source_stride: Any = None
+) -> dict[str, dace.data.Data]:
     sdfg = dace.SDFG("connectivity_arg")
     sdfg.add_array(
         conn_name,
         (dace.symbol("n", dace.int32), 4),
         dace.int32,
-        strides=(dace.symbol("s0"), dace.symbol("s1")),
+        strides=(dace.symbol("s0") if source_stride is None else source_stride, dace.symbol("s1")),
     )
     return sdfg.arglist()
+
+
+def test_parse_gt_connectivities_constant_stride():
+    """The fast call checks the constant stride of a connectivity table, naming it."""
+    arglist = _sdfg_arglist_with_connectivity(
+        gtx_dace_args.connectivity_identifier("V2E"), source_stride=1
+    )
+    code = codegen.TextBlock()
+
+    dace_bindings._parse_gt_connectivities(code, arglist, connectivity_keys=("V2E",))
+
+    assert "if table_V2E.__gt_buffer_info__.elem_strides[0] != 1:" in code.text
+    assert "in dimension 0 of 'connectivity V2E'" in code.text
 
 
 def test_parse_gt_connectivities_looks_tables_up_by_key():

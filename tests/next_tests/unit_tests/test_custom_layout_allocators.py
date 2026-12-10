@@ -331,6 +331,19 @@ def test_unit_stride_dimension_matches_allocated_strides(dims, expected):
     assert buffer.strides[dims.index(unit_stride_dim)] == buffer.dtype.byte_size
 
 
+@pytest.mark.parametrize(
+    "layout_map",
+    [(0,), (0, 0), (1, 2), (0, 1, 2)],
+    ids=["too_short", "repeated", "out_of_range", "too_long"],
+)
+def test_unit_stride_dimension_invalid_layout_map(layout_map):
+    def invalid_layout_mapper(dims):
+        return layout_map
+
+    with pytest.raises(ValueError, match="invalid layout map"):
+        next_allocators.unit_stride_dimension(invalid_layout_mapper, (Cell, K))
+
+
 def test_unit_stride_dimension_unknown_layout_or_no_dims():
     assert next_allocators.unit_stride_dimension(None, (Cell, K)) is None
     mapper = next_allocators.horizontal_first_layout_mapper

@@ -27,7 +27,7 @@ import pytest
 
 import gt4py._core.definitions as core_defs
 import gt4py.next as gtx
-from gt4py.next import config, custom_layout_allocators
+from gt4py.next import backend as next_backend, config, custom_layout_allocators
 from gt4py.next.otf import artifacts, workflow
 from gt4py.next.otf.binding import interface
 from gt4py.next.otf.compilation import build_data, cache, compiler, importer
@@ -85,6 +85,14 @@ def test_make_gtfn_toolchain_build_type_config(monkeypatch):
     assert (
         min_size_version.executor.compilation.builder_factory.cmake_build_type
         is config.CMakeBuildType.MIN_SIZE_REL
+    )
+
+
+def test_use_backend_allocator_layout_default():
+    """Compiled toolchains assume the layout of their allocator by default."""
+    assert next_backend.ToolchainConfig().use_backend_allocator_layout is True
+    assert gtfn.run_gtfn.executor.bindings.layout_mapper is (
+        custom_layout_allocators.horizontal_first_layout_mapper
     )
 
 

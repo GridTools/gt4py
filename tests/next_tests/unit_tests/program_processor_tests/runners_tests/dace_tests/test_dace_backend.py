@@ -20,7 +20,7 @@ import pytest
 
 from gt4py import next as gtx
 from gt4py._core import definitions as core_defs
-from gt4py.next import config
+from gt4py.next import config, neighbor_sum
 from gt4py.next.embedded import nd_array_field
 from gt4py.next.otf import runners, stages
 from gt4py.next.otf import workflow as gtx_workflow
@@ -40,7 +40,15 @@ from gt4py.next.program_processors.runners.dace.workflow import (
 )
 
 from next_tests.integration_tests import cases, cases_utils
-from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
+from next_tests.integration_tests.cases_utils import (
+    V2E,
+    Edge,
+    IDim,
+    JDim,
+    KDim,
+    V2EDim,
+    Vertex,
+)
 
 
 @pytest.fixture(
@@ -627,13 +635,13 @@ def test_transient_memory_mode(device_type, transient_memory_mode, monkeypatch):
     assert np.allclose(out.asnumpy(), a.asnumpy() + b.asnumpy() + 1)
 
 
-def _make_unit_stride_copy(auto_optimize: bool):
+def _make_unit_stride_copy(auto_optimize: bool, use_backend_allocator_layout: bool = True):
     backend = dace_wf_backend.make_dace_toolchain(
         dace_wf_factory.DaCeConfig(
             auto_optimize=auto_optimize,
-            use_backend_allocator_layout=True,
+            use_backend_allocator_layout=use_backend_allocator_layout,
         ),
-        name_postfix=f"_backend_allocator_layout_{auto_optimize}",
+        name_postfix=f"_backend_allocator_layout_{use_backend_allocator_layout}_{auto_optimize}",
     )
 
     @gtx.field_operator(backend=backend)
@@ -670,6 +678,17 @@ def test_backend_allocator_layout_cartesian(auto_optimize):
         assert np.array_equal(inp.ndarray, out.ndarray)
 
 
+@pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
+def test_backend_allocator_layout_opt_out(auto_optimize):
+    """Without the layout assumption, arguments in any layout are accepted."""
+    copy = _make_unit_stride_copy(auto_optimize, use_backend_allocator_layout=False)
+
+    for order in ("C", "F"):  # the second call is a fast call, with a different layout
+        inp, out = _make_unit_stride_copy_args(order)
+        copy(inp, out=out, offset_provider={})
+        assert np.array_equal(inp.ndarray, out.ndarray)
+
+
 @pytest.mark.parametrize("fast_call", [False, True], ids=["FIRST_CALL", "FAST_CALL"])
 @pytest.mark.parametrize("auto_optimize", [False, True], ids=["NO_AUTO_OPT", "AUTO_OPT"])
 def test_backend_allocator_layout_cartesian_mismatch(auto_optimize, fast_call):
@@ -690,3 +709,64 @@ def test_backend_allocator_layout_cartesian_mismatch(auto_optimize, fast_call):
     assert str(excinfo.value) == dace_sdfg_utils.stride_mismatch_message("inp", 0, 1, 7)
     assert "use_backend_allocator_layout=False" in str(excinfo.value)
     assert np.all(out.ndarray == 0)  # the program did not run
+
+
+@pytest.mark.parametrize("fast_call", [False, True], ids=["FIRST_CALL", "FAST_CALL"])
+def test_backend_allocator_layout_tuple_arg_mismatch(fast_call):
+    """The error names the element of a tuple argument whose layout does not match."""
+    backend = dace_wf_backend.make_dace_toolchain(
+        dace_wf_factory.DaCeConfig(use_backend_allocator_layout=True),
+        name_postfix="_backend_allocator_layout_tuple_arg",
+    )
+
+    @gtx.field_operator(backend=backend)
+    def add(inp: tuple[cases.IJField, cases.IJField]) -> cases.IJField:
+        return inp[0] + inp[1]
+
+    if fast_call:
+        (a, out), (b, _) = _make_unit_stride_copy_args("F"), _make_unit_stride_copy_args("F")
+        add((a, b), out=out, offset_provider={})
+
+    (a, out), (b, _) = _make_unit_stride_copy_args("F"), _make_unit_stride_copy_args("C")
+    with pytest.raises(RuntimeError) as excinfo:
+        add((a, b), out=out, offset_provider={})
+    assert str(excinfo.value) == dace_sdfg_utils.stride_mismatch_message("inp_1", 0, 1, 7)
+    assert np.all(out.ndarray == 0)  # the program did not run
+
+
+def _make_v2e_connectivity(allocator: Any) -> gtx.common.Connectivity:
+    """'V2E' table of a mesh with three vertices and three edges.
+
+    With `allocator=np` the table is row-major, so its unit stride is on the local
+    dimension, while the backend allocator gives it to the horizontal one.
+    """
+    table = np.array([[0, 1], [1, 2], [2, 0]], dtype=gtx.IndexType)
+    return gtx.as_connectivity([Vertex, V2EDim], codomain=Edge, data=table, allocator=allocator)
+
+
+def test_backend_allocator_layout_connectivity_mismatch():
+    """Connectivity tables are part of the layout assumption, too."""
+    backend = dace_wf_backend.make_dace_toolchain(
+        dace_wf_factory.DaCeConfig(use_backend_allocator_layout=True),
+        name_postfix="_backend_allocator_layout_connectivity",
+    )
+
+    @gtx.field_operator(backend=backend)
+    def v2e_sum(edge_field: gtx.Field[[Edge], gtx.float64]) -> gtx.Field[[Vertex], gtx.float64]:
+        return neighbor_sum(edge_field(V2E), axis=V2EDim)
+
+    edge_field = gtx.as_field([Edge], np.arange(3.0))
+
+    out = gtx.zeros({Vertex: 3})
+    v2e_sum(edge_field, out=out, offset_provider={"V2E": _make_v2e_connectivity(backend)})
+    assert np.array_equal(out.asnumpy(), [1.0, 3.0, 2.0])
+
+    # A different connectivity compiles a new program variant, so this is a first call:
+    # the fast-call check of the tables is covered in `test_dace_bindings.py`.
+    out = gtx.zeros({Vertex: 3})
+    with pytest.raises(RuntimeError) as excinfo:
+        v2e_sum(edge_field, out=out, offset_provider={"V2E": _make_v2e_connectivity(np)})
+    assert str(excinfo.value) == dace_sdfg_utils.stride_mismatch_message(
+        "connectivity V2E", 0, 1, 2
+    )
+    assert np.all(out.asnumpy() == 0)  # the program did not run
