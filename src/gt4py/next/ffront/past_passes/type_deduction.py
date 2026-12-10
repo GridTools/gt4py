@@ -92,6 +92,11 @@ def _validate_domain_out(
         raise ValueError(f"'domain' must be Dict or TupleExpr, got {type(dom)}.")
 
 
+def _operator_input_kwargs(kwargs: dict) -> dict:
+    """Keyword arguments of a field or scan operator call without `out` and `domain`."""
+    return {name: expr for name, expr in kwargs.items() if name not in ["out", "domain"]}
+
+
 def _validate_operator_call(new_func: past.Name, new_kwargs: dict) -> None:
     """
     Perform checks for domain and output field types.
@@ -261,20 +266,13 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
             is_operator = isinstance(
                 new_func.type, (ts_ffront.FieldOperatorType, ts_ffront.ScanOperatorType)
             )
+            input_kwargs = _operator_input_kwargs(new_kwargs) if is_operator else new_kwargs
             if is_operator:
                 _validate_operator_call(new_func, new_kwargs)
-                inputs = [
-                    *new_args,
-                    *(v for k, v in new_kwargs.items() if k not in ["out", "domain"]),
-                ]
-                if any(_contains_sliced_field(arg) for arg in inputs):
+                if any(_contains_sliced_field(arg) for arg in [*new_args, *input_kwargs.values()]):
                     raise ValueError("Only the 'out' argument can be sliced.")
             arg_types = [arg.type for arg in new_args]
-            kwarg_types = {
-                name: expr.type
-                for name, expr in new_kwargs.items()
-                if not (is_operator and name in ["out", "domain"])
-            }
+            kwarg_types = {name: expr.type for name, expr in input_kwargs.items()}
 
             type_info.accepts_args(
                 new_func.type, with_args=arg_types, with_kwargs=kwarg_types, raise_exception=True
