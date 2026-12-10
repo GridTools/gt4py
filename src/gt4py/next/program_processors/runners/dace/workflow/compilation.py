@@ -294,9 +294,13 @@ class DaCeCompiler(
 
     @functools.cached_property
     def dace_config_nondefaults(self) -> dict[str, Any]:
-        """Non-default values of `dace.Config`, whose fingerprint names the build folder."""
-        # Not computed at construction: the configuration queries the device architecture,
-        # which creates a CUDA context, and toolchains are constructed at import.
+        """Non-default values of `dace.Config`, whose fingerprint names the build folder.
+
+        Note:
+            This should never be computed at construction, because `dace.Config`
+            queries the device architecture, which creates a CUDA context, and
+            toolchains are constructed at `gt4py.next` import.
+        """
         with gtx_wfdcommon.dace_context(
             device_type=self.device_type,
             cmake_build_type=self.cmake_build_type,
