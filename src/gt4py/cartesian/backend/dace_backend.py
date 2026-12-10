@@ -684,7 +684,7 @@ if (gpu_context.lasterror != (gpuError_t)0) {
             #  changes be under the temporary_config manager
             if core_defs.CUPY_DEVICE_TYPE == core_defs.DeviceType.ROCM:
                 config.Config.set("compiler", "cuda", "backend", value="hip")
-            config.Config.set("compiler", "cuda", "implementation", value="experimental")
+            config.Config.set("compiler", "cuda", "implementation", value="new")
             # Keep stencil calls asynchronous: otherwise DaCe synchronizes the GPU stream at the
             # end of every call.
             config.Config.set("compiler", "cuda", "synchronize_on_exit", value=False)

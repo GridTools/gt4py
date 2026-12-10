@@ -212,11 +212,11 @@ def set_dace_config(
     #  `make_sdfg_call_sync()` and [DaCe issue#2120](https://github.com/spcl/dace/issues/2120).
     dace.Config.set("compiler.cuda.max_concurrent_streams", value=-1)
 
-    # Use the experimental CUDA codegen: unlike the legacy one, it launches kernels
+    # Use the new DaCe CUDA codegen: unlike the legacy one, it launches kernels
     #  and copies on the streams stored in `__state->gpu_context->streams`, even
     #  when `max_concurrent_streams` is `-1`. This allows to replace the default
     #  stream with an external stream, see `add_external_gpu_stream_arg()`.
-    dace.Config.set("compiler.cuda.implementation", value="experimental")
+    dace.Config.set("compiler.cuda.implementation", value="new")
 
     # The experimental CUDA codegen synchronizes the GPU streams at the end of
     #  the SDFG by default, which makes the SDFG call synchronous. We disable it
