@@ -97,7 +97,7 @@ import typer
 
 
 CODEGEN_DIR = "src"
-SUPPORTED_BACKENDS = frozenset({"cpu", "cuda", "experimental_cuda"})
+SUPPORTED_BACKENDS = frozenset({"cpu", "cuda", "new_gpu"})
 
 
 def _compile_folder_pattern(pattern: str) -> re.Pattern[str]:
@@ -118,7 +118,7 @@ ProgramSignature = frozenset[SourceFileHash]  # all source files of one compiled
 
 
 class UnsupportedBackendError(RuntimeError):
-    """A program's src/ contained a backend other than cpu/cuda/experimental_cuda."""
+    """A program's src/ contained a backend other than cpu/cuda/new_gpu."""
 
 
 class NoProgramsObservedError(RuntimeError):
@@ -249,7 +249,7 @@ def _scan(
                     raise UnsupportedBackendError(
                         f"unsupported dace backend `{backend.name}/` under {src_root}; "
                         f"supported top-level backends are {sorted(SUPPORTED_BACKENDS)} "
-                        f"(HIP lives under cuda/hip/ or experimental_cuda/hip/)"
+                        f"(HIP lives under cuda/hip/ or new_gpu/hip/)"
                     )
             for path in sorted(src_root.rglob("*")):
                 if path.is_file():

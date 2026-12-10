@@ -83,9 +83,7 @@ def test_collect_ignores_non_program_dirs(tmp_path):
     assert set(_bags(cache)) == {"p"}
 
 
-@pytest.mark.parametrize(
-    "backend", ["cpu", "cuda", "cuda/hip", "experimental_cuda", "experimental_cuda/hip"]
-)
+@pytest.mark.parametrize("backend", ["cpu", "cuda", "cuda/hip", "new_gpu", "new_gpu/hip"])
 def test_collect_supported_backend(tmp_path, backend):
     cache = tmp_path / ".gt4py_cache"
     _program(cache, "p", "a", {f"src/{backend}/k.cpp": "x"})
