@@ -13,9 +13,10 @@ tag and the publishing after merge, is `docs/development/tools/release.md`.
 Confirm before starting:
 
 - **Version** `X.Y.Z`: normally the latest release's patch number + 1
-  (currently `1.2.N`). Take the latest release from
-  `gh release list -R GridTools/gt4py -L 1`, not from the local tree or PyPI
-  (PyPI is updated only by a manual deploy after the tag). If a
+  (e.g. `1.2.6` → `1.2.7`). Take the latest release from GitHub
+  (`gh release list -R GridTools/gt4py -L 1`) and PyPI
+  (`curl -s https://pypi.org/pypi/gt4py/json | jq -r .info.version`), not
+  from the local tree; ask the user if the two disagree. If a
   `releasing_v*` branch or an open release PR exists
   (`gh pr list -R GridTools/gt4py --search "Releasing in:title"`), continue
   that release instead. Confirm with the user if the bump is not patch + 1.
