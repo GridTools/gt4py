@@ -6,7 +6,7 @@ Notable changes to this project will be documented in this file. The format is b
 
 ### General
 
-- Require gridtools-cpp>=2.4.0, nanobind>=2.0 and filelock<3.30.
+- Require gridtools-cpp>=2.4.0, nanobind>=2.0 and filelock\<3.30.
 - Add a `lazy_import_module` utility to `eve` for lazily importing modules and subpackages.
 
 ### Next
