@@ -38,8 +38,8 @@ with any Python symbol, the same name in another module is a different dimension
 A dimension is therefore declared in the one way static type checkers understand, a `class`
 statement. Python can create classes in many other ways (calling the metaclass, re-running a
 notebook cell, unpickling), and each of them has to be detected and either rejected or
-mapped to the same class. The rest of this ADR (class identity, pickling, the declaration
-rules) only aims to keep this correspondence clear and true in those cases.
+mapped to the same class. Much of this ADR (class identity, pickling, the declaration rules)
+documents how those cases are handled.
 
 A dimension is identified by its **qualified Python name**, the `tag`
 `f"{cls.__module__}:{cls.__qualname__}"` (a staggered dimension embeds its base's full
@@ -92,11 +92,10 @@ an axis is made on the first `Staggered[K]` and registered like any dimension, s
 of a redeclared axis is its existing partner.
 
 A dimension is declared with a `class` statement. A plain call of the metaclass (e.g. in a
-factory function) is rejected: a static type checker does not accept its result as a type
-(mypy reports `Variable "J" is not valid as a type`), and two such classes could share a tag
-while being meant as different dimensions. The only other source of dimension classes is the
-toolchain, which synthesizes the class from its definition where the process has none
-(consequence 1).
+factory function) is rejected: a static type checker does not accept its result as a type,
+and two such classes could share a tag while being meant as different dimensions. The only
+other source of dimension classes is the toolchain, which synthesizes the class from its
+definition where the process has none (consequence 1).
 
 The body of a dimension class is empty, apart from a docstring and `kind`: methods,
 attributes and annotations are rejected. A dimension is what its definition holds, and a class
