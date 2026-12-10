@@ -1012,7 +1012,7 @@ wheels = [
 [[package]]
 name = "dace"
 version = "2.0.0b2"
-source = { git = "https://github.com/spcl/dace?branch=new-gpu-codegen-dev#3aa2c595bea1368c20ae5fcf2a77a18e0d34c1be" }
+source = { git = "https://github.com/spcl/dace?branch=new-gpu-codegen-dev#296332168b9d8fff89deedf2f4b3e3bdace3e7f0" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
