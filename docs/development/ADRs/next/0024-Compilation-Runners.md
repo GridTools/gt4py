@@ -86,7 +86,7 @@ carries the compilable itself, see the amendment below.)
 ### Lifecycle and failure handling
 
 The default runner is created lazily on first use — importing gt4py must not
-spin up multiprocessing machinery (e.g. inside mypy loading the gt4py plugin)
+spin up multiprocessing machinery (e.g. inside a tool that only imports it)
 — and is shut down at interpreter exit. Worker processes always use a serial
 runner to prevent recursive pools. `wait_for_compilation()` is the barrier for
 all ongoing compilations and raises the failures it observes; failures are

@@ -337,7 +337,7 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
     def __setitem__(
         self: NdArrayField[common.DimsT, core_defs.ScalarT],
         index: common.AnyIndexSpec,
-        value: common.Field | core_defs.ScalarT,
+        value: common.Field | core_defs.ScalarT | int,
     ) -> None:
         target_domain, target_slice = self._slice(index, for_assignment=True)
 
@@ -404,21 +404,21 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
 
     __le__ = _make_builtin("less_equal", "less_equal")
 
-    def __and__(self, other: common.Field | core_defs.ScalarT) -> NdArrayField:
+    def __and__(self, other: common.Field | core_defs.ScalarT | int) -> NdArrayField:
         if self.dtype == core_defs.BoolDType():
             return _make_builtin("logical_and", "logical_and")(self, other)
         raise NotImplementedError("'__and__' not implemented for non-'bool' fields.")
 
     __rand__ = __and__
 
-    def __or__(self, other: common.Field | core_defs.ScalarT) -> NdArrayField:
+    def __or__(self, other: common.Field | core_defs.ScalarT | int) -> NdArrayField:
         if self.dtype == core_defs.BoolDType():
             return _make_builtin("logical_or", "logical_or")(self, other)
         raise NotImplementedError("'__or__' not implemented for non-'bool' fields.")
 
     __ror__ = __or__
 
-    def __xor__(self, other: common.Field | core_defs.ScalarT) -> NdArrayField:
+    def __xor__(self, other: common.Field | core_defs.ScalarT | int) -> NdArrayField:
         if self.dtype == core_defs.BoolDType():
             return _make_builtin("logical_xor", "logical_xor")(self, other)
         raise NotImplementedError("'__xor__' not implemented for non-'bool' fields.")

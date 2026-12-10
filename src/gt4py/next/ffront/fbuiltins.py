@@ -26,9 +26,10 @@ from typing import (
     overload,
 )
 
-from numpy import float32, float64, int8, int16, int32, int64, uint8, uint16, uint32, uint64
+from numpy import float32, int8, int16, int32, int64, uint8, uint16, uint32, uint64
 
 from gt4py._core import definitions as core_defs
+from gt4py._core.types import float64
 from gt4py.next import common, named_collections
 from gt4py.next.common import Dimension, Field  # noqa: F401 [unused-import] for TYPE_BUILTINS
 from gt4py.next.embedded import array_ops, context as embedded_context
@@ -305,7 +306,7 @@ def astype(value: common.Field, type_: type, /) -> common.Field: ...
 
 
 @overload
-def astype(value: core_defs.ScalarT, type_: type, /) -> core_defs.ScalarT: ...
+def astype(value: core_defs.Scalar, type_: type[core_defs.ScalarT], /) -> core_defs.ScalarT: ...
 
 
 @overload

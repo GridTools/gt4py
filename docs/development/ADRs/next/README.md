@@ -23,6 +23,7 @@ Writing a new ADR is simple:
 - [0023 - Fingerprinting](0023-Fingerprinting.md)
 - [0026 - Staggered Dimensions](0026-Staggered_Dimensions.md)
 - [0030 - Dimensions as Nominal Types](0030-Dimensions_As_Nominal_Types.md)
+- [0031 - Static Scalar Types Without a Mypy Plugin](0031-Static_Scalar_Types_Without_Mypy_Plugin.md)
 
 ### Frontend and Parsing #frontend
 

@@ -337,19 +337,165 @@
     out: |
       main:24:1: error: All overload variants of "at" of "DimensionMeta" require at least one argument  [call-overload]
       main:24:1: note: Possible overload variants:
-      main:24:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
-      main:24:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
+      main:24:1: note:     def at(cls, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
+      main:24:1: note:     def at(cls, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
       main:24:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> IndexRange[UnitRange[Any, Any]]
       main:25:1: error: No overload variant of "at" of "DimensionMeta" matches argument types "int", "int", "int"  [call-overload]
       main:25:1: note: Possible overload variants:
-      main:25:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
-      main:25:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
+      main:25:1: note:     def at(cls, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
+      main:25:1: note:     def at(cls, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
       main:25:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> IndexRange[UnitRange[Any, Any]]
       main:26:1: error: No overload variant of "at" of "DimensionMeta" matches argument type "slice[int, int, Any]"  [call-overload]
       main:26:1: note: Possible overload variants:
-      main:26:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
-      main:26:1: note:     def at(cls, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | int | int | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
+      main:26:1: note:     def at(cls, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit], /) -> I
+      main:26:1: note:     def at(cls, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, /) -> IndexRange[UnitRange[Any, Any]]
       main:26:1: note:     def at(cls, UnitRange[Any, Any] | range, /) -> IndexRange[UnitRange[Any, Any]]
       main:27:41: error: Incompatible types in assignment (expression has type "slice[int, int, Any]", variable has type "slice[I, I, Literal[1] | None] | slice[I, None, Literal[1] | None] | slice[None, I, Literal[1] | None]")  [assignment]
       main:28:16: error: Incompatible types in assignment (expression has type "I", variable has type "J")  [assignment]
       main:29:16: error: Incompatible types in assignment (expression has type "UnitRange[Any, Any]", variable has type "str")  [assignment]
+
+  - case: scalar_float64_is_float
+    main: |
+      import numpy as np
+      from gt4py import next as gtx
+
+      class IDim(gtx.CartesianIndex): ...
+
+      x: gtx.float64 = 1.0
+
+      def takes_float64(value: gtx.float64) -> None: ...
+
+      takes_float64(1.0)
+      takes_float64(np.float64(1.0))
+
+      def takes_field(a: gtx.Field[gtx.Dims[IDim], gtx.float64]) -> None: ...
+
+      def foo(
+          f64: gtx.Field[gtx.Dims[IDim], gtx.float64], f: gtx.Field[gtx.Dims[IDim], float]
+      ) -> None:
+          f64 * 0.5
+          0.5 * f64
+          f64 > 0.0
+          gtx.where(f64 > 0.0, f64, 0.0)
+          takes_field(f)
+
+      takes_float64("1.0")
+    out: |
+      main:24:15: error: Argument 1 to "takes_float64" has incompatible type "str"; expected "float"  [arg-type]
+
+  - case: scalar_precision_distinct
+    main: |
+      import typing
+      import numpy as np
+      from gt4py import next as gtx
+
+      class IDim(gtx.CartesianIndex): ...
+
+      def takes_float32(value: gtx.float32) -> None: ...
+      def takes_float64(value: gtx.float64) -> None: ...
+      def takes_field(a: gtx.Field[gtx.Dims[IDim], gtx.float64]) -> None: ...
+
+      def foo(
+          f32: gtx.Field[gtx.Dims[IDim], gtx.float32], f64: gtx.Field[gtx.Dims[IDim], gtx.float64]
+      ) -> None:
+          f32 * gtx.float32(0.5)
+          typing.reveal_type(gtx.float32(0.5) * f32)
+          f32 * 0.5
+          f64 + np.float32(1.0)
+          takes_field(f32)
+
+      takes_float32(0.5)
+      takes_float64(np.float32(1.0))
+    out: |
+      main:15:24: note: Revealed type is "gt4py.next.common.fields.Field[Any, Any]"
+      main:16:11: error: Unsupported operand types for * ("Field[Dims[IDim], floating[_32Bit]]" and "float")  [operator]
+      main:17:11: error: Unsupported operand types for + ("Field[Dims[IDim], float]" and "floating[_32Bit]")  [operator]
+      main:18:17: error: Argument 1 to "takes_field" has incompatible type "Field[Dims[IDim], floating[_32Bit]]"; expected "Field[Dims[IDim], float]"  [arg-type]
+      main:18:17: note: "Field[Dims[IDim], float].__call__" has type "def __call__(self, index_field: Connectivity[Any, Any] | FieldOffset, *args: Connectivity[Any, Any] | FieldOffset) -> Field[Any, Any]"
+      main:20:15: error: Argument 1 to "takes_float32" has incompatible type "float"; expected "floating[_32Bit]"  [arg-type]
+      main:21:15: error: Argument 1 to "takes_float64" has incompatible type "floating[_32Bit]"; expected "float"  [arg-type]
+
+  - case: sized_scalar_left_of_comparison
+    main: |
+      from gt4py import next as gtx
+
+      class IDim(gtx.CartesianIndex): ...
+
+      def foo(f32: gtx.Field[gtx.Dims[IDim], gtx.float32], s32: gtx.float32) -> None:
+          gtx.where(f32 > s32, f32, s32)
+          # valid in the DSL, but NumPy's stubs type the comparison as a NumPy boolean
+          gtx.where(s32 < f32, f32, s32)
+    out: |
+      main:8:5: error: No overload variant of "__call__" of "WhereBuiltinFunction" matches argument types "numpy.bool[builtins.bool]", "Field[Dims[IDim], floating[_32Bit]]", "floating[_32Bit]"  [call-overload]
+      main:8:5: note: Possible overload variants:
+      main:8:5: note:     def [core_defs.ScalarT: numpy.bool[builtins.bool] | builtins.bool | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | floating[_32Bit] | float] __call__(self, cond: Field[Any, Any], true_field: Field[Any, Any] | core_defs.ScalarT, false_field: Field[Any, Any] | core_defs.ScalarT) -> Field[Any, Any]
+      main:8:5: note:     def [core_defs.ScalarT: numpy.bool[builtins.bool] | builtins.bool | signedinteger[_8Bit] | signedinteger[_16Bit] | signedinteger[_32Bit] | signedinteger[_64Bit] | int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | floating[_32Bit] | float] __call__(self, cond: Field[Any, Any], true_field: tuple[Any, ...] | core_defs.ScalarT, false_field: tuple[Any, ...] | core_defs.ScalarT) -> tuple[Any, ...]
+
+  - case: field_int_literal
+    main: |
+      import typing
+      from gt4py import next as gtx
+
+      class IDim(gtx.CartesianIndex): ...
+
+      def foo(i32: gtx.Field[gtx.Dims[IDim], gtx.int32], n32: gtx.int32) -> None:
+          i32 + 1
+          1 + i32
+          i32 > 0
+          typing.reveal_type(n32 + i32)
+          i32 + 0.5
+    out: |
+      main:10:24: note: Revealed type is "gt4py.next.common.fields.Field[Any, Any]"
+      main:11:11: error: Unsupported operand types for + ("Field[Dims[IDim], signedinteger[_32Bit]]" and "float")  [operator]
+
+  - case: field_setitem_int_literal
+    main: |
+      from gt4py import next as gtx
+      from gt4py.next import common
+
+      class IDim(gtx.CartesianIndex): ...
+
+      def foo(
+          m32: common.MutableField[gtx.Dims[IDim], gtx.int32],
+          m32f: common.MutableField[gtx.Dims[IDim], gtx.float32],
+      ) -> None:
+          m32[IDim.at(0)] = 0
+          m32f[IDim.at(0)] = gtx.float32(0.0)
+          m32f[IDim.at(0)] = 0.0
+    out: |
+      main:12:24: error: Incompatible types in assignment (expression has type "float", target has type "Field[Any, Any] | floating[_32Bit] | int")  [assignment]
+
+  - case: astype_scalar
+    main: |
+      from gt4py import next as gtx
+
+      def foo(x32: gtx.float32) -> None:
+          y: gtx.float64 = gtx.astype(x32, gtx.float64)
+          z: gtx.float32 = gtx.astype(1.0, gtx.float32)
+          bad: gtx.float32 = gtx.astype(x32, gtx.float64)
+    out: |
+      main:6:40: error: Argument 2 to "astype" has incompatible type "type[float]"; expected "type[floating[_32Bit]]"  [arg-type]
+
+  - case: index_from_numpy_int
+    main: |
+      import numpy as np
+      from gt4py import next as gtx
+
+      class IDim(gtx.CartesianIndex): ...
+
+      IDim.at(np.int32(3))
+      IDim(int(np.int64(3)))
+      IDim(np.int32(3))
+    out: |
+      main:8:6: error: Argument 1 to "IDim" has incompatible type "signedinteger[_32Bit]"; expected "int"  [arg-type]
+
+  - case: numpy_annotations_untouched
+    main: |
+      import numpy as np
+      from gt4py import next as gtx
+
+      arr: np.ndarray[tuple[int], np.dtype[np.float64]] = np.zeros((3,), dtype=np.float64)
+      s: gtx.float64 = np.float64(arr[0])
+      bad: np.ndarray[tuple[int], np.dtype[np.float32]] = arr
+    out: |
+      main:6:53: error: Incompatible types in assignment (expression has type "ndarray[tuple[int], dtype[float64]]", variable has type "ndarray[tuple[int], dtype[floating[_32Bit]]]")  [assignment]

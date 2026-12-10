@@ -163,7 +163,7 @@ def dtype_kind(
 
 
 @overload
-def dtype_kind(sc_type: type[UnsignedIntT]) -> Literal[DTypeKind.UINT]: ...  # type: ignore[overload-cannot-match] # precision blurring from mypy plugin seems to interfere
+def dtype_kind(sc_type: type[UnsignedIntT]) -> Literal[DTypeKind.UINT]: ...
 
 
 @overload

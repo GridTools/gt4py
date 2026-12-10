@@ -181,7 +181,6 @@ implicit_optional = false
 implicit_reexport = false
 install_types = true
 namespace_packages = false
-plugins = ['gt4py.next.type_system.mypy_plugin']
 # Pin to the lowest supported version, otherwise the type-check floor silently
 # follows whichever interpreter happens to run mypy.
 python_version = '3.12'
