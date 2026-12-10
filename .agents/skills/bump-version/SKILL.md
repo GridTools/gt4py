@@ -97,34 +97,33 @@ previous release:
 
 ### General
 
-- <bullet, if any>
+- <bullet, once per change, if any>
 
 ### Cartesian
 
-- <bullet, one per change>
-- <another change>
+- <bullet, once per change, if any>
 
 ### Next
 
 #### General
 
-- <bullet, if any>
+- <bullet, once per change, if any>
 
 #### Frontend
 
-- <bullet, one per change>
+- <bullet, once per change, if any>
 
 #### Backend
 
-- <bullet, one per change>
+- <bullet, once per change, if any>
 
 #### Embedded
 
-- <bullet, one per change>
+- <bullet, once per change, if any>
 
 #### Other
 
-- <bullet, if any>
+- <bullet, once per change, if any>
 ```
 
 Rules:
