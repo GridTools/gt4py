@@ -636,7 +636,6 @@ def get_domain_range(field: ts.FieldType, dim: ts.DimensionType) -> ts.TupleType
 def scan(
     scan_pass: TypeSynthesizer,
     direction: ts.ScalarType,
-    init: ts.ScalarType,
     axis: ts.DimensionType,
 ) -> TypeSynthesizer:
     assert isinstance(direction, ts.ScalarType) and direction.kind == ts.ScalarKind.BOOL
@@ -644,9 +643,16 @@ def scan(
 
     @type_synthesizer
     def apply_scan(
-        *its: it_ts.IteratorType, offset_provider_type: common.OffsetProviderType
+        seed: it_ts.IteratorType,
+        *its: it_ts.IteratorType,
+        offset_provider_type: common.OffsetProviderType,
     ) -> ts.DataType:
-        result = scan_pass(init, *its, offset_provider_type=offset_provider_type)
+        assert isinstance(seed, it_ts.IteratorType)
+        if axis.dim in seed.defined_dims:
+            raise ValueError(
+                f"The seed of a scan must not be defined on the scan dimension '{axis.dim.value}'."
+            )
+        result = scan_pass(seed.element_type, *its, offset_provider_type=offset_provider_type)
         assert isinstance(result, ts.DataType)
         return result
 

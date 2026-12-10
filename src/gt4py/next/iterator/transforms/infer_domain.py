@@ -496,7 +496,7 @@ def infer_expr(
     )
 
     if cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan"):
-        axis_literal = expr.fun.args[0].args[3]
+        axis_literal = expr.fun.args[0].args[2]
         assert isinstance(axis_literal, itir.AxisLiteral)
         axis = ir_misc.dim_from_axis_literal(axis_literal)
         additional_dims = gtx_utils.tree_map(

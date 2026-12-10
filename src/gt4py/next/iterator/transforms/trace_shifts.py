@@ -186,9 +186,9 @@ def _neighbors(o, x):
     return _deref(_shift(o, Sentinel.ALL_NEIGHBORS)(x))
 
 
-def _scan(f, forward, init, axis):
-    def apply(*args):
-        return f(init, *args)
+def _scan(f, forward, axis):
+    def apply(seed, *args):
+        return f(_deref(seed), *args)
 
     return apply
 
@@ -343,7 +343,8 @@ class TraceShifts(PreserveLocationVisitor, NodeTranslator):
             num_args = len(stencil.params)
         elif cpm.is_call_to(stencil, "scan"):
             assert isinstance(stencil.args[0], ir.Lambda)
-            num_args = len(stencil.args[0].params) - 1
+            # the seed takes the place of the scan pass's carry
+            num_args = len(stencil.args[0].params)
         if not isinstance(num_args, int):
             raise ValueError("Stencil must be an 'itir.Lambda', scan, or `num_args` is given.")
         assert isinstance(num_args, int)

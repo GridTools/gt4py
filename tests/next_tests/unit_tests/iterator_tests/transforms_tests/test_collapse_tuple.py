@@ -455,20 +455,52 @@ def test_flatten_as_fieldop_args_scan(uids: utils.IDGeneratorPool):
         im.scan(
             im.lambda_("state", im.sym("it", it_type))(im.tuple_get(1, im.deref("it"))),
             True,
-            0,
             KDim,
         )
-    )(im.make_tuple(1, 2))
+    )(0, im.make_tuple(1, 2))
     expected = im.as_fieldop(
         im.scan(
             im.lambda_("state", "__ct_flat_el_0_it", "__ct_flat_el_1_it")(
                 im.deref("__ct_flat_el_1_it")
             ),
             True,
-            0,
             KDim,
         )
-    )(1, 2)
+    )(0, 1, 2)
+    actual = CollapseTuple.apply(
+        testee,
+        enabled_transformations=~CollapseTuple.Transformation.PROPAGATE_TO_IF_ON_TUPLES,
+        allow_undeclared_symbols=True,
+        within_stencil=False,
+        uids=uids,
+    )
+    assert actual == expected
+
+
+def test_flatten_as_fieldop_args_scan_keeps_tuple_seed(uids: utils.IDGeneratorPool):
+    it_type = it_ts.IteratorType(
+        position_dims=[KDim],
+        defined_dims=[],
+        element_type=ts.TupleType(types=[int_type, int_type]),
+    )
+    testee = im.as_fieldop(
+        im.scan(
+            im.lambda_("state", im.sym("it", it_type))(
+                im.make_tuple(im.tuple_get(0, im.deref("it")), im.tuple_get(1, "state"))
+            ),
+            True,
+            KDim,
+        )
+    )(im.make_tuple(0, 0), im.make_tuple(1, 2))
+    expected = im.as_fieldop(
+        im.scan(
+            im.lambda_("state", "__ct_flat_el_0_it", "__ct_flat_el_1_it")(
+                im.make_tuple(im.deref("__ct_flat_el_0_it"), im.tuple_get(1, "state"))
+            ),
+            True,
+            KDim,
+        )
+    )(im.make_tuple(0, 0), 1, 2)
     actual = CollapseTuple.apply(
         testee,
         enabled_transformations=~CollapseTuple.Transformation.PROPAGATE_TO_IF_ON_TUPLES,

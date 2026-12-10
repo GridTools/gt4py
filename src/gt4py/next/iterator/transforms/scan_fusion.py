@@ -83,7 +83,8 @@ class _LiftScanShifts(eve.NodeTranslator):
             raise _UnsupportedScanInput()
         stencil, restore_scan = ir_misc.unwrap_scan(scan)
         domain = node.fun.args[1]
-        arguments = dict(zip((str(p.id) for p in stencil.params), node.args, strict=True))
+        seed_args, args = ir_misc.split_scan_seed(node)
+        arguments = dict(zip((str(p.id) for p in stencil.params), args, strict=True))
         # Do not lift accesses through a shadowed parameter or another scan.
         for expr in stencil.expr.pre_walk_values():
             if isinstance(expr, ir.Lambda) and any(str(p.id) in arguments for p in expr.params):
@@ -136,11 +137,11 @@ class _LiftScanShifts(eve.NodeTranslator):
         referenced_names = set(symbol_ref_utils.collect_symbol_refs(body))
         inputs = [
             (str(param.id), arg)
-            for param, arg in zip(stencil.params, node.args, strict=True)
+            for param, arg in zip(stencil.params, args, strict=True)
             if str(param.id) in referenced_names
         ] + list(added.values())
         new_scan = restore_scan(im.lambda_(*(name for name, _ in inputs))(body))
-        return im.as_fieldop(new_scan, node.fun.args[1])(*(arg for _, arg in inputs))
+        return im.as_fieldop(new_scan, node.fun.args[1])(*seed_args, *(arg for _, arg in inputs))
 
 
 def normalize_scan_producers(
@@ -159,16 +160,21 @@ def normalize_scan_producers(
     It changes producer expressions but leaves scan fusion to `fuse_scan_inputs`,
     where output-alias checks, input selection and shift lifting still apply.
     """
-    scan_names = {
-        str(function.id)
-        for function in program.function_definitions
-        if cpm.is_applied_as_fieldop(function.expr)
-        and cpm.is_call_to(function.expr.fun.args[0], "scan")
-        and len(function.expr.args) == len(function.params)
-        and all(
+
+    def is_scan_wrapper(function: ir.FunctionDefinition) -> bool:
+        if not (
+            cpm.is_applied_as_fieldop(function.expr)
+            and cpm.is_call_to(function.expr.fun.args[0], "scan")
+        ):
+            return False
+        _, args = ir_misc.split_scan_seed(function.expr)
+        return len(args) == len(function.params) and all(
             isinstance(arg, ir.SymRef) and arg.id == param.id
-            for arg, param in zip(function.expr.args, function.params, strict=True)
+            for arg, param in zip(args, function.params, strict=True)
         )
+
+    scan_names = {
+        str(function.id) for function in program.function_definitions if is_scan_wrapper(function)
     }
     if not scan_names:
         return program

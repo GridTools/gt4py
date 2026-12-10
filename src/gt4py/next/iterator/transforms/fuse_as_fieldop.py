@@ -135,7 +135,9 @@ def fuse_as_fieldop(
 
     domain = expr.fun.args[1] if len(expr.fun.args) > 1 else None
 
-    args: list[itir.Expr] = expr.args
+    seed_args, args = ir_misc.split_scan_seed(expr)
+    assert not any(eligible_args[: len(seed_args)]), "The seed of a scan cannot be fused."
+    eligible_args = eligible_args[len(seed_args) :]
 
     new_args: dict[str, itir.Expr] = {}
     new_stencil_body: itir.Expr = stencil.expr
@@ -189,7 +191,7 @@ def fuse_as_fieldop(
     )
     new_stencil = inline_lifts.InlineLifts().visit(new_stencil)
 
-    new_node = im.as_fieldop(new_stencil, domain)(*new_args.values())
+    new_node = im.as_fieldop(new_stencil, domain)(*seed_args, *new_args.values())
     if enable_cse:
         # TODO(havogt): We should investigate how to keep the tree small without having to run CSE.
         new_node = cse.CommonSubexpressionElimination.apply(
@@ -422,10 +424,12 @@ class FuseAsFieldOp(
         stencil = node.fun.args[0]
         assert isinstance(stencil, itir.Lambda) or cpm.is_call_to(stencil, "scan")
         shifts = trace_shifts.trace_stencil(stencil, num_args=len(node.args))
+        num_seed_args = len(ir_misc.split_scan_seed(node)[0])
         eligible = [
-            (arg_predicate is None or arg_predicate(arg, accesses))
+            i >= num_seed_args
+            and (arg_predicate is None or arg_predicate(arg, accesses))
             and _arg_inline_predicate(arg, accesses)
-            for arg, accesses in zip(node.args, shifts, strict=True)
+            for i, (arg, accesses) in enumerate(zip(node.args, shifts, strict=True))
         ]
         if not any(eligible):
             return original

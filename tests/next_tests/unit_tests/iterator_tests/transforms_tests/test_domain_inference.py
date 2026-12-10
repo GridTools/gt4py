@@ -1148,18 +1148,35 @@ def test_arithmetic_builtin():
 def test_scan():
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
     testee = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim)
-    )(im.ref("a", float_i_field))
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, KDim)
+    )(0.0, im.ref("a", float_i_field))
     expected = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim),
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, KDim),
         domain,
-    )(im.ref("a", float_i_field))
+    )(0.0, im.ref("a", float_i_field))
 
     run_test_expr(
         testee,
         expected,
         domain,
         {"a": im.domain(common.GridType.CARTESIAN, {IDim: (1, 12)})},
+    )
+
+
+def test_scan_field_seed():
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11), KDim: (0, 5)})
+    scan = im.scan(im.lambda_("state", "it")(im.plus("state", im.deref("it"))), True, KDim)
+    testee = im.as_fieldop(scan)(im.ref("seed", float_i_field), im.ref("a", float_ik_field))
+    expected = im.as_fieldop(scan, domain)(
+        im.ref("seed", float_i_field), im.ref("a", float_ik_field)
+    )
+
+    run_test_expr(
+        testee,
+        expected,
+        domain,
+        {"seed": {IDim: (0, 11)}, "a": {IDim: (0, 11), KDim: (0, 5)}},
     )
 
 

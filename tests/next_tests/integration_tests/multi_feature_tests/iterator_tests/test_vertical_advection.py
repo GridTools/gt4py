@@ -43,15 +43,15 @@ def tridiag_backward2(x_kp1, cp, dp):
 
 @fundef
 def solve_tridiag(domain, a, b, c, d):
-    cpdp = as_fieldop(scan(tridiag_forward, True, make_tuple(0.0, 0.0), KDim), domain)(a, b, c, d)
-    return as_fieldop(scan(tridiag_backward, False, 0.0, KDim), domain)(cpdp)
+    cpdp = as_fieldop(scan(tridiag_forward, True, KDim), domain)(make_tuple(0.0, 0.0), a, b, c, d)
+    return as_fieldop(scan(tridiag_backward, False, KDim), domain)(0.0, cpdp)
 
 
 @fundef
 def solve_tridiag2(domain, a, b, c, d):
-    cpdp = as_fieldop(scan(tridiag_forward, True, make_tuple(0.0, 0.0), KDim), domain)(a, b, c, d)
-    return as_fieldop(scan(tridiag_backward2, False, 0.0, KDim), domain)(
-        tuple_get(0, cpdp), tuple_get(1, cpdp)
+    cpdp = as_fieldop(scan(tridiag_forward, True, KDim), domain)(make_tuple(0.0, 0.0), a, b, c, d)
+    return as_fieldop(scan(tridiag_backward2, False, KDim), domain)(
+        0.0, tuple_get(0, cpdp), tuple_get(1, cpdp)
     )
 
 

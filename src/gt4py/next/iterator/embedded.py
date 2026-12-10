@@ -1570,14 +1570,14 @@ def _elem_dtype(elem: Any) -> np.dtype:
 class _Scan:
     scan_pass: Callable
     is_forward: bool
-    init: Any
     axis: common.Dimension
 
-    def __call__(self, *iters: ItIterator) -> Column:
+    def __call__(self, seed: ItIterator, *iters: ItIterator) -> Column:
         column_range = _get_column_range().value
         sorted_column_range = column_range if self.is_forward else reversed(column_range)
-        state = self.init
-        col = Column(column_range.start, np.zeros(len(column_range), dtype=_elem_dtype(self.init)))
+        # the seed has no scan dimension, so it can be read at any level of the column
+        state = shifted_scan_arg(column_range.start)(seed).deref()
+        col = Column(column_range.start, np.zeros(len(column_range), dtype=_elem_dtype(state)))
         for i in sorted_column_range:
             state = self.scan_pass(state, *map(shifted_scan_arg(i), iters))
             col[i] = state
@@ -1586,8 +1586,8 @@ class _Scan:
 
 
 @builtins.scan.register(EMBEDDED)
-def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.Dimension) -> _Scan:
-    return _Scan(scan_pass, is_forward, init, axis)
+def scan(scan_pass: Callable, is_forward: bool, axis: common.Dimension) -> _Scan:
+    return _Scan(scan_pass, is_forward, axis)
 
 
 def _dimension_to_tag(

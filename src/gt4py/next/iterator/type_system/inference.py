@@ -561,7 +561,7 @@ class ITIRTypeInference(eve.NodeTranslator):
                 else None
             )
             if is_call_to(stencil, "scan"):
-                axis = stencil.args[3]
+                axis = stencil.args[2]
                 assert isinstance(axis, itir.AxisLiteral)
                 syntactic_info["scan_axis"] = common.Dimension(value=axis.value, kind=axis.kind)
 

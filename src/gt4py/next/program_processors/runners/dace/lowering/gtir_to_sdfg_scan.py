@@ -71,7 +71,7 @@ def _lower_lambda_to_nested_sdfg(
     ctx: gtir_to_sdfg.SubgraphContext,
     sdfg_builder: gtir_to_sdfg.SDFGBuilder,
     field_domain: gtir_domain.FieldopDomain,
-    init_data: gtir_to_sdfg_types.FieldopResult,
+    seed: gtir.Sym,
     lambda_params: Sequence[gtir.Sym],
     scan_forward: bool,
     scan_carry_symbol: gtir.Sym,
@@ -96,9 +96,10 @@ def _lower_lambda_to_nested_sdfg(
         ctx: The SDFG context where the scan field operator is translated.
         sdfg_builder: The SDFG builder object to access the field operator context.
         field_domain: The field operator domain, with all horizontal and vertical dimensions.
-        init_data: The data produced in the field operator context that is used
-            to initialize the scan carry value.
-        lambda_params: List of symbols used as parameters of the lambda expression.
+        seed: The parameter of the nested SDFG that initializes the scan carry,
+            read once per column.
+        lambda_params: List of symbols passed as parameters to the nested SDFG,
+            including `seed`.
         scan_forward: When True, the loop should range starting from the origin;
             when False, traverse towards origin.
         scan_carry_symbol: The symbol used in the stencil expression to carry the
@@ -153,15 +154,19 @@ def _lower_lambda_to_nested_sdfg(
     # extract the scan loop range
     scan_loop_var = gtir_to_sdfg_utils.get_map_variable(scan_domain.dim)
 
+    scan_carry_input = (
+        gtir_to_sdfg_utils.make_symbol_tree(scan_carry_symbol.id, scan_carry_symbol.type)
+        if isinstance(scan_carry_symbol.type, ts.TupleType)
+        else scan_carry_symbol
+    )
+
     # in case the scan operator computes a list (not a scalar), we need to add an extra dimension
-    def get_scan_output_shape(
-        scan_init_data: gtir_to_sdfg_types.FieldopData,
-    ) -> list[dace.symbolic.SymbolicType]:
-        if isinstance(scan_init_data.gt_type, ts.ScalarType):
+    def get_scan_output_shape(scan_carry_sym: gtir.Sym) -> list[dace.symbolic.SymbolicType]:
+        if isinstance(scan_carry_sym.type, ts.ScalarType):
             return field_shape
-        assert isinstance(scan_init_data.gt_type, ts.ListType)
-        assert scan_init_data.gt_type.offset_type
-        offset_type = scan_init_data.gt_type.offset_type
+        assert isinstance(scan_carry_sym.type, ts.ListType)
+        assert scan_carry_sym.type.offset_type
+        offset_type = scan_carry_sym.type.offset_type
         offset_provider_type = sdfg_builder.get_offset_provider_type(offset_type.value)
         assert isinstance(offset_provider_type, gtx_common.NeighborConnectivityType)
         list_size = offset_provider_type.max_neighbors
@@ -173,11 +178,7 @@ def _lower_lambda_to_nested_sdfg(
             *field_shape[scan_dim_index + 1 :],
         ]
 
-    if isinstance(init_data, tuple):
-        lambda_result_shape = gtx_utils.tree_map(get_scan_output_shape)(init_data)
-    else:
-        assert init_data is not None
-        lambda_result_shape = get_scan_output_shape(init_data)
+    lambda_result_shape = gtx_utils.tree_map(get_scan_output_shape)(scan_carry_input)
 
     # Create a loop region over the vertical dimension corresponding to the scan column
     if scan_forward:
@@ -228,36 +229,37 @@ def _lower_lambda_to_nested_sdfg(
     for edge in lambda_input_edges:
         edge.connect(map_entry=None)
 
-    # Create the body of the initialization state, which will initialize the scan
+    # Create the body of the initialization state, which copies the seed into the scan
     # carry variable. Note that we do it here, after having visited the lambda node
     # and having built 'compute_state', for a specific reason: the scan carry variable
     # was initially a lambda parameter, and threfore lowered as a non-transient node,
     # but it needs to be changed into transient (see `scan_carry_desc.transient = True`)
-    # because it is only used as internal state. The input data will a different node,
-    # which is copied to the scan carry variable in the initialization state.
-    scan_carry_input = (
-        gtir_to_sdfg_utils.make_symbol_tree(scan_carry_symbol.id, scan_carry_symbol.type)
-        if isinstance(scan_carry_symbol.type, ts.TupleType)
-        else scan_carry_symbol
-    )
+    # because it is only used as internal state.
+    init_ctx = gtir_to_sdfg.SubgraphContext(lambda_ctx.sdfg, init_state, lambda_ctx.scope_symbols)
+    seed_data = sdfg_builder.visit(im.ref(seed.id), ctx=init_ctx)
 
-    def init_scan_carry(sym: gtir.Sym) -> None:
+    def init_scan_carry(seed_leaf: gtir_to_sdfg_types.FieldopData, sym: gtir.Sym) -> None:
         scan_carry_dataname = str(sym.id)
         scan_carry_desc = lambda_ctx.sdfg.data(scan_carry_dataname)
-        input_scan_carry_dataname = _scan_input_name(scan_carry_dataname)
-        input_scan_carry_desc = scan_carry_desc.clone()
-        lambda_ctx.sdfg.add_datadesc(input_scan_carry_dataname, input_scan_carry_desc)
         scan_carry_desc.transient = True
+        if isinstance(seed_leaf.gt_type, ts.FieldType):
+            # a field seed has one value per column
+            seed_view = seed_leaf.get_local_view(field_domain, lambda_ctx.sdfg)
+            assert isinstance(seed_view, gtir_to_sdfg_lambda.IteratorExpr)
+            seed_subset = seed_view.get_memlet_subset(lambda_ctx.sdfg)
+        else:
+            seed_subset = dace_subsets.Range.from_array(seed_leaf.dc_node.desc(lambda_ctx.sdfg))
         init_state.add_nedge(
-            init_state.add_access(input_scan_carry_dataname),
+            seed_leaf.dc_node,
             init_state.add_access(scan_carry_dataname),
-            lambda_ctx.sdfg.make_array_memlet(input_scan_carry_dataname),
+            dace.Memlet(
+                data=seed_leaf.dc_node.data,
+                subset=seed_subset,
+                other_subset=dace_subsets.Range.from_array(scan_carry_desc),
+            ),
         )
 
-    if isinstance(scan_carry_input, tuple):
-        gtx_utils.tree_map(init_scan_carry)(scan_carry_input)
-    else:
-        init_scan_carry(scan_carry_input)
+    gtx_utils.tree_map(init_scan_carry)(seed_data, scan_carry_input)
 
     def connect_scan_output(
         scan_output_edge: gtir_to_sdfg_lambda.DataflowOutputEdge,
@@ -461,7 +463,7 @@ def translate_scan_fieldop(
     )
 
     # parse scan parameters
-    assert len(scan_expr.args) == 4
+    assert len(scan_expr.args) == 3
     stencil_expr = scan_expr.args[0]
     assert isinstance(stencil_expr, gtir.Lambda)
 
@@ -474,23 +476,27 @@ def translate_scan_fieldop(
     assert isinstance(scan_expr.args[1], gtir.Literal) and ti.is_logical(scan_expr.args[1].type)
     scan_forward = scan_expr.args[1].value == "True"
 
-    # params[2]: the expression that computes the value for scan initialization
-    init_expr = scan_expr.args[2]
-    # visit the initialization value of the scan expression
-    init_data = sdfg_builder.visit(init_expr, ctx=ctx)
+    # params[2]: the scan dimension
+    assert isinstance(scan_expr.args[2], gtir.AxisLiteral)
+    scan_dim = ir_misc.dim_from_axis_literal(scan_expr.args[2])
 
-    # params[3]: the scan dimension
-    assert isinstance(scan_expr.args[3], gtir.AxisLiteral)
-    scan_dim = ir_misc.dim_from_axis_literal(scan_expr.args[3])
+    # the first argument of the field operator is the seed of the scan carry
+    seed_expr, *arg_exprs = node.args
+    assert isinstance(seed_expr.type, ts.DataType)
+    seed = im.sym(_scan_input_name(scan_carry), seed_expr.type)
+    seed_data = sdfg_builder.visit(seed_expr, ctx=ctx)
 
-    # define the symbols passed as parameter to the lambda expression, which consists
-    # of the carry argument and all lambda function arguments
+    # define the symbols passed as parameter to the nested SDFG, which consists
+    # of the carry argument, all lambda function arguments and the seed
     lambda_arg_types: list[ts.DataType] = [scan_carry_type] + [
-        arg.type for arg in node.args if isinstance(arg.type, ts.DataType)
+        arg.type for arg in arg_exprs if isinstance(arg.type, ts.DataType)
     ]
     lambda_params = [
-        im.sym(p.id, arg_type)
-        for p, arg_type in zip(stencil_expr.params, lambda_arg_types, strict=True)
+        *(
+            im.sym(p.id, arg_type)
+            for p, arg_type in zip(stencil_expr.params, lambda_arg_types, strict=True)
+        ),
+        seed,
     ]
 
     # lower the scan stencil expression in a separate SDFG context
@@ -499,7 +505,7 @@ def translate_scan_fieldop(
         ctx,
         sdfg_builder,
         field_domain,
-        init_data,
+        seed,
         lambda_params,
         scan_forward,
         im.sym(scan_carry, scan_carry_type),
@@ -509,10 +515,8 @@ def translate_scan_fieldop(
     # visit the arguments to be passed to the lambda expression
     # this must be executed before visiting the lambda expression, in order to populate
     # the data descriptor with the correct field domain offsets for field arguments
-    lambda_args = [sdfg_builder.visit(arg, ctx=ctx) for arg in node.args]
-    lambda_args_mapping = [
-        (im.sym(_scan_input_name(scan_carry), scan_carry_type), init_data),
-    ] + [
+    lambda_args = [sdfg_builder.visit(arg, ctx=ctx) for arg in arg_exprs]
+    lambda_args_mapping = [(seed, seed_data)] + [
         (gt_symbol, arg)
         for gt_symbol, arg in zip(stencil_expr.params[1:], lambda_args, strict=True)
     ]

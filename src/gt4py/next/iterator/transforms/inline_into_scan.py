@@ -57,24 +57,24 @@ class InlineIntoScan(
       - `FunctionDefinitions` are inlined
 
     Example:
-        scan(λ(state, isym0, isym1) → body(state, isym0, isym1), forward, init)(sym0, f(sym0,sym1,sym2))
+        scan(λ(state, isym0, isym1) → body(state, isym0, isym1), forward, axis)(seed, sym0, f(sym0,sym1,sym2))
     to
-        scan(λ(state, sym0, sym1, sym2) → (λ(isym0, isym1) → body(state, isym0, isym1))(sym0, f(sym0,sym1,sym2)), forward, init)(sym0, sym1,sym2)
+        scan(λ(state, sym0, sym1, sym2) → (λ(isym0, isym1) → body(state, isym0, isym1))(sym0, f(sym0,sym1,sym2)), forward, axis)(seed, sym0, sym1,sym2)
 
     Algorithm:
-      - take args of scan: `sym0`, `f(sym0, sym1, sym2)`
+      - take args of scan except the seed: `sym0`, `f(sym0, sym1, sym2)`
       - extract all symrefs that are not builtins: `sym0`, `sym1`, `sym2`
       - create a lambda with first (state/carry) param taken from original scanpass (`state`) and new Symbols with the name of the extracted symrefs: `λ(state, sym0, sym1, sym2)`
       - the body is a call to the original scanpass, but with `state` param removed `λ(isym0, isym1) → body(state, isym0, isym1)` (`state` is captured)
       - it is called with the original args of the scan: `sym0, f(sym0,sym1,sym2)`
-      - wrap the new scanpass in a scan call with the original `forward` and `init`
-      - call it with the extrated symrefs
+      - wrap the new scanpass in a scan call with the original `forward` and `axis`
+      - call it with the original seed and the extracted symrefs
       - note: there is no symbol clash
     """
 
     def visit_FunCall(self, node: ir.FunCall, **kwargs):
         if _is_scan(node) and _should_inline(node):
-            original_scan_args = node.args
+            seed, *original_scan_args = node.args
             original_scan_call = node.fun
             assert isinstance(original_scan_call, ir.FunCall)
             refs_in_args = _extract_symrefs(original_scan_args, kwargs["symtable"])
@@ -93,5 +93,7 @@ class InlineIntoScan(
             new_scan = ir.FunCall(
                 fun=ir.SymRef(id="scan"), args=[new_scanpass, *original_scan_call.args[1:]]
             )
-            return ir.FunCall(fun=new_scan, args=[ir.SymRef(id=ref) for ref in refs_in_args])
+            return ir.FunCall(
+                fun=new_scan, args=[seed, *(ir.SymRef(id=ref) for ref in refs_in_args)]
+            )
         return self.generic_visit(node, **kwargs)

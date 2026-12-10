@@ -1023,17 +1023,19 @@ def test_scan_call():
     parsed = FieldOperatorParser.apply_to_function(foo)
     lowered = FieldOperatorLowering.apply(parsed)
 
-    scan_op = im.lambda_("inp", "scalar")(
-        im.as_fieldop(
-            im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim)
-        )("inp", "scalar")
+    scan_op = im.let("__scan_init_0", im.literal_from_value(1.0))(
+        im.lambda_("inp", "scalar")(
+            im.as_fieldop(im.scan(_scan_definition("_scan_pass"), False, KDim))(
+                "__scan_init_0", "inp", "scalar"
+            )
+        )
     )
     reference = im.call(scan_op)("a", "s")
 
     assert lowered.expr == reference
 
 
-def test_scan_call_runtime_init():
+def test_scan_call_field_init():
     def foo(
         a: gtx.Field[[TDim, KDim], float64], s: float64, init: gtx.Field[[TDim], float64]
     ) -> gtx.Field[[TDim, KDim], float64]:
@@ -1042,26 +1044,10 @@ def test_scan_call_runtime_init():
     parsed = FieldOperatorParser.apply_to_function(foo)
     lowered = FieldOperatorLowering.apply(parsed)
 
-    definition = im.lambda_("carry", "inp", "scalar", "__scan_init_it_0")(
-        im.let(
-            "__scan_state_0",
-            im.if_(
-                im.tuple_get(0, "carry"), im.tuple_get(1, "carry"), im.deref("__scan_init_it_0")
-            ),
-        )(
-            im.make_tuple(
-                True,
-                im.call("_scan_pass")("__scan_state_0", im.deref("inp"), im.deref("scalar")),
-            )
-        )
-    )
     scan_op = im.let("__scan_init_0", "init")(
         im.lambda_("inp", "scalar")(
-            im.tuple_get(
-                1,
-                im.as_fieldop(im.scan(definition, False, im.make_tuple(False, 0.0), KDim))(
-                    "inp", "scalar", "__scan_init_0"
-                ),
+            im.as_fieldop(im.scan(_scan_definition("_scan_pass"), False, KDim))(
+                "__scan_init_0", "inp", "scalar"
             )
         )
     )
@@ -1080,8 +1066,8 @@ def test_scan_operator():
     scan_pass = im.lambda_("carry", "inp", "scalar")(
         im.plus("carry", im.multiplies_("inp", "scalar"))
     )
-    reference = im.as_fieldop(
-        im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim)
-    )("inp", "scalar")
+    reference = im.as_fieldop(im.scan(_scan_definition(scan_pass), False, KDim))(
+        im.literal_from_value(1.0), "inp", "scalar"
+    )
 
     assert lowered.expr == reference

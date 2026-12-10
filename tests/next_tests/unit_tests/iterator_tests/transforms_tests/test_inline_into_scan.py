@@ -20,11 +20,14 @@ def _make_scan(*args: list[str], scanpass_body: ir.Expr) -> ir.Expr:
                 params=[ir.Sym(id="state")] + [ir.Sym(id=f"{arg}") for arg in args],
                 expr=scanpass_body,
             ),
-            im.literal("0.0", "float64"),
             im.literal("True", "bool"),
             im.axis_literal(common.Dimension("KDim", common.DimensionKind.VERTICAL)),
         ],
     )
+
+
+def _seed() -> ir.Expr:
+    return im.literal("0.0", "float64")
 
 
 def _lift(fun: ir.Expr, *args: list[ir.Expr]) -> ir.Expr:
@@ -40,13 +43,14 @@ def test_simple():
         params=[ir.Sym(id="x")],
         expr=ir.FunCall(
             fun=_make_scan("foo", scanpass_body=_deref(ir.SymRef(id="foo"))),
-            args=[_lift(ir.SymRef(id="deref"), ir.SymRef(id="x"))],
+            args=[_seed(), _lift(ir.SymRef(id="deref"), ir.SymRef(id="x"))],
         ),
     )
     expected = ir.Lambda(
         params=[ir.Sym(id="x")],
         expr=ir.FunCall(
-            fun=_make_scan("x", scanpass_body=_deref(ir.SymRef(id="x"))), args=[ir.SymRef(id="x")]
+            fun=_make_scan("x", scanpass_body=_deref(ir.SymRef(id="x"))),
+            args=[_seed(), ir.SymRef(id="x")],
         ),
     )
     actual = InlineIntoScan().visit(testee)
@@ -59,6 +63,7 @@ def test_respect_scoping():
         expr=ir.FunCall(
             fun=_make_scan("foo", "bar", scanpass_body=_deref(ir.SymRef(id="foo"))),
             args=[
+                _seed(),
                 _lift(ir.SymRef(id="deref"), ir.SymRef(id="x")),
                 _lift(
                     ir.Lambda(
@@ -73,7 +78,8 @@ def test_respect_scoping():
     expected = ir.Lambda(
         params=[ir.Sym(id="x"), ir.Sym(id="unused_in_outer_scope")],
         expr=ir.FunCall(
-            fun=_make_scan("x", scanpass_body=_deref(ir.SymRef(id="x"))), args=[ir.SymRef(id="x")]
+            fun=_make_scan("x", scanpass_body=_deref(ir.SymRef(id="x"))),
+            args=[_seed(), ir.SymRef(id="x")],
         ),
     )
     actual = InlineIntoScan().visit(testee)
