@@ -140,8 +140,7 @@ IR and the backends instead carry a `DimensionDefinition`: an immutable value wi
 class's module, qualname,
 `kind`, whether it is a Cartesian axis and, for a staggered dimension, its base. A class
 is converted when a type specification or an IR node is built from it: their constructors
-accept a class and convert it, and the definition is cached on the class. Type translation of
-annotations and arguments, offset providers and scan axes all go through them.
+accept a class and convert it, and the definition is cached on the class.
 
 Below the frontend, two definitions are equal if all their fields are: the same qualified
 name, `kind`, Cartesian axis flag and staggered base is the same dimension. The IR is therefore
@@ -173,9 +172,7 @@ classes, and a compile task pickles those as definitions (consequence 3).
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
    DaCe or Python identifier, so the backends and the bindings escape it
-   (`common.codegen_name`), without mapping two tags to one identifier. The mapping can be
-   inverted (`common.tag_from_codegen_name`): the DaCe map orderer, which only sees the names
-   of map variables, recovers the tags from them to order the dimensions of a kind.
+   (`common.codegen_name`), without mapping two tags to one identifier.
 
 6. **Staggered dimensions become a real parametrized type.** ADR 0026's
    `_Staggered` *name prefix* cannot survive dimensions being types: `Dimension(f"_Staggered{name}")`
@@ -186,9 +183,7 @@ classes, and a compile task pickles those as definitions (consequence 3).
    and kept on `KDim` (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
    dimension, so it does not subclass `KDim` and only inherits its `kind`. It keeps its
    base, and its tag is `<owner tag>[<base tag>]`, so its definition is rebuilt from the tag
-   and the kind without importing anything. Both cell classes of an axis share one index
-   space in the backends: gtfn declares the tag of `Staggered[KDim]` as an alias of
-   `KDim`'s, and DaCe names the map variable after the base.
+   and the kind without importing anything.
 
 ### Cartesian axes are a level of the hierarchy
 
@@ -238,9 +233,7 @@ index position, on the *instance*.
 
 The `tag` is qualified, but it is *identity and IR spelling*, not a display name.
 User-facing diagnostics use `cls.__qualname__`: `str(IDim)` is `IDim[horizontal]` and a field
-reads like `Field[[IDim], float64]`, while `repr(IDim)` has the full tag. The printed IR
-(`pformat`) uses short names too, and spells each full tag once in a `dim` header, which the
-parser reads back.
+reads like `Field[[IDim], float64]`, while `repr(IDim)` has the full tag.
 
 ### `==` between dimensions
 
