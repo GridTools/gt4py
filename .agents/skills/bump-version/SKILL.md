@@ -60,14 +60,21 @@ File-location tie-breakers:
 - `### Cartesian` — user-visible `gt4py.cartesian` changes: stencils,
   backends, frontend syntax, code generation, caching, cartesian dependency
   bumps, and user-visible build/CI changes for cartesian.
-- `### Next` — **always** exactly:
-  ```
-  ### Next
-
-  See commit history.
-  ```
-  Review next PRs only to ensure none belong in `General` or `Cartesian`;
-  do not write bullets for them.
+- `### Next` — user-visible `gt4py.next` changes: summarize each merged PR
+  as a bullet in the same user-facing style as `Cartesian` (impact or
+  benefit, no implementation details), grouped under `####` subtopics:
+  - `#### Frontend` — the DSL: field operators, scan operators, programs,
+    named collections, dimensions and slices, type checking and inference
+    (`ffront`, `type_system`, `iterator` transforms).
+  - `#### Backend` — execution and code generation: gtfn and dace runners
+    and the compilation pipeline (`program_processors`, `otf`).
+  - `#### Embedded` — embedded in-Python execution and the experimental
+    Jax and PyTorch backends (`embedded`,
+    `program_processors/runners/experimental`).
+  - `#### General` — remaining `next` changes: fields, allocators, common
+    utilities, anything not fitting the other subtopics.
+  Review next PRs both to write their bullets and to ensure none belong in
+  `General` or `Cartesian`.
 
 Exclude entirely when purely internal with no user-visible effect:
 
@@ -96,14 +103,33 @@ previous release:
 
 ### Next
 
-See commit history.
+#### Frontend
+
+- <bullet, one per change>
+
+#### Backend
+
+- <bullet, one per change>
+
+#### Embedded
+
+- <bullet, one per change>
+
+#### General
+
+- <bullet, if any>
 ```
 
 Rules:
 
 - Headings appear in this order: `General`, `Cartesian`, `Next`.
 - `General` is optional; omit it if empty.
-- `Next` is always the fixed placeholder above.
+- `Next` bullets follow the same user-facing style as `Cartesian`, grouped
+  under `####` subtopics (`Frontend`, `Backend`, `Embedded`, `General`);
+  omit subtopics with no entries. Within a subtopic, order by substructure:
+  group changes that touch the same component together (e.g. all
+  dace-backend-related changes under `Backend`, all `ffront` changes under
+  `Frontend`).
 - Use present-tense imperative-ish phrasing for bullets.
 - Keep bullets user-focused, not implementation-focused.
 - Do not include PR or issue numbers in bullets; the commit/PR history already
