@@ -27,8 +27,8 @@ IDim  # the dimension    -- annotated `gtx.Dimension`
 IDim(0)  # an index into it -- annotated `IDim`
 ```
 
-so `gtx.Field[gtx.Dims[IDim], gtx.float64]` is valid for any PEP 484 checker with
-no GT4Py mypy plugin.
+so `gtx.Field[gtx.Dims[IDim], gtx.float64]` is valid for any PEP 484 checker, with
+no GT4Py mypy plugin for dimensions.
 
 The class statement is the DSL form of one `DimensionDefinition`, the value the toolchain
 works with: each declaration defines exactly one, each definition has at most one class, and
@@ -45,9 +45,10 @@ A dimension is identified by its **qualified Python name**, the `tag`
 `f"{cls.__module__}:{cls.__qualname__}"` (a staggered dimension embeds its base's full
 tag), together with its `kind` and whether it is a Cartesian axis. The tag is also the
 string that crosses into the IR and the generated code. Below the frontend a dimension is
-a `DimensionDefinition` value holding these (see *Two levels* below). Dimensions on a Cartesian
-axis, with index arithmetic and a staggered partner, subclass `CartesianIndex`; mesh
-locations subclass `Index` directly.
+a `DimensionDefinition` value holding these (see *Two levels* below). Declared dimensions on a
+Cartesian axis, with index arithmetic and a staggered partner, subclass `CartesianIndex`; mesh
+locations subclass `Index` directly. `AnyCartesianIndex` is the common base of a
+`CartesianIndex` and its staggered partner.
 
 ## Context
 
@@ -93,9 +94,11 @@ of a redeclared axis is its existing partner.
 
 A dimension is declared with a `class` statement. A plain call of the metaclass (e.g. in a
 factory function) is rejected: a static type checker does not accept its result as a type,
-and two such classes could share a tag while being meant as different dimensions. The only
-other source of dimension classes is the toolchain, which synthesizes the class from its
-definition where the process has none (consequence 1).
+and two such classes could share a tag while being meant as different dimensions. The check
+looks for the `__qualname__` that a `class` statement provides, so it guards against
+accidents only. The other dimension classes are made by GT4Py itself: the staggered partner
+`Staggered[K]`, and the class the toolchain synthesizes from a definition where the process
+has none (consequence 1).
 
 The body of a dimension class is empty, apart from a docstring and `kind`: methods,
 attributes and annotations are rejected. A dimension is what its definition holds, and a class
@@ -135,9 +138,10 @@ class cannot be renamed afterwards (assigning `__qualname__` raises).
 User code, embedded execution and program calls work on classes. Type specifications, the
 IR and the backends instead carry a `DimensionDefinition`: an immutable value with the
 class's module, qualname,
-`kind`, whether it is a Cartesian axis and, for a staggered dimension, its base. The
-conversion happens once per class, where classes enter the toolchain (type translation
-of annotations and arguments, offset providers, scan axes).
+`kind`, whether it is a Cartesian axis and, for a staggered dimension, its base. A class
+is converted when a type specification or an IR node is built from it: their constructors
+accept a class and convert it, and the definition is cached on the class. Type translation of
+annotations and arguments, offset providers and scan axes all go through them.
 
 Below the frontend, two definitions are equal if all their fields are: the same qualified
 name, `kind`, Cartesian axis flag and staggered base is the same dimension. The IR is therefore
@@ -152,8 +156,9 @@ classes, and a compile task pickles those as definitions (consequence 3).
    backend does so to run the generated program embedded. Fingerprints use only the
    definition, so they do not depend on which of the two made the class.
 
-2. **Dimensions are declared at module level.** `__init_subclass__` rejects a `<locals>`
-   qualname, so that a tag names one declaration.
+2. **Dimensions are not declared inside functions.** `__init_subclass__` rejects a
+   `<locals>` qualname, so that a tag names one declaration. A class nested in another
+   class body is accepted: its qualname, e.g. `Outer.Inner`, is part of the tag.
 
 3. **A dimension class is pickled as its definition.** Loading gives the class with that
    definition in the loading process, as in consequence 1: the registered one, or else a
@@ -167,19 +172,23 @@ classes, and a compile task pickles those as definitions (consequence 3).
    notebook cell that declares the same dimension reuses them, unless one of these changed.
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
-   DaCe or `eve` identifier, so backends escape it, without mapping two tags to
-   one identifier.
+   DaCe or Python identifier, so the backends and the bindings escape it
+   (`common.codegen_name`), without mapping two tags to one identifier. The mapping can be
+   inverted (`common.tag_from_codegen_name`): the DaCe map orderer, which only sees the names
+   of map variables, recovers the tags from them to order the dimensions of a kind.
 
 6. **Staggered dimensions become a real parametrized type.** ADR 0026's
    `_Staggered` *name prefix* cannot survive dimensions being types: `Dimension(f"_Staggered{name}")`
    names no importable type, and the prefix cannot recover the base dimension's
    module. `Staggered[D]` replaces it and supersedes that part of ADR 0026.
 
-   `Staggered[KDim]` is a **real class**, built and registered once when `KDim` is declared,
-   and kept on it (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
+   `Staggered[KDim]` is a **real class**, built and registered on the first `Staggered[KDim]`
+   and kept on `KDim` (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
    dimension, so it does not subclass `KDim` and only inherits its `kind`. It keeps its
    base, and its tag is `<owner tag>[<base tag>]`, so its definition is rebuilt from the tag
-   without importing anything.
+   and the kind without importing anything. Both cell classes of an axis share one index
+   space in the backends: gtfn declares the tag of `Staggered[KDim]` as an alias of
+   `KDim`'s, and DaCe names the map variable after the base.
 
 ### Cartesian axes are a level of the hierarchy
 
@@ -228,13 +237,16 @@ index position, on the *instance*.
 ### Display uses the unqualified name
 
 The `tag` is qualified, but it is *identity and IR spelling*, not a display name.
-User-facing diagnostics use `cls.__qualname__` by default, so a field reads like
-`Field[[IDim], float64]`.
+User-facing diagnostics use `cls.__qualname__`: `str(IDim)` is `IDim[horizontal]` and a field
+reads like `Field[[IDim], float64]`, while `repr(IDim)` has the full tag. The printed IR
+(`pformat`) uses short names too, and spells each full tag once in a `dim` header, which the
+parser reads back.
 
 ### `==` between dimensions
 
 `I == J` is `I is J`, which holds exactly for equal definitions (see Decision). With an
-integer, `I == 5` builds a `Domain` instead, for `concat_where`. A class and a `DimensionDefinition` are never
+integer, `I == 5` builds a `Domain` instead, for `concat_where`; `I != 5` would be two
+disjoint domains and raises `NotImplementedError`. A class and a `DimensionDefinition` are never
 equal: comparing them is a missed conversion and raises `TypeError`. A class hashes by
 identity and its definition by value, so a dict or set lookup of one with the other finds
 nothing.

@@ -11,7 +11,7 @@ tags: []
 
 > The *encoding* of this record is superseded by
 > [ADR 0030](0030-Dimensions_As_Nominal_Types.md): a staggered dimension is the
-> real, interned class `Staggered[D]`, not a name prefix. The semantics below --
+> real, registered class `Staggered[D]`, not a name prefix. The semantics below --
 > half-integer positions, the shift convention, and the gtfn treatment -- are
 > unchanged.
 
