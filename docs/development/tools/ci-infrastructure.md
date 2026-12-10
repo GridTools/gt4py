@@ -4,7 +4,7 @@ Any test job that runs on CI is encoded in automation tools like **nox** and **p
 
 ## GitHub Workflows
 
-The following workflows are currently active. The code quality and test workflows run on pull requests only, not after merging: `main` is tested by CSCS-CI on every push and by the Daily CI workflow.
+The following workflows are currently active. The test workflows run on pull requests only, not after merging: `main` is tested by CSCS-CI on every push and by the Daily CI workflow. The code quality workflow also runs on every push to `main`.
 
 ### Code Quality
 
