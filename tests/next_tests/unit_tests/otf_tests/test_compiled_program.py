@@ -11,6 +11,7 @@ import concurrent.futures
 import contextvars
 import gc
 import traceback
+import warnings
 import weakref
 
 import numpy as np
@@ -23,7 +24,7 @@ from gt4py.next.iterator.transforms.collapse_tuple import CollapseTuple
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py._core import definitions as core_defs
 from gt4py.next.otf import arguments, compilation_tasks, compiled_program, runners, workflow
-from gt4py.next import fingerprinting
+from gt4py.next import config, fingerprinting
 from gt4py.next.type_system import type_specifications as ts
 from gt4py.next.iterator import ir as itir
 from gt4py.next.program_processors.runners import gtfn
@@ -102,7 +103,6 @@ def test_inlining_of_scalars_works(testee_prog):
             args=list(testee_prog.past_stage.past_node.type.definition.pos_or_kw_args.values()),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={
                 arguments.StaticArg: {"cond": arguments.StaticArg(value=True)}
             },
@@ -536,6 +536,56 @@ def test_dispatch_miss_without_jit_names_static_domain(testee_prog, noop_runner)
         testee(cond=True, out=gtx.zeros(domain={TDim: 2}, dtype=bool), offset_provider={})
 
 
+def test_generic_call_key_ignores_argument_object_identity(monkeypatch):
+    """Equal argument types give the same variant, however the type objects were built."""
+    runner = _RecordingRunner()
+    monkeypatch.setattr(compiled_program.runners, "get_default_runner", lambda: runner)
+
+    KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
+
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0, backend=gtfn.run_gtfn)
+    def testee(state: float, inp: float, factor: float) -> float:
+        return state + inp * factor
+
+    inp = gtx.zeros({KDim: 3})
+    out = gtx.zeros({KDim: 3})
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # Both calls have the argument types `(Field[[KDim], float64], float64)`, but the
+        # type of the python scalar shares its dtype object with the type of the field.
+        testee(inp, 1.0, out=out, offset_provider={})
+        testee(inp, np.float64(1.0), out=out, offset_provider={})
+
+    assert len(runner.tasks) == 1
+    assert len(runner.calls) == 2
+
+
+def _compile_and_collect_warnings(testee_prog) -> list[warnings.WarningMessage]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        testee_prog(cond=True, out=gtx.zeros(domain={TDim: 1}, dtype=bool), offset_provider={})
+    return caught
+
+
+def test_no_python_debug_mode_warning_when_disabled(testee_prog, noop_runner, monkeypatch):
+    """Running without `python -O` is the norm in notebooks and tests: no warning unless asked for."""
+    monkeypatch.setattr(config, "WARN_PYTHON_DEBUG_MODE", False)
+
+    caught = _compile_and_collect_warnings(testee_prog)
+
+    assert not [w for w in caught if "optimized mode" in str(w.message)]
+
+
+@pytest.mark.skipif(not __debug__, reason="The warning is only issued when not running with `-O`.")
+def test_python_debug_mode_warning_is_opt_in(testee_prog, noop_runner, monkeypatch):
+    monkeypatch.setattr(config, "WARN_PYTHON_DEBUG_MODE", True)
+
+    caught = _compile_and_collect_warnings(testee_prog)
+
+    assert len([w for w in caught if "optimized mode" in str(w.message)]) == 1
+
+
 def test_dispatch_miss_without_argument_descriptors(testee_prog):
     testee = testee_prog.with_compilation_options(enable_jit=False)
 
@@ -561,7 +611,6 @@ def test_inlining_of_static_domain_works(testee_prog, uids: utils.IDGeneratorPoo
             args=list(testee_prog.past_stage.past_node.type.definition.pos_or_kw_args.values()),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={
                 arguments.FieldDomainDescriptor: {"out": arguments.FieldDomainDescriptor(domain)}
             },

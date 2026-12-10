@@ -69,7 +69,9 @@ def make_dace_translator(
         auto_optimize_args: Configuration for the SDFG auto-optimize pipeline,
             see `gt_auto_optimize()`. The parameters `DaCeTranslator` derives
             itself cannot be set here. With an external workspace in `cfg`, the
-            `transient_memory_mode` defaults to `EXTERNAL`.
+            `transient_memory_mode` defaults to `EXTERNAL`. It also accepts the
+            iterator-IR scan-fusion options `fuse_scan_inputs` and
+            `scan_fusion_scope`, which are applied before SDFG lowering.
         async_sdfg_call: Make an asynchronous SDFG call, to overlap GPU kernel
             execution with the Python driver code. Only effective on GPU.
         use_metrics: Add SDFG instrumentation for stencil compute time.
@@ -101,6 +103,22 @@ def make_dace_translator(
             raise ValueError(
                 "External memory workspace must be provided when 'transient_memory_mode' is 'EXTERNAL'."
             )
+        elif optimization_args.get("transient_memory_mode") is None:
+            # For the GPU backend, when no external workspace is provided, we default
+            # to POOL lifetime for temporary arrays, which allows to reuse memory across
+            # multiple program executions.
+            # For the CPU backend, we default to PERSISTENT lifetime for temporary arrays.
+            # This allows to avoid unnecessary allocations and deallocations of temporary
+            # arrays, each time the program is executed.
+            if cfg.gpu:
+                optimization_args["transient_memory_mode"] = (
+                    gtx_transformations.TransientMemoryMode.POOL
+                )
+            else:
+                optimization_args["transient_memory_mode"] = (
+                    gtx_transformations.TransientMemoryMode.PERSISTENT
+                )
+
     elif transient_memory_mode := optimization_args.get("transient_memory_mode"):
         if transient_memory_mode is not gtx_transformations.TransientMemoryMode.EXTERNAL:
             warnings.warn(
@@ -117,10 +135,10 @@ def make_dace_translator(
         auto_optimize=cfg.auto_optimize,
         auto_optimize_args=optimization_args,
         async_sdfg_call=async_sdfg_call and cfg.gpu,
-        unstructured_horizontal_has_unit_stride=cfg.unstructured_horizontal_has_unit_stride,
         use_metrics=use_metrics,
         disable_field_origin_on_program_arguments=disable_field_origin_on_program_arguments,
         use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
+        layout_mapper=cfg.layout_mapper,
     )
 
 

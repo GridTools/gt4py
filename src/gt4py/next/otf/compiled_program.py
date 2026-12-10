@@ -24,7 +24,7 @@ from typing import Any, Generic, TypeAlias, TypeVar
 
 from gt4py._core import definitions as core_defs
 from gt4py.eve import utils as eve_utils, xtyping
-from gt4py.next import backend as gtx_backend, common, errors, utils as gtx_utils
+from gt4py.next import backend as gtx_backend, common, config, errors, utils as gtx_utils
 from gt4py.next.ffront import (
     stages as ffront_stages,
     type_info as ffront_type_info,
@@ -114,7 +114,7 @@ def compile_variant_hook(
             },
         )
 
-    if __debug__:
+    if __debug__ and config.WARN_PYTHON_DEBUG_MODE:
         # Note: We set the stack level to point to something internally as we don't want to show this warning for every program call.
         # It's an ad-hoc pragmatic choice that could be revisited in the future.
         warnings.warn(
@@ -421,7 +421,8 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
                 (
                     tuple(type_translation.from_value(arg) for arg in canonical_args),
                     {k: type_translation.from_value(v) for k, v in canonical_kwargs.items()},
-                )
+                ),
+                ignore_identity=True,
             )
         else:
             arg_specialization_key = None
@@ -652,7 +653,9 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
         key = (
             self._argument_descriptor_cache_key_from_descriptors(argument_descriptor_contexts),
             common.hash_offset_provider_items_by_id(offset_provider),
-            eve_utils.content_hash(arg_specialization_info) if self._is_generic else None,
+            eve_utils.content_hash(arg_specialization_info, ignore_identity=True)
+            if self._is_generic
+            else None,
         )
         assert call_key is None or call_key == key
 
@@ -674,7 +677,6 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
 
         compile_time_args = arguments.CompileTimeArgs(
             offset_provider=offset_provider,
-            column_axis=None,  # TODO(havogt): column_axis seems to a unused, even for programs with scans
             args=arg_types,
             kwargs=kwarg_types,
             argument_descriptor_contexts=argument_descriptor_contexts,

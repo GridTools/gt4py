@@ -26,7 +26,7 @@ def _type_synth_arg_cache_key(type_or_synth: TypeOrTypeSynthesizer) -> int:
     if isinstance(type_or_synth, TypeSynthesizer):
         return id(type_or_synth)
     # TODO(tehrengruber): use regular __hash__ again when ts.TypeSpec supports it.
-    return hash(eve_utils.content_hash(type_or_synth))
+    return hash(eve_utils.content_hash(type_or_synth, ignore_identity=True))
 
 
 @dataclasses.dataclass
@@ -566,6 +566,7 @@ def as_fieldop(
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
         shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral, ...]]] | None,
+        scan_axis: common.Dimension | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(
             isinstance(el, ts.DeferredType)
@@ -596,6 +597,11 @@ def as_fieldop(
 
                         assert all(isinstance(dim, common.Dimension) for dim in output_dims)
                         deduced_domain = ts.DomainType(dims=output_dims)
+
+            if deduced_domain and scan_axis is not None:
+                deduced_domain = ts.DomainType(
+                    dims=common.promote_dims(deduced_domain.dims, [scan_axis])
+                )
 
             if deduced_domain:
                 domain = deduced_domain
@@ -628,9 +634,13 @@ def get_domain_range(field: ts.FieldType, dim: ts.DimensionType) -> ts.TupleType
 
 @_register_builtin_type_synthesizer
 def scan(
-    scan_pass: TypeSynthesizer, direction: ts.ScalarType, init: ts.ScalarType
+    scan_pass: TypeSynthesizer,
+    direction: ts.ScalarType,
+    init: ts.ScalarType,
+    axis: ts.DimensionType,
 ) -> TypeSynthesizer:
     assert isinstance(direction, ts.ScalarType) and direction.kind == ts.ScalarKind.BOOL
+    assert isinstance(axis, ts.DimensionType)
 
     @type_synthesizer
     def apply_scan(

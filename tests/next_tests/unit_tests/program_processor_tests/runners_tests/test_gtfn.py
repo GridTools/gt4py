@@ -26,11 +26,14 @@ import unittest.mock
 import pytest
 
 import gt4py._core.definitions as core_defs
-from gt4py.next import config, custom_layout_allocators
-from gt4py.next.otf import workflow
+import gt4py.next as gtx
+from gt4py.next import backend as next_backend, config, custom_layout_allocators
+from gt4py.next.otf import artifacts, workflow
+from gt4py.next.otf.binding import interface
 from gt4py.next.otf.compilation import build_data, cache, compiler, importer
 from gt4py.next.program_processors.codegens.gtfn import gtfn_module
 from gt4py.next.program_processors.runners import gtfn
+from gt4py.next.type_system import type_specifications as ts
 
 
 def test_make_gtfn_toolchain_device():
@@ -83,6 +86,25 @@ def test_make_gtfn_toolchain_build_type_config(monkeypatch):
         min_size_version.executor.compilation.builder_factory.cmake_build_type
         is config.CMakeBuildType.MIN_SIZE_REL
     )
+
+
+def test_use_backend_allocator_layout_default():
+    """Compiled toolchains assume the layout of their allocator by default."""
+    assert next_backend.ToolchainConfig().use_backend_allocator_layout is True
+    assert gtfn.run_gtfn.executor.bindings.layout_mapper is (
+        custom_layout_allocators.horizontal_first_layout_mapper
+    )
+
+
+def test_layout_mapper():
+    cfg_off = gtfn.GTFNConfig(use_backend_allocator_layout=False)
+    cfg_on = gtfn.GTFNConfig(use_backend_allocator_layout=True)
+
+    assert cfg_off.layout_mapper is None
+    assert cfg_on.layout_mapper is custom_layout_allocators.get_layout_mapper(
+        cfg_on.make_allocator()
+    )
+    assert cfg_on.layout_mapper is custom_layout_allocators.horizontal_first_layout_mapper
 
 
 def test_cmake_build_type_changes_build_folder(monkeypatch, tmp_path):
@@ -204,3 +226,64 @@ def test_compile_workflow_without_config_caches_translation():
 
     assert isinstance(workflow_.translation, workflow.CachedStep)
     assert isinstance(workflow_.translation.step, gtfn_module.GTFNTranslationStep)
+
+
+_DYN = "gridtools::nanobind::dynamic_size"
+
+
+def test_bindings_with_backend_allocator_layout_are_picklable():
+    # Required to compile in a process pool, see `config.BUILD_JOBS_MODE`.
+    import pickle
+
+    bindings = gtfn.make_gtfn_bindings(gtfn.GTFNConfig(use_backend_allocator_layout=True))
+
+    assert pickle.loads(pickle.dumps(bindings)) == bindings
+
+
+_Vertex = gtx.Dimension("Vertex")
+_K = gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)
+_V2E = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
+
+
+@pytest.mark.parametrize(
+    "dims, use_backend_allocator_layout, expected_stride_spec",
+    [
+        # no assumption: all strides are dynamic
+        ([_Vertex, _K], False, f"{_DYN}, {_DYN}"),
+        ([gtx.Dimension("I"), gtx.Dimension("J")], False, f"{_DYN}, {_DYN}"),
+        # the CPU allocator lays out horizontal dimensions innermost
+        ([_Vertex, _K], True, f"1, {_DYN}"),
+        # cartesian with several horizontal dimensions: the first one is innermost
+        ([gtx.Dimension("I"), gtx.Dimension("J")], True, f"1, {_DYN}"),
+        # fields without horizontal dimension have unit stride too
+        ([_K], True, "1"),
+        # connectivity tables are passed as fields with a local dimension
+        ([_Vertex, _V2E], True, f"1, {_DYN}"),
+    ],
+)
+def test_bindings_static_strides(dims, use_backend_allocator_layout, expected_stride_spec):
+    program_source = artifacts.ProgramSource(
+        entry_point=interface.Function(
+            "stencil",
+            parameters=(
+                interface.Parameter(
+                    name="buf",
+                    type_=ts.FieldType(dims=dims, dtype=ts.ScalarType(ts.ScalarKind.FLOAT64)),
+                ),
+            ),
+        ),
+        source_code="",
+        library_deps=(),
+        code_spec=artifacts.CPPCodeSpec(),
+    )
+    bindings = gtfn.make_gtfn_bindings(
+        gtfn.GTFNConfig(use_backend_allocator_layout=use_backend_allocator_layout)
+    )
+
+    extension = bindings(program_source)
+
+    assert extension.binding_source is not None
+    assert (
+        f"gridtools::nanobind::stride_spec<{expected_stride_spec}>{{}}"
+        in extension.binding_source.source_code
+    )

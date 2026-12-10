@@ -115,7 +115,7 @@ class ProgramParser(DialectParser[past.Program]):
         closure_symbols: list[past.Symbol] = [
             past.Symbol(
                 id=name,
-                type=type_translation.from_value(val),
+                type=type_translation.from_value(val, allow_deferred=True),
                 namespace=dialect_ast_enums.Namespace.CLOSURE,
                 location=self.get_location(node),
             )
@@ -194,7 +194,7 @@ class ProgramParser(DialectParser[past.Program]):
             raise errors.DSLError(
                 self.get_location(node), "`node.ctx` can only be of type ast.Load"
             )
-        assert isinstance(node.value, (ast.Name, ast.Attribute))
+        assert isinstance(node.value, (ast.Name, ast.Attribute, ast.Subscript))
 
         return past.Attribute(
             attr=node.attr,

@@ -396,6 +396,11 @@ def allocate(
     )
 
 
+def runs_embedded(case: Case) -> bool:
+    """Whether the case's programs run embedded, i.e. are not compiled."""
+    return case.backend is None or isinstance(case.backend, next_backend.EmbeddedBackend)
+
+
 def run(
     case: Case,
     fieldview_prog: decorator.FieldOperator | decorator.Program,
@@ -673,12 +678,12 @@ def extend_domain(
         for dim, (lower, upper) in extend.items():
             domain = domain.replace(
                 dim,
-                common.named_range(
+                common.index_range(
                     (
                         dim,
                         (
-                            domain[dim].unit_range.start - lower,
-                            domain[dim].unit_range.stop + upper,
+                            domain[dim].value.start - lower,
+                            domain[dim].value.stop + upper,
                         ),
                     )
                 ),
