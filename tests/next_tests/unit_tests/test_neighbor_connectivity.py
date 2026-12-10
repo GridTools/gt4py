@@ -152,9 +152,8 @@ class TestLocalIndex:
 
 class TestDeclaration:
     def test_dimensions(self):
-        # equal, not necessarily identical: see `NeighborConnectivity`
-        assert V2E.domain == Vertex
-        assert V2E.codomain == Edge
+        assert V2E.domain is Vertex
+        assert V2E.codomain is Edge
         assert common.local_dimension_of(V2E) is V2E.Local
 
     def test_ref(self):

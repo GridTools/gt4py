@@ -416,7 +416,7 @@ def neighbor_table_type(table: NeighborTable) -> NeighborTableType:
 # -- Connectivity declarations (ADR 0031) --
 
 
-#: Interned refs: equal refs are the identical object (see `dimensions.DimensionDefinition`).
+#: Interned refs: equal refs are the identical object.
 _CONNECTIVITY_REF_INTERN: Final[dict[tuple[Any, ...], ConnectivityRef]] = {}
 
 
@@ -686,9 +686,9 @@ class ConnectivityMeta(type):
         return result if result is NotImplemented else not result
 
     def __hash__(cls) -> int:
-        # NOTE: not the hash of the ref, as for dimensions: a class and its ref are not
-        # interchangeable as keys. The bare `NeighborConnectivity`, which has no ref, hashes by
-        # identity.
+        # NOTE: by the ref, so that a declaration re-run unchanged hashes like the old one, but
+        # not as the ref itself: a class and its ref are not interchangeable as keys. The bare
+        # `NeighborConnectivity`, which has no ref, hashes by identity.
         if (ref := cls._ref_or_none()) is None:
             return type.__hash__(cls)
         return hash((ConnectivityMeta, ref))
@@ -749,16 +749,15 @@ class NeighborConnectivity[Domain: dimensions.Index, Codomain: dimensions.Index]
     (`Local: TypeAlias = C2E.Local`), or adopt one declared on its own; it is then named in the IR
     by its own tag (see `ConnectivityRef.offset_tag`).
 
-    `V2E.domain` and `V2E.codomain` are *equal* to the classes in the bases, not necessarily
-    identical: the subscription `NeighborConnectivity[Vertex, Edge]` is cached by `typing`, so a
-    redefined `Vertex` with the same definition gets the alias holding the old class (ADR 0030).
+    `V2E.domain` and `V2E.codomain` are the classes in the bases: a dimension definition has one
+    class (ADR 0030), so a redefined `Vertex` with the same definition is the old class.
 
     Examples:
         >>> class Vertex(dimensions.Index): ...
         >>> class Edge(dimensions.Index): ...
         >>> class V2E(NeighborConnectivity[Vertex, Edge], max_neighbors=6, min_neighbors=5):
         ...     class Local(dimensions.LocalIndex): ...
-        >>> V2E.domain == Vertex, V2E.codomain == Edge, local_dimension_of(V2E) is V2E.Local
+        >>> V2E.domain is Vertex, V2E.codomain is Edge, local_dimension_of(V2E) is V2E.Local
         (True, True, True)
         >>> V2E.offset_tag == V2E.Local.tag
         True
