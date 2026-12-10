@@ -1,180 +1,107 @@
 ---
 name: bump-version
-description: Open a PR in GitHub that bumps the GT4Py version in three files and adds a CHANGELOG entry.
+description: Prepare a GT4Py release PR ("Releasing vX.Y.Z") — pick the next version, draft the CHANGELOG entry from the PRs merged since the last release, bump the fallback version and open the PR. Use when asked to cut, prepare or bump a release, or to write a release's changelog. Not for adding a changelog line to an ordinary PR, nor for tagging or publishing to PyPI (see docs/development/tools/release.md).
 ---
 
 # bump-version
 
-Bump the GT4Py version and open a PR. For the canonical GT4Py release process,
-including how to publish the release tag, see `docs/development/tools/release.md`.
-
-The changelog is edited manually. The remaining version edits are performed by
-running:
-
-```bash
-./scripts/run update package-version X.Y.Z
-```
-
-That script updates both of the following with the same new version `X.Y.Z`:
-
-1. `pyproject.toml` — bump `tool.versioningit.default-version`.
-2. `src/gt4py/__about__.py` — bump `on_build_version` to match.
+Agent recipe for the release PR. The canonical release process, including the
+tag and the publishing after merge, is `docs/development/tools/release.md`.
 
 ## Inputs
 
 Confirm before starting:
 
-- **Version** to bump to, e.g. `1.1.12`. The project uses a CalVer-style
-  sequence (`1.1.N`); the natural next value is `previous + 1`. Read the
-  latest release from PyPI, not the local tree, to keep the bump idempotent.
-  If a `releasing_v*` branch or an open "Releasing v\*" PR already exists,
-  use the version from that in-flight release instead of PyPI. Confirm with
-  the user if the bump is not a simple `+1`.
-- **Date** in ISO form `YYYY-MM-DD`. Default to today.
-- **Changelog entries** grouped under `General`, `Cartesian`, and `Next`.
-  Do not invent entries. Each bullet should read like user-facing release
-  notes: describe the impact or benefit and avoid implementation details,
-  internal class names, or backend-specific mechanics.
+- **Version** `X.Y.Z`: normally the latest release's patch number + 1
+  (currently `1.2.N`). Take the latest release from
+  `gh release list -R GridTools/gt4py -L 1`, not from the local tree or PyPI
+  (PyPI is updated only by a manual deploy after the tag). If a
+  `releasing_v*` branch or an open release PR exists
+  (`gh pr list -R GridTools/gt4py --search "Releasing in:title"`), continue
+  that release instead. Confirm with the user if the bump is not patch + 1.
+- **Date** `YYYY-MM-DD`, default today.
+- **Changes**: the PRs merged since the previous release `vP`:
+  `git fetch upstream --tags`, then `git log --oneline vP..upstream/main`. Do
+  not invent entries.
 
 ## Categorizing changes
 
-Use the PR title scope as the primary signal; fall back to the files touched.
+PR title scope first, files touched as tie-breaker:
 
-| Scope                                                                                                                                          | Section         |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| `feat[next]`, `fix[next]`, `perf[next]`, `refactor[next]`, `test[next]`, `docs[next]`, `build[next]`, `feat[next-dace]`, `fix[next-dace]`, ... | `### Next`      |
-| `feat[cartesian]`, `fix[cartesian]`, `perf[cartesian]`, `refactor[cartesian]`, `test[cartesian]`, `build[cartesian]`, `ci[cartesian]`, ...     | `### Cartesian` |
-| `fix[eve]`, `feat[eve]`, `refactor[eve]`, `perf[eve]`, `ci:`, `build:`, `chore:`                                                               | `### General`   |
+- `next`, `next-*` scopes or `src/gt4py/next/` → `### Next`
+- `cartesian` scope or `src/gt4py/cartesian/` → `### Cartesian`
+- `eve`, `core` or no scope, or `src/gt4py/{eve,storage,_core}/` →
+  `### General`: CI, Python/NumPy support, top-level dependency floors,
+  dev-infra, coding-agents harness.
 
-File-location tie-breakers:
+`### Next` is split into `####` subsections, in this order:
 
-- `src/gt4py/cartesian/` → `### Cartesian`
-- `src/gt4py/next/` → `### Next`
-- `src/gt4py/eve/` → `### General`
-- `src/gt4py/storage/` → `### General`
+- `#### Core` — common utilities, fields, allocators, shared core modules.
+- `#### Frontend` — the DSL: field and scan operators, programs, named
+  collections, dimensions and slices, type checking and inference (`ffront`,
+  `type_system`).
+- `#### Backend` — GTIR passes (`iterator/transforms`), gtfn and dace code
+  generation and runners, the compilation pipeline (`program_processors`,
+  `otf`).
+- `#### Embedded` — embedded execution and the experimental JAX and PyTorch
+  backends (`embedded`, `program_processors/runners/experimental`).
+- `#### Other` — examples, docs-adjacent items, anything else.
 
-### Section contents
-
-- `### General` — repo-wide changes: CI plumbing, `eve`, Python/NumPy support,
-  top-level dependency floors, dev-infra, coding-agents harness.
-- `### Cartesian` — user-visible `gt4py.cartesian` changes: stencils,
-  backends, frontend syntax, code generation, caching, cartesian dependency
-  bumps, and user-visible build/CI changes for cartesian.
-- `### Next` — user-visible `gt4py.next` changes: summarize each merged PR
-  as a bullet in the same user-facing style as `Cartesian` (impact or
-  benefit, no implementation details), grouped under `####` subtopics in
-  this order, omitting any with no entries:
-  - `#### General` — core `next` changes: common utilities, fields,
-    allocators, shared core modules.
-  - `#### Frontend` — the DSL: field operators, scan operators, programs,
-    named collections, dimensions and slices, type checking and inference
-    (`ffront`, `type_system`, `iterator` transforms).
-  - `#### Backend` — execution and code generation: gtfn and dace runners
-    and the compilation pipeline (`program_processors`, `otf`).
-  - `#### Embedded` — embedded in-Python execution and the experimental
-    JAX and PyTorch backends (`embedded`,
-    `program_processors/runners/experimental`).
-  - `#### Other` — everything else: examples, docs-adjacent items,
-    anything not fitting the other subtopics.
-    Within each subtopic, order by substructure: group changes that touch
-    the same component together (e.g. all dace-backend-related changes
-    under `Backend`, all `ffront` changes under `Frontend`). Review next
-    PRs both to write their bullets and to ensure none belong in `General`
-    or `Cartesian`.
-
-Exclude entirely when purely internal with no user-visible effect:
-
-- Pure refactoring with no behaviour change.
-- Pure test code additions/fixes.
-- Pure docs/chore with no user-facing impact.
-
-When a PR mixes categories, file it under its primary user-visible effect.
+Exclude a PR when it has no user-visible effect: pure refactoring, test or
+docs/chore changes. File a mixed PR under its primary user-visible effect.
 
 ## Step 1 — `CHANGELOG.md`
 
-Insert a new block immediately after the two-line file header and before the
-previous release:
+Insert after the two-line file header, before the previous release:
 
 ```markdown
 ## [X.Y.Z] - YYYY-MM-DD
 
 ### General
 
-- <bullet, once per change, if any>
+- <one bullet per change>
 
 ### Cartesian
 
-- <bullet, once per change, if any>
-
 ### Next
 
-#### General
-
-- <bullet, once per change, if any>
+#### Core
 
 #### Frontend
 
-- <bullet, once per change, if any>
-
 #### Backend
-
-- <bullet, once per change, if any>
 
 #### Embedded
 
-- <bullet, once per change, if any>
-
 #### Other
-
-- <bullet, once per change, if any>
 ```
 
-Rules:
+- Omit every empty section and subsection; keep the order above.
+- Bullets read like user-facing release notes, in present-tense imperative:
+  the impact or benefit, no implementation details, internal class names or
+  backend mechanics, no PR or issue numbers.
+- Within a subsection, keep bullets on the same component together (e.g. all
+  dace changes under `Backend`).
 
-- Headings appear in this order: `General`, `Cartesian`, `Next`.
-- `General` is optional; omit it if empty.
-- Use present-tense imperative-ish phrasing for bullets.
-- Keep bullets user-focused, not implementation-focused.
-- Do not include PR or issue numbers in bullets; the commit/PR history already
-  links them.
-- Blank lines separate the header, each section, and the previous release.
-
-## Step 2 — Version files
-
-Run the helper script to bump the fallback version in both
-`pyproject.toml` and `src/gt4py/__about__.py`:
+## Step 2 — version files
 
 ```bash
 ./scripts/run update package-version X.Y.Z
 ```
 
-This preserves the required `+unknown.version.details` local part.
+It rewrites `tool.versioningit.default-version` in `pyproject.toml` and
+`on_build_version` in `src/gt4py/__about__.py` to
+`X.Y.Z+unknown.version.details`. Check that both match the `CHANGELOG.md`
+heading.
 
-## Step 3 — verify
+## Step 3 — branch and PR
 
-Confirm all three occurrences use the same `X.Y.Z`:
+- Branch `releasing_vX.Y.Z`; commit and PR title `Releasing vX.Y.Z` (PR Agent
+  skips PRs with this title); target `GridTools/gt4py:main`; body optional,
+  e.g. `Bump version to X.Y.Z and update CHANGELOG.`
+- If the branch already exists, commit on it and push; never open a second
+  PR.
+- Stage the changes and run `uv run pre-commit run`. Not `-a` and no test
+  suites: a metadata bump needs neither.
 
-- `CHANGELOG.md`: `## [X.Y.Z] - ...`
-- `pyproject.toml`: `default-version = "X.Y.Z+unknown.version.details"`
-- `src/gt4py/__about__.py`: `on_build_version: Final = "X.Y.Z+unknown.version.details"`
-
-## Step 4 — branch, commit, push, PR, and release tag
-
-- **Branch**: `releasing_vX.Y.Z`
-- **Commit / PR title**: `Releasing vX.Y.Z` (note the `v` prefix here only)
-- **PR body**: `Bump version to X.Y.Z and update CHANGELOG.` (optional)
-- **Target**: upstream `main` (`GridTools/gt4py:main`)
-
-If `releasing_vX.Y.Z` already exists, commit on that branch and push; do not
-open a duplicate PR.
-
-Stage the changed files, then run:
-
-```
-uv run pre-commit run
-```
-
-Do not run the full `-a` suite or the test suites for a pure metadata bump.
-
-After the PR is merged, publish the GitHub release and tag `vX.Y.Z` following
-the instructions in `docs/development/tools/release.md`.
+Tagging and publishing follow `release.md` after the PR is merged.
