@@ -13,9 +13,7 @@ import copyreg
 import dataclasses
 import enum
 import functools
-import os
 import re
-import threading
 import types
 from collections.abc import Iterable, Sequence
 from typing import (
@@ -239,20 +237,16 @@ def _staggered_definition(base: DimensionDefinition) -> DimensionDefinition:
 #: Name of the class attribute holding a dimension class's definition.
 _DEFINITION_ATTR: Final = "_gt_dimension_definition_"
 
-#: The class of each declared or synthesized dimension, by its definition: at most one class per
-#: definition, see `DimensionMeta.__new__`. A dimension class lives as long as the process.
+#: The class of each declared or synthesized dimension, by its definition. This is not a cache:
+#: it is what makes a dimension one class object, however often it is declared, unpickled or
+#: synthesized, so that dimensions are compared by identity. A dimension class lives as long as
+#: the process.
+#:
+#: NOTE: there is no lock. Classes are only added with `dict.setdefault` (see
+#: `DimensionMeta.__new__`), which in CPython inserts the key or returns the existing value in one
+#: step, so threads racing for a definition all get the same class. Nothing is ever built from a
+#: class before it is registered (see `StaggeredMeta.__getitem__`).
 _DIMENSIONS: Final[dict[DimensionDefinition, Dimension]] = {}
-#: Guards `_DIMENSIONS`. Reentrant, because declaring an axis also declares its staggered partner.
-_DIMENSIONS_LOCK: Final = threading.RLock()
-
-if hasattr(os, "register_at_fork"):
-    # A fork copies the lock in the state it has: held by another thread, it would stay locked in
-    # the child forever. Taking it over the fork also gives the child a consistent registry.
-    os.register_at_fork(
-        before=_DIMENSIONS_LOCK.acquire,
-        after_in_parent=_DIMENSIONS_LOCK.release,
-        after_in_child=_DIMENSIONS_LOCK.release,
-    )
 
 
 _DECLARATION_BASE_NAMES: Final = frozenset(
@@ -336,7 +330,14 @@ class DimensionMeta(type):
     kind: DimensionKind
 
     def __new__(
-        mcs, name: str, bases: tuple[type, ...], namespace: dict[str, Any], /, **kwargs: Any
+        mcs,
+        name: str,
+        bases: tuple[type, ...],
+        namespace: dict[str, Any],
+        /,
+        *,
+        _synthesized: bool = False,
+        **kwargs: Any,
     ) -> DimensionMeta:
         # NOTE: a `class` statement puts `__qualname__` in the namespace, a plain call of the
         # metaclass (e.g. in a factory function) does not. Classes made that way could share a
@@ -364,20 +365,18 @@ class DimensionMeta(type):
             )
         if namespace.get("__module__") != __name__ and namespace.get("__slots__", ()) != ():
             raise TypeError(f"Dimension '{name}' cannot declare '__slots__' other than '()'.")
-        # NOTE: the lock spans the construction, so that an axis and its staggered partner (built
-        # by `CartesianIndex.__init_subclass__`) are registered together.
-        with _DIMENSIONS_LOCK:
-            cls = super().__new__(mcs, name, bases, namespace, **kwargs)
-            if is_declaration_base(cls):
-                return cls
-            # after `__init_subclass__`, which validated the declaration and normalized its module
-            definition = dimension_definition(cast(Dimension, cls))
-            dim = _DIMENSIONS.setdefault(definition, cast(Dimension, cls))
-            if dim is not cls:
-                # A redeclaration: the new class is dropped and the existing one returned, with the
-                # new docstring. `type.__call__` then runs `type.__init__` on it, which does nothing.
-                type.__setattr__(dim, "__doc__", cls.__doc__)
-            return dim
+        cls = super().__new__(mcs, name, bases, namespace, **kwargs)
+        if is_declaration_base(cls):
+            return cls
+        # after `__init_subclass__`, which validated the declaration and normalized its module
+        definition = dimension_definition(cast(Dimension, cls))
+        dim = _DIMENSIONS.setdefault(definition, cast(Dimension, cls))
+        if dim is not cls and not _synthesized:
+            # A redeclaration: the new class is dropped and the existing one returned, with the
+            # new docstring. `type.__call__` then runs `type.__init__` on it, which does nothing.
+            # A synthesized class has no docstring of its own, see `synthesize_dimension`.
+            type.__setattr__(dim, "__doc__", cls.__doc__)
+        return dim
 
     def __setattr__(cls, name: str, value: Any) -> None:
         if name == "kind":
@@ -712,13 +711,6 @@ class CartesianIndex(AnyCartesianIndex):
 
     __slots__ = ()
 
-    def __init_subclass__(cls, /, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        # NOTE: built once, when the axis is declared, so that `Staggered[K]` always returns the
-        # same class. A redeclaration of the axis gets the existing partner from the registry
-        # (see `DimensionMeta.__new__`), and the new axis class is then dropped.
-        type.__setattr__(cls, _STAGGERED_ATTR, _new_staggered(cls))
-
 
 _STAGGERED_TAG_RE: Final = re.compile(r"^(?P<owner>[^\[\]]+)\[(?P<base>.+)\]$")
 
@@ -812,7 +804,7 @@ class IndexRange(NamedTuple, Generic[_RangeT_co]):
         return f"{self.dim.__qualname__}={self.value}"
 
 
-#: Name of the class attribute holding a declared axis's staggered partner.
+#: Name of the class attribute holding a declared axis's staggered partner, once it has been used.
 _STAGGERED_ATTR: Final = "_gt_staggered_"
 
 
@@ -841,7 +833,15 @@ class StaggeredMeta(DimensionMeta):
                 f"'{base.__qualname__}' is not a declared Cartesian axis and cannot be staggered:"
                 " only a dimension declared as 'CartesianIndex' has a staggered partner."
             )
-        return cast(Dimension, base.__dict__[_STAGGERED_ATTR])
+        staggered = base.__dict__.get(_STAGGERED_ATTR)
+        if staggered is None:
+            # NOTE: made on first use and not when the axis is declared: a class under
+            # declaration is not registered yet and may be dropped for an existing one (see
+            # `DimensionMeta.__new__`), and its partner would then have a `base` that is not the
+            # dimension. Threads racing here get the same class from the registry.
+            staggered = _new_staggered(base)
+            type.__setattr__(base, _STAGGERED_ATTR, staggered)
+        return cast(Dimension, staggered)
 
 
 if TYPE_CHECKING:
@@ -873,7 +873,7 @@ else:
 
 
 def _new_staggered(base: Dimension) -> Dimension:
-    """Create the staggered partner of the declared axis `base`; see `CartesianIndex`."""
+    """Create the staggered partner of the declared axis `base`; see `StaggeredMeta.__getitem__`."""
     return cast(
         Dimension,
         StaggeredMeta(
@@ -899,18 +899,16 @@ def synthesize_dimension(definition: DimensionDefinition) -> Dimension:
     a new class is made, and a later declaration of the dimension returns it (see
     `DimensionMeta.__new__`).
     """
-    # under the lock, so that a declaration never sees this class as its redeclaration
-    with _DIMENSIONS_LOCK:
-        if (dim := _DIMENSIONS.get(definition)) is not None:
-            return dim
-        if definition.base is not None:
-            return flip_staggered(synthesize_dimension(definition.base))
-        return types.new_class(
-            definition.qualname.rpartition(".")[2],
-            (CartesianIndex if definition.is_cartesian_axis else Index,),
-            {"kind": definition.kind},
-            lambda ns: ns.update(__module__=definition.module, __qualname__=definition.qualname),
-        )
+    if (dim := _DIMENSIONS.get(definition)) is not None:
+        return dim
+    if definition.base is not None:
+        return flip_staggered(synthesize_dimension(definition.base))
+    return types.new_class(
+        definition.qualname.rpartition(".")[2],
+        (CartesianIndex if definition.is_cartesian_axis else Index,),
+        {"kind": definition.kind, "_synthesized": True},
+        lambda ns: ns.update(__module__=definition.module, __qualname__=definition.qualname),
+    )
 
 
 def _reduce_dimension(cls: DimensionMeta) -> Any:

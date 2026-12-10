@@ -9,13 +9,11 @@
 import dataclasses
 import io
 import itertools
-import os
 import pickle
 import re
 import subprocess
 import sys
 import threading
-import time
 import types
 import uuid
 from typing import Optional, Pattern
@@ -802,9 +800,10 @@ class TestDimensionRegistry:
         for base in (Index, common.AnyCartesianIndex, CartesianIndex, common.Staggered):
             assert base not in common.dimensions._DIMENSIONS.values()
 
-    def test_racing_declarations_register_an_axis_with_its_partner(self, monkeypatch):
-        # the first declaration stops after its staggered partner is registered, and before the
-        # axis is: the second one must not register its own axis in between
+    def test_racing_declarations_share_the_axis_and_its_partner(self, monkeypatch):
+        # the first thread stops after its staggered partner is registered, while the second
+        # one declares the axis again and takes its partner: both must end up with one axis
+        # class and one partner, which is the partner of that axis
         name = _fresh_name()
         race = _Race()
         new_staggered = common.dimensions._new_staggered
@@ -814,18 +813,39 @@ class TestDimensionRegistry:
             race.pause()
             return partner
 
+        def declare():
+            dim = _declare("class {name}(CartesianIndex): ...", name)
+            return dim, common.Staggered[dim]
+
         monkeypatch.setattr(common.dimensions, "_new_staggered", paused_new_staggered)
+        (first, first_partner), (second, second_partner) = race.run(declare, declare)
+        assert second is first and second_partner is first_partner
+        assert first_partner.base is first and common.Staggered[first] is first_partner
+
+    def test_racing_declarations_register_one_class(self, monkeypatch):
+        # the first declaration stops with its class built and not registered yet, while the
+        # second one is registered: the first one must return the registered class
+        name = _fresh_name()
+        race = _Race()
+        dimension_definition = common.dimensions.dimension_definition
+
+        def paused_dimension_definition(dim):
+            definition = dimension_definition(dim)
+            race.pause()
+            return definition
+
+        monkeypatch.setattr(common.dimensions, "dimension_definition", paused_dimension_definition)
         first, second = race.run(
             lambda: _declare("class {name}(CartesianIndex): ...", name),
             lambda: _declare("class {name}(CartesianIndex): ...", name),
         )
         assert second is first
-        assert common.Staggered[first].base is first
+        assert common.dimensions._DIMENSIONS[dimension_definition(first)] is first
 
     def test_racing_synthesis_keeps_the_docstring_of_a_declaration(self, monkeypatch):
-        # the synthesis stops after its lookup missed, and before it makes the class: the
-        # declaration must not be registered in between, or the synthesized class would be taken
-        # for its redeclaration and erase the docstring
+        # the synthesis stops after its lookup missed, and before it makes the class, while the
+        # declaration is registered: the synthesized class is then dropped for the declared one,
+        # and must not erase its docstring
         name = _fresh_name()
         race = _Race()
         paused_types = types.ModuleType("types")
@@ -846,8 +866,7 @@ class TestDimensionRegistry:
         assert declared.__doc__ == "Declared."
 
 
-#: How long the first thread of a `_Race` waits for the second one. Without the registry lock, the
-#: second thread finishes well within it; with the lock, it waits for the first one to time out.
+#: How long the first thread of a `_Race` waits at most for the second one to finish.
 _RACE_PAUSE = 0.5
 _RACE_TIMEOUT = 30.0
 
@@ -857,8 +876,8 @@ class _Race:
     Run two functions in two threads, the second one while the first one is paused.
 
     The first thread pauses where the code under test calls `pause()`, until the second thread is
-    done or `_RACE_PAUSE` has passed. Every wait has a timeout, so that a missing lock makes the
-    test fail rather than hang.
+    done or `_RACE_PAUSE` has passed. Every wait has a timeout, so that a test fails rather than
+    hangs.
     """
 
     def __init__(self) -> None:
@@ -895,42 +914,6 @@ class _Race:
             if isinstance(result, BaseException):
                 raise result
         return results["first"], results["second"]
-
-
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires 'os.fork'")
-@pytest.mark.filterwarnings("ignore:.*fork.*:DeprecationWarning")
-def test_fork_while_another_thread_holds_the_registry_lock():
-    """A forked child can use dimensions, even if the registry was locked at the fork."""
-    definition = common.DimensionDefinition(
-        module=__name__, qualname=f"Forked_{uuid.uuid4().hex}", kind=common.DimensionKind.HORIZONTAL
-    )
-    locked = threading.Event()
-
-    def hold_lock():
-        with common.dimensions._DIMENSIONS_LOCK:
-            locked.set()
-            time.sleep(_RACE_PAUSE)
-
-    holder = threading.Thread(target=hold_lock)
-    holder.start()
-    assert locked.wait(timeout=_RACE_TIMEOUT)
-    pid = os.fork()
-    if pid == 0:
-        status = 1
-        try:
-            common.synthesize_dimension(definition)
-            status = 0
-        finally:
-            os._exit(status)
-    holder.join(timeout=_RACE_TIMEOUT)
-    deadline = time.monotonic() + _RACE_TIMEOUT / 3
-    while (result := os.waitpid(pid, os.WNOHANG)) == (0, 0) and time.monotonic() < deadline:
-        time.sleep(0.01)
-    if result == (0, 0):
-        os.kill(pid, 9)
-        os.waitpid(pid, 0)
-        pytest.fail("the forked child hangs on the registry lock")
-    assert os.waitstatus_to_exitcode(result[1]) == 0
 
 
 class TestCodegenName:
