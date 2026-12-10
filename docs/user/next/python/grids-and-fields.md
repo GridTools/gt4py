@@ -119,16 +119,28 @@ print(gtx.as_field([I, J], data, origin={I: 1}).domain)
 
 By default, fields are allocated in main memory as NumPy arrays. The `allocator`
 argument selects a different way of allocating the buffer. Passing a backend
-allocates the field as that backend prefers, with the memory layout, the
-alignment and the device (CPU or GPU) it needs:
+allocates the field the way that backend needs it: with its memory layout, its
+alignment, and on its device (CPU or GPU):
 
 ```{code-cell} ipython3
 temperature_cpu = gtx.zeros(plane, allocator=gtx.gtfn_cpu)
 ```
 
-```{tip}
-Allocate the fields with the backend which is going to run the operators. For
-GPU backends it is required, since the fields must be on the device.
+The memory layout defines the order of the dimensions in memory, e.g. which
+dimension has consecutive elements (unit stride). Compiled backends generate
+code specialized for the layout of their own allocator, so they **require** the
+field and connectivity arguments to have it. A call with an argument in a
+non-compliant layout fails, for instance with the DaCe backends:
+
+```text
+RuntimeError: Array stride mismatch in dimension 0 of 'phi': expected 1, got 48. ...
+```
+
+```{important}
+Allocate the fields and the connectivities with the backend which is going to
+run the operators (`allocator=backend`, also in `gtx.as_connectivity`).
+`gtx.as_field` always copies the data, so it can be used to convert an existing
+array to the layout of a backend.
 ```
 
 ### Allocating for embedded execution
@@ -165,6 +177,14 @@ temperature_gpu = gtx.zeros(plane, device=gpu)
 
 All the fields used in a call, including `out`, must be held by the same array
 library.
+
+```{note}
+An array namespace passed as `allocator` uses the memory layout of its library,
+usually with the last dimension contiguous, which in general differs from the
+layout of the compiled backends. Such fields are meant for embedded execution:
+passing them to a compiled backend can fail, as explained in
+[Allocating for a backend](#allocating-for-a-backend).
+```
 
 ## Reading the data
 

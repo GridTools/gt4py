@@ -525,7 +525,11 @@ _CONTENT_FACTORIES = {
 }
 
 
-@pytest.mark.parametrize("pickler_type", [pickle.Pickler, CustomPickler])
+@pytest.mark.parametrize(
+    "pickler_type",
+    # `pickle._Pickler` is the pure-Python implementation.
+    [pickle.Pickler, CustomPickler, pickle._Pickler],
+)
 @pytest.mark.parametrize("factory", _CONTENT_FACTORIES.values(), ids=_CONTENT_FACTORIES.keys())
 def test_content_hash_ignores_object_identity(factory, pickler_type):
     from gt4py.eve.utils import content_hash

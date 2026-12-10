@@ -762,6 +762,25 @@ def codegen_name(tag: Tag) -> str:
     )
 
 
+_CODEGEN_NAME_ESCAPES: Final = {"u": "_", "d": ".", "c": ":", "l": "[", "r": "]"}
+
+
+def tag_from_codegen_name(name: str) -> Tag:
+    """
+    Recover the tag mangled by `codegen_name`.
+
+    Examples:
+        >>> tag_from_codegen_name("mod_cV2E_dLocal")
+        'mod:V2E.Local'
+        >>> tag_from_codegen_name(codegen_name("a_b.c"))
+        'a_b.c'
+    """
+    try:
+        return re.sub("_(.?)", lambda match: _CODEGEN_NAME_ESCAPES[match[1]], name)
+    except KeyError:
+        raise ValueError(f"'{name}' is not a mangled dimension or offset tag.") from None
+
+
 #: The range of an `IndexRange`: any `UnitRange` (a `Domain` narrows it to an `_Rng`).
 _RangeT_co = TypeVar("_RangeT_co", bound="ranges.UnitRange", covariant=True)
 

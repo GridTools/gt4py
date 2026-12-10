@@ -77,7 +77,10 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
     The second way is to specify `unit_strides_kind`, which is a GT4Py `DimensionKind`
     enum value. In that case the all dimensions that are associated to this kind
     will be ordered such that they are the inner most. If a Map has multiple
-    dimensions of the same kind, then their relative order is undefined.
+    dimensions of the same kind, then the first one, according to the canonical
+    order of `gtx_common.order_dimensions()`, is the inner most. This matches the
+    memory layout, where the first dimension of a kind has the smallest stride,
+    e.g. `Map[IDim, JDim, KDim]` -> `Map[KDim, JDim, IDim]` for `HORIZONTAL`.
 
     In any case the order of the non matches dimensions is unspecific.
 
@@ -217,8 +220,26 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
         if not map_params_to_order:
             return None
 
-        # The final parameter order is that the "leading ones" are right most.
-        #  However, their order, if there are multiple of the same kind, is unspecific.
+        # The final parameter order is that the "leading ones" are right most. Since
+        #  the first dimension of a kind has the smallest stride, it must be last. The
+        #  order must not depend on the current one, otherwise the transformation
+        #  would not be idempotent.
+        dims = {
+            # `LoopBlocking` adds a prefix to the name of the map parameter.
+            # The order does not depend on whether a dimension is a Cartesian axis, which the
+            #  map parameter does not tell.
+            map_param: gtx_common.DimensionDefinition.from_tag(
+                gtx_dace_lowering.get_dimension_tag_from_map_variable(
+                    map_param.removeprefix("__gtx_coarse_"), self.unit_strides_kind
+                ),
+                self.unit_strides_kind,
+            )
+            for map_param in map_params_to_order
+        }
+        ordered_dims = gtx_common.order_dimensions(dims.values())
+        map_params_to_order.sort(
+            key=lambda map_param: ordered_dims.index(dims[map_param]), reverse=True
+        )
         new_map_params: list[str] = [
             map_param for map_param in map_params if map_param not in map_params_to_order
         ]
