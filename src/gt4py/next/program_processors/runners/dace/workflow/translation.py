@@ -48,7 +48,7 @@ def _field_params(ir: itir.Program) -> list[tuple[str, ts.FieldType]]:
 def find_constant_symbols(
     ir: itir.Program,
     sdfg: dace.SDFG,
-    offset_provider_type: common.TableTypes,
+    table_types: common.TableTypes,
     disable_field_origin_on_program_arguments: bool,
     layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> dict[str, int]:
@@ -73,7 +73,7 @@ def find_constant_symbols(
                 sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, unit_stride_dim)
                 constant_symbols[sdfg_stride_symbol.name] = 1
         # Same for connectivity tables, whose dimensions are `(source_dim, neighbor_dim)`
-        for offset, conn_type in offset_provider_type.items():
+        for offset, conn_type in table_types.items():
             if (
                 isinstance(conn_type, common.NeighborTableType)
                 and (conn_id := gtx_dace_args.connectivity_identifier(offset)) in sdfg.arrays
@@ -84,7 +84,7 @@ def find_constant_symbols(
                 )
                 assert unit_stride_dim is not None
                 sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
-                    conn_id, unit_stride_dim, offset_provider_type
+                    conn_id, unit_stride_dim, table_types
                 )
                 constant_symbols[sdfg_stride_symbol.name] = 1
 
@@ -420,7 +420,7 @@ def _preprocess_program(
     """
     if fuse_scan_inputs and scan_fusion_scope == "field_operator":
         ir = gtx_scan_fusion.normalize_scan_producers(
-            ir, offset_provider_type=common.offset_provider_to_type(offset_provider)
+            ir, table_types=common.offset_provider_to_type(offset_provider)
         )
 
     ir = itir_transforms.apply_fieldview_transforms(
@@ -430,8 +430,8 @@ def _preprocess_program(
     )
 
     if fuse_scan_inputs:
-        offset_provider_type = common.offset_provider_to_type(offset_provider)
-        fused = gtx_scan_fusion.fuse_scan_inputs(ir, offset_provider_type=offset_provider_type)
+        table_types = common.offset_provider_to_type(offset_provider)
+        fused = gtx_scan_fusion.fuse_scan_inputs(ir, table_types=table_types)
         if fused is not ir:
             # Fusion introduces field expressions whose domains need refreshing.
             ir = itir_transforms.apply_fieldview_transforms(
@@ -505,7 +505,7 @@ class DaCeTranslator(
         ir: itir.Program,
         offset_provider: common.OffsetProvider,
     ) -> dace.SDFG:
-        offset_provider_type = common.offset_provider_to_type(offset_provider)
+        table_types = common.offset_provider_to_type(offset_provider)
         on_gpu = self.device_type != core_defs.DeviceType.CPU
 
         # `fuse_scan_inputs` enables bounded scan-input fusion when auto-optimization
@@ -524,12 +524,12 @@ class DaCeTranslator(
             use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
         )
 
-        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
+        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, table_types)
 
         constant_symbols = find_constant_symbols(
             ir,
             sdfg,
-            offset_provider_type,
+            table_types,
             self.disable_field_origin_on_program_arguments,
             self.layout_mapper,
         )
@@ -581,7 +581,7 @@ class DaCeTranslator(
 
         sdfg = self.generate_sdfg(
             program,
-            inp.args.offset_provider,  # TODO(havogt): should be offset_provider_type once the transformation don't require run-time info
+            inp.args.offset_provider,  # TODO(havogt): should be table_types once the transformation don't require run-time info
         )
 
         arg_types = inp.args.args

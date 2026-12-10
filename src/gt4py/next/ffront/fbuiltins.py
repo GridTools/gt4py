@@ -32,7 +32,6 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common, errors, named_collections
 from gt4py.next.common import Dimension, Field  # noqa: F401 [unused-import] for TYPE_BUILTINS
 from gt4py.next.embedded import array_ops, context as embedded_context
-from gt4py.next.iterator import runtime
 from gt4py.next.type_system import type_specifications as ts
 
 
@@ -124,10 +123,14 @@ _R = TypeVar("_R")
 def _type_conversion_helper(t: type) -> type[ts.TypeSpec] | tuple[type[ts.TypeSpec], ...]:
     if t is common.Field:
         return ts.FieldType
-    elif t is common.Dimension:
+    elif t is common.Dimension or (
+        # e.g. `type[AnyCartesianIndex]`: a dimension narrowed to a level of the hierarchy,
+        # whose restriction the builtin's own type deduction checks
+        get_origin(t) is type
+        and isinstance(arg := get_args(t)[0], type)
+        and issubclass(arg, common.Index)
+    ):
         return ts.DimensionType
-    elif t is FieldOffset:
-        return ts.ShiftType
     elif t is common.Connectivity:
         return ts.ShiftType
     elif t is core_defs.ScalarT:
@@ -451,67 +454,6 @@ assert (diff := actual_export - should_export) == set(), (
 )
 
 
-# TODO(tehrengruber): FieldOffset and runtime.Offset are not an exact conceptual
-#  match. Revisit if we want to continue subclassing here. If we split
-#  them also check whether Dimension should continue to be the shared or define
-#  guidelines for decision.
-@dataclasses.dataclass(frozen=True)
-class FieldOffset(runtime.Offset):
-    #: The tag, i.e. the offset-provider key.
-    value: str
-    source: common.Dimension
-    target: tuple[common.Dimension] | tuple[common.Dimension, common.Dimension]
-
-    def __post_init__(self) -> None:
-        if len(self.target) == 2 and self.target[1].kind != common.DimensionKind.LOCAL:
-            raise ValueError("Second dimension in offset must be a local dimension.")
-
-    def __gt_type__(self) -> ts.ShiftType:
-        return ts.ShiftType(codomain=self.source, domain=self.target, tag=self.value)
-
-    @property
-    def Local(self) -> common.Dimension:
-        """The local dimension, as `V2E.Local` names it on a `NeighborConnectivity`."""
-        if len(self.target) != 2:
-            raise AttributeError(
-                f"'{self.value}' is a Cartesian offset and has no local dimension."
-            )
-        return self.target[1]
-
-    def __getitem__(self, offset: int) -> common.Connectivity:
-        """Serve as a connectivity factory."""
-        assert isinstance(self.value, str)
-        current_offset_provider = _offset_provider_for_neighbor_selection(f"{self.value}[{offset}]")
-        offset_definition = common.get_offset(current_offset_provider, self.value)
-
-        assert common.is_neighbor_table(offset_definition)
-        named_index = (self.target[-1])(offset)
-        connectivity = offset_definition[named_index]
-
-        return connectivity
-
-    def as_connectivity_field(self) -> common.Connectivity:
-        """Convert to connectivity field using the offset providers in current embedded execution context."""
-        assert isinstance(self.value, str)
-        current_offset_provider = embedded_context.get_offset_provider(None)
-        assert current_offset_provider is not None
-        offset_definition = common.get_offset(current_offset_provider, self.value)
-
-        if not isinstance(offset_definition, common.Connectivity):
-            raise NotImplementedError()
-
-        return offset_definition
-
-
-def field_offset_of(connectivity: type[common.NeighborConnectivity]) -> FieldOffset:
-    """The `FieldOffset` equivalent to a connectivity declaration, tagged with its `offset_tag`."""
-    return FieldOffset(
-        connectivity.offset_tag,
-        source=connectivity.codomain,
-        target=(connectivity.domain, common.local_dimension_of(connectivity)),
-    )
-
-
 def _offset_provider_for_neighbor_selection(expression: str) -> common.OffsetProvider:
     if (offset_provider := embedded_context.get_offset_provider(None)) is None:
         raise errors.exceptions.EmbeddedExecutionError(
@@ -525,19 +467,12 @@ def _offset_provider_for_neighbor_selection(expression: str) -> common.OffsetPro
 def _select_neighbor(
     connectivity: type[common.NeighborConnectivity], index: int
 ) -> common.Connectivity:
-    _offset_provider_for_neighbor_selection(f"{connectivity}[{index}]")
-    return field_offset_of(connectivity)[index]
+    offset_provider = _offset_provider_for_neighbor_selection(f"{connectivity}[{index}]")
+    table = common.get_offset(offset_provider, connectivity.offset_tag)
+    if not common.is_neighbor_table(table):
+        raise TypeError(f"'{connectivity}' is bound to '{table}', which is not a neighbor table.")
+    return table[common.local_dimension_of(connectivity)(index)]
 
 
-# `V2E[i]` outside DSL code, as `FieldOffset[i]`; see `common.connectivities._neighbor_selector`.
+# `V2E[i]` outside DSL code; see `common.connectivities._neighbor_selector`.
 common.connectivities.register_neighbor_selector(_select_neighbor)
-
-
-def is_cartesian_offset(offset: FieldOffset | ts.ShiftType) -> bool:
-    shift_type = offset.__gt_type__() if isinstance(offset, FieldOffset) else offset
-    return (
-        len(shift_type.domain) == 1
-        and shift_type.codomain == shift_type.domain[0]
-        and shift_type.codomain.kind == shift_type.domain[0].kind
-        and shift_type.domain[0].kind != common.DimensionKind.LOCAL
-    )

@@ -21,8 +21,8 @@ of the neighbors. This operation is called **premap**.
 
 - On a Cartesian grid the offset is a dimension plus an integer, as in
   `a(I + 1)`.
-- On an unstructured mesh it is a `FieldOffset` such as `E2C`, a tag which
-  stands for a connectivity table, as in `a(E2C[0])`.
+- On an unstructured mesh it is a connectivity such as `E2C`, a declaration
+  which stands for a connectivity table, as in `a(E2C[0])`.
 
 ```{note}
 The name comes from seeing a field as a function from grid points to values.
@@ -168,17 +168,21 @@ The mesh, with the indices of the cells (red) and the edges (blue)
 
 The following cell defines the mesh, as explained in
 [Grids and fields](../python/grids-and-fields.md#unstructured-meshes): the
-dimensions, the offsets `E2C` (the cells of every edge) and `C2E` (the edges of
-every cell), and the connectivity tables behind them.
+dimensions, the connectivities `E2C` (the cells of every edge) and `C2E` (the
+edges of every cell), and the tables behind them.
 
 ```{code-cell} ipython3
 class Cell(gtx.Index): ...
 class Edge(gtx.Index): ...
-class E2CDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
-class C2EDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
 
-E2C = gtx.FieldOffset(E2CDim.tag, source=Cell, target=(Edge, E2CDim))
-C2E = gtx.FieldOffset(C2EDim.tag, source=Edge, target=(Cell, C2EDim))
+class E2C(gtx.NeighborConnectivity[Edge, Cell]):
+    class Local(gtx.LocalIndex): ...
+
+class C2E(gtx.NeighborConnectivity[Cell, Edge]):
+    class Local(gtx.LocalIndex): ...
+
+E2CDim = E2C.Local
+C2EDim = C2E.Local
 
 edge_to_cell_table = np.array(
     [[0, -1], [2, -1], [2, -1], [3, -1], [4, -1], [5, -1],
@@ -189,8 +193,8 @@ cell_to_edge_table = np.array(
 )
 
 offset_provider = {
-    E2CDim.tag: gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table),
-    C2EDim.tag: gtx.as_connectivity([Cell, C2EDim], codomain=Edge, data=cell_to_edge_table),
+    E2C: gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table),
+    C2E: gtx.as_connectivity([Cell, C2EDim], codomain=Edge, data=cell_to_edge_table),
 }
 
 CellField = gtx.Field[gtx.Dims[Cell], gtx.float64]
@@ -232,9 +236,9 @@ align: center
 The result of `cells(E2C[0])`
 ```
 
-The connectivities are passed in the `offset_provider` argument of the call. All
-the connectivities used by an operator, including the ones needed by the
-operators it calls, must be there.
+The tables are passed in the `offset_provider` argument of the call, keyed by
+their connectivity declarations. All the connectivities used by an operator,
+including the ones needed by the operators it calls, must be there.
 
 ```{important}
 Select a neighbor by its index only when **every** location has that neighbor,

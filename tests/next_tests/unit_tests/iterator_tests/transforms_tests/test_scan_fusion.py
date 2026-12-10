@@ -67,7 +67,7 @@ def make_shadowed_program(scope):
 def test_producer_substitution_preserves_variable_scope(scope):
     program = make_shadowed_program(scope)
     before = copy.deepcopy(program)
-    prepared = scan_fusion.normalize_scan_producers(program, offset_provider_type={})
+    prepared = scan_fusion.normalize_scan_producers(program, table_types={})
     # Resolve lexical scopes independently through the standard pipeline. All four
     # inputs must still read x, not w, after preparation.
     expected = pass_manager.apply_fieldview_transforms(before, offset_provider={})

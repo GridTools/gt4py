@@ -127,8 +127,12 @@ from gt4py.next.common.fields import (
 from gt4py.next.common.offset_providers import (
     OffsetProvider as OffsetProvider,
     OffsetProviderElem as OffsetProviderElem,
+    OffsetProviderLike as OffsetProviderLike,
     TableTypes as TableTypes,
+    TableTypesLike as TableTypesLike,
+    as_tag_keyed_offset_provider as as_tag_keyed_offset_provider,
     check_shared_local_dimensions as check_shared_local_dimensions,
+    check_shared_skip_positions as check_shared_skip_positions,
     connectivity_key_over as connectivity_key_over,
     get_offset as get_offset,
     get_offset_type as get_offset_type,

@@ -32,6 +32,7 @@ from gt4py.next.program_processors.runners.dace.workflow import (
 )
 from gt4py.next.type_system import type_specifications as ts
 
+from next_tests.integration_tests import cases_utils
 from next_tests.integration_tests.cases_utils import (
     V2E,
     Edge,
@@ -99,7 +100,7 @@ def _make_unstructured_program(program_id: str) -> itir.Program:
             itir.SetAt(
                 expr=im.as_fieldop(
                     im.lambda_("it")(im.reduce("plus", im.literal_from_value(1.0))(im.deref("it")))
-                )(im.as_fieldop_neighbors(V2E.value, "x")),
+                )(im.as_fieldop_neighbors(V2E.offset_tag, "x")),
                 domain=im.get_field_domain(gtx_common.GridType.UNSTRUCTURED, "y", vkftype.dims),
                 target=itir.SymRef(id="y"),
             )
@@ -116,7 +117,7 @@ def test_find_constant_symbols(layout_mapper, disable_field_origin):
 
     sdfg = _translate_gtir_to_sdfg(
         ir=ir,
-        offset_provider=SKIP_VALUE_MESH.offset_provider,
+        offset_provider=cases_utils.ir_level(SKIP_VALUE_MESH).offset_provider,
         device_type=core_defs.DeviceType.CPU,
         auto_optimize=False,
         async_sdfg_call=False,
@@ -125,7 +126,7 @@ def test_find_constant_symbols(layout_mapper, disable_field_origin):
     constant_symbols = dace_wf_translation.find_constant_symbols(
         ir=ir,
         sdfg=sdfg,
-        offset_provider_type=SKIP_VALUE_MESH.offset_provider_type,
+        table_types=SKIP_VALUE_MESH.table_types,
         disable_field_origin_on_program_arguments=disable_field_origin,
         layout_mapper=layout_mapper,
     )
@@ -187,7 +188,7 @@ def test_translation_grid_type(grid_type, layout_mapper, expected_horizontal_uni
     """
     if grid_type == gtx_common.GridType.UNSTRUCTURED:
         ir = _make_unstructured_program("translation_unit_strides_unstructured")
-        offset_provider = skip_value_mesh(None).offset_provider
+        offset_provider = cases_utils.ir_level(skip_value_mesh(None)).offset_provider
         v2e_conn = gtx_dace_args.connectivity_identifier(V2EDim.tag)
         stride = gtx_dace_args.field_stride_symbol
         if expected_horizontal_unit_stride:
@@ -333,7 +334,7 @@ def test_find_constant_symbols_tuple_args(layout_mapper, disable_field_origin):
     constant_symbols = dace_wf_translation.find_constant_symbols(
         ir=ir,
         sdfg=sdfg,
-        offset_provider_type={},
+        table_types={},
         disable_field_origin_on_program_arguments=disable_field_origin,
         layout_mapper=layout_mapper,
     )
@@ -382,7 +383,7 @@ def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_names)
     kwargs = {
         "ir": ir,
         "sdfg": dace.SDFG("find_constant_symbols_multiple_horizontal_dims"),
-        "offset_provider_type": {},
+        "table_types": {},
         "disable_field_origin_on_program_arguments": False,
     }
 
@@ -407,7 +408,7 @@ def test_find_constant_symbols_without_horizontal_dim():
     assert dace_wf_translation.find_constant_symbols(
         ir=ir,
         sdfg=dace.SDFG("find_constant_symbols_without_horizontal_dim"),
-        offset_provider_type={},
+        table_types={},
         disable_field_origin_on_program_arguments=False,
         layout_mapper=HORIZONTAL_FIRST,
     ) == {gtx_dace_args.field_stride_symbol("x", KDim).name: 1}

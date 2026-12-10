@@ -643,6 +643,8 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
                 )
             else:
                 raise ValueError(f"Invalid 'offset_provider': {offset_provider}")
+        # NOTE: reads the tables, so only here, once per compiled variant, not on every call
+        common.check_shared_skip_positions(offset_provider)
 
         self._initialize_argument_descriptor_mapping(argument_descriptors)
         _validate_argument_descriptors(self.program_type, argument_descriptors)

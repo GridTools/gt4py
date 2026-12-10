@@ -197,9 +197,7 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
 
     def premap(
         self: NdArrayField,
-        *connectivities: common.Connectivity
-        | fbuiltins.FieldOffset
-        | type[common.NeighborConnectivity],
+        *connectivities: common.Connectivity | type[common.NeighborConnectivity],
     ) -> NdArrayField:
         """
         Rearrange the field content using the provided connectivities (index mappings).
@@ -274,13 +272,11 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         codomains_counter: collections.Counter[common.Dimension] = collections.Counter()
 
         for connectivity in connectivities:
-            # For neighbor reductions, a FieldOffset or a connectivity declaration is passed
-            # instead of an actual Connectivity
+            # A connectivity declaration (`a(V2E)`) stands for the table bound to it
             if isinstance(connectivity, common.ConnectivityMeta):
-                connectivity = fbuiltins.field_offset_of(connectivity)
-            if not isinstance(connectivity, common.Connectivity):
-                assert isinstance(connectivity, fbuiltins.FieldOffset)
-                connectivity = connectivity.as_connectivity_field()
+                connectivity = common.get_offset(
+                    embedded_context.get_offset_provider(), connectivity.offset_tag
+                )
             assert isinstance(connectivity, common.Connectivity)
 
             conn_fields.append(connectivity)
@@ -324,10 +320,8 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
 
     def __call__(
         self,
-        index_field: common.Connectivity
-        | fbuiltins.FieldOffset
-        | type[common.NeighborConnectivity],
-        *args: common.Connectivity | fbuiltins.FieldOffset | type[common.NeighborConnectivity],
+        index_field: common.Connectivity | type[common.NeighborConnectivity],
+        *args: common.Connectivity | type[common.NeighborConnectivity],
     ) -> common.Field:
         return functools.reduce(
             lambda field, current_index_field: field.premap(current_index_field),
@@ -992,15 +986,13 @@ def _concat_where(
 _register_builtin(experimental.concat_where, _concat_where)
 
 
-def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> common.Connectivity:
-    if not fbuiltins.is_cartesian_offset(offset):
-        target_dims = ", ".join(d.__qualname__ for d in offset.target)  # for the diagnostic
-        raise ValueError(
-            f"'as_offset' is only supported for Cartesian offsets "
-            f"(single target dimension equal to source dimension); "
-            f"got source '{offset.source.__qualname__}' and target ({target_dims})."
+def _as_offset(source_dim: common.Dimension, offset_field: NdArrayField) -> common.Connectivity:
+    # NOTE: the jax and torch overrides of `as_offset` call this one, so they check it too
+    if not (isinstance(source_dim, common.DimensionMeta) and common.is_cartesian_axis(source_dim)):
+        raise TypeError(
+            f"'as_offset' shifts along a Cartesian axis, e.g. 'as_offset(KDim, offsets)', got"
+            f" '{source_dim}'."
         )
-    source_dim = offset.source
     coords = _identity_index_array(
         offset_field.domain,
         source_dim,

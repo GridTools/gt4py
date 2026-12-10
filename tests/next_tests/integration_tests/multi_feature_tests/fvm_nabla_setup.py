@@ -36,11 +36,7 @@ else:
 from gt4py import next as gtx
 from gt4py.next.iterator import atlas_utils
 
-from next_tests.toy_connectivity import E2VDim, Edge, V2EDim, Vertex
-
-
-V2E = gtx.FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
-E2V = gtx.FieldOffset(E2VDim.tag, source=Vertex, target=(Edge, E2VDim))
+from next_tests.toy_connectivity import E2V, E2VDim, Edge, V2E, V2EDim, Vertex
 
 
 def assert_close(expected, actual):

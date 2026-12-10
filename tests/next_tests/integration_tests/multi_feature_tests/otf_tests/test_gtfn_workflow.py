@@ -153,10 +153,10 @@ def test_backend_allocator_layout_connectivity_mismatch():
     edge_field = gtx.as_field([Edge], np.arange(3.0))
 
     out = gtx.zeros({Vertex: 3})
-    v2e_sum(edge_field, out=out, offset_provider={V2E.value: v2e_connectivity(backend)})
+    v2e_sum(edge_field, out=out, offset_provider={V2E: v2e_connectivity(backend)})
     assert np.array_equal(out.asnumpy(), [1.0, 3.0, 2.0])
 
     out = gtx.zeros({Vertex: 3})
     with pytest.raises(ValueError, match="doesn't match dynamic stride"):
-        v2e_sum(edge_field, out=out, offset_provider={V2E.value: v2e_connectivity(np)})
+        v2e_sum(edge_field, out=out, offset_provider={V2E: v2e_connectivity(np)})
     assert np.all(out.asnumpy() == 0)  # the program did not run

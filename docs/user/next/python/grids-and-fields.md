@@ -238,12 +238,6 @@ edge_values = gtx.zeros({Edge: 12})
 
 ### Connectivities and offsets
 
-```{important}
-We are working on a new iteration of the connectivities and offsets explained
-here, to make them simpler and more user-friendly. This part of the interface
-may change soon.
-```
-
 The edge-to-cell table has one row per edge, with the indices of the cells at
 both sides of it. All the rows have the same length, but the edges on the
 boundary of the mesh have a cell at one side only. The entry of their row with
@@ -268,50 +262,47 @@ edge_to_cell_table = np.array(
 )
 ```
 
-Three objects describe this relation in GT4Py:
+Two objects describe this relation in GT4Py:
 
 ```{code-cell} ipython3
-# 1. A local dimension, which numbers the neighbors of each edge (0 and 1)
-class E2CDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
+# 1. A connectivity declaration, used inside operators to go from the edges to
+#    their cells. Its nested `Local` class is the local dimension, which numbers
+#    the neighbors of each edge (0 and 1).
+class E2C(gtx.NeighborConnectivity[Edge, Cell]):
+    class Local(gtx.LocalIndex): ...
 
-# 2. An offset, used inside operators to go from the edges to their cells.
-#    It is named by the tag of the local dimension.
-E2C = gtx.FieldOffset(E2CDim.tag, source=Cell, target=(Edge, E2CDim))
+E2CDim = E2C.Local
 
-# 3. A connectivity, which holds the actual table
+# 2. A neighbor table, which holds the actual connectivity data
 e2c_connectivity = gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table)
 
 print(e2c_connectivity.domain)
 ```
 
-- In the offset, `source` is the dimension of the field which is read (cells),
-  and `target` lists the dimensions of the result: the edges, plus the local
-  dimension numbering the neighbors. `E2C` therefore turns a field on cells into
-  a field on edges with an extra local dimension.
+- In the declaration, `NeighborConnectivity[Edge, Cell]` maps every edge (the
+  domain) to its cells (the codomain). `E2C` therefore turns a field on cells
+  into a field on edges with the extra local dimension `E2CDim`.
 - In `as_connectivity`, the first argument gives the dimensions of the table and
-  `codomain` is the dimension its entries point to.
+  `codomain` is the dimension its entries point to. They must match the
+  declaration the table is bound to.
 - The value marking the missing neighbors is the `skip_value` of the
   connectivity. `as_connectivity` uses `-1` when the table contains any `-1`,
   and a different value can be given with the `skip_value` argument.
 
-The offset is only a symbol. This keeps the operators independent of the mesh:
-the same code runs on a different mesh by providing a different table.
-
-```{important}
-Name the offset with the `tag` of its local dimension (`E2CDim.tag` above), and
-use the same tag as key in the offset provider. The reductions over the
-neighbors rely on it to find the connectivity.
-```
+The declaration is only a symbol. This keeps the operators independent of the
+mesh: the same code runs on a different mesh by providing a different table.
 
 ### The offset provider
 
-When an operator using offsets is called, the connectivities are passed in the
-`offset_provider` argument, a dictionary from the names of the offsets (the tags
-of their local dimensions) to the connectivities:
+When an operator using connectivities is called, the tables are passed in the
+`offset_provider` argument, a dictionary from the connectivity declarations to
+their tables:
 
 ```{code-cell} ipython3
-offset_provider = {E2CDim.tag: e2c_connectivity}
+offset_provider = {E2C: e2c_connectivity}
 ```
 
+Every table is checked against its declaration when the operator is called.
+
 [Premap and neighbors](../dsl/premap.md#unstructured-meshes) shows how the
-offsets are used in operators.
+connectivities are used in operators.

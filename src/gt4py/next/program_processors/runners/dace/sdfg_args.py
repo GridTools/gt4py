@@ -58,40 +58,38 @@ def connectivity_identifier(offset: str) -> str:
     return f"{CONNECTIVITY_INDENTIFIER_PREFIX}{gtx_common.codegen_name(offset)}"
 
 
-def _connectivity_offset(name: str, offset_provider_type: gtx_common.TableTypes) -> Optional[str]:
+def _connectivity_offset(name: str, table_types: gtx_common.TableTypes) -> Optional[str]:
     """The offset-provider key whose connectivity array is called `name`, if any."""
     if not name.startswith(CONNECTIVITY_INDENTIFIER_PREFIX):
         return None
     return next(
-        (offset for offset in offset_provider_type if connectivity_identifier(offset) == name),
+        (offset for offset in table_types if connectivity_identifier(offset) == name),
         None,
     )
 
 
-def is_connectivity_identifier(
-    name: str, offset_provider_type: gtx_common.TableTypes | None = None
-) -> bool:
-    if offset_provider_type is None:
+def is_connectivity_identifier(name: str, table_types: gtx_common.TableTypes | None = None) -> bool:
+    if table_types is None:
         # If no offset provider type is provided, we assume there is a connectivity identifier
         # that matches the CONNECTIVITY_INDENTIFIER_RE.
         return CONNECTIVITY_INDENTIFIER_RE.match(name) is not None
-    return _connectivity_offset(name, offset_provider_type) is not None
+    return _connectivity_offset(name, table_types) is not None
 
 
 def _field_symbol(
     field_name: str,
     dim: gtx_common.DimensionLike,
     sym: Literal["size", "stride"],
-    offset_provider_type: gtx_common.TableTypes | None,
+    table_types: gtx_common.TableTypes | None,
 ) -> dace.symbol:
     dim = gtx_common.dimension_definition(dim)  # a class or a definition
     if CONNECTIVITY_INDENTIFIER_RE.match(field_name) is None:
         name = f"__{field_name}_{gtx_common.codegen_name(dim.tag)}_{sym}"
     else:  # a connectivity field
-        assert offset_provider_type is not None
-        offset = _connectivity_offset(field_name, offset_provider_type)
+        assert table_types is not None
+        offset = _connectivity_offset(field_name, table_types)
         assert offset is not None
-        conn_type = offset_provider_type[offset]
+        conn_type = table_types[offset]
         assert isinstance(conn_type, gtx_common.NeighborTableType)
         if dim == conn_type.domain[0]:
             name = f"__{field_name}_source_{sym}"
@@ -105,17 +103,17 @@ def _field_symbol(
 def field_size_symbol(
     field_name: str,
     dim: gtx_common.DimensionLike,
-    offset_provider_type: gtx_common.TableTypes,
+    table_types: gtx_common.TableTypes,
 ) -> dace.symbol:
-    return _field_symbol(field_name, dim, "size", offset_provider_type)
+    return _field_symbol(field_name, dim, "size", table_types)
 
 
 def field_stride_symbol(
     field_name: str,
     dim: gtx_common.DimensionLike,
-    offset_provider_type: gtx_common.TableTypes | None = None,
+    table_types: gtx_common.TableTypes | None = None,
 ) -> dace.symbol:
-    return _field_symbol(field_name, dim, "stride", offset_provider_type)
+    return _field_symbol(field_name, dim, "stride", table_types)
 
 
 def local_dimension_size(
@@ -159,7 +157,7 @@ def range_stop_symbol(field_name: str, dim: gtx_common.DimensionLike) -> dace.sy
 
 
 def filter_connectivity_types(
-    offset_provider_type: gtx_common.TableTypes,
+    table_types: gtx_common.TableTypes,
 ) -> dict[str, gtx_common.NeighborTableType]:
     """
     Filter offset provider types of type `NeighborTableType`.
@@ -168,6 +166,6 @@ def filter_connectivity_types(
     """
     return {
         offset: conn
-        for offset, conn in offset_provider_type.items()
+        for offset, conn in table_types.items()
         if isinstance(conn, gtx_common.NeighborTableType)
     }

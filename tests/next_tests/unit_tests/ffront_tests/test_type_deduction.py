@@ -20,7 +20,8 @@ from gt4py.next import (
     Index,
     DimensionKind,
     Field,
-    FieldOffset,
+    LocalIndex,
+    NeighborConnectivity,
     astype,
     broadcast,
     errors,
@@ -39,7 +40,7 @@ from gt4py.next.type_system import type_specifications as ts
 
 from next_tests.artifacts import custom_named_collections as cnc
 from next_tests.integration_tests.cases_utils import IDim, JDim
-from next_tests.toy_connectivity import Edge, V2EDim, Vertex
+from next_tests.toy_connectivity import V2E, Edge, V2EDim, Vertex
 
 # the artifact's named collections are annotated with this very `TDim`
 TDim = cnc.TDim
@@ -51,7 +52,11 @@ class X(CartesianIndex): ...
 class Y(CartesianIndex): ...
 
 
-class Y2XDim(Index, kind=DimensionKind.LOCAL): ...
+class Y2X(NeighborConnectivity[Y, X]):
+    class Local(LocalIndex): ...
+
+
+Y2XDim = Y2X.Local
 
 
 class K(CartesianIndex, kind=DimensionKind.VERTICAL): ...
@@ -272,7 +277,6 @@ def test_concat_where_invalid_dtype():
 
 @pytest.fixture
 def premap_setup():
-    Y2X = FieldOffset(Y2XDim.tag, source=X, target=(Y, Y2XDim))
     return X, Y, Y2XDim, Y2X
 
 
@@ -533,41 +537,41 @@ def test_undefined_symbols():
 
 
 def test_as_offset_dim():
-    Boff = FieldOffset("Boff", source=BDim, target=(BDim,))
-
     def as_offset_dim(a: Field[[ADim, BDim], float], b: Field[[ADim], int]):
-        return a(as_offset(Boff, b))
+        return a(as_offset(BDim, b))
 
     with pytest.raises(errors.DSLError, match=f"not in list of offset field dimensions"):
         _ = FieldOperatorParser.apply_to_function(as_offset_dim)
 
 
 def test_as_offset_dtype():
-    Boff = FieldOffset("Boff", source=BDim, target=(BDim,))
-
     def as_offset_dtype(a: Field[[ADim, BDim], float], b: Field[[BDim], float]):
-        return a(as_offset(Boff, b))
+        return a(as_offset(BDim, b))
 
     with pytest.raises(errors.DSLError, match=f"expected integer for offset field dtype"):
         _ = FieldOperatorParser.apply_to_function(as_offset_dtype)
 
 
-def test_as_offset_non_cartesian():
-    V2E = FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
+@pytest.mark.parametrize("dim", ["Edge", "V2EDim", "V2E"])
+def test_as_offset_non_cartesian(dim):
+    # `as_offset` shifts along a Cartesian axis, like `Dim + 1`
+    def as_offset_along_mesh_location(a: Field[[Edge], float], b: Field[[Edge], int]):
+        return a(as_offset(Edge, b))
 
-    def as_offset_neighbor(a: Field[[Edge], float], b: Field[[Edge], int]):
+    def as_offset_along_local_dimension(a: Field[[Edge], float], b: Field[[Edge], int]):
+        return a(as_offset(V2EDim, b))
+
+    def as_offset_along_connectivity(a: Field[[Edge], float], b: Field[[Edge], int]):
         return a(as_offset(V2E, b))
 
-    with pytest.raises(errors.DSLError, match="Cartesian"):
-        _ = FieldOperatorParser.apply_to_function(as_offset_neighbor)
-
-    IfromJ = FieldOffset("IfromJ", source=IDim, target=(JDim,))
-
-    def as_offset_cross_dim(a: Field[[IDim], float], b: Field[[IDim], int]):
-        return a(as_offset(IfromJ, b))
-
-    with pytest.raises(errors.DSLError, match="Cartesian"):
-        _ = FieldOperatorParser.apply_to_function(as_offset_cross_dim)
+    function, match = {
+        "Edge": (as_offset_along_mesh_location, "'as_offset' shifts along a Cartesian axis"),
+        "V2EDim": (as_offset_along_local_dimension, "'as_offset' shifts along a Cartesian axis"),
+        # not a dimension at all, so the signature of `as_offset` rejects it
+        "V2E": (as_offset_along_connectivity, "Invalid argument types in call to 'as_offset'"),
+    }[dim]
+    with pytest.raises(errors.DSLError, match=match):
+        _ = FieldOperatorParser.apply_to_function(function)
 
 
 @pytest.mark.parametrize("offset", [1, -1, 0.5])

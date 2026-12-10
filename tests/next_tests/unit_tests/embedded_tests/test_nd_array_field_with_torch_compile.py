@@ -333,13 +333,12 @@ def test_torch_compile_premap_with_connectivity_not_created_by_constructor_raise
 
 
 def test_torch_compile_premap_with_as_offset_computed_in_trace(device):
-    Koff = fbuiltins.FieldOffset("Koff", source=KV, target=(KV,))
     domain = common.domain({C: (0, 2), KV: (0, 4)})
     values = np.arange(8.0).reshape(2, 4)
     offsets = np.asarray([[1, 1, 0, -1], [0, 2, 1, 0]], dtype=np.int32)
 
     def shifted(field, offset_field):
-        return field.premap(experimental.as_offset(Koff, offset_field))
+        return field.premap(experimental.as_offset(KV, offset_field))
 
     field = _field(values, domain, device)
     compiled, graphs = _compile(shifted)
