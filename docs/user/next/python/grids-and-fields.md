@@ -120,11 +120,11 @@ alignment, and on its device (CPU or GPU):
 temperature_cpu = gtx.zeros(plane, allocator=gtx.gtfn_cpu)
 ```
 
-The memory layout is the order of the dimensions in memory, i.e. which
+The memory layout defines the order of the dimensions in memory, e.g. which
 dimension has consecutive elements (unit stride). Compiled backends generate
 code specialized for the layout of their own allocator, so they **require** the
 field and connectivity arguments to have it. A call with an argument in a
-different layout fails, for instance with the DaCe backends:
+non-compliant layout fails, for instance with the DaCe backends:
 
 ```text
 RuntimeError: Array stride mismatch in dimension 0 of 'phi': expected 1, got 48. ...
