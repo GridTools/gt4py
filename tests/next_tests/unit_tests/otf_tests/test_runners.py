@@ -104,8 +104,6 @@ def test_process_runner_falls_back_on_non_offloadable_task(process_runner):
     assert callable(future.result().load())
 
 
-# Brings up a pool, reports the pids of its workers and of the resource tracker,
-# then ends without running `atexit`: `os._exit`, or parked until the test kills it.
 _ORPHANING_POOL = """
 import multiprocessing.resource_tracker as resource_tracker
 import os
@@ -115,14 +113,15 @@ import time
 from gt4py.next.otf import runners
 
 if __name__ == "__main__":
-    runner = runners.ProcessRunner(max_workers=2, shared_session_cache_dir=sys.argv[1])
-    task = runners.CompilationTask(
-        name="noop", construct_compilable=lambda with_refs: None, executor=str
-    )
+    cache_dir, pids_file, arm = sys.argv[1:]
+    runner = runners.ProcessRunner(max_workers=2, shared_session_cache_dir=cache_dir)
+    task = runners.CompilationTask(name="noop", compilable=None, executor=str)
     for future in [runner.submit(task) for _ in range(2)]:
         future.result(timeout=60)
-    print(*runner._pool._processes, resource_tracker._resource_tracker._pid, flush=True)
-    if sys.argv[2] == "os_exit":
+    with open(pids_file + ".tmp", "w") as f:
+        print(*runner._pool._processes, resource_tracker._resource_tracker._pid, file=f)
+    os.replace(pids_file + ".tmp", pids_file)
+    if arm == "os_exit":
         os._exit(0)
     time.sleep(60)
 """
@@ -142,27 +141,37 @@ def _is_alive(pid: int) -> bool:
         return True
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="relies on POSIX signals and /proc")
 @pytest.mark.parametrize("arm", ["os_exit", "sigkill"])
 def test_process_runner_workers_exit_with_parent(tmp_path, arm):
     script = tmp_path / "orphaning_pool.py"
     script.write_text(_ORPHANING_POOL)
-    parent = subprocess.Popen(
-        [sys.executable, str(script), str(tmp_path), arm], stdout=subprocess.PIPE, text=True
-    )
-    pids = [int(pid) for pid in parent.stdout.readline().split()]
-    assert len(pids) >= 2
-    if arm == "sigkill":
-        parent.kill()
-    parent.wait(timeout=60)
+    pids_file = tmp_path / "pids"
+    pids: list[int] = []
+    with subprocess.Popen(
+        [sys.executable, str(script), str(tmp_path), str(pids_file), arm]
+    ) as parent:
+        try:
+            deadline = time.monotonic() + 60
+            while not pids_file.exists() and parent.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert pids_file.exists(), f"pool parent reported no pids (exit code {parent.poll()})"
+            pids = [int(pid) for pid in pids_file.read_text().split()]
+            assert len(pids) >= 2
+            if arm == "sigkill":
+                parent.kill()
+            parent.wait(timeout=60)
 
-    deadline = time.monotonic() + 30
-    try:
-        while (alive := [pid for pid in pids if _is_alive(pid)]) and time.monotonic() < deadline:
-            time.sleep(0.1)
-    finally:
-        # a failing run must not leave the orphans it detected
-        for pid in alive:
-            os.kill(pid, signal.SIGKILL)
+            deadline = time.monotonic() + 30
+            while (
+                alive := [pid for pid in pids if _is_alive(pid)]
+            ) and time.monotonic() < deadline:
+                time.sleep(0.1)
+        finally:
+            parent.kill()
+            for pid in pids:
+                if _is_alive(pid):
+                    os.kill(pid, signal.SIGKILL)
     assert not alive
 
 
