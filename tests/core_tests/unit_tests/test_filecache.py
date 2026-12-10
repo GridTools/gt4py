@@ -133,3 +133,35 @@ def test_delete_item_removed_concurrently_raises_keyerror(temp_cache, monkeypatc
     monkeypatch.setattr(filecache.locking, "lock", lock_after_concurrent_delete)
     with pytest.raises(KeyError):
         del temp_cache[key]
+
+
+def test_failed_eviction_is_still_a_miss(temp_cache, monkeypatch):
+    key = "stale"
+    temp_cache[key] = {"a": 1}
+    temp_cache._get_path(key).write_bytes(b"\x80\x05garbage-not-a-pickle")
+
+    def stale_lock(path):
+        raise OSError(116, "Stale file handle")
+
+    monkeypatch.setattr(filecache.locking, "lock", stale_lock)
+    with pytest.raises(KeyError):
+        _ = temp_cache[key]
+
+
+def test_entry_raising_any_exception_on_load_is_a_miss(temp_cache):
+    key = "undecodable"
+    temp_cache[key] = {"a": 1}
+    # Short BINUNICODE with invalid UTF-8: raises UnicodeDecodeError on load.
+    temp_cache._get_path(key).write_bytes(b"\x80\x05\x8c\x02\xff\xfe.")
+
+    with pytest.raises(KeyError):
+        _ = temp_cache[key]
+    assert key not in temp_cache
+
+
+def test_delete_missing_item_creates_nothing(tmp_path):
+    cache = filecache.FileCache(tmp_path / "cache")
+
+    with pytest.raises(KeyError):
+        del cache["missing"]
+    assert not cache.path.exists()

@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import pickle
@@ -33,8 +34,8 @@ class FileCache:
         return path
 
     def __getitem__(self, key: Hashable) -> Any:
-        # Lock-free: entries are only ever replaced atomically, so a reader sees
-        # either a complete entry or none.
+        # Lock-free: writers replace entries atomically, so a reader opens either a
+        # whole entry or none.
         path = self._get_path(key)
         try:
             f = open(path, "rb")
@@ -42,23 +43,25 @@ class FileCache:
             raise KeyError(key) from e
         with f:
             try:
+                opened = os.fstat(f.fileno())
+            except OSError as e:
+                raise KeyError(key) from e
+            try:
                 return pickle.load(f)
-            except (EOFError, pickle.UnpicklingError, OSError, AttributeError, ImportError) as e:
-                # An interrupted write can leave a truncated/corrupt entry. Treat it as a
-                # miss and drop it so the caller recomputes it, unless a writer has
-                # replaced it in the meantime. Evicting while the file is still open
-                # keeps its inode from being reused by such a replacement.
-                self._evict_if_unchanged(path, os.fstat(f.fileno()))
+            except Exception as e:
+                # An unreadable entry is a miss: drop it so the caller recomputes it,
+                # unless a writer has replaced it in the meantime. Evicting while the
+                # file is still open keeps its inode from being reused by such a
+                # replacement.
+                with contextlib.suppress(OSError):
+                    self._evict_if_unchanged(path, opened)
                 raise KeyError(key) from e
 
     def _evict_if_unchanged(self, path: pathlib.Path, opened: os.stat_result) -> None:
         with locking.lock(path):
-            try:
-                current = path.stat()
-            except FileNotFoundError:
-                return
+            current = path.stat()
             if (current.st_dev, current.st_ino) == (opened.st_dev, opened.st_ino):
-                path.unlink(missing_ok=True)
+                path.unlink()
 
     def __setitem__(self, key: Hashable, value: Any) -> None:
         self.path.mkdir(parents=True, exist_ok=True)
@@ -66,7 +69,9 @@ class FileCache:
             file_utils.atomic_write_bytes(path, pickle.dumps(value, protocol=5))
 
     def __delitem__(self, key: Hashable) -> None:
-        with locking.lock(path := self._get_path(key)):
+        if not (path := self._get_path(key)).exists():
+            raise KeyError(key)
+        with locking.lock(path):
             try:
                 path.unlink()
             except FileNotFoundError as e:
