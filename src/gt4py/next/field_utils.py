@@ -6,12 +6,14 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+from typing import cast
+
 import numpy as np
 
 from gt4py._core import definitions as core_defs
 from gt4py.eve.xtyping import NestedTuple
 from gt4py.next import common, named_collections, utils
-from gt4py.next.embedded import array_ops, nd_array_field
+from gt4py.next.embedded import array_ops
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
@@ -87,8 +89,10 @@ def first_buffer(
 ) -> core_defs.NDArrayObject | None:
     """The buffer of the first buffer-backed field in the (nested tuples of) `args`, or `None`."""
     for arg in utils.flatten_nested_tuple(args):
-        if isinstance(arg, nd_array_field.NdArrayField):
-            return arg.ndarray
+        # only buffer-backed fields provide `__gt_buffer_info__`; checked on the type, as it is a
+        # cached property on the instance
+        if hasattr(type(arg), "__gt_buffer_info__"):
+            return cast(common.Field, arg).ndarray
     return None
 
 
