@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import concurrent.futures
+import contextlib
 import dataclasses
 import gc
 import hashlib
@@ -171,7 +172,8 @@ def test_process_runner_workers_exit_with_parent(tmp_path, arm):
             parent.kill()
             for pid in pids:
                 if _is_alive(pid):
-                    os.kill(pid, signal.SIGKILL)
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(pid, signal.SIGKILL)
     assert not alive
 
 
