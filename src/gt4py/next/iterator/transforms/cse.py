@@ -171,7 +171,20 @@ class CollectSubexpressions(PreserveLocationVisitor, VisitorWithSymbolTableTrait
         depth = kwargs.pop("depth")
         return super().generic_visit(node, depth=depth + 1, **kwargs)
 
-    def visit(self, node: itir.Node, is_let_form: bool = False, **kwargs) -> None:  # type: ignore[override] # supertype accepts any node, but we want to be more specific here.
+    def visit(  # type: ignore[override] # supertype accepts any node, but we want to be more specific here.
+        self,
+        node: itir.Node,
+        is_let_form: bool = False,
+        is_lift_stencil: bool = False,
+        **kwargs,
+    ) -> None:
+        # the stencil of a lift is not collected either, as `lift(_cs)` is just as invisible to
+        # the lift inliner as a collected lift
+        if cpm.is_call_to(node, "lift"):
+            for arg in node.args:
+                self.visit(arg, is_lift_stencil=True, **(kwargs | {"depth": kwargs["depth"] + 1}))
+            return
+
         # do not descent into un-applied lambda
         can_collect_children = not isinstance(node, itir.Lambda) or is_let_form
 
@@ -253,7 +266,7 @@ class CollectSubexpressions(PreserveLocationVisitor, VisitorWithSymbolTableTrait
 
         # if no symbols are used that are defined in the root node, i.e. the node given to `apply`,
         # we collect the subexpression
-        if not used_symbol_ids and _is_collectable_expr(node):
+        if not used_symbol_ids and not is_lift_stencil and _is_collectable_expr(node):
             parent_data = parent_state.subexprs.setdefault(node, self.SubexpressionData())
             parent_data.subexprs.append((id(node), collected_child_node_ids))
             parent_data.max_depth = max(parent_data.max_depth, depth)
