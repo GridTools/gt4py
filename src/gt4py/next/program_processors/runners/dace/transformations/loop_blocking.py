@@ -76,8 +76,8 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         With `blocking_size == LoopBlocking.FULL_BLOCKING` the blocked dimension
         of the outer Map is replaced by `__coarse_I = 0:1`, i.e. a single
         iteration, and the inner sequential Map iterates over the original
-        range `I = 0:N`. The inner Map is never. These values are set directly instead 
-        of being computed through the formulas above with `B = N`.
+        range `I = 0:N`. These values are set directly instead  of being computed 
+        through the formulas above with `B = N`.
     """
 
     blocking_size = dace_properties.Property(
@@ -232,9 +232,8 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         #                    and block_size = 8, then the blocking_size should be lowered to 7 instead of disabling
         #                    the transformation.
         # TODO(amherz): When full blocking the block is the whole range, so we only
-        #   require that there is more than one iteration. Maybe it could be good
-        #   to specify a minimum here?
-        min_range_size = 1 if self._is_full_blocking() else self.blocking_size
+        #   require that there is more than one iteration.
+        min_range_size = 40 if self._is_full_blocking() else self.blocking_size
         if (map_range_size[block_var_idx] <= min_range_size) == True:  # noqa: E712 [true-false-comparison]  # SymPy Fancy comparison.
             return False
 
