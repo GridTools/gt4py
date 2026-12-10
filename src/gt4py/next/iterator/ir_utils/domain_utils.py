@@ -91,6 +91,7 @@ def _unstructured_translate_range_statically(
     if val in [trace_shifts.Sentinel.ALL_NEIGHBORS, trace_shifts.Sentinel.VALUE]:
         nb_index = slice(None)
     else:
+        assert isinstance(val, itir.Literal) and type_info.is_integral_scalar(val.type)
         nb_index = int(val.value)
 
     accessed = connectivity.ndarray[start:stop, nb_index]

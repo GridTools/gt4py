@@ -106,7 +106,8 @@ class UnrollReduce(PreserveLocationVisitor, NodeTranslator):
             offset_tag, it = next(_get_neighbors_args(node.args)).args
 
         # The neighbor index is substituted as a literal into each step, so that backends see it
-        # as a static shift offset.
+        # as a static shift offset. Note: this grows the tree, the reduction arguments and `fun`
+        # are copied `max_neighbors` times, multiplicatively for nested reductions.
         expr = init
         for i in range(max_neighbors):
             offset = im.ensure_offset_index(i)

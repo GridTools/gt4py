@@ -31,9 +31,10 @@ class CollapseListGet(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     self.visit(im.list_get(list_idx, false_val)),
                 )
             if cpm.is_call_to(node.args[1], "neighbors"):
+                offset_index = node.args[0]
                 offset_tag = node.args[1].args[0]
                 it = node.args[1].args[1]
-                return im.deref(im.shift(offset_tag, node.args[0])(it))
+                return im.deref(im.shift(offset_tag, offset_index)(it))
             if cpm.is_call_to(node.args[1], "make_const_list"):
                 return node.args[1].args[0]
             if cpm.is_applied_map(node.args[1]):

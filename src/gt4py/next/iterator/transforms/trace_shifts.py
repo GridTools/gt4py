@@ -119,6 +119,12 @@ class CombinedTracer(Tracer):
 
 
 def _forget_static_value(val):
+    """
+    Replace static values (integral `Literal`s) by `Sentinel.VALUE`, also inside tuples.
+
+    Used where a result is no longer statically known even if all inputs are, e.g. a shift by
+    `if_(cond, 1, 2)` is dynamic.
+    """
     if isinstance(val, ir.Literal):
         return Sentinel.VALUE
     if isinstance(val, tuple):
