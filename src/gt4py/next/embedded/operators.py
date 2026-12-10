@@ -68,9 +68,9 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
             # even if the scan dimension is not in the input, we can scan over it
             out_domain = common.Domain(*out_domain, (scan_range))
 
-        init_type = type_info.tree_map_type(
-            lambda t: t.dtype if isinstance(t, ts.FieldType) else t
-        )(type_translation.from_value(self.init))
+        init_type = type_info.tree_map_type(type_info.extract_dtype)(
+            type_translation.from_value(self.init)
+        )
         assert isinstance(init_type, ts.TupleType | ts.ScalarType | ts.NamedCollectionType)
         res = field_utils.field_from_typespec(
             init_type,
