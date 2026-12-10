@@ -108,18 +108,20 @@ def content_hash(
 
     By default, the hash also depends on which objects in the arguments are
     shared: `content_hash([x, x]) != content_hash([x, y])` even if `x == y`.
+    With `ignore_identity=True` it does not, and the hash of a given value
+    differs from the default one.
 
     Args:
         hash_algorithm: object implementing the `hash algorithm` interface
             from `hashlib`. Defaults to `xxhash.xxh64`.
         pickler_type: `pickle.Pickler` subclass used to serialize the arguments.
         ignore_identity: hash equal values the same whether or not they are
-            the same object. The arguments must not contain reference cycles,
-            and the result differs from the default mode's hash.
+            the same object. The arguments must not contain reference cycles.
 
     Raises:
         ValueError: with `ignore_identity=True`, on a reference cycle through
-            a list or a dict. Other cycles exhaust the stack.
+            a list, dict or set (default C pickler). Other cycles exhaust the
+            stack.
     """
     if hash_algorithm is None:
         hash_algorithm = xxhash.xxh64()  # type: ignore[assignment]
