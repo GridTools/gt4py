@@ -14,13 +14,9 @@ Currently, GT4Py releases are published in PyPI (and TestPyPI) and also as commi
    ./scripts/run update package-version {M}.{m}.{p}  # e.g. 1.2.3
    ```
 
-4. Commit the changes with the following message:
+4. Commit the changes on a branch `releasing_v{M}.{m}.{p}` and open a PR to `main` titled `Releasing v{M}.{m}.{p}` (PR Agent skips PRs with this title). Wait for it to be merged.
 
-   ```bash
-   git commit -m 'Releasing v{M}.{m}.{p}.'
-   ```
-
-5. On the GitHub website go to _Releases_ and _Create a new release_. Choose `v{M}.{m}.{p}` as tag and select a branch (usually `main`). Follow the style of the previous releases for the title (`GT4Py v{M}.{m}.{p}`) and description. Then _Publish release_.
+5. On the GitHub website go to _Releases_ and _Create a new release_. Choose `v{M}.{m}.{p}` as tag and `main`, with the release PR merged, as target. Follow the style of the previous releases for the title (`GT4Py v{M}.{m}.{p}`) and description. Then _Publish release_.
 
 6. Publishing the release will trigger a GitHub action to deploy to TestPyPI, and another one to build and publish the user documentation to GitHub Pages (see [documentation.md](documentation.md#publication)). Install the package from TestPyPi and do basic tests.
 
