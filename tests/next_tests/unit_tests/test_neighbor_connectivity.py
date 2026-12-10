@@ -128,9 +128,14 @@ class TestLocalIndex:
         with pytest.raises(TypeError, match="is a local dimension: its kind is 'local'"):
             _declare(source)
 
-    def test_stand_in_is_local_and_equal(self):
-        stand_in = common.synthesize_dimension(common.dimension_definition(V2E.Local))
-        assert stand_in == V2E.Local
+    def test_synthesized_from_its_definition_is_the_declared_class(self):
+        assert common.synthesize_dimension(common.dimension_definition(V2E.Local)) is V2E.Local
+
+    def test_stand_in_is_local(self):
+        # no class has this definition, so one is made
+        definition = common.DimensionDefinition(__name__, "UndeclaredLocal", DimensionKind.LOCAL)
+        stand_in = common.synthesize_dimension(definition)
+        assert common.dimension_definition(stand_in) == definition
         assert stand_in.kind is DimensionKind.LOCAL
         # a stand-in is a plain `Index`: localness is the kind, not the class
         assert not issubclass(stand_in, LocalIndex)
