@@ -22,7 +22,9 @@ module in question is a submodule, defines `__all__` and exports many public API
 from .._core.definitions import CUPY_DEVICE_TYPE, Device, DeviceType, is_scalar_type
 from . import common, ffront, iterator, program_processors, typing
 from .common import (
+    AnyCartesianIndex,
     CartesianConnectivity,
+    CartesianIndex,
     Connectivity,
     Dimension,
     DimensionKind,
@@ -30,6 +32,8 @@ from .common import (
     Domain,
     Field,
     GridType,
+    Index,
+    Staggered,
     UnitRange,
     as_non_staggered,
     domain,
@@ -117,7 +121,11 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all]
     "is_scalar_type",
     # from common
     "Dimension",
+    "Index",
+    "AnyCartesianIndex",
+    "CartesianIndex",
     "DimensionKind",
+    "Staggered",
     "Dims",
     "Field",
     "CartesianConnectivity",

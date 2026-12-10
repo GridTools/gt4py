@@ -28,6 +28,9 @@ from next_tests.integration_tests.cases_utils import (
 )
 
 
+class LDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+
+
 @pytest.mark.uses_scan
 def test_scalar_scan(cartesian_case):
     @gtx.scan_operator(axis=KDim, forward=True, init=(0.0))
@@ -254,8 +257,6 @@ def test_scan_over_axis_not_in_inputs_combined_with_field(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_scan_combined_with_field_on_another_vertical_dim(cartesian_case):
-    LDim = gtx.Dimension("LDim", kind=gtx.DimensionKind.VERTICAL)
-
     @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp

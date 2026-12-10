@@ -81,14 +81,14 @@ def _is_tuple_of_ref_or_literal(expr: itir.Expr) -> bool:
     return False
 
 
-def _dimension_tag(dim: common.Dimension, grid_type: common.GridType) -> TagDefinition:
+def _dimension_tag(dim: common.DimensionDefinition, grid_type: common.GridType) -> TagDefinition:
     alias = None
     if grid_type == common.GridType.UNSTRUCTURED:
         alias = {
             common.DimensionKind.HORIZONTAL: _horizontal_dimension,
             common.DimensionKind.VERTICAL: _vertical_dimension,
         }.get(dim.kind)
-    return TagDefinition(name=Sym(id=dim.value), alias=alias)
+    return TagDefinition(name=Sym(id=common.codegen_name(dim.tag)), alias=alias)
 
 
 def _collect_tag_definitions(
@@ -96,8 +96,12 @@ def _collect_tag_definitions(
     grid_type: common.GridType,
     offset_provider_type: common.OffsetProviderType,
 ) -> dict[str, TagDefinition]:
-    """Collect dimension and offset tags from parameters, domains, shifts and connectivities."""
-    dims: OrderedSet[common.Dimension] = OrderedSet()
+    """
+    Collect dimension and offset tags from parameters, domains, shifts and connectivities.
+
+    A staggered dimension becomes an alias of its base dimension.
+    """
+    dims: OrderedSet[common.DimensionDefinition] = OrderedSet()
     for param in node.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
@@ -112,27 +116,28 @@ def _collect_tag_definitions(
     for connectivity_type in offset_provider_type.values():
         assert isinstance(connectivity_type, common.NeighborConnectivityType)
         dims.update([*connectivity_type.domain, connectivity_type.codomain])
-    return {
-        **{dim.value: _dimension_tag(dim, grid_type) for dim in dims},
-        **{name: TagDefinition(name=Sym(id=name)) for name in offset_provider_type},
-    }
-
-
-def _add_staggered_aliases(
-    offset_definitions: dict[str, TagDefinition],
-) -> dict[str, TagDefinition]:
-    """Turn every staggered dimension tag into a alias of its base dimension."""
-    result: dict[str, TagDefinition] = {}
-    aliases: dict[str, TagDefinition] = {}
-    for name, tag_def in offset_definitions.items():
-        if tag_def.alias is None and common.is_staggered(common.Dimension(value=name)):
-            base_name = common.as_non_staggered(common.Dimension(value=name)).value
-            # ensure the base tag exists (as alias target and loop dimension) in this position
-            result.setdefault(base_name, TagDefinition(name=Sym(id=base_name)))
-            aliases[name] = TagDefinition(name=Sym(id=name), alias=SymRef(id=base_name))
+    dimension_tags: dict[str, TagDefinition] = {}
+    staggered_aliases: dict[str, TagDefinition] = {}
+    for dim in dims:
+        tag_def = _dimension_tag(dim, grid_type)
+        if tag_def.alias is None and dim.base is not None:
+            # a staggered dimension is an alias of its base, which has to be defined as well
+            base_name = common.codegen_name(dim.base.tag)
+            dimension_tags.setdefault(dim.base.tag, TagDefinition(name=Sym(id=base_name)))
+            staggered_aliases[dim.tag] = TagDefinition(
+                name=tag_def.name, alias=SymRef(id=base_name)
+            )
         else:
-            result[name] = tag_def
-    return {**result, **aliases}
+            dimension_tags[dim.tag] = tag_def
+    return {
+        **dimension_tags,
+        **{
+            name: TagDefinition(name=Sym(id=common.codegen_name(name)))
+            for name in offset_provider_type
+        },
+        # last, after the tags they refer to
+        **staggered_aliases,
+    }
 
 
 def _literal_as_integral_constant(node: itir.Literal) -> IntegralConstant:
@@ -157,11 +162,16 @@ class _CannonicalizeUnstructuredDomain(eve.NodeTranslator):
             assert isinstance(node.args[0], itir.FunCall)
             first_axis_literal = node.args[0].args[0]
             assert isinstance(first_axis_literal, itir.AxisLiteral)
-            if first_axis_literal.kind == itir.DimensionKind.VERTICAL:
+            if ir_utils_misc.dim_from_axis_literal(first_axis_literal).kind == (
+                itir.DimensionKind.VERTICAL
+            ):
                 assert len(node.args) == 2
                 assert isinstance(node.args[1], itir.FunCall)
                 assert isinstance(node.args[1].args[0], itir.AxisLiteral)
-                assert node.args[1].args[0].kind == itir.DimensionKind.HORIZONTAL
+                assert (
+                    ir_utils_misc.dim_from_axis_literal(node.args[1].args[0]).kind
+                    == itir.DimensionKind.HORIZONTAL
+                )
                 return itir.FunCall(fun=node.fun, args=[node.args[1], node.args[0]])
         return node
 
@@ -317,7 +327,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> Literal:
         assert isinstance(node.type, ts.DimensionType)
-        return Literal(value=node.type.dim.value, type="axis_literal")
+        return Literal(value=node.type.dim.tag, type="axis_literal")
 
     def _make_domain(self, node: itir.FunCall) -> tuple[TaggedValues, TaggedValues]:
         tags = []
@@ -402,7 +412,9 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                     common.get_offset_type(self.offset_provider_type, o),
                     common.NeighborConnectivityType,
                 ):
-                    connectivities.append(SymRef(id=o))
+                    # `o` is an offset-provider key, i.e. a qualified tag: mangle it exactly as
+                    # its `TagDefinition` was, or the reference names an undeclared tag type.
+                    connectivities.append(SymRef(id=common.codegen_name(o)))
         return UnstructuredDomain(
             tagged_sizes=sizes, tagged_offsets=domain_offsets, connectivities=connectivities
         )
@@ -590,7 +602,8 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 backend=backend,
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
-                axis=SymRef(id=axis.value),
+                # the scan axis names its `generated::<name>_t` tag type: mangle as declared
+                axis=SymRef(id=common.codegen_name(axis.value)),
             )
         assert projector is None  # only scans have projectors
         return StencilExecution(
@@ -610,8 +623,8 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         executions = self.visit(node.body, extracted_functions=extracted_functions)
         executions = self._merge_scans(executions)
         function_definitions = self.visit(node.function_definitions) + extracted_functions
-        offset_definitions = _add_staggered_aliases(
-            _collect_tag_definitions(node, self.grid_type, self.offset_provider_type)
+        offset_definitions = _collect_tag_definitions(
+            node, self.grid_type, self.offset_provider_type
         )
         return Program(
             id=SymbolName(node.id),

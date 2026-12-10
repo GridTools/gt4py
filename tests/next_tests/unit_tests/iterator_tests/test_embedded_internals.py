@@ -16,8 +16,13 @@ from gt4py.next.iterator import embedded
 from next_tests.unit_tests.conftest import strict_array_on_device1
 
 
+class I(common.CartesianIndex): ...
+
+
+class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+
+
 def test_lift_accepts_cartesian_dimension_offset():
-    K = common.Dimension("K", kind=common.DimensionKind.VERTICAL)
     lifted = embedded.lift(lambda *args: 0)()
     lifted.shift(common.CartesianConnectivity(K), 1)  # must not raise
 
@@ -36,7 +41,6 @@ def test_as_fieldop_result_in_namespace_and_on_device_of_inputs(make_array):
 
     from gt4py.next.iterator import builtins, runtime
 
-    I = common.Dimension("I")
     data = make_array()
     inp = common._field(data, domain=common.domain({I: 3}))
 
@@ -58,7 +62,6 @@ def test_as_fieldop_result_on_device_of_inputs():
 
     from gt4py.next.iterator import builtins, runtime
 
-    I = common.Dimension("I")
     inp = common._field(
         torch.arange(3.0, dtype=torch.float64, device="cuda"), domain=common.domain({I: 3})
     )

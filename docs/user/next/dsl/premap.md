@@ -46,7 +46,7 @@ import gt4py.next as gtx
 `i + 1`:
 
 ```{code-cell} ipython3
-I = gtx.Dimension("I")
+class I(gtx.CartesianIndex): ...
 IField = gtx.Field[gtx.Dims[I], gtx.float64]
 
 a = gtx.as_field({I: 6}, np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0]))
@@ -172,13 +172,13 @@ dimensions, the offsets `E2C` (the cells of every edge) and `C2E` (the edges of
 every cell), and the connectivity tables behind them.
 
 ```{code-cell} ipython3
-Cell = gtx.Dimension("Cell")
-Edge = gtx.Dimension("Edge")
-E2CDim = gtx.Dimension("E2C", kind=gtx.DimensionKind.LOCAL)
-C2EDim = gtx.Dimension("C2E", kind=gtx.DimensionKind.LOCAL)
+class Cell(gtx.Index): ...
+class Edge(gtx.Index): ...
+class E2CDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
+class C2EDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
 
-E2C = gtx.FieldOffset("E2C", source=Cell, target=(Edge, E2CDim))
-C2E = gtx.FieldOffset("C2E", source=Edge, target=(Cell, C2EDim))
+E2C = gtx.FieldOffset(E2CDim.tag, source=Cell, target=(Edge, E2CDim))
+C2E = gtx.FieldOffset(C2EDim.tag, source=Edge, target=(Cell, C2EDim))
 
 edge_to_cell_table = np.array(
     [[0, -1], [2, -1], [2, -1], [3, -1], [4, -1], [5, -1],
@@ -189,8 +189,8 @@ cell_to_edge_table = np.array(
 )
 
 offset_provider = {
-    "E2C": gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table),
-    "C2E": gtx.as_connectivity([Cell, C2EDim], codomain=Edge, data=cell_to_edge_table),
+    E2CDim.tag: gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table),
+    C2EDim.tag: gtx.as_connectivity([Cell, C2EDim], codomain=Edge, data=cell_to_edge_table),
 }
 
 CellField = gtx.Field[gtx.Dims[Cell], gtx.float64]

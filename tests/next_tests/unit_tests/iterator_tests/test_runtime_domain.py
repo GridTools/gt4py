@@ -15,19 +15,29 @@ from gt4py.next.iterator.builtins import deref
 from gt4py.next.iterator.runtime import CartesianDomain, UnstructuredDomain, _deduce_domain, fundef
 
 
+class dummy_codomain(gtx.Index): ...
+
+
+class dummy_origin(gtx.Index): ...
+
+
+class dummy_neighbor(gtx.Index): ...
+
+
 @fundef
 def foo(inp):
     return deref(inp)
 
 
 connectivity = common.ConnectivityType(
-    domain=[gtx.Dimension("dummy_origin"), gtx.Dimension("dummy_neighbor")],
-    codomain=gtx.Dimension("dummy_codomain"),
+    domain=[dummy_origin, dummy_neighbor],
+    codomain=dummy_codomain,
     skip_value=common._DEFAULT_SKIP_VALUE,
     dtype=None,
 )
 
-I = gtx.Dimension("I")
+
+class I(gtx.CartesianIndex): ...
 
 
 def test_deduce_domain():

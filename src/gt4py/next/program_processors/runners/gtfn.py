@@ -153,7 +153,7 @@ def make_gtfn_translation(
         cfg: The toolchain configuration.
         enable_itir_transforms: Run the GTIR transformation passes before code
             generation.
-        symbolic_domain_sizes: Symbolic sizes of the domains, by dimension name.
+        symbolic_domain_sizes: Symbolic sizes of the domains, by dimension tag or dimension class.
         use_max_domain_range_on_unstructured_shift: See `GTFNTranslationStep`.
 
     Returns:

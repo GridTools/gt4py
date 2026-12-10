@@ -27,10 +27,15 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class ConnectivityType:  # TODO(havogt): would better live in type_specifications but would have to solve a circular import
-    domain: tuple[dimensions.Dimension, ...]
-    codomain: dimensions.Dimension
+    #: Dimension definitions; dimension classes passed to the constructor are converted.
+    domain: tuple[dimensions.DimensionDefinition, ...]
+    codomain: dimensions.DimensionDefinition
     skip_value: Optional[core_defs.IntegralScalar]
     dtype: core_defs.DType
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "domain", tuple(dimensions.dimension_definitions(self.domain)))
+        object.__setattr__(self, "codomain", dimensions.dimension_definition(self.codomain))
 
     @property
     def has_skip_values(self) -> bool:
@@ -43,11 +48,11 @@ class NeighborConnectivityType(ConnectivityType):
     max_neighbors: int
 
     @property
-    def source_dim(self) -> dimensions.Dimension:
+    def source_dim(self) -> dimensions.DimensionDefinition:
         return self.domain[0]
 
     @property
-    def neighbor_dim(self) -> dimensions.Dimension:
+    def neighbor_dim(self) -> dimensions.DimensionDefinition:
         return self.domain[1]
 
 
@@ -72,16 +77,16 @@ class Connectivity(
     def __gt_type__(self) -> ConnectivityType:
         if is_neighbor_table(self):
             return NeighborConnectivityType(
-                domain=self.domain.dims,
-                codomain=self.codomain,
+                domain=tuple(dimensions.dimension_definitions(self.domain.dims)),
+                codomain=dimensions.dimension_definition(self.codomain),
                 dtype=self.dtype,
                 skip_value=self.skip_value,
                 max_neighbors=self.ndarray.shape[1],
             )
         else:
             return ConnectivityType(
-                domain=self.domain.dims,
-                codomain=self.codomain,
+                domain=tuple(dimensions.dimension_definitions(self.domain.dims)),
+                codomain=dimensions.dimension_definition(self.codomain),
                 dtype=self.dtype,
                 skip_value=self.skip_value,
             )

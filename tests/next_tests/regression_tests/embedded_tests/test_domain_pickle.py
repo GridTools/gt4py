@@ -10,8 +10,11 @@ import pickle
 
 from gt4py.next import common
 
-I = common.Dimension("I")
-J = common.Dimension("J")
+
+class I(common.CartesianIndex): ...
+
+
+class J(common.CartesianIndex): ...
 
 
 def test_domain_pickle_after_slice():

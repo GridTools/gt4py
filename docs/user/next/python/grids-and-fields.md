@@ -27,13 +27,19 @@ import gt4py.next as gtx
 
 ## Dimensions
 
-A `Dimension` is a named axis. Two dimensions are the same if they have the same
-name and kind.
+A dimension is an axis of a grid. Cartesian axes subclass
+`gtx.CartesianIndex`, which supports index arithmetic such as `I + 1` and
+staggering; the optional `kind` argument tells horizontal (the default),
+vertical and local dimensions apart. A dimension is identified by its qualified
+name (module and class name) and its kind, so re-running the cell that declares
+`I` gives back the same `I` class, and a class named `I` in another module is a
+*different* one. Dimensions are declared with a `class` statement at module level,
+with an empty body.
 
 ```{code-cell} ipython3
-I = gtx.Dimension("I")
-J = gtx.Dimension("J")
-K = gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)
+class I(gtx.CartesianIndex): ...
+class J(gtx.CartesianIndex): ...
+class K(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 ```
 
 ```{tip}
@@ -195,7 +201,7 @@ print(field.asnumpy())
 Indexing a field gives another field, a view of a part of the original one.
 Plain integers and slices are **relative** indices: they count positions from
 the start of the field, as in NumPy. **Absolute** indices, written
-`Dimension(index)`, refer to the indices of the domain. The domain of `field`
+`D(index)`, where `D` is a dimension, refer to the indices of the domain. The domain of `field`
 starts at 2 in the `J` direction, so these two expressions select the same
 column:
 
@@ -218,11 +224,13 @@ align: center
 A mesh with 6 cells and 12 edges
 ```
 
-Every type of location is a dimension, and fields are allocated as usual:
+Every type of location is a dimension too. Mesh locations are not Cartesian
+axes, so they subclass `gtx.Index`. Fields are allocated as usual:
 
 ```{code-cell} ipython3
-Cell = gtx.Dimension("Cell")
-Edge = gtx.Dimension("Edge")
+class Cell(gtx.Index): ...
+class Edge(gtx.Index): ...
+
 
 cell_values = gtx.as_field([Cell], np.array([1.0, 1.0, 2.0, 3.0, 5.0, 8.0]))
 edge_values = gtx.zeros({Edge: 12})
@@ -264,10 +272,11 @@ Three objects describe this relation in GT4Py:
 
 ```{code-cell} ipython3
 # 1. A local dimension, which numbers the neighbors of each edge (0 and 1)
-E2CDim = gtx.Dimension("E2C", kind=gtx.DimensionKind.LOCAL)
+class E2CDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
 
-# 2. An offset, the name used inside operators to go from the edges to their cells
-E2C = gtx.FieldOffset("E2C", source=Cell, target=(Edge, E2CDim))
+# 2. An offset, used inside operators to go from the edges to their cells.
+#    It is named by the tag of the local dimension.
+E2C = gtx.FieldOffset(E2CDim.tag, source=Cell, target=(Edge, E2CDim))
 
 # 3. A connectivity, which holds the actual table
 e2c_connectivity = gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table)
@@ -289,18 +298,19 @@ The offset is only a symbol. This keeps the operators independent of the mesh:
 the same code runs on a different mesh by providing a different table.
 
 ```{important}
-Give the same name to the local dimension and to the offset (`"E2C"` above).
-The reductions over the neighbors rely on it to find the connectivity.
+Name the offset with the `tag` of its local dimension (`E2CDim.tag` above), and
+use the same tag as key in the offset provider. The reductions over the
+neighbors rely on it to find the connectivity.
 ```
 
 ### The offset provider
 
 When an operator using offsets is called, the connectivities are passed in the
-`offset_provider` argument, a dictionary from the names of the offsets to the
-connectivities:
+`offset_provider` argument, a dictionary from the names of the offsets (the tags
+of their local dimensions) to the connectivities:
 
 ```{code-cell} ipython3
-offset_provider = {"E2C": e2c_connectivity}
+offset_provider = {E2CDim.tag: e2c_connectivity}
 ```
 
 [Premap and neighbors](../dsl/premap.md#unstructured-meshes) shows how the

@@ -28,8 +28,8 @@ import numpy as np
 
 import gt4py.next as gtx
 
-I = gtx.Dimension("I")
-K = gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)
+class I(gtx.CartesianIndex): ...
+class K(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 KField = gtx.Field[gtx.Dims[K], gtx.float64]
 IKField = gtx.Field[gtx.Dims[I, K], gtx.float64]

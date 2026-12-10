@@ -10,18 +10,33 @@ import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionKind, Index
+from gt4py.next.common import CartesianIndex, Index, DimensionKind
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import experimental, fbuiltins
 
 
 pytestmark = pytest.mark.requires_torch
 
-D0 = Dimension("D0")
-D1 = Dimension("D1")
-V = Dimension("V")
-E = Dimension("E")
-E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
+
+class I(CartesianIndex): ...
+
+
+class J(CartesianIndex): ...
+
+
+class V(Index): ...
+
+
+class E(Index): ...
+
+
+class E2V(Index, kind=DimensionKind.LOCAL): ...
+
+
+class C(Index): ...
+
+
+class KV(CartesianIndex, kind=DimensionKind.VERTICAL): ...
 
 
 @pytest.fixture(
@@ -71,7 +86,7 @@ def _connectivity(table, device, *, domain=None, **kwargs):
     import torch
 
     tensor = torch.asarray(table, device=device)
-    domain = domain or common.domain({E: tensor.shape[0], E2VDim: tensor.shape[1]})
+    domain = domain or common.domain({E: tensor.shape[0], E2V: tensor.shape[1]})
     return common._connectivity(tensor, codomain=V, domain=domain, **kwargs)
 
 
@@ -84,12 +99,12 @@ def _skip_value_e2v_table(num_vertices: int) -> np.ndarray:
 
 
 def _premap_and_reduce(field, conn):
-    with embedded_context.update(offset_provider={"E2V": conn}):
-        return fbuiltins.neighbor_sum(field.premap(conn), axis=E2VDim)
+    with embedded_context.update(offset_provider={E2V.tag: conn}):
+        return fbuiltins.neighbor_sum(field.premap(conn), axis=E2V)
 
 
 def test_torch_compile_field_arguments(device):
-    domain = common.domain({D0: (1, 3), D1: (2, 5)})
+    domain = common.domain({I: (1, 3), J: (2, 5)})
     a = _field(np.arange(6.0).reshape(2, 3), domain, device)
     b = _field(np.ones((2, 3)), domain, device)
 
@@ -107,7 +122,7 @@ def test_torch_compile_retraces_per_field_domain(device):
     compiled, graphs = _compile(lambda x: x + x, dynamic=False)
 
     for num_graphs, (start, stop) in enumerate([(0, 3), (5, 8), (0, 4)], start=1):
-        field = _field(np.arange(float(stop - start)), common.domain({D0: (start, stop)}), device)
+        field = _field(np.arange(float(stop - start)), common.domain({I: (start, stop)}), device)
         result = compiled(field)
 
         assert result.domain == field.domain
@@ -123,14 +138,14 @@ def test_torch_compile_retraces_per_field_domain(device):
 def test_torch_compile_another_field_domain_without_dynamic_false(device):
     compiled, _ = _compile(lambda x: x + x)
 
-    compiled(_field(np.arange(3.0), common.domain({D0: (0, 3)}), device))
-    compiled(_field(np.arange(3.0), common.domain({D0: (5, 8)}), device))
+    compiled(_field(np.arange(3.0), common.domain({I: (0, 3)}), device))
+    compiled(_field(np.arange(3.0), common.domain({I: (5, 8)}), device))
 
 
 def test_torch_pytree_roundtrip(device):
     import torch.utils._pytree as torch_pytree
 
-    domain = common.domain({D0: (1, 3), D1: (2, 5)})
+    domain = common.domain({I: (1, 3), J: (2, 5)})
     field = _field(np.ones((2, 3)), domain, device)
 
     children, treespec = torch_pytree.tree_flatten(field)
@@ -139,14 +154,14 @@ def test_torch_pytree_roundtrip(device):
     assert children[0] is field.ndarray
     assert torch_pytree.tree_unflatten(children, treespec).domain == domain
     # the domain is part of the tree structure, hence a domain change forces a retrace
-    other_field = _field(np.ones((2, 3)), common.domain({D0: (0, 2), D1: (2, 5)}), device)
+    other_field = _field(np.ones((2, 3)), common.domain({I: (0, 2), J: (2, 5)}), device)
     assert torch_pytree.tree_structure(other_field) != treespec
 
 
 def test_torch_pytree_rejects_fields_of_other_libraries():
     import torch.utils._pytree as torch_pytree
 
-    field = common._field(np.ones(3), domain=common.domain({D0: 3}))
+    field = common._field(np.ones(3), domain=common.domain({I: 3}))
 
     with pytest.raises(TypeError, match="Only fields of torch tensors"):
         torch_pytree.tree_flatten(field)
@@ -174,7 +189,7 @@ def test_torch_compile_premap_with_connectivity_argument(device, num_field_verti
         common._connectivity(
             table,
             codomain=V,
-            domain=common.domain({E: table.shape[0], E2VDim: 2}),
+            domain=common.domain({E: table.shape[0], E2V: 2}),
             skip_value=-1,
         ),
     )
@@ -215,7 +230,7 @@ def test_torch_compile_premap_with_restricted_connectivity_argument(device):
     field_domain = common.domain({V: (0, 4)})
 
     def premap_first_neighbor(field, conn):
-        return field.premap(conn[Index(E2VDim, 0)])
+        return field.premap(conn[E2V(0)])
 
     field = _field(np.arange(4.0), field_domain, device)
     conn = _connectivity(table, device, skip_value=-1)
@@ -303,7 +318,7 @@ def test_torch_compile_premap_with_connectivity_not_created_by_constructor_raise
     table = _skip_value_e2v_table(2)
     conn = _connectivity(table, device, skip_value=-1)
     if create == "restrict":
-        conn = conn[common.domain({E: (0, 4), E2VDim: (0, 2)})]
+        conn = conn[common.domain({E: (0, 4), E2V: (0, 2)})]
     else:
         conn = nd_array_field.NdArrayConnectivityField.from_array(
             conn.ndarray, V, domain=conn.domain, skip_value=-1
@@ -318,10 +333,8 @@ def test_torch_compile_premap_with_connectivity_not_created_by_constructor_raise
 
 
 def test_torch_compile_premap_with_as_offset_computed_in_trace(device):
-    C = Dimension("C")
-    K = Dimension("K", kind=DimensionKind.VERTICAL)
-    Koff = fbuiltins.FieldOffset("Koff", source=K, target=(K,))
-    domain = common.domain({C: (0, 2), K: (0, 4)})
+    Koff = fbuiltins.FieldOffset("Koff", source=KV, target=(KV,))
+    domain = common.domain({C: (0, 2), KV: (0, 4)})
     values = np.arange(8.0).reshape(2, 4)
     offsets = np.asarray([[1, 1, 0, -1], [0, 2, 1, 0]], dtype=np.int32)
 
@@ -386,7 +399,7 @@ def test_torch_compile_premap_with_inductor(device):
 def test_torch_compile_traced_scalar_operands(device):
     import torch
 
-    field = _field(np.arange(3.0), common.domain({D0: 3}), device)
+    field = _field(np.arange(3.0), common.domain({I: 3}), device)
 
     def compute(f, a, n):
         return fbuiltins.sqrt(a) * f + fbuiltins.maximum(a, 5.0) + fbuiltins.astype(n, np.float64)
@@ -399,10 +412,10 @@ def test_torch_compile_traced_scalar_operands(device):
 
 
 def test_torch_compile_as_scalar_of_traced_field(device):
-    field = _field(np.arange(3.0), common.domain({D0: 3}), device)
+    field = _field(np.arange(3.0), common.domain({I: 3}), device)
 
     def element_times_field(f):
-        return f[Index(D0, 2)].as_scalar() * f
+        return f[I(2)].as_scalar() * f
 
     compiled, _ = _compile(element_times_field)
 
@@ -412,10 +425,10 @@ def test_torch_compile_as_scalar_of_traced_field(device):
 def test_torch_compile_setitem_traced_scalar(device):
     import torch
 
-    field = _field(np.zeros(3), common.domain({D0: 3}), device)
+    field = _field(np.zeros(3), common.domain({I: 3}), device)
 
     def fill(f, a):
-        f[common.domain({D0: (1, 2)})] = a
+        f[common.domain({I: (1, 2)})] = a
         return f
 
     compiled, _ = _compile(fill)
@@ -430,20 +443,18 @@ def test_torch_compile_scan_operator(device):
 
     import gt4py.next as gtx
 
-    K = Dimension("K", kind=DimensionKind.VERTICAL)
-
-    @gtx.scan_operator(axis=K, forward=True, init=0.0)
+    @gtx.scan_operator(axis=KV, forward=True, init=0.0)
     def scaled_cumsum(state: gtx.float64, x: gtx.float64, a: gtx.float64) -> gtx.float64:
         return state + a * x
 
     def run(x, a):
         out = common._field(
-            torch.zeros(4, dtype=torch.float64, device=device), domain=common.domain({K: 4})
+            torch.zeros(4, dtype=torch.float64, device=device), domain=common.domain({KV: 4})
         )
         scaled_cumsum(x, a, out=out, offset_provider={})
         return out
 
-    x = _field(np.arange(1.0, 5.0), common.domain({K: 4}), device)
+    x = _field(np.arange(1.0, 5.0), common.domain({KV: 4}), device)
     a = torch.tensor(2.0, dtype=torch.float64)
     compiled, _ = _compile(run)
 

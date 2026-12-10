@@ -204,21 +204,21 @@ common._connectivity.register(torch.Tensor, _connectivity)
 
 
 # pytree contexts are plain constants: objects created in the region, as the domains of
-# the fields a call returns, are no constants for `torch.compile`
-_DomainContext = tuple[tuple[str, common.DimensionKind, int, int], ...]
+# the fields a call returns, are no constants for `torch.compile`. A dimension is a class,
+# declared outside of the region, so it is kept as it is: its identity is the dimension's.
+_DomainContext = tuple[tuple[common.Dimension, int, int], ...]
 
 
 def _domain_to_context(domain: common.Domain) -> _DomainContext:
     return tuple(
-        (dim.value, dim.kind, rng.start, rng.stop)
-        for dim, rng in zip(domain.dims, domain.ranges, strict=True)
+        (dim, rng.start, rng.stop) for dim, rng in zip(domain.dims, domain.ranges, strict=True)
     )
 
 
 def _domain_from_context(context: _DomainContext) -> common.Domain:
     return common.Domain(
-        dims=tuple(common.Dimension(value, kind) for value, kind, _, _ in context),
-        ranges=tuple(common.UnitRange(start, stop) for _, _, start, stop in context),
+        dims=tuple(dim for dim, _, _ in context),
+        ranges=tuple(common.UnitRange(start, stop) for _, start, stop in context),
     )
 
 
@@ -247,8 +247,7 @@ torch_pytree.register_pytree_node(nd_array_field.NdArrayField, _flatten_field, _
 #: with an array compared by memory
 _ConnectivityContext = tuple[
     _DomainContext,
-    str,
-    common.DimensionKind,
+    common.Dimension,
     Optional[int],
     _StaticValuesByMemory | nd_array_field.StaticValues,
 ]
@@ -279,8 +278,7 @@ def _flatten_connectivity(
     skip_value = connectivity.skip_value
     return [ndarray], (
         _domain_to_context(connectivity.domain),
-        codomain.value,
-        codomain.kind,
+        codomain,
         None if skip_value is None else int(skip_value),
         static_values,
     )
@@ -290,7 +288,7 @@ def _unflatten_connectivity(
     children: list[torch.Tensor], context: _ConnectivityContext
 ) -> nd_array_field.NdArrayConnectivityField:
     (ndarray,) = children
-    domain, codomain_value, codomain_kind, skip_value, context_static_values = context
+    domain, codomain, skip_value, context_static_values = context
     static_values: Any = context_static_values
     if _is_concrete(ndarray):
         static_values = nd_array_field.StaticValues.IN_BUFFER
@@ -304,7 +302,7 @@ def _unflatten_connectivity(
     connectivity: nd_array_field.NdArrayConnectivityField = nd_array_field.NdArrayConnectivityField(
         _domain_from_context(domain),
         ndarray,
-        common.Dimension(codomain_value, codomain_kind),
+        codomain,
         skip_value,
         _static_values=static_values,
     )  # type: ignore[abstract, unused-ignore] # see 'jax_ops._unflatten_connectivity'

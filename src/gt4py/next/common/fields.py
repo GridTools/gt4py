@@ -61,7 +61,10 @@ class GTFieldInterface(core_defs.GTDimsInterface, core_defs.GTOriginInterface, P
 
     @property
     def __gt_dims__(self) -> tuple[str, ...]:
-        return tuple(d.value for d in self.__gt_domain__.dims)
+        # NOTE: the unqualified name, not the `tag`. This is the interop protocol with
+        # `gt4py.cartesian`, which identifies axes by their bare names (`"I"`, `"J"`, `"K"`); a
+        # qualified tag would not match and the axes would be transposed wrongly (ADR 0030).
+        return tuple(d.__qualname__ for d in self.__gt_domain__.dims)
 
 
 @runtime_checkable
@@ -205,13 +208,20 @@ class MutableField(
 
 #: Type alias for primitive numeric values (i.e. scalars or fields).
 NumericValue: TypeAlias = core_defs.Scalar | Field
+
+
 NumericValueT = TypeVar("NumericValueT", bound=NumericValue)
+
+
 NUMERIC_VALUE_TYPES: Final[tuple[type[NumericValue], ...]] = xtyping.get_represented_types(
     NumericValue
 )
 
+
 #: Type alias for any kind primitive value understood by GT4Py DSL.
 PrimitiveValue: TypeAlias = NumericValue  # For now, only numeric values, in the future it could include functions, enums, ...
+
+
 PRIMITIVE_VALUE_TYPES: Final[tuple[type[PrimitiveValue], ...]] = xtyping.get_represented_types(
     PrimitiveValue
 )

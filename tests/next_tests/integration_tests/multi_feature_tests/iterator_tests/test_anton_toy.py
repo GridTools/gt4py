@@ -24,9 +24,13 @@ from gt4py.next.program_processors.runners import gtfn
 from next_tests.unit_tests.conftest import program_processor, run_processor
 
 
-IDim = gtx.Dimension("IDim")
-JDim = gtx.Dimension("JDim")
-KDim = gtx.Dimension("KDim")
+class IDim(gtx.CartesianIndex): ...
+
+
+class JDim(gtx.CartesianIndex): ...
+
+
+class KDim(gtx.CartesianIndex): ...
 
 
 # cross-reference why new type inference does not support this

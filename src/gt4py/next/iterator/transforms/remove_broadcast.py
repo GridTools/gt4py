@@ -24,14 +24,13 @@ class RemoveBroadcast(PreserveLocationVisitor, NodeTranslator):
 
     Example:
     >>> from gt4py.next import Dimension, common
-    >>> IDim = Dimension("IDim")
-    >>> JDim = Dimension("JDim")
+    >>> from gt4py.next.common import CartesianIndex, Index
+    >>> class IDim(CartesianIndex): ...
+    >>> class JDim(CartesianIndex): ...
     >>> domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 10), JDim: (0, 10)})
     >>> expr = im.call("broadcast")(
     ...     im.ref("inp"),
-    ...     im.make_tuple(
-    ...         *(itir.AxisLiteral(value=dim.value, kind=dim.kind) for dim in (IDim, JDim))
-    ...     ),
+    ...     im.make_tuple(*(itir.AxisLiteral(dim=dim) for dim in (IDim, JDim))),
     ... )
     >>> expr.annex.domain = domain_utils.SymbolicDomain.from_expr(domain)
     >>> transformed = RemoveBroadcast.apply(expr)

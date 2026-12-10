@@ -16,21 +16,22 @@ from typing import Any
 import dace
 import numpy as np
 import pytest
-from gt4py.eve import codegen, formatting
 
 from gt4py import next as gtx
-from gt4py.next import common as gtx_common, int32
+from gt4py.eve import codegen, formatting
+from gt4py.next import common as gtx_common, int32, neighbor_sum
 from gt4py.next.otf import artifacts
 from gt4py.next.program_processors.runners import dace as dace_runner
-from gt4py.next.program_processors.runners.dace import workflow as dace_workflow
-from gt4py.next.program_processors.runners.dace import sdfg_args as gtx_dace_args
+from gt4py.next.program_processors.runners.dace import (
+    sdfg_args as gtx_dace_args,
+    workflow as dace_workflow,
+)
 from gt4py.next.program_processors.runners.dace.workflow import bindings as dace_bindings
-from gt4py.next import neighbor_sum
-from next_tests.integration_tests.cases import E2V, E2VDim, V2E, V2EDim
 
-from next_tests.integration_tests import cases
-from next_tests.integration_tests import cases_utils
-from next_tests.unit_tests.common_tests.dims import IDim, JDim, KDim
+from next_tests.integration_tests import cases, cases_utils
+
+# the dimensions the `cartesian_case` fixture is sized on
+from next_tests.integration_tests.cases import E2V, V2E, E2VDim, IDim, JDim, KDim, V2EDim
 
 
 _bind_func_name = "update_sdfg_args"
@@ -160,6 +161,12 @@ def {_bind_func_name}(device, sdfg_argtypes, args, sdfg_call_args, offset_provid
     )
 
 
+# The generated binding names each table variable after the *mangled* offset key -- it has to be
+# a valid identifier -- but looks the table up in the offset provider by the real, qualified tag.
+_E2V_TABLE = f"table_{gtx_common.codegen_name(E2VDim.tag)}"
+_V2E_TABLE = f"table_{gtx_common.codegen_name(V2EDim.tag)}"
+
+
 def _binding_source_unstructured(use_metrics: bool) -> str:
     metrics_arg_index = 2
     idx = [0, 4, 5, 1, 6, 7, 8, 2, 10, 9, 3, 12, 11]
@@ -180,14 +187,14 @@ def {_bind_func_name}(device, sdfg_argtypes, args, sdfg_call_args, offset_provid
     sdfg_call_args[{idx[4]}] = ctypes.c_int(args_1.domain.ranges[0].start)
     sdfg_call_args[{idx[5]}] = ctypes.c_int(args_1.domain.ranges[0].stop)
     sdfg_call_args[{idx[6]}] = ctypes.c_int(args_1.__gt_buffer_info__.elem_strides[0])
-    table_E2V = offset_provider["E2V"]
-    sdfg_call_args[{idx[7]}].value = table_E2V.__gt_buffer_info__.data_ptr
-    sdfg_call_args[{idx[8]}] = ctypes.c_int(table_E2V.__gt_buffer_info__.elem_strides[0])
-    sdfg_call_args[{idx[9]}] = ctypes.c_int(table_E2V.__gt_buffer_info__.elem_strides[1])
-    table_V2E = offset_provider["V2E"]
-    sdfg_call_args[{idx[10]}].value = table_V2E.__gt_buffer_info__.data_ptr
-    sdfg_call_args[{idx[11]}] = ctypes.c_int(table_V2E.__gt_buffer_info__.elem_strides[0])
-    sdfg_call_args[{idx[12]}] = ctypes.c_int(table_V2E.__gt_buffer_info__.elem_strides[1])
+    {_E2V_TABLE} = offset_provider["{E2VDim.tag}"]
+    sdfg_call_args[{idx[7]}].value = {_E2V_TABLE}.__gt_buffer_info__.data_ptr
+    sdfg_call_args[{idx[8]}] = ctypes.c_int({_E2V_TABLE}.__gt_buffer_info__.elem_strides[0])
+    sdfg_call_args[{idx[9]}] = ctypes.c_int({_E2V_TABLE}.__gt_buffer_info__.elem_strides[1])
+    {_V2E_TABLE} = offset_provider["{V2EDim.tag}"]
+    sdfg_call_args[{idx[10]}].value = {_V2E_TABLE}.__gt_buffer_info__.data_ptr
+    sdfg_call_args[{idx[11]}] = ctypes.c_int({_V2E_TABLE}.__gt_buffer_info__.elem_strides[0])
+    sdfg_call_args[{idx[12]}] = ctypes.c_int({_V2E_TABLE}.__gt_buffer_info__.elem_strides[1])
 """
     )
 
@@ -210,14 +217,14 @@ def {_bind_func_name}(device, sdfg_argtypes, args, sdfg_call_args, offset_provid
     sdfg_call_args[{idx[2]}].value = args_1.__gt_buffer_info__.data_ptr
     sdfg_call_args[{idx[3]}] = ctypes.c_int(args_1.domain.ranges[0].stop)
     sdfg_call_args[{idx[4]}] = ctypes.c_int(args_1.__gt_buffer_info__.elem_strides[0])
-    table_E2V = offset_provider["E2V"]
-    sdfg_call_args[{idx[5]}].value = table_E2V.__gt_buffer_info__.data_ptr
-    sdfg_call_args[{idx[6]}] = ctypes.c_int(table_E2V.__gt_buffer_info__.elem_strides[0])
-    sdfg_call_args[{idx[7]}] = ctypes.c_int(table_E2V.__gt_buffer_info__.elem_strides[1])
-    table_V2E = offset_provider["V2E"]
-    sdfg_call_args[{idx[8]}].value = table_V2E.__gt_buffer_info__.data_ptr
-    sdfg_call_args[{idx[9]}] = ctypes.c_int(table_V2E.__gt_buffer_info__.elem_strides[0])
-    sdfg_call_args[{idx[10]}] = ctypes.c_int(table_V2E.__gt_buffer_info__.elem_strides[1])
+    {_E2V_TABLE} = offset_provider["{E2VDim.tag}"]
+    sdfg_call_args[{idx[5]}].value = {_E2V_TABLE}.__gt_buffer_info__.data_ptr
+    sdfg_call_args[{idx[6]}] = ctypes.c_int({_E2V_TABLE}.__gt_buffer_info__.elem_strides[0])
+    sdfg_call_args[{idx[7]}] = ctypes.c_int({_E2V_TABLE}.__gt_buffer_info__.elem_strides[1])
+    {_V2E_TABLE} = offset_provider["{V2EDim.tag}"]
+    sdfg_call_args[{idx[8]}].value = {_V2E_TABLE}.__gt_buffer_info__.data_ptr
+    sdfg_call_args[{idx[9]}] = ctypes.c_int({_V2E_TABLE}.__gt_buffer_info__.elem_strides[0])
+    sdfg_call_args[{idx[10]}] = ctypes.c_int({_V2E_TABLE}.__gt_buffer_info__.elem_strides[1])
 """
     )
 
@@ -244,7 +251,11 @@ def mocked_compile_call(
         for line in inp.binding_source.source_code.splitlines()
         if not line.lstrip().startswith("assert")
     )
-    assert formatting.format_python_source(binding_source_pruned) == binding_source_ref
+    # both sides go through the same formatter, so the comparison does not depend on where
+    # the long (mangled) connectivity names happen to wrap
+    assert formatting.format_python_source(
+        binding_source_pruned
+    ) == formatting.format_python_source(binding_source_ref)
     return _dace_compile_call(self, inp)
 
 
@@ -386,8 +397,8 @@ def test_unstructured_bind_sdfg(use_metrics, use_zero_origin, monkeypatch):
     b = cases.allocate(test_case, testee, "b")()
 
     ref = np.sum(
-        np.sum(a.asnumpy()[offset_provider["E2V"].asnumpy()], axis=1, initial=0)[
-            offset_provider["V2E"].asnumpy()
+        np.sum(a.asnumpy()[offset_provider[E2VDim.tag].asnumpy()], axis=1, initial=0)[
+            offset_provider[V2EDim.tag].asnumpy()
         ],
         axis=1,
     )
@@ -430,13 +441,15 @@ def test_parse_gt_connectivities_constant_stride():
 
 def test_parse_gt_connectivities_looks_tables_up_by_key():
     # the binding looks the table up by the offset-provider key given by the translation
-    arglist = _sdfg_arglist_with_connectivity(gtx_dace_args.connectivity_identifier("V2E"))
+    arglist = _sdfg_arglist_with_connectivity(gtx_dace_args.connectivity_identifier(V2EDim.tag))
     code = codegen.TextBlock()
 
-    dace_bindings._parse_gt_connectivities(code, arglist, connectivity_keys=("E2V", "V2E"))
+    dace_bindings._parse_gt_connectivities(
+        code, arglist, connectivity_keys=(E2VDim.tag, V2EDim.tag)
+    )
 
-    assert 'table_V2E = offset_provider["V2E"]' in code.text
-    assert "E2V" not in code.text
+    assert f'{_V2E_TABLE} = offset_provider["{V2EDim.tag}"]' in code.text
+    assert E2VDim.tag not in code.text
 
 
 def test_constant_stride_mismatch_raises():
@@ -467,9 +480,9 @@ def test_constant_stride_mismatch_raises():
 
 
 def test_parse_gt_connectivities_missing_key():
-    arglist = _sdfg_arglist_with_connectivity(gtx_dace_args.connectivity_identifier("V2E"))
+    arglist = _sdfg_arglist_with_connectivity(gtx_dace_args.connectivity_identifier(V2EDim.tag))
 
     with pytest.raises(ValueError, match="No offset-provider key for connectivity argument"):
         dace_bindings._parse_gt_connectivities(
-            codegen.TextBlock(), arglist, connectivity_keys=("E2V",)
+            codegen.TextBlock(), arglist, connectivity_keys=(E2VDim.tag,)
         )

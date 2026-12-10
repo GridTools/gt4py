@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 import inspect
+import re
 import threading
 import warnings
 from typing import Optional, NamedTuple
@@ -310,7 +311,7 @@ def test_compile_unstructured_without_offset_provider_errors(
     args, kwargs = cases.get_default_data(unstructured_case, compile_testee_unstructured)
 
     # depending on the compilation runner the error is raised on compile or on the first call
-    with pytest.raises(KeyError, match="'V2E' not found in offset provider"):
+    with pytest.raises(KeyError, match=f"'{re.escape(V2E.value)}' not found in offset provider"):
         compile_testee_unstructured.compile()
         compile_testee_unstructured(*args, **kwargs)
 

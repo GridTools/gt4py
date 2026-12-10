@@ -41,8 +41,9 @@ def field_from_typespec(
     The tuple structure and dtype is taken from a type_specifications.DataType,
     which is either ScalarType or a CollectionTypeSpec of ScalarType (possibly nested).
 
+    >>> class I(common.CartesianIndex): ...
     >>> field_from_typespec(
-    ...     ts.ScalarType(kind=ts.ScalarKind.INT32), common.domain({common.Dimension("I"): 1})
+    ...     ts.ScalarType(kind=ts.ScalarKind.INT32), common.domain({I: 1})
     ... )  # doctest: +ELLIPSIS
     NdArrayField(... dtype=int32...)
     >>> field_from_typespec(
@@ -52,7 +53,7 @@ def field_from_typespec(
     ...             ts.ScalarType(kind=ts.ScalarKind.FLOAT32),
     ...         ]
     ...     ),
-    ...     common.domain({common.Dimension("I"): 1}),
+    ...     common.domain({I: 1}),
     ... )  # doctest: +ELLIPSIS
     (NdArrayField(... dtype=int32...), NdArrayField(... dtype=float32...))
     """

@@ -64,13 +64,13 @@ def _relative_sub_domain(
 
 
 def _absolute_sub_domain(
-    domain: common.Domain, index: common.AbsoluteIndexSequence
+    domain: common.Domain, index: common.CanonicalAbsoluteIndexSequence
 ) -> common.Domain:
     index_ranges: list[common.IndexRange] = []
     for i, (dim, rng) in enumerate(domain):
         if (pos := _find_index_of_dim(dim, index)) is not None:
             named_idx = index[pos]
-            _, idx = named_idx
+            idx = named_idx.value
             if isinstance(idx, common.UnitRange):
                 clipped = _clip_open_bounds(idx, rng)
                 if clipped is None:
@@ -123,11 +123,9 @@ def domain_intersection(*domains: common.Domain) -> common.Domain:
     Return the intersection of the given domains.
 
     Example:
-        >>> I = common.Dimension("I")
-        >>> domain_intersection(
-        ...     common.domain({I: (0, 5)}), common.domain({I: (1, 3)})
-        ... )  # doctest: +ELLIPSIS
-        Domain(dims=(Dimension(value='I', ...), ranges=(UnitRange(1, 3),))
+        >>> class I(common.CartesianIndex): ...
+        >>> print(domain_intersection(common.domain({I: (0, 5)}), common.domain({I: (1, 3)})))
+        Domain(I=(1:3))
     """
     if not domains:
         return common.Domain()
@@ -146,8 +144,8 @@ def restrict_to_intersection(
     Return the with each other intersected domains, ignoring 'ignore_dims' dimensions for the intersection.
 
     Example:
-        >>> I = common.Dimension("I")
-        >>> J = common.Dimension("J")
+        >>> class I(common.CartesianIndex): ...
+        >>> class J(common.CartesianIndex): ...
         >>> res = restrict_to_intersection(
         ...     common.domain({I: (0, 5), J: (1, 2)}),
         ...     common.domain({I: (1, 3), J: (0, 3)}),
@@ -178,7 +176,7 @@ def restrict_to_intersection(
 
 def iterate_domain(domain: common.Domain) -> Iterator[tuple[common.Index]]:
     for idx in itertools.product(*(list(r) for r in domain.ranges)):
-        yield tuple(common.Index(d, i) for d, i in zip(domain.dims, idx))  # type: ignore[misc] # trust me, `idx` is `tuple[int, ...]`
+        yield tuple(d(i) for d, i in zip(domain.dims, idx))  # type: ignore[misc] # trust me, `idx` is `tuple[int, ...]`
 
 
 def _expand_ellipsis(
@@ -213,8 +211,8 @@ def _find_index_of_dim(
     dim: common.Dimension,
     domain_slice: common.Domain | Sequence[common.IndexRange | common.Index | Any],
 ) -> Optional[int]:
-    for i, (d, _) in enumerate(domain_slice):
-        if dim == d:
+    for i, elem in enumerate(domain_slice):
+        if dim == elem.dim:
             return i
     return None
 
@@ -263,13 +261,11 @@ def _index_slice_to_range(idx: slice) -> common.IndexRange:
     start, stop = idx.start, idx.stop
     if start is not None and stop is not None and start.dim != stop.dim:
         raise IndexError(
-            f"Dimensions slicing mismatch between '{start.dim.value}' and '{stop.dim.value}'."
+            "Dimensions slicing mismatch between"
+            f" '{start.dim.__qualname__}' and '{stop.dim.__qualname__}'."
         )
     bound = start if start is not None else stop
     assert bound is not None  # `is_index_slice` requires at least one bound
-    return common.IndexRange(
-        bound.dim,
-        common.unit_range(
-            (None if start is None else start.value, None if stop is None else stop.value)
-        ),
+    return bound.dim.at(
+        None if start is None else start.value, None if stop is None else stop.value
     )

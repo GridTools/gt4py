@@ -13,10 +13,15 @@ import gt4py.next.common as common
 from next_tests.unit_tests.common_tests.dims import CARTESIAN_SHIFT_CASES
 
 
+class I(common.CartesianIndex): ...
+
+
+class I_half(common.CartesianIndex): ...
+
+
 class TestCartesianConnectivity:
     def test_for_translation(self):
         offset = 5
-        I = common.Dimension("I")
 
         result = common.CartesianConnectivity.for_translation(I, offset)
         assert isinstance(result, common.CartesianConnectivity)
@@ -25,8 +30,6 @@ class TestCartesianConnectivity:
         assert result.offset == offset
 
     def test_for_relocation(self):
-        I = common.Dimension("I")
-        I_half = common.Dimension("I_half")
 
         result = common.CartesianConnectivity.for_relocation(I, I_half)
         assert isinstance(result, common.CartesianConnectivity)
