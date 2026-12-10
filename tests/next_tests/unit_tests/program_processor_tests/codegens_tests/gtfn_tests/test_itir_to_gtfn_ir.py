@@ -105,3 +105,71 @@ def test_no_merge_of_scans_on_different_axes():
     executions = [_scan_execution("K", "out_a"), _scan_execution("L", "out_b")]
 
     assert it2gtfn.GTFN_lowering._merge_scans(executions) == executions
+
+
+def _scan_program(seed_type: ts.DataType) -> itir.Program:
+    float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    column_type = ts.FieldType(dims=[Cell, KDim], dtype=float64)
+    domain = im.domain(common.GridType.CARTESIAN, {Cell: (0, 10), KDim: (0, 5)})
+    scan_pass = im.lambda_("carry", "a")(im.plus("carry", im.deref("a")))
+    return itir.Program(
+        id="testee",
+        function_definitions=[],
+        params=[im.sym("seed", seed_type), im.sym("a", column_type), im.sym("out", column_type)],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.as_fieldop(im.scan(scan_pass, True, KDim), domain)("seed", "a"),
+                domain=domain,
+                target=im.ref("out"),
+            )
+        ],
+    )
+
+
+def test_scan_scalar_seed():
+    float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+
+    result = it2gtfn.GTFN_lowering.apply(_scan_program(float64), offset_provider_type={})
+
+    (scan_def,) = (
+        f for f in result.function_definitions if isinstance(f, gtfn_ir.ScanPassDefinition)
+    )
+    (execution,) = result.executions
+    assert scan_def.prologue is None
+    assert [str(p.id) for p in scan_def.params] == ["carry", "a"]
+    assert execution.scans[0].init == gtfn_ir.SymRef(id="seed")
+    assert execution.args[1:] == [gtfn_ir.SymRef(id="a")]
+
+
+def test_scan_field_seed():
+    float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    seed_type = ts.FieldType(dims=[Cell], dtype=float64)
+
+    result = it2gtfn.GTFN_lowering.apply(_scan_program(seed_type), offset_provider_type={})
+
+    (scan_def,) = (
+        f for f in result.function_definitions if isinstance(f, gtfn_ir.ScanPassDefinition)
+    )
+    (execution,) = result.executions
+    (scan,) = execution.scans
+    # the seed is the last input, read by the prologue on the first level
+    assert scan.init is None
+    assert execution.args[1:] == [gtfn_ir.SymRef(id="a"), gtfn_ir.SymRef(id="seed")]
+    assert scan.inputs == [1, 2]
+    assert [str(p.id) for p in scan_def.params] == ["carry", "a", "__scan_seed"]
+    assert scan_def.prologue == gtfn_ir.Lambda(
+        params=[
+            gtfn_ir.Sym(id="__scan_unused_carry"),
+            gtfn_ir.Sym(id="a"),
+            gtfn_ir.Sym(id="__scan_seed"),
+        ],
+        expr=gtfn_ir.FunCall(
+            fun=gtfn_ir.Lambda(params=[gtfn_ir.Sym(id="carry")], expr=scan_def.expr),
+            args=[
+                gtfn_ir.FunCall(
+                    fun=gtfn_ir.SymRef(id="deref"), args=[gtfn_ir.SymRef(id="__scan_seed")]
+                )
+            ],
+        ),
+    )

@@ -177,8 +177,8 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         """
     )
 
-    Scan = as_fmt(
-        "assign({output}_c, {function}(), {', '.join([init] + [input + '_c' for input in inputs])})"
+    Scan = as_mako(
+        "assign(${output}_c, ${function}(), ${', '.join(['::gridtools::tuple<>()' if _this_node.init is None else init] + [input + '_c' for input in inputs])})"
     )
     ScanExecution = as_fmt(
         "{backend}.vertical_executor({axis})().{'.'.join('arg(' + a + ')' for a in args)}.{'.'.join(scans)}.execute();"
@@ -202,6 +202,11 @@ class GTFNCodegen(codegen.TemplatedGenerator):
                     return ${expr};
                 }, ${projector if _this_node.projector is not None else '::gridtools::host_device::identity()'});
             }
+            %if _this_node.prologue is not None:
+            static GT_FUNCTION auto prologue() {
+                return ::gridtools::tuple(gtfn::scan_pass(${prologue}, ${projector if _this_node.projector is not None else '::gridtools::host_device::identity()'}));
+            }
+            %endif
         };
         """
     )

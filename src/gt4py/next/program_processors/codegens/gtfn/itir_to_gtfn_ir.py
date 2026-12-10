@@ -21,7 +21,7 @@ from gt4py.next.iterator.ir_utils import (
     ir_makers as im,
     misc as ir_utils_misc,
 )
-from gt4py.next.iterator.transforms import lower_scan_field_seed
+from gt4py.next.iterator.transforms import symbol_ref_utils
 from gt4py.next.iterator.type_system import inference as itir_type_inference
 from gt4py.next.otf import cpp_utils
 from gt4py.next.program_processors.codegens.gtfn.gtfn_ir import (
@@ -145,6 +145,28 @@ def _is_scan(node: itir.Node) -> TypeGuard[itir.FunCall]:
     return isinstance(node, itir.FunCall) and node.fun == itir.SymRef(id="scan")
 
 
+def _read_seed_on_first_level(scan_pass: itir.Lambda) -> tuple[itir.Lambda, itir.Lambda]:
+    """
+    Split a scan pass into a body and a prologue that take the seed as their last argument.
+
+    The prologue runs on the first level and reads the seed, the body ignores it::
+
+        λ(carry, a) → f(carry, a)
+        →
+        body:     λ(carry, a, s) → f(carry, a)
+        prologue: λ(_, a, s) → let carry = ·s in f(carry, a)
+    """
+    carry, *params = (str(p.id) for p in scan_pass.params)
+    reserved = {*symbol_ref_utils.collect_symbol_refs(scan_pass), carry, *params}
+    seed = ir_utils_misc.unique_symbol("__scan_seed", reserved)
+    unused_carry = ir_utils_misc.unique_symbol("__scan_unused_carry", reserved | {seed})
+    body = im.lambda_(carry, *params, seed)(scan_pass.expr)
+    prologue = im.lambda_(unused_carry, *params, seed)(
+        im.let(carry, im.deref(seed))(scan_pass.expr)
+    )
+    return body, prologue
+
+
 def _bool_from_literal(node: itir.Node) -> bool:
     assert isinstance(node, itir.Literal)
     assert type_info.is_logical(node.type) and node.value in ("True", "False")
@@ -257,9 +279,6 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         if not isinstance(node, itir.Program):
             raise TypeError(f"Expected a 'Program', got '{type(node).__name__}'.")
 
-        node = itir_type_inference.infer(node, offset_provider_type=offset_provider_type)
-        # the seed of a gridtools scan is one value for all columns
-        node = lower_scan_field_seed.lower_scan_field_seed(node)
         node = itir_type_inference.infer(node, offset_provider_type=offset_provider_type)
         grid_type = ir_utils_misc.grid_type_from_program(node)
         if grid_type == common.GridType.UNSTRUCTURED:
@@ -547,8 +566,8 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         stencil = node.expr.fun.args[0]
         domain = node.domain
         seed_args, inputs = ir_utils_misc.split_scan_seed(node.expr)
-        lowered_inputs = []
-        for input_ in inputs:
+
+        def lower_input(input_: itir.Expr) -> Expr:
             lowered_input = self.visit(input_, **kwargs)
 
             # convert scalar elements into SIDs, leave rest as is
@@ -567,12 +586,29 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 tuple_constructor=lambda _, elements: SidComposite(values=list(elements)),
             )
 
-            lowered_inputs.append(lowered_input_as_sid)
+            return lowered_input_as_sid
 
+        lowered_inputs = [lower_input(input_) for input_ in inputs]
         backend = Backend(domain=self.visit(domain, stencil=stencil, **kwargs))
         if _is_scan(stencil):
             scan_id = next(self.uids["_scan"])
-            scan_lambda = self.visit(stencil.args[0], **kwargs)
+            (seed,) = seed_args
+            scan_pass = stencil.args[0]
+            assert isinstance(scan_pass, itir.Lambda)
+            assert isinstance(seed.type, ts.TypeSpec)
+            init: Optional[Expr] = None
+            prologue: Optional[Lambda] = None
+            if any(
+                isinstance(t, ts.FieldType) for t in type_info.primitive_constituents(seed.type)
+            ):
+                # a gridtools scan is seeded with one value for all columns, so a per-column
+                # seed is an input read on the first level
+                lowered_inputs.append(lower_input(seed))
+                scan_pass, itir_prologue = _read_seed_on_first_level(scan_pass)
+                prologue = self.visit(itir_prologue, **kwargs)
+            else:
+                init = self.visit(seed, **kwargs)
+            scan_lambda = self.visit(scan_pass, **kwargs)
             forward = _bool_from_literal(stencil.args[1])
             scan_def = ScanPassDefinition(
                 id=scan_id,
@@ -580,13 +616,14 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 expr=scan_lambda.expr,
                 forward=forward,
                 projector=projector,
+                prologue=prologue,
             )
             extracted_functions.append(scan_def)
             scan = Scan(
                 function=SymRef(id=scan_id),
                 output=0,
-                inputs=[i + 1 for i, _ in enumerate(inputs)],
-                init=self.visit(seed_args[0], **kwargs),
+                inputs=[i + 1 for i, _ in enumerate(lowered_inputs)],
+                init=init,
             )
             axis = stencil.args[2]
             assert isinstance(axis, itir.AxisLiteral)

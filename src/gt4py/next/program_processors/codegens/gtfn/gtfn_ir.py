@@ -90,6 +90,8 @@ class ScanPassDefinition(Node, SymbolTableTrait):
     expr: Expr
     forward: bool
     projector: Optional[Lambda]
+    #: Pass of the first level, if the seed is read from an input there.
+    prologue: Optional[Lambda] = None
 
 
 class TaggedValues(Node):
@@ -220,7 +222,8 @@ class Scan(Node):
     function: SymRef
     output: int
     inputs: list[int]
-    init: Expr
+    #: `None` if the seed is read by the prologue of the scan pass.
+    init: Optional[Expr]
 
 
 class ScanExecution(Stmt):
