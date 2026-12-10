@@ -29,7 +29,7 @@ from next_tests.integration_tests.cases import E2V, E2VDim, V2E, V2EDim
 
 from next_tests.integration_tests import cases
 from next_tests.integration_tests import cases_utils
-from next_tests.unit_tests.test_common import IDim, JDim, KDim
+from next_tests.unit_tests.common_tests.dims import IDim, JDim, KDim
 
 
 _bind_func_name = "update_sdfg_args"
