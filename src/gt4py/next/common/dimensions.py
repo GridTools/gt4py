@@ -378,7 +378,7 @@ class DimensionMeta(type):
             type.__setattr__(dim, "__doc__", cls.__doc__)
         return dim
 
-    def __setattr__(cls, name: str, value: Any) -> None:
+    def _check_not_in_definition(cls, name: str) -> None:
         if name == "kind":
             raise AttributeError(
                 f"The kind of dimension '{cls.__qualname__}' cannot be changed after its declaration."
@@ -388,7 +388,15 @@ class DimensionMeta(type):
             raise AttributeError(
                 f"Dimension '{cls.__qualname__}' cannot be renamed after its declaration."
             )
+
+    def __setattr__(cls, name: str, value: Any) -> None:
+        cls._check_not_in_definition(name)
         super().__setattr__(name, value)
+
+    def __delattr__(cls, name: str) -> None:
+        # deleting e.g. `kind` would uncover the inherited value
+        cls._check_not_in_definition(name)
+        super().__delattr__(name)
 
     @property
     def tag(cls) -> Tag:

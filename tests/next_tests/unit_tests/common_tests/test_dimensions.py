@@ -462,7 +462,15 @@ class TestDimensionDefinition:
         tag = dim.tag
         with pytest.raises(AttributeError, match="cannot be renamed"):
             setattr(dim, name, "other")
+        with pytest.raises(AttributeError, match="cannot be renamed"):
+            delattr(dim, name)
         assert dim.tag == tag and "Redeclared" in repr(dim)
+
+    def test_kind_cannot_be_deleted(self):
+        dim = _redeclare("class Redeclared(Index, kind='vertical'): ...")
+        with pytest.raises(AttributeError, match="cannot be changed"):
+            del dim.kind
+        assert dim.kind is common.DimensionKind.VERTICAL
 
     @pytest.mark.parametrize(
         "bases",
