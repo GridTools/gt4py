@@ -107,9 +107,9 @@ def content_hash(
     so the byte stream does not depend on the running Python's default protocol.
 
     By default, the hash also depends on which objects in the arguments are
-    shared: `content_hash([x, x]) != content_hash([x, y])` even if `x == y`.
-    With `ignore_identity=True` it does not, and the hash of a given value
-    differs from the default one.
+    shared: `content_hash([x, x])` can differ from `content_hash([x, y])` even
+    if `x == y`. With `ignore_identity=True` it does not, and the hash of a
+    given value may differ from the default one.
 
     Args:
         hash_algorithm: object implementing the `hash algorithm` interface
@@ -120,8 +120,9 @@ def content_hash(
 
     Raises:
         ValueError: with `ignore_identity=True`, on a reference cycle through
-            a list, dict or set (default C pickler). Other cycles exhaust the
-            stack.
+            a list, dict or set (default C pickler). Other cycles recurse
+            without bound: `RecursionError`, or an interpreter crash on
+            Python 3.13.
     """
     if hash_algorithm is None:
         hash_algorithm = xxhash.xxh64()  # type: ignore[assignment]
@@ -131,6 +132,8 @@ def content_hash(
     pickler = pickler_type(buf, protocol=_CONTENT_HASH_PICKLE_PROTOCOL)
     if ignore_identity:
         # Fast mode disables the pickler memo, the source of the back-references.
+        # It is documented as deprecated, but it is the only way to disable the
+        # memo of the C pickler.
         pickler.fast = True
     pickler.dump(args)
 
