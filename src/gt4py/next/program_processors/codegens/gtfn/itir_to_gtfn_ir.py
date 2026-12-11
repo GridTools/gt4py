@@ -15,7 +15,7 @@ from ordered_set import OrderedSet
 import gt4py.eve as eve
 from gt4py.eve.concepts import SymbolName
 from gt4py.next import common, utils
-from gt4py.next.iterator import ir as itir
+from gt4py.next.iterator import builtins as itir_builtins, ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     ir_makers as im,
@@ -88,7 +88,7 @@ def _dimension_tag(dim: common.Dimension, grid_type: common.GridType) -> TagDefi
             common.DimensionKind.HORIZONTAL: _horizontal_dimension,
             common.DimensionKind.VERTICAL: _vertical_dimension,
         }.get(dim.kind)
-    return TagDefinition(name=Sym(id=dim.value), alias=alias)
+    return TagDefinition(name=Sym(id=cpp_utils.dimension_tag(dim.value)), alias=alias)
 
 
 def _collect_tag_definitions(
@@ -114,7 +114,10 @@ def _collect_tag_definitions(
         dims.update([*connectivity_type.domain, connectivity_type.codomain])
     return {
         **{dim.value: _dimension_tag(dim, grid_type) for dim in dims},
-        **{name: TagDefinition(name=Sym(id=name)) for name in offset_provider_type},
+        **{
+            name: TagDefinition(name=Sym(id=cpp_utils.dimension_tag(name)))
+            for name in offset_provider_type
+        },
     }
 
 
@@ -128,8 +131,11 @@ def _add_staggered_aliases(
         if tag_def.alias is None and common.is_staggered(common.Dimension(value=name)):
             base_name = common.as_non_staggered(common.Dimension(value=name)).value
             # ensure the base tag exists (as alias target and loop dimension) in this position
-            result.setdefault(base_name, TagDefinition(name=Sym(id=base_name)))
-            aliases[name] = TagDefinition(name=Sym(id=name), alias=SymRef(id=base_name))
+            base_tag = cpp_utils.dimension_tag(base_name)
+            result.setdefault(base_name, TagDefinition(name=Sym(id=base_tag)))
+            aliases[name] = TagDefinition(
+                name=Sym(id=cpp_utils.dimension_tag(name)), alias=SymRef(id=base_tag)
+            )
         else:
             result[name] = tag_def
     return {**result, **aliases}
@@ -263,7 +269,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return cls(offset_provider_type=offset_provider_type, grid_type=grid_type).visit(node)
 
     def visit_Sym(self, node: itir.Sym, **kwargs: Any) -> Sym:
-        return Sym(id=node.id)
+        return Sym(id=cpp_utils.cpp_name(node.id))
 
     def visit_SymRef(
         self,
@@ -282,7 +288,9 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             )
             extracted_functions.append(fun_def)
             return SymRef(id=fun_id)
-        return SymRef(id=node.id)
+        if node.id in itir_builtins.BUILTINS and node.id not in kwargs["symtable"]:
+            return SymRef(id=node.id)
+        return SymRef(id=cpp_utils.cpp_name(node.id))
 
     def visit_Lambda(
         self,
@@ -310,14 +318,16 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return Literal(value=node.value, type=node.type.kind.name.lower())
 
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> OffsetLiteral:
-        return OffsetLiteral(value=node.value)
+        return OffsetLiteral(
+            value=cpp_utils.dimension_tag(node.value) if isinstance(node.value, str) else node.value
+        )
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> Literal:
         return self.visit(node.codomain, **kwargs)
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> Literal:
         assert isinstance(node.type, ts.DimensionType)
-        return Literal(value=node.type.dim.value, type="axis_literal")
+        return Literal(value=cpp_utils.dimension_tag(node.type.dim.value), type="axis_literal")
 
     def _make_domain(self, node: itir.FunCall) -> tuple[TaggedValues, TaggedValues]:
         tags = []
@@ -402,7 +412,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                     common.get_offset_type(self.offset_provider_type, o),
                     common.NeighborConnectivityType,
                 ):
-                    connectivities.append(SymRef(id=o))
+                    connectivities.append(SymRef(id=cpp_utils.dimension_tag(o)))
         return UnstructuredDomain(
             tagged_sizes=sizes, tagged_offsets=domain_offsets, connectivities=connectivities
         )
@@ -449,7 +459,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         self, node: itir.FunctionDefinition, **kwargs: Any
     ) -> FunctionDefinition:
         return FunctionDefinition(
-            id=node.id,
+            id=cpp_utils.cpp_name(node.id),
             params=self.visit(node.params, **kwargs),
             expr=self.visit(node.expr, **kwargs),
         )
@@ -590,7 +600,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 backend=backend,
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
-                axis=SymRef(id=axis.value),
+                axis=SymRef(id=cpp_utils.dimension_tag(axis.value)),
             )
         assert projector is None  # only scans have projectors
         return StencilExecution(
@@ -614,7 +624,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             _collect_tag_definitions(node, self.grid_type, self.offset_provider_type)
         )
         return Program(
-            id=SymbolName(node.id),
+            id=SymbolName(cpp_utils.cpp_name(node.id)),
             params=self.visit(node.params),
             executions=executions,
             grid_type=self.grid_type,
@@ -637,5 +647,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
 
         assert node.dtype
         return TemporaryAllocation(
-            id=node.id, dtype=dtype_to_cpp(node.dtype), domain=self.visit(node.domain, **kwargs)
+            id=SymbolName(cpp_utils.cpp_name(node.id)),
+            dtype=dtype_to_cpp(node.dtype),
+            domain=self.visit(node.domain, **kwargs),
         )

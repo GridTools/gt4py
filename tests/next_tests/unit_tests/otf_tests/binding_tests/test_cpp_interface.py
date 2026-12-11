@@ -31,9 +31,11 @@ def test_render_function_declaration_scalar(function_scalar_example):
         cpp.render_function_declaration(function_scalar_example, "return;")
     )
     expected = formatting.format_cpp_source("""\
-decltype(auto) example(double a, std::int64_t b) {
+namespace gt4py_entry {
+decltype(auto) _gt_p_example(double _gt_p_a, std::int64_t _gt_p_b) {
         return;
-    }\
+    }
+}\
 """)
     assert rendered == expected
 
@@ -42,7 +44,7 @@ def test_render_function_call_scalar(function_scalar_example):
     rendered = formatting.format_cpp_source(
         cpp.render_function_call(function_scalar_example, args=["13.6", "get_arg()"])
     )
-    expected = formatting.format_cpp_source("""example(13.6, get_arg())""")
+    expected = formatting.format_cpp_source("""::gt4py_entry::_gt_p_example(13.6, get_arg())""")
     assert rendered == expected
 
 
@@ -73,10 +75,12 @@ def test_render_function_declaration_buffer(function_buffer_example):
         cpp.render_function_declaration(function_buffer_example, "return;")
     )
     expected = formatting.format_cpp_source("""\
+namespace gt4py_entry {
 template <class ArgT0, class ArgT1>
-        decltype(auto) example(ArgT0&& a_buf, ArgT1&& b_buf) {
+decltype(auto) _gt_p_example(ArgT0&& _gt_p_a_buf, ArgT1&& _gt_p_b_buf) {
         return;
-    }\
+    }
+}\
 """)
     assert rendered == expected
 
@@ -85,7 +89,9 @@ def test_render_function_call_buffer(function_buffer_example):
     rendered = formatting.format_cpp_source(
         cpp.render_function_call(function_buffer_example, args=["get_arg_1()", "get_arg_2()"])
     )
-    expected = formatting.format_cpp_source("""example(get_arg_1(), get_arg_2())""")
+    expected = formatting.format_cpp_source(
+        """::gt4py_entry::_gt_p_example(get_arg_1(), get_arg_2())"""
+    )
     assert rendered == expected
 
 
@@ -118,10 +124,12 @@ def test_render_function_declaration_tuple(function_tuple_example):
         cpp.render_function_declaration(function_tuple_example, "return;")
     )
     expected = formatting.format_cpp_source("""\
+namespace gt4py_entry {
 template <class ArgT0>
-        decltype(auto) example(ArgT0&& a_buf) {
+decltype(auto) _gt_p_example(ArgT0&& _gt_p_a_buf) {
         return;
-    }\
+    }
+}\
 """)
     assert rendered == expected
 
@@ -130,5 +138,5 @@ def test_render_function_call_tuple(function_tuple_example):
     rendered = formatting.format_cpp_source(
         cpp.render_function_call(function_tuple_example, args=["get_arg_1()"])
     )
-    expected = formatting.format_cpp_source("""example(get_arg_1())""")
+    expected = formatting.format_cpp_source("""::gt4py_entry::_gt_p_example(get_arg_1())""")
     assert rendered == expected

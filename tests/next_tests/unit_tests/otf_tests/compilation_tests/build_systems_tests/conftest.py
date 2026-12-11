@@ -51,9 +51,9 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
     func = cpp_interface.render_function_declaration(
         entry_point,
         """\
-        const auto xdim = gridtools::at_key<generated::I_t>(sid_get_upper_bounds(buf));
-        const auto ydim = gridtools::at_key<generated::J_t>(sid_get_upper_bounds(buf));
-        return xdim * ydim * sc;\
+        const auto xdim = gridtools::at_key<generated::_gt_dt_I_t>(sid_get_upper_bounds(_gt_p_buf));
+        const auto ydim = gridtools::at_key<generated::_gt_dt_J_t>(sid_get_upper_bounds(_gt_p_buf));
+        return xdim * ydim * _gt_p_sc;\
         """,
     )
     src = jinja2.Template(
@@ -61,8 +61,8 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
         #include <gridtools/fn/cartesian.hpp>
         #include <gridtools/fn/unstructured.hpp>
         namespace generated {
-        struct I_t {} constexpr inline I;
-        struct J_t {} constexpr inline J;
+        struct _gt_dt_I_t {} constexpr inline _gt_d_I;
+        struct _gt_dt_J_t {} constexpr inline _gt_d_J;
         }
         {{func}}\
         """

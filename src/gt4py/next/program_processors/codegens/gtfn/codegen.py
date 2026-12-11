@@ -15,6 +15,11 @@ from gt4py.next.otf import cpp_utils
 from gt4py.next.program_processors.codegens.gtfn import gtfn_ir
 
 
+def _tag_type(tag: str) -> str:
+    assert tag.startswith(cpp_utils.DIMENSION_TAG_PREFIX)
+    return cpp_utils.dimension_tag_type(tag.removeprefix(cpp_utils.DIMENSION_TAG_PREFIX))
+
+
 class GTFNCodegen(codegen.TemplatedGenerator):
     _grid_type_str: Final = {
         common.GridType.CARTESIAN: "cartesian",
@@ -135,13 +140,13 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         tags = self.visit(node.tags)
         values = self.visit(node.values)
         if self.is_cartesian:
-            return f"::gridtools::hymap::keys<{','.join(t + '_t' for t in tags)}>::make_values({','.join(values)})"
+            return f"::gridtools::hymap::keys<{','.join(_tag_type(t) for t in tags)}>::make_values({','.join(values)})"
         else:
             return f"::gridtools::tuple({','.join(values)})"
 
     CartesianDomain = as_fmt("gtfn::cartesian_domain({tagged_sizes}, {tagged_offsets})")
     UnstructuredDomain = as_mako(
-        "gtfn::unstructured_domain(${tagged_sizes}, ${tagged_offsets}, connectivities__...)"
+        "gtfn::unstructured_domain(${tagged_sizes}, ${tagged_offsets}, _gt_connectivities...)"
     )
 
     def visit_OffsetLiteral(self, node: gtfn_ir.OffsetLiteral, **kwargs: Any) -> str:
@@ -169,7 +174,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         "[=](${','.join('auto ' + p for p in params)}){return ${expr};}"
     )  # TODO capture
 
-    Backend = as_fmt("make_backend(backend, {domain})")
+    Backend = as_fmt("make_backend(_gt_backend, {domain})")
 
     StencilExecution = as_mako(
         """
@@ -218,20 +223,16 @@ class GTFNCodegen(codegen.TemplatedGenerator):
     """
     )
 
-    TagDefinition = as_mako(
-        """
-        %if _this_node.alias:
-            %if isinstance(_this_node.alias, str):
-                using ${name}_t = ${alias};
-            %else:
-                using ${name}_t = ${alias}_t;
-            %endif
-        %else:
-            struct ${name}_t{};
-        %endif
-        constexpr inline ${name}_t ${name}{};
-        """
-    )
+    def visit_TagDefinition(self, node: gtfn_ir.TagDefinition, **kwargs: Any) -> str:
+        name = self.visit(node.name)
+        type_ = _tag_type(name)
+        if node.alias is None:
+            definition = f"struct {type_}{{}};"
+        elif isinstance(node.alias, str):
+            definition = f"using {type_} = {node.alias};"
+        else:
+            definition = f"using {type_} = {_tag_type(self.visit(node.alias))};"
+        return f"{definition}\nconstexpr inline {type_} {name}{{}};"
 
     def visit_TemporaryAllocation(self, node: gtfn_ir.TemporaryAllocation, **kwargs: Any) -> str:
         assert isinstance(node.domain, (gtfn_ir.CartesianDomain, gtfn_ir.UnstructuredDomain))
@@ -250,7 +251,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         )
 
     TemporaryAllocation = as_fmt(
-        "auto {id} = gridtools::sid::shift_sid_origin(gtfn::allocate_global_tmp<{dtype}>(tmp_alloc__, {tmp_sizes}), {shifts});"
+        "auto {id} = gridtools::sid::shift_sid_origin(gtfn::allocate_global_tmp<{dtype}>(_gt_tmp_alloc, {tmp_sizes}), {shifts});"
     )
 
     def visit_Program(self, node: gtfn_ir.Program, **kwargs: Any) -> Union[str, Collection[str]]:
@@ -300,9 +301,9 @@ class GTFNCodegen(codegen.TemplatedGenerator):
 
     ${block_sizes}
 
-    inline auto ${id} = [](auto... connectivities__){
-        return [connectivities__...](auto backend, ${','.join('auto&& ' + p for p in params)}){
-            auto tmp_alloc__ = gtfn::backend::tmp_allocator(backend);
+    inline auto ${id} = [](auto... _gt_connectivities){
+        return [_gt_connectivities...](auto _gt_backend, ${','.join('auto&& ' + p for p in params)}){
+            auto _gt_tmp_alloc = gtfn::backend::tmp_allocator(_gt_backend);
             ${'\\n'.join(temporaries)}
             ${'\\n'.join(executions)}
         };
@@ -317,7 +318,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
             dims = [tag for tag in offset_definitions if tag.alias is None]
             block_sizes = [32, 8] + [1] * (len(dims) - 2)
             block_dims = [
-                f"gridtools::meta::list<{tag.name.id}_t, "
+                f"gridtools::meta::list<{_tag_type(tag.name.id)}, "
                 f"gridtools::integral_constant<int, {block_size}>>"
                 for tag, block_size in zip(dims, block_sizes)
             ]
