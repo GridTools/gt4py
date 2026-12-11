@@ -322,36 +322,25 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     current_expr = im.as_fieldop(
                         im.lambda_("__it")(im.deref(im.shift(offset_tag, new_index)("__it")))
                     )(current_expr)
-                # `field(Dim + idx)` (where `idx` is integer or half integer)
-                case foast.BinOp(
-                    op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
-                    left=foast.LocatedNode(type=ts.DimensionType(dim=common.Dimension() as dim)),
-                    right=foast.Constant(value=offset_index),
-                ):
-                    if arg.op == dialect_ast_enums.BinaryOperator.SUB:
-                        offset_index *= -1
-                    shift_offset, codomain = common.cartesian_shift(dim, offset_index)
-                    current_expr = im.as_fieldop(
-                        im.lambda_("__it")(
-                            im.deref(
-                                im.shift(im.cartesian_offset(dim, codomain), shift_offset)("__it")
-                            )
-                        )
-                    )(current_expr)
-                # `field(Dim + expr)` (where `expr` is integral, its value known at compile time)
+                # `field(Dim + idx)`: a literal `idx` is an integer or half integer, any other
+                # `idx` is integral and its value known at compile time
                 case foast.BinOp(
                     op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
                     left=foast.LocatedNode(type=ts.DimensionType(dim=common.Dimension() as dim)),
                     right=right,
                 ):
-                    offset = self.visit(right, **kwargs)
-                    if arg.op == dialect_ast_enums.BinaryOperator.SUB:
-                        offset = im.call("neg")(offset)
+                    is_sub = arg.op == dialect_ast_enums.BinaryOperator.SUB
+                    if isinstance(right, foast.Constant):
+                        offset, codomain = common.cartesian_shift(
+                            dim, -right.value if is_sub else right.value
+                        )
+                    else:
+                        offset, codomain = self.visit(right, **kwargs), dim
+                        if is_sub:
+                            offset = im.call("neg")(offset)
                     current_expr = im.as_fieldop(
                         im.lambda_("__it")(
-                            im.deref(
-                                im.call(im.call("shift")(im.cartesian_offset(dim), offset))("__it")
-                            )
+                            im.deref(im.shift(im.cartesian_offset(dim, codomain), offset)("__it"))
                         )
                     )(current_expr)
                 # `field(as_offset(Off, offset_field))`
