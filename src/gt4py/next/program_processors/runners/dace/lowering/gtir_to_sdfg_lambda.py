@@ -1902,7 +1902,7 @@ class LambdaToDataflow(eve.NodeVisitor):
 
     def visit_Literal(self, node: gtir.Literal) -> SymbolExpr:
         dc_dtype = gtx_dace_args.as_dace_type(node.type)
-        return SymbolExpr(node.value, dc_dtype)
+        return SymbolExpr(gtir_python_codegen.format_literal(node), dc_dtype)
 
     def visit_SymRef(self, node: gtir.SymRef) -> MaybeNestedInTuple[IteratorExpr | DataExpr]:
         param = str(node.id)

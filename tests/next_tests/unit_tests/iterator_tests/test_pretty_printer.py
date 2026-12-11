@@ -273,6 +273,13 @@ def test_axis_literal_vertical():
     assert actual == expected
 
 
+def test_axis_literal_local():
+    testee = ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL)
+    expected = "V2Eₗ"
+    actual = pformat(testee)
+    assert actual == expected
+
+
 def test_named_range_horizontal():
     testee = ir.FunCall(
         fun=ir.SymRef(id="named_range"),

@@ -49,6 +49,17 @@ def debug_info(
     return default
 
 
+def as_map_variable(param: gtx_common.Dimension | str) -> str:
+    """
+    Turn a map-parameter option of a DaCe transformation into a map variable name.
+
+    A dimension becomes its map variable (see `get_map_variable`), a string is already one.
+    """
+    if isinstance(param, gtx_common.Dimension):
+        return get_map_variable(param)
+    return param
+
+
 def get_map_variable(dim: gtx_common.Dimension) -> str:
     """
     Format map variable name based on the naming convention for application-specific SDFG transformations.
@@ -60,6 +71,25 @@ def get_map_variable(dim: gtx_common.Dimension) -> str:
     dim = gtx_common.as_non_staggered(dim)
     suffix = "dim" if dim.kind == gtx_common.DimensionKind.LOCAL else ""
     return f"i_{dim.value}_gtx_{dim.kind}{suffix}"
+
+
+def get_dimension_from_map_variable(
+    map_variable: str, kind: gtx_common.DimensionKind
+) -> gtx_common.Dimension:
+    """
+    Recover the dimension of a map variable, see `get_map_variable()`.
+
+    Note that the map variable does not distinguish a staggered dimension from its base
+    dimension, therefore the result is always the base dimension.
+
+    Args:
+        map_variable: Name of the map variable.
+        kind: The kind of the dimension, has to be horizontal or vertical.
+    """
+    assert kind != gtx_common.DimensionKind.LOCAL
+    return gtx_common.Dimension(
+        map_variable.removeprefix("i_").removesuffix(f"_{kind}").removesuffix("_gtx"), kind
+    )
 
 
 def make_tasklet_connector_for(name: str) -> str:

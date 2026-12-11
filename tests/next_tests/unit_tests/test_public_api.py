@@ -8,6 +8,10 @@
 
 """Test the names exported by the public `gt4py.next` namespace."""
 
+import os
+import subprocess
+import sys
+
 import pytest
 
 import gt4py.next as gtx
@@ -48,3 +52,83 @@ def test_dace_noopt_backends_are_not_exported():
 def test_unknown_name_raises_attribute_error():
     with pytest.raises(AttributeError, match="no_such_backend"):
         gtx.no_such_backend  # noqa: B018
+
+
+_OPEN_DEVICE_FILES = """
+import os
+
+def open_device_files():
+    paths = (os.path.realpath(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd"))
+    # NVIDIA: /dev/nvidia*; AMD (ROCm): /dev/kfd and /dev/dri/renderD*
+    return sorted(p for p in paths if p.startswith(("/dev/nvidia", "/dev/kfd", "/dev/dri/")))
+
+import cupy
+"""
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/fd")
+def test_import_creates_no_gpu_context():
+    # Spawned compile workers import gt4py.next before their initializer hides the GPU,
+    # so a GPU context created at import costs one context per worker.
+    script = (
+        _OPEN_DEVICE_FILES
+        + """
+import gt4py.next
+import gt4py.next.program_processors.runners.dace
+print(open_device_files())
+
+cupy.cuda.Device(0).compute_capability
+print(open_device_files())
+"""
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ("CUDAARCHS", "HIPARCHS")}
+    result = subprocess.run(
+        [sys.executable, "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    after_import, after_device_query = result.stdout.strip().splitlines()
+
+    assert after_import == "[]"
+    assert after_device_query != "[]"  # the check can see a context
+
+
+@pytest.mark.requires_gpu
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc/self/fd")
+def test_dace_cpu_program_creates_no_gpu_context(tmp_path):
+    script = (
+        _OPEN_DEVICE_FILES
+        + """
+import numpy as np
+import gt4py.next as gtx
+
+I = gtx.Dimension("I")
+
+@gtx.field_operator
+def increment(a: gtx.Field[[I], gtx.float64]) -> gtx.Field[[I], gtx.float64]:
+    return a + 1.0
+
+@gtx.program(backend=gtx.dace_cpu)
+def program(a: gtx.Field[[I], gtx.float64], out: gtx.Field[[I], gtx.float64]):
+    increment(a, out=out)
+
+out = gtx.zeros({I: 4}, dtype=gtx.float64)
+program(gtx.ones({I: 4}, dtype=gtx.float64), out, offset_provider={})
+assert (out.asnumpy() == 2.0).all()
+print(open_device_files())
+
+cupy.cuda.Device(0).compute_capability
+print(open_device_files())
+"""
+    )
+    env = {k: v for k, v in os.environ.items() if k not in ("CUDAARCHS", "HIPARCHS")}
+    env |= {"GT4PY_BUILD_CACHE_DIR": str(tmp_path / "cache"), "GT4PY_BUILD_JOBS_MODE": "serial"}
+    script_path = tmp_path / "dace_cpu_program.py"  # gt4py parses the program from its source file
+    script_path.write_text(script)
+    result = subprocess.run(
+        [sys.executable, str(script_path)], env=env, capture_output=True, text=True, check=True
+    )
+
+    after_program, after_device_query = result.stdout.strip().splitlines()
+
+    assert after_program == "[]"
+    assert after_device_query != "[]"  # the check can see a context

@@ -350,6 +350,19 @@ def test_dimension_two_conditions_or(cartesian_case, static_domains: bool):
 
 
 @pytest.mark.uses_scalar_in_domain
+@pytest.mark.parametrize(
+    "static_domains",
+    [
+        # The conditions split each dimension into two pieces, whose convex hull
+        # makes the innermost branch read `inp` out of bounds, see the marker.
+        pytest.param(
+            False,
+            id="dynamic_domains",
+            marks=pytest.mark.uses_concat_where_non_contiguous_dynamic_domain,
+        ),
+        pytest.param(True, id="static_domains"),
+    ],
+)
 def test_lap_like(cartesian_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(

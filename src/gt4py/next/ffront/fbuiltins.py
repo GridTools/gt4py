@@ -31,7 +31,11 @@ from numpy import float32, float64, int8, int16, int32, int64, uint8, uint16, ui
 from gt4py._core import definitions as core_defs
 from gt4py.next import common, named_collections
 from gt4py.next.common import Dimension, Field  # noqa: F401 [unused-import] for TYPE_BUILTINS
-from gt4py.next.embedded import array_ops, context as embedded_context
+from gt4py.next.embedded import (
+    array_ops,
+    context as embedded_context,
+    operators as embedded_operators,
+)
 from gt4py.next.iterator import runtime
 from gt4py.next.type_system import type_specifications as ts
 
@@ -58,6 +62,7 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all] # type: ignore[attr-defined]
     "where",
     "broadcast",
     "astype",
+    "scan",
     "abs",
     "neg",
     "sin",
@@ -290,6 +295,43 @@ def broadcast(
     return field  # type: ignore[return-value] # see comment above
 
 
+class ScanBuiltinFunction(BuiltInFunction[_R, _P]):
+    def __gt_type__(self) -> ts.DeferredType:  # type: ignore[override] # resolved per call
+        # The type of `scan` depends on its arguments; it is resolved at each call in type deduction.
+        return ts.DeferredType(constraint=ts.FunctionType)
+
+
+@ScanBuiltinFunction
+def scan(
+    scan_pass: Callable,
+    /,
+    *,
+    axis: common.Dimension,
+    forward: bool = True,
+    init: core_defs.Scalar | Tuple = 0.0,
+) -> Callable[..., common.Field | Tuple]:
+    """
+    Create a scan operator from a scan pass, to be called inside a field operator.
+
+    Args:
+        scan_pass: Field operator `(carry, *args) -> carry` on scalars (or tuples thereof).
+        axis: Vertical dimension to scan along.
+        forward: Scan direction.
+        init: Initial value of the carry, a compile-time constant.
+
+    Examples:
+        >>> scan(my_pass, axis=KDim, forward=True, init=0.0)(a)  # doctest: +SKIP
+    """
+    return embedded_operators.ScanOperator(scan_pass, forward, init, axis)
+
+
+SCAN_DEFAULTS: Final[dict[str, Any]] = {
+    name: param.default
+    for name, param in inspect.signature(scan.function).parameters.items()
+    if param.default is not inspect.Parameter.empty
+}
+
+
 @WhereBuiltinFunction
 def where(
     mask: common.Field,
@@ -430,6 +472,7 @@ FUN_BUILTIN_NAMES = [
     "broadcast",
     "where",
     "astype",
+    "scan",
     *MATH_BUILTIN_NAMES,
 ]
 
@@ -477,7 +520,7 @@ class FieldOffset(runtime.Offset):
         offset_definition = common.get_offset(current_offset_provider, self.value)
 
         assert common.is_neighbor_table(offset_definition)
-        named_index = common.NamedIndex(self.target[-1], offset)
+        named_index = common.Index(self.target[-1], offset)
         connectivity = offset_definition[named_index]
 
         return connectivity
