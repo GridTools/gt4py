@@ -42,11 +42,7 @@ def _program_processor(request) -> tuple[ProgramProcessor, bool]:
 
     processor = processor_id.load()
 
-    for marker, skip_mark, msg in next_tests.definitions.BACKEND_SKIP_TEST_MATRIX.get(
-        processor_id, []
-    ):
-        if marker == next_tests.definitions.ALL or request.node.get_closest_marker(marker):
-            skip_mark(msg.format(marker=marker, backend=processor_id))
+    next_tests.definitions.apply_backend_exclusions(request, processor_id)
 
     return processor, is_backend
 

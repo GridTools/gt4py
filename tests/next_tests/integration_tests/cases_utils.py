@@ -155,11 +155,7 @@ def exec_alloc_descriptor(request):
     backend_id = request.param
     backend = backend_id.load()
 
-    for marker, skip_mark, msg in next_tests.definitions.BACKEND_SKIP_TEST_MATRIX.get(
-        backend_id, []
-    ):
-        if marker == next_tests.definitions.ALL or request.node.get_closest_marker(marker):
-            skip_mark(msg.format(marker=marker, backend=backend_id))
+    next_tests.definitions.apply_backend_exclusions(request, backend_id)
 
     backup_backend = decorator.DEFAULT_BACKEND
     decorator.DEFAULT_BACKEND = no_backend
