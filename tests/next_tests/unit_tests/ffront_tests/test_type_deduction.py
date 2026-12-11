@@ -11,11 +11,13 @@ import dataclasses
 from typing import NamedTuple, TypeAlias
 from collections.abc import Sequence
 
+import numpy as np
 import pytest
 
 import gt4py.next.ffront.type_specifications
 from gt4py.next import (
     Dimension,
+    as_field,
     DimensionKind,
     Field,
     FieldOffset,
@@ -826,6 +828,17 @@ def test_scan_operator_field_param():
             return carry
 
 
+def test_scan_operator_field_init():
+    init = as_field([TDim], np.zeros(3))
+    with pytest.raises(
+        errors.DSLError, match=r"'init' to scan operator 'field_init' must not be a field"
+    ):
+
+        @scan_operator(axis=KDim, forward=True, init=init)
+        def field_init(carry: float, inp: float) -> float:
+            return carry + inp
+
+
 def test_scan_call_not_called():
     def scan_not_called(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         op = scan(_scan_pass, axis=KDim, init=0.0)
@@ -861,6 +874,14 @@ def test_scan_call_unexpected_kwarg():
         _ = FieldOperatorParser.apply_to_function(unexpected_kwarg)
 
 
+def test_scan_call_missing_init():
+    def missing_init(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim)(a)
+
+    with pytest.raises(errors.DSLError, match=r"missing a required .*argument: 'init'"):
+        _ = FieldOperatorParser.apply_to_function(missing_init)
+
+
 def test_scan_call_non_vertical_axis():
     def non_vertical_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, axis=TDim, init=0.0)(a)
@@ -884,17 +905,39 @@ def test_scan_call_non_constant_forward():
         _ = FieldOperatorParser.apply_to_function(non_constant_forward)
 
 
-def test_scan_call_non_constant_init():
-    def non_constant_init(
-        a: Field[[TDim, KDim], float64], init: float64
+def test_scan_call_column_init():
+    def column_init(
+        a: Field[[TDim, KDim], float64], init: Field[[TDim], float64]
+    ) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, init=init)(a)
+
+    parsed = FieldOperatorParser.apply_to_function(column_init)
+
+    assert parsed.type.returns == ts.FieldType(
+        dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
+
+
+def test_scan_call_init_over_scan_dim():
+    def init_over_scan_dim(
+        a: Field[[TDim, KDim], float64], init: Field[[TDim, KDim], float64]
     ) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, axis=KDim, init=init)(a)
 
     with pytest.raises(
-        errors.DSLError,
-        match=r"'init' to scan operator '_scan_pass' must be a compile-time constant",
+        errors.DSLError, match=r"'init' to 'scan' must not be a field over the scan"
     ):
-        _ = FieldOperatorParser.apply_to_function(non_constant_init)
+        _ = FieldOperatorParser.apply_to_function(init_over_scan_dim)
+
+
+def test_scan_call_init_dims_not_in_result():
+    def init_dims_not_in_result(
+        a: Field[[KDim], float64], init: Field[[TDim], float64]
+    ) -> Field[[KDim], float64]:
+        return scan(_scan_pass, axis=KDim, init=init)(a)
+
+    with pytest.raises(errors.DSLError, match=r"must be a subset of the dimensions of the result"):
+        _ = FieldOperatorParser.apply_to_function(init_dims_not_in_result)
 
 
 @dataclasses.dataclass
@@ -918,17 +961,35 @@ def test_scan_call_named_collection_init():
     )
 
 
-def test_scan_call_non_constant_named_collection_init():
-    def non_constant_named_collection_init(
+def test_scan_call_runtime_named_collection_init():
+    def runtime_named_collection_init(
         a: Field[[TDim, KDim], float64], init: float64
     ) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass_state, axis=KDim, init=_State(value=init))(a).value
 
-    with pytest.raises(
-        errors.DSLError,
-        match=r"'init' to scan operator '_scan_pass_state' must be a compile-time constant",
-    ):
-        _ = FieldOperatorParser.apply_to_function(non_constant_named_collection_init)
+    parsed = FieldOperatorParser.apply_to_function(runtime_named_collection_init)
+
+    assert parsed.type.returns == ts.FieldType(
+        dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
+
+
+@dataclasses.dataclass
+class _StateColumn:
+    value: Field[[TDim], float64]
+
+
+def test_scan_call_field_named_collection_init():
+    def field_named_collection_init(
+        a: Field[[TDim, KDim], float64], init: _StateColumn
+    ) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass_state, axis=KDim, init=init)(a).value
+
+    parsed = FieldOperatorParser.apply_to_function(field_named_collection_init)
+
+    assert parsed.type.returns == ts.FieldType(
+        dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
 
 
 def test_scan_call_wrong_init_type():

@@ -181,9 +181,9 @@ def _check_scan_args(
     *,
     axis: foast.Expr,
     forward: Optional[foast.Expr],
-    init: Optional[foast.Expr],
+    init: foast.Expr,
 ) -> None:
-    """Check the arguments of a scan operator. An absent `forward` or `init` is checked by its default."""
+    """Check the arguments of a scan operator. An absent `forward` is checked by its default."""
     if not isinstance(axis.type, ts.DimensionType):
         raise errors.DSLError(
             axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
@@ -198,21 +198,10 @@ def _check_scan_args(
             forward.location,
             f"Argument 'forward' to scan operator '{name}' must be a compile-time constant.",
         )
-    # TODO(havogt): We will relax init to be run-time in a follow-up commit.
-    if init is not None and not foast_utils.is_literal(init):
-        raise errors.DSLError(
-            init.location,
-            f"Argument 'init' to scan operator '{name}' must be a compile-time constant.",
-        )
     forward_type = (
         forward.type
         if forward is not None
         else type_translation.from_value(fbuiltins.SCAN_DEFAULTS["forward"])
-    )
-    init_type = (
-        init.type
-        if init is not None
-        else type_translation.from_value(fbuiltins.SCAN_DEFAULTS["init"])
     )
     if not (isinstance(forward_type, ts.ScalarType) and forward_type.kind == ts.ScalarKind.BOOL):
         raise errors.DSLError(
@@ -220,13 +209,20 @@ def _check_scan_args(
         )
     if not all(
         type_info.is_arithmetic(type_) or type_info.is_logical(type_)
-        for type_ in type_info.primitive_constituents(init_type)
+        for type_ in type_info.primitive_constituents(init.type)
     ):
         raise errors.DSLError(
             location,
             f"Argument 'init' to scan operator '{name}' must "
             "be an arithmetic type or a logical type or a composite of arithmetic and logical types.",
         )
+    # Like for scan pass arguments, named collections are compared structurally (until named
+    # collections are generic), e.g. to accept a named collection of fields for a named
+    # collection of scalars.
+    init_type = type_info.tree_map_type(
+        type_info.extract_dtype,
+        result_collection_constructor=ffront_type_info.tree_map_type_constructor_drop_python_type,
+    )(init.type)
     if not pass_type.pos_or_kw_args:
         raise errors.DSLError(
             location,
@@ -240,11 +236,11 @@ def _check_scan_args(
             f"Argument '{carry_arg_name}' to scan operator '{name}' must have same type as its return: "
             f"expected '{pass_type.returns}', got '{carry_type}'.",
         )
-    elif init_type != carry_type:
+    elif not type_info.is_compatible_type(init_type, carry_type):
         raise errors.DSLError(
             location,
             f"Argument 'init' to scan operator '{name}' must have same type as '{carry_arg_name}' argument: "
-            f"expected '{carry_type}', got '{init_type}'.",
+            f"expected '{carry_type}', got '{init.type}'.",
         )
     if not all(
         isinstance(t, ts.ScalarType)
@@ -254,6 +250,24 @@ def _check_scan_args(
         raise errors.DSLError(
             location, f"Scan operator '{name}' must take and return scalars or tuples of scalars."
         )
+
+
+def _check_scan_column_init(init: foast.Expr, axis: Dimension, result_type: ts.TypeSpec) -> None:
+    output_dims = type_info.extract_dims(next(iter(type_info.primitive_constituents(result_type))))
+    for init_leaf_type in type_info.primitive_constituents(init.type):
+        if not isinstance(init_leaf_type, ts.FieldType):
+            continue
+        if axis in init_leaf_type.dims:
+            raise errors.DSLError(
+                init.location,
+                f"Argument 'init' to 'scan' must not be a field over the scan dimension '{axis.value}'.",
+            )
+        if not set(init_leaf_type.dims) <= set(output_dims):
+            raise errors.DSLError(
+                init.location,
+                f"Dimensions of argument 'init' to 'scan' ({', '.join(d.value for d in init_leaf_type.dims)}) "
+                f"must be a subset of the dimensions of the result ({', '.join(d.value for d in output_dims)}).",
+            )
 
 
 class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
@@ -336,6 +350,13 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_forward = self.visit(node.forward, **kwargs)
         new_init = self.visit(node.init, **kwargs)
         new_definition = self.visit(node.definition, **kwargs)
+        if any(
+            isinstance(t, ts.FieldType) for t in type_info.primitive_constituents(new_init.type)
+        ):
+            raise errors.DSLError(
+                new_init.location,
+                f"Argument 'init' to scan operator '{node.id}' must not be a field.",
+            )
         _check_scan_args(
             node.location,
             node.id,
@@ -380,7 +401,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             pass_type,
             axis=new_kwargs["axis"],
             forward=new_kwargs.get("forward"),
-            init=new_kwargs.get("init"),
+            init=new_kwargs["init"],
         )
 
         scan_op_type = ts_ffront.ScanOperatorType(
@@ -873,8 +894,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             )
         new_args = self.visit(node.args, **kwargs)
         new_kwargs = self.visit(node.kwargs, **kwargs)
+        scan_call: Optional[foast.Call] = None
         if isinstance(node.func, foast.Call) and _is_scan_builtin(node.func.func):
-            new_func = self._visit_scan_call(node.func, **kwargs)
+            new_func = scan_call = self._visit_scan_call(node.func, **kwargs)
             if not any(
                 isinstance(t, ts.FieldType)
                 for arg in (*new_args, *new_kwargs.values())
@@ -955,6 +977,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             ) from err
 
         return_type = type_info.return_type(func_type, with_args=arg_types, with_kwargs=kwarg_types)
+        if scan_call is not None:
+            assert isinstance(scan_call.type, ts_ffront.ScanOperatorType)
+            _check_scan_column_init(scan_call.kwargs["init"], scan_call.type.axis, return_type)
 
         new_node = foast.Call(
             func=new_func,

@@ -132,6 +132,33 @@ def test_if_tuple_branch_broadcasting():
     assert actual == expected
 
 
+def test_if_nested_tuple_branch_broadcasting():
+    # λ(cond, inp) → (if ·cond then ·inp else {{1, 2}, 3})[0][1]
+    testee = im.lambda_("cond", "inp")(
+        im.tuple_get(
+            1,
+            im.tuple_get(
+                0,
+                im.if_(
+                    im.deref("cond"),
+                    im.deref("inp"),
+                    im.make_tuple(
+                        im.make_tuple(im.literal_from_value(1), im.literal_from_value(2)),
+                        im.literal_from_value(3),
+                    ),
+                ),
+            ),
+        )
+    )
+    expected = [
+        {()},  # cond
+        {()},  # inp
+    ]
+
+    actual = TraceShifts.trace_stencil(testee)
+    assert actual == expected
+
+
 def test_if_of_iterators():
     # λ(cond, x) → ·⟪Iₒ, 1ₒ⟫(if ·cond then ⟪Iₒ, 2ₒ⟫(x) else ⟪Iₒ, 3ₒ⟫(x))
     testee = im.lambda_("cond", "x")(

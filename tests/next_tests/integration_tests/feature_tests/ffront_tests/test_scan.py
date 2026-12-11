@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import gt4py.next as gtx
-from gt4py.next import errors, float64, int32, scan
+from gt4py.next import broadcast, errors, float64, int32, maximum, scan
 from gt4py.next.experimental import concat_where
 from gt4py.next.ffront.decorator import program, scan_operator
 
@@ -661,7 +661,7 @@ def test_scan_call_tuple_arg(cartesian_case):
 
     @gtx.field_operator
     def testee(a: cases.IKFloatField, b: cases.IKFloatField) -> cases.IKFloatField:
-        return scan(add_pair, axis=KDim)((a, b))
+        return scan(add_pair, axis=KDim, init=0.0)((a, b))
 
     a = cases.allocate(cartesian_case, testee, "a")()
     b = cases.allocate(cartesian_case, testee, "b")()
@@ -669,6 +669,163 @@ def test_scan_call_tuple_arg(cartesian_case):
 
     cases.verify(
         cartesian_case, testee, a, b, out=out, ref=np.cumsum(a.asnumpy() * b.asnumpy(), axis=1)
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_scalar_init(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField, init: float) -> cases.IKFloatField:
+        return scan(add, axis=KDim, forward=True, init=init)(inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+
+    cases.verify(
+        cartesian_case, testee, inp, 0.5, out=out, ref=0.5 + np.cumsum(inp.asnumpy(), axis=1)
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_column_init(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField, init: cases.IFloatField) -> cases.IKFloatField:
+        return scan(add, axis=KDim, forward=False, init=init)(inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    init = cartesian_case.as_field(
+        [IDim], np.arange(cartesian_case.default_sizes[IDim], dtype=float64) + 0.25
+    )
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+    backward_cumsum = np.flip(np.cumsum(np.flip(inp.asnumpy(), axis=1), axis=1), axis=1)
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        inp,
+        init,
+        out=out,
+        ref=init.asnumpy()[:, np.newaxis] + backward_cumsum,
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_broadcast_init(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField) -> cases.IKFloatField:
+        return scan(add, axis=KDim, init=broadcast(2.0, (IDim,)))(inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+
+    cases.verify(cartesian_case, testee, inp, out=out, ref=2.0 + np.cumsum(inp.asnumpy(), axis=1))
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_init_named_like_pass_param(cartesian_case):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IFloatField, a: cases.IKFloatField) -> cases.IKFloatField:
+        return scan(add, axis=KDim, init=inp)(a)
+
+    inp = cartesian_case.as_field(
+        [IDim], np.arange(cartesian_case.default_sizes[IDim], dtype=float64) + 0.25
+    )
+    a = cases.allocate(cartesian_case, testee, "a")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        inp,
+        a,
+        out=out,
+        ref=inp.asnumpy()[:, np.newaxis] + np.cumsum(a.asnumpy(), axis=1),
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_call_nested_tuple_init(cartesian_case):
+    @gtx.field_operator
+    def nested(
+        carry: tuple[tuple[float, float], float], inp: float
+    ) -> tuple[tuple[float, float], float]:
+        return (carry[0][0] + inp, carry[0][1]), carry[1] + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField, init: cases.IFloatField) -> cases.IKFloatField:
+        return scan(nested, axis=KDim, forward=False, init=((init, 1.0), 0.0))(inp)[0][0]
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    init = cartesian_case.as_field(
+        [IDim], np.arange(cartesian_case.default_sizes[IDim], dtype=float64) + 0.25
+    )
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+    backward_cumsum = np.flip(np.cumsum(np.flip(inp.asnumpy(), axis=1), axis=1), axis=1)
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        inp,
+        init,
+        out=out,
+        ref=init.asnumpy()[:, np.newaxis] + backward_cumsum,
+    )
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+@pytest.mark.uses_tuple_returns
+def test_scan_call_tuple_init_mixed(cartesian_case):
+    @gtx.field_operator
+    def sum_and_max(carry: tuple[float, float], inp: float) -> tuple[float, float]:
+        return carry[0] + inp, maximum(carry[1], inp)
+
+    @gtx.field_operator
+    def testee(
+        inp: cases.IKFloatField, init: cases.IFloatField
+    ) -> tuple[cases.IKFloatField, cases.IKFloatField]:
+        return scan(sum_and_max, axis=KDim, forward=True, init=(1.0, init))(inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    init = cartesian_case.as_field(
+        [IDim], np.arange(cartesian_case.default_sizes[IDim], dtype=float64) + 0.25
+    )
+    out = cases.allocate(cartesian_case, testee, cases.RETURN).zeros()()
+    inp_np = inp.asnumpy()
+
+    cases.verify(
+        cartesian_case,
+        testee,
+        inp,
+        init,
+        out=out,
+        ref=(
+            1.0 + np.cumsum(inp_np, axis=1),
+            np.maximum.accumulate(
+                np.concatenate([init.asnumpy()[:, np.newaxis], inp_np], axis=1), axis=1
+            )[:, 1:],
+        ),
     )
 
 
