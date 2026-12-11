@@ -58,7 +58,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
 
     Args:
         blocking_size: The size of the block, denoted as `B` above. Must be either
-            a positive integer or `LoopBlocking.FULL_BLOCKING` (`-1`). In the
+            a positive integer or `LoopBlocking.FULL_BLOCKING`. In the
             latter case the whole range of the blocked dimension forms a single
             block, i.e. `B` is the size `N` of that range.
         blocking_parameters: On which parameter should we block. Priority based on the order of the passed dimensions.
@@ -76,8 +76,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         With `blocking_size == LoopBlocking.FULL_BLOCKING` the blocked dimension
         of the outer Map is replaced by `__coarse_I = 0:1`, i.e. a single
         iteration, and the inner sequential Map iterates over the original
-        range `I = 0:N`. These values are set directly instead  of being computed 
-        through the formulas above with `B = N`.
+        range `I = 0:N`.
     """
 
     blocking_size = dace_properties.Property(
@@ -133,6 +132,11 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         else:
             self.blocking_parameters = None
         if blocking_size is not None:
+            if self.blocking_size <= 0 and not self._is_full_blocking():
+                raise ValueError(
+                    f"Invalid blocking size {self.blocking_size}, expected a positive"
+                    f" non-zero integer or {self.FULL_BLOCKING} (`FULL_BLOCKING`)."
+                )
             self.blocking_size = blocking_size
         if require_independent_nodes is not None:
             self.require_independent_nodes = require_independent_nodes
@@ -190,13 +194,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             raise ValueError("No blocking parameters were specified.")
         elif not self.blocking_size:
             raise ValueError("The blocking size was not specified.")
-        elif self.blocking_size <= 0 and not self._is_full_blocking():
-            raise ValueError(
-                f"Invalid blocking size {self.blocking_size}, expected a positive"
-                f" non-zero integer or {self.FULL_BLOCKING} (full blocking)."
-            )
             
-
         outer_entry: dace_nodes.MapEntry = self.outer_entry
         map_params: list[str] = outer_entry.map.params
         map_range: dace_subsets.Range = outer_entry.map.range
@@ -231,8 +229,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         #                    For example: if we want to have grid_size[block_var_idx] > 5, block_var_range = 35
         #                    and block_size = 8, then the blocking_size should be lowered to 7 instead of disabling
         #                    the transformation.
-        # TODO(amherz): When full blocking the block is the whole range, so we only
-        #   require that there is more than one iteration.
+        # When full blocking the block is the whole range, so we only require that there is more than one iteration.
         min_range_size = 1 if self._is_full_blocking() else self.blocking_size
         if (map_range_size[block_var_idx] <= min_range_size) == True:  # noqa: E712 [true-false-comparison]  # SymPy Fancy comparison.
             return False
@@ -306,9 +303,10 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             sdfg=sdfg,
         )
 
-        # TODO(iomaganaris): By default unroll the inner loop with the blocking size, but it might be interesting to have this as a separate parameter.
         # NOTE: When full blocking we never unroll
         if not self._is_full_blocking():
+            # TODO(iomaganaris): By default unroll the inner loop with the blocking size, 
+            # but it might be interesting to have this as a separate parameter.
             inner_entry.map.unroll = True
             inner_entry.map.unroll_factor = self.blocking_size
 

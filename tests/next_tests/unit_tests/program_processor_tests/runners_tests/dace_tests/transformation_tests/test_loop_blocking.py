@@ -1335,15 +1335,16 @@ def _make_full_blocking_sdfg(
 ) -> tuple[dace.SDFG, dace.SDFGState]:
     """Generates an SDFG with a Map `i = 0:N, k = <k_range>` that reads `a[i]`.
 
+    The arrays `b` and `c` have shape `(N, M)`; `k_range` must lie within `0:M`.
     The read of `a[i]` and the `+ 1.0` on it are independent of `k`.
     """
     sdfg = dace.SDFG(util.unique_name("full_blocking_sdfg"))
     state = sdfg.add_state(is_start_block=True)
-    for sym in ["N", "K", "B", "E"]:
+    for sym in ["N", "M", "B", "E"]:
         sdfg.add_symbol(sym, dace.int32)
     sdfg.add_array("a", shape=("N",), dtype=dace.float64, transient=False)
     for name in "bc":
-        sdfg.add_array(name, shape=("N", "K"), dtype=dace.float64, transient=False)
+        sdfg.add_array(name, shape=("N", "M"), dtype=dace.float64, transient=False)
     sdfg.add_scalar("tmp", dtype=dace.float64, transient=True)
     a, b, c, tmp = (state.add_access(name) for name in ["a", "b", "c", "tmp"])
 
@@ -1361,17 +1362,18 @@ def _make_full_blocking_sdfg(
 
     return sdfg, state
 
+
 @pytest.mark.parametrize(
-    "k_range, k_start, k_stop",
+    "k_start, k_stop",
     [
-        ("0:K", 0, "K"),  # Full symbolic range.
-        ("1:80", 1, 80),  # Concrete range not starting at zero.
-        ("B:E", "B", "E"),  # Symbolic range with symbolic start.
+        (0, "M"),    # Full symbolic range.
+        (1, 80),     # Concrete range not starting at zero.
+        ("B", "E"),  # Symbolic range with symbolic start.
     ],
 )
-def test_full_blocking(k_range, k_start, k_stop):
+def test_full_blocking(k_start, k_stop):
     """With `blocking_size == -1` the inner loop must cover the whole range."""
-    sdfg, state = _make_full_blocking_sdfg(k_range)
+    sdfg, state = _make_full_blocking_sdfg(f"{k_start}:{k_stop}")
 
     count = sdfg.apply_transformations_repeated(
         gtx_transformations.LoopBlocking(
@@ -1405,14 +1407,14 @@ def test_full_blocking(k_range, k_start, k_stop):
     )
     assert state.scope_dict()[indep] is outer_entry
 
-    N, K = 20, 80
-    sym_values = {"N": N, "K": K, "B": 3, "E": 75}
+    N, M = 20, 80
+    sym_values = {"N": N, "M": M, "B": 3, "E": 75}
     lo = sym_values.get(str(k_start), k_start)
     hi = sym_values.get(str(k_stop), k_stop)
     a = np.random.rand(N)
-    b = np.random.rand(N, K)
-    c = np.zeros((N, K))
-    ref = np.zeros_like(c)
+    b = np.random.rand(N, M)
+    c = np.random.rand(N, M)
+    ref = c.copy()
     ref[:, lo:hi] = b[:, lo:hi] + (a + 1.0).reshape((-1, 1))
 
     util.compile_and_run_sdfg(sdfg, a=a, b=b, c=c, **sym_values)

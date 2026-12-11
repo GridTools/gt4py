@@ -19,6 +19,7 @@
 - Gopal, Abishek. ETH Zurich - EXCLAIM
 - Groner, Linus. ETH Zurich - CSCS
 - Häuselmann, Rico. ETH Zurich - CSCS
+- Herz, Amos. ETH Zurich
 - Kardos, Péter. ETH Zurich - EXCLAIM
 - Kellerhals, Samuel. ETH Zurich - EXCLAIM
 - Kotsalos, Christos. ETH Zurich - CSCS
@@ -38,4 +39,3 @@
 - Vogt, Hannes. ETH Zurich - CSCS
 - Weber, Benjamin. MeteoSwiss
 - Wicky, Tobias. Allen Institute for AI
-- Herz, Amos. ETH Zurich
