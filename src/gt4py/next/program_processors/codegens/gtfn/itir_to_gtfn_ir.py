@@ -136,6 +136,7 @@ def _add_staggered_aliases(
 
 
 def _literal_as_integral_constant(node: itir.Literal) -> IntegralConstant:
+    assert isinstance(node, itir.Literal)
     assert type_info.is_integral_scalar(node.type)
     return IntegralConstant(value=int(node.value))
 
