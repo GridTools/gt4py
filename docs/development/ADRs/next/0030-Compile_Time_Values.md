@@ -9,7 +9,7 @@ tags: [frontend, iterator, embedded, jax, torch]
 - **Created**: 2026-12-11
 - **Updated**: 2026-12-11
 
-Some values in a field operator determine a type or a domain. We decided that such a value may be any expression whose value is known at compile time: a literal, a supported closed-over constant, or an expression of the parameters in `static_params`. This allows grid-dependent operators without hardcoded values, e.g. `f(I + m)` for a periodic halo of size `m`. We accept one compilation per distinct value, and errors at the first call rather than at definition time.
+Some values in a field operator determine a type or a domain. We decided that such a value may be any expression whose value is known at compile time: a literal, a supported closed-over constant, or an expression of the parameters in `static_params`. This allows grid-dependent operators without hardcoded values, e.g. `f(I + m)` for a periodic halo of size `m`. We accept one compilation per distinct value.
 
 ## Context
 
@@ -35,8 +35,6 @@ This covers:
 
 Types and dimensions, e.g. the target of `astype`, the dimensions of `broadcast` or the `axis` of a scan, are static by construction. Every other scalar use, e.g. arithmetic, `astype(m, float64)` or a broadcast scalar mask in `where`, does not determine a type or a domain: it can be a run time value, and it can still be made static.
 
-A value that is not known at compile time is an error at the first call.
-
 ### Implementation
 
 - **Value-independent types.** When the type does not depend on the value, the frontend accepts the expression and the value is resolved after static substitution and constant folding. This is implemented for Cartesian shift distances; offset indices are to follow the same path.
@@ -46,5 +44,5 @@ A value that is not known at compile time is an error at the first call.
 
 - Each distinct compile-time value is one compilation, as for every static parameter.
 - Embedded NumPy and CuPy execution compute domains from the actual values and need no static value for a domain. The compiled backends and the tracing embedded backends (`jax_jit`, `torch_compile`) do.
-- Whether a value is known at compile time is only known once the call is bound, so the error is raised at the first call, not when the field operator is defined. With type deduction per specialization, this will also hold for type errors of value-dependent uses.
+- Whether a value is known at compile time is only decided when the program is compiled for its static parameters, so a violation cannot be detected when the field operator is defined. With type deduction per specialization, this will also hold for type errors of value-dependent uses.
 - The tracing embedded backends currently also need static values for scalars that determine a program domain, a `concat_where` bound or a Python `if`.
