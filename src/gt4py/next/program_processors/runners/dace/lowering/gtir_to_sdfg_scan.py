@@ -432,14 +432,13 @@ def translate_scan_fieldop(
     sdfg_builder: gtir_to_sdfg.SDFGBuilder,
 ) -> gtir_to_sdfg_types.FieldopResult:
     """
-    Generates the dataflow subgraph for the `as_fieldop` builtin with a scan operator.
+    Generates the dataflow subgraph for an applied `scan` builtin.
 
     It differs from `translate_as_fieldop()` in that the horizontal domain is lowered
     to a map scope, while the scan column computation is lowered to a `LoopRegion`
     on the vertical dimension, that is inside the horizontal map.
     The current design choice is to keep the map scope on the outer level, and
-    the `LoopRegion` inside. This choice follows the GTIR representation where
-    the `scan` operator is called inside the `as_fieldop` node.
+    the `LoopRegion` inside.
 
     Implements the `PrimitiveTranslator` protocol.
     """

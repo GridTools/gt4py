@@ -19,7 +19,11 @@ from gt4py import eve
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.iterator import ir
-from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
+from gt4py.next.iterator.ir_utils import (
+    common_pattern_matcher as cpm,
+    ir_makers as im,
+    misc as ir_misc,
+)
 from gt4py.next.iterator.transforms import pass_manager
 from gt4py.next.iterator.transforms import scan_fusion
 from gt4py.next.program_processors.runners.dace.workflow import backend, factory, translation
@@ -54,6 +58,7 @@ def make_program(levels=17, forward=True, shift_axis=K):
         forward,
         im.make_tuple(1.0, 2.0),
         K,
+        domain,
     )
     return ir.Program(
         id="scan_coefficient_fusion",
@@ -62,7 +67,7 @@ def make_program(levels=17, forward=True, shift_axis=K):
         params=[im.sym(name, FTYPE) for name in ("x", "y", "z")],
         body=[
             ir.SetAt(
-                expr=im.as_fieldop(scan, domain)(coefficient, other),
+                expr=scan(coefficient, other),
                 domain=im.make_tuple(domain, domain),
                 target=im.make_tuple("y", "z"),
             )
@@ -198,6 +203,7 @@ def make_staggered_program(input_dim, scan_dim, levels=80, forward=True, mixed=F
         forward,
         0.75,
         scan_dim,
+        domain,
     )
     return ir.Program(
         id="staggered_scan_fusion",
@@ -206,7 +212,7 @@ def make_staggered_program(input_dim, scan_dim, levels=80, forward=True, mixed=F
         params=[im.sym("x", input_type), im.sym("u", output_type), im.sym("y", output_type)],
         body=[
             ir.SetAt(
-                expr=im.as_fieldop(scan, domain)(coefficient, "u"),
+                expr=scan(coefficient, "u"),
                 domain=domain,
                 target=im.ref("y"),
             )
@@ -363,7 +369,7 @@ def test_shared_upstream_coefficient_remains_outside_scan():
 def make_chained_program():
     program = make_program()
     call = program.body[0].expr
-    domain = call.fun.args[1]
+    _, _, domain, _ = ir_misc.unwrap_applied_fieldop(call)
     upstream = im.as_fieldop(im.lambda_("v")(im.multiplies_(7.0, im.deref("v"))), domain)("x")
     call.args[0] = im.as_fieldop(im.lambda_("v")(im.plus(3.0, im.deref("v"))), domain)(upstream)
     return pass_manager.apply_fieldview_transforms(program, offset_provider={})
@@ -401,12 +407,12 @@ def test_fieldview_pipeline_runs_before_and_after_fusion(monkeypatch, scope):
 
 def make_scoped_program():
     program = make_program()
-    call = program.body[0].expr
+    stencil, _, _, rebuild = ir_misc.unwrap_applied_fieldop(program.body[0].expr)
     offset = im.cartesian_offset(K, K)
     wrapper = ir.FunctionDefinition(
         id="scan_wrapper",
         params=[im.sym("a"), im.sym("b")],
-        expr=im.as_fieldop(call.fun.args[0])("a", "b"),
+        expr=rebuild(stencil, [im.ref("a"), im.ref("b")], None),
     )
     upstream = ir.FunctionDefinition(
         id="prepare_wind",

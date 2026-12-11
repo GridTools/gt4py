@@ -257,7 +257,7 @@ class CollapseTuple(
         return new_node
 
     def visit(self, node, **kwargs):
-        if cpm.is_call_to(node, "as_fieldop"):
+        if cpm.is_call_to(node, ("as_fieldop", "scan")):
             kwargs = {**kwargs, "within_stencil": True}
 
         return super().visit(node, **kwargs)

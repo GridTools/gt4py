@@ -561,11 +561,6 @@ class ITIRTypeInference(eve.NodeTranslator):
                 if not referenced_fun_names
                 else None
             )
-            if cpm.is_applied_scan(node):
-                assert isinstance(stencil, itir.FunCall)
-                axis = stencil.args[3]
-                assert isinstance(axis, itir.AxisLiteral)
-                syntactic_info["scan_axis"] = common.Dimension(value=axis.value, kind=axis.kind)
 
         fun = self.visit(node.fun, ctx=ctx)
         args = self.visit(node.args, ctx=ctx)

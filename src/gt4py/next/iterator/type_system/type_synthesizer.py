@@ -560,13 +560,22 @@ def as_fieldop(
     *,
     offset_provider_type: common.OffsetProviderType,
 ) -> TypeSynthesizer:
+    return _applied_fieldop(stencil, domain, offset_provider_type=offset_provider_type)
+
+
+def _applied_fieldop(
+    stencil: TypeSynthesizer,
+    domain: Optional[ts.DomainType],
+    *,
+    offset_provider_type: common.OffsetProviderType,
+    scan_axis: common.Dimension | None = None,
+) -> TypeSynthesizer:
     @type_synthesizer
     def applied_as_fieldop(
         *fields: ts.TupleType,
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
         shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral, ...]]] | None,
-        scan_axis: common.Dimension | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(
             isinstance(el, ts.DeferredType)
@@ -638,6 +647,9 @@ def scan(
     direction: ts.ScalarType,
     init: ts.ScalarType,
     axis: ts.DimensionType,
+    domain: Optional[ts.DomainType] = None,
+    *,
+    offset_provider_type: common.OffsetProviderType,
 ) -> TypeSynthesizer:
     assert isinstance(direction, ts.ScalarType) and direction.kind == ts.ScalarKind.BOOL
     assert isinstance(axis, ts.DimensionType)
@@ -650,7 +662,9 @@ def scan(
         assert isinstance(result, ts.DataType)
         return result
 
-    return apply_scan
+    return _applied_fieldop(
+        apply_scan, domain, offset_provider_type=offset_provider_type, scan_axis=axis.dim
+    )
 
 
 @_register_builtin_type_synthesizer

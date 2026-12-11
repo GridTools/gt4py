@@ -2296,28 +2296,26 @@ def test_gtir_scan(id, use_symbolic_column_size):
         declarations=[],
         body=[
             gtir.SetAt(
-                expr=im.as_fieldop(
-                    im.scan(
-                        im.lambda_("state", "inp")(
-                            im.if_(
-                                # we use a let expression inside this if-branch to cover a lowering case
-                                im.tuple_get(1, "state"),
-                                im.make_tuple(
-                                    im.let("val", VAL)(im.plus("val", im.deref("inp"))),
-                                    False,
+                expr=im.scan(
+                    im.lambda_("state", "inp")(
+                        im.if_(
+                            # we use a let expression inside this if-branch to cover a lowering case
+                            im.tuple_get(1, "state"),
+                            im.make_tuple(
+                                im.let("val", VAL)(im.plus("val", im.deref("inp"))),
+                                False,
+                            ),
+                            im.make_tuple(
+                                im.let("val", im.tuple_get(0, "state"))(
+                                    im.plus("val", im.deref("inp"))
                                 ),
-                                im.make_tuple(
-                                    im.let("val", im.tuple_get(0, "state"))(
-                                        im.plus("val", im.deref("inp"))
-                                    ),
-                                    False,
-                                ),
-                            )
-                        ),
-                        True,
-                        im.make_tuple(0.0, True),
-                        KDim,
-                    )
+                                False,
+                            ),
+                        )
+                    ),
+                    True,
+                    im.make_tuple(0.0, True),
+                    KDim,
                 )("x"),
                 domain=im.make_tuple(domain, domain),
                 target=im.make_tuple(gtir.SymRef(id="y"), gtir.SymRef(id="z")),
@@ -2371,18 +2369,16 @@ def test_gtir_scan_single_level_output():
         declarations=[],
         body=[
             gtir.SetAt(
-                expr=im.as_fieldop(
-                    im.scan(
-                        im.lambda_("state", "inp")(
-                            im.make_tuple(
-                                im.plus(im.tuple_get(0, "state"), im.deref("inp")),
-                                im.plus(im.tuple_get(1, "state"), im.deref("inp")),
-                            ),
+                expr=im.scan(
+                    im.lambda_("state", "inp")(
+                        im.make_tuple(
+                            im.plus(im.tuple_get(0, "state"), im.deref("inp")),
+                            im.plus(im.tuple_get(1, "state"), im.deref("inp")),
                         ),
-                        True,
-                        im.make_tuple(VAL0, VAL1),
-                        KDim,
-                    )
+                    ),
+                    True,
+                    im.make_tuple(VAL0, VAL1),
+                    KDim,
                 )("x"),
                 domain=im.make_tuple(full_domain, one_level_domain),
                 target=im.make_tuple(gtir.SymRef(id="y"), gtir.SymRef(id="z")),
@@ -2432,17 +2428,15 @@ def test_gtir_scan_float32_literal():
         declarations=[],
         body=[
             gtir.SetAt(
-                expr=im.as_fieldop(
-                    im.scan(
-                        im.lambda_("state", "inp")(
-                            im.plus(
-                                "state", im.multiplies_(im.deref("inp"), im.literal(VAL, "float32"))
-                            )
-                        ),
-                        True,
-                        im.literal("0.0", "float32"),
-                        KDim,
-                    )
+                expr=im.scan(
+                    im.lambda_("state", "inp")(
+                        im.plus(
+                            "state", im.multiplies_(im.deref("inp"), im.literal(VAL, "float32"))
+                        )
+                    ),
+                    True,
+                    im.literal("0.0", "float32"),
+                    KDim,
                 )("x"),
                 domain=domain,
                 target=gtir.SymRef(id="y"),

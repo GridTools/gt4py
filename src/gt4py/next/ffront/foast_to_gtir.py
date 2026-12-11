@@ -73,12 +73,12 @@ def _lower_scan(
     axis: common.Dimension,
     args: list[itir.Expr],
 ) -> itir.Expr:
-    """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
+    """Lower to `scan(...)(*args)`, `param_names` being the carry and the arguments."""
     carry, *arg_params = param_names
     definition = im.lambda_(carry, *arg_params)(
         im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
     )
-    return im.as_fieldop(im.scan(definition, forward, init, axis))(*args)
+    return im.scan(definition, forward, init, axis)(*args)
 
 
 @dataclasses.dataclass

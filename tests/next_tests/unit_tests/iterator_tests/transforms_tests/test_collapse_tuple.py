@@ -451,23 +451,16 @@ def test_flatten_as_fieldop_args_scan(uids: utils.IDGeneratorPool):
         defined_dims=[],
         element_type=ts.TupleType(types=[int_type, int_type]),
     )
-    testee = im.as_fieldop(
-        im.scan(
-            im.lambda_("state", im.sym("it", it_type))(im.tuple_get(1, im.deref("it"))),
-            True,
-            0,
-            KDim,
-        )
+    testee = im.scan(
+        im.lambda_("state", im.sym("it", it_type))(im.tuple_get(1, im.deref("it"))), True, 0, KDim
     )(im.make_tuple(1, 2))
-    expected = im.as_fieldop(
-        im.scan(
-            im.lambda_("state", "__ct_flat_el_0_it", "__ct_flat_el_1_it")(
-                im.deref("__ct_flat_el_1_it")
-            ),
-            True,
-            0,
-            KDim,
-        )
+    expected = im.scan(
+        im.lambda_("state", "__ct_flat_el_0_it", "__ct_flat_el_1_it")(
+            im.deref("__ct_flat_el_1_it")
+        ),
+        True,
+        0,
+        KDim,
     )(1, 2)
     actual = CollapseTuple.apply(
         testee,

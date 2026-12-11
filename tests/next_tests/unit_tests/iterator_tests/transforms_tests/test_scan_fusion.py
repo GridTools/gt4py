@@ -31,7 +31,7 @@ def make_shadowed_program(scope):
     wrapper = ir.FunctionDefinition(
         id="scan_wrapper",
         params=[im.sym("a"), im.sym("b")],
-        expr=im.as_fieldop(scan)("a", "b"),
+        expr=scan("a", "b"),
     )
     call = im.call("scan_wrapper")("gamma", "gamma")
     if scope == "nested_let":
