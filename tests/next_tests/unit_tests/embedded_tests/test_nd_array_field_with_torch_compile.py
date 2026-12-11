@@ -285,7 +285,8 @@ def _chain(error: BaseException) -> str:
     return "\n".join(messages)
 
 
-def test_torch_compile_premap_non_contiguous_inverse_image_raises(device):
+def test_torch_compile_premap_non_contiguous_inverse_image_has_holes(device, monkeypatch):
+    monkeypatch.setattr(nd_array_field, "_FILL_GATHER_HOLES", True)
     conn = _connectivity(
         np.asarray([0, 5, 1], dtype=np.int32), device, domain=common.domain({E: (0, 3)})
     )
@@ -293,9 +294,10 @@ def test_torch_compile_premap_non_contiguous_inverse_image_raises(device):
 
     compiled, _ = _compile(lambda f, c: f.premap(c))
 
-    with pytest.raises(Exception) as excinfo:
-        compiled(field, conn)
-    assert "non-contiguous" in _chain(excinfo.value)
+    result = compiled(field, conn)
+
+    assert result.domain == common.domain({E: (0, 3)})
+    np.testing.assert_array_equal(result.asnumpy(), [0.0, np.nan, 1.0])
 
 
 @pytest.mark.parametrize("create", ["restrict", "from_array"])

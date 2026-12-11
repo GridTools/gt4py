@@ -528,7 +528,7 @@ class NdArrayConnectivityField(
     # `_inverse_image` and `restrict`, and they should not be considered part of
     # the connectivity field definition, and therefore they should not be serialized.
     @functools.cached_property
-    def _inverse_image_cache(self) -> dict[common.UnitRange, common.Domain]:
+    def _inverse_image_cache(self) -> dict[common.UnitRange, tuple[common.Domain, bool]]:
         return {}
 
     @functools.cached_property
@@ -536,28 +536,40 @@ class NdArrayConnectivityField(
         return {}
 
     def _inverse_image(self, image_range: common.UnitRange) -> common.Domain:
-        if (new_domain := self._inverse_image_cache.get(image_range, None)) is None:
+        return self._inverse_image_with_holes(image_range)[0]
+
+    def _inverse_image_with_holes(
+        self, image_range: common.UnitRange
+    ) -> tuple[common.Domain, bool]:
+        if (result := self._inverse_image_cache.get(image_range, None)) is None:
             assert common.UnitRange.is_finite(image_range)
 
             if self._static_values is StaticValues.RUN_TIME_ONLY:
                 # all targets are assumed to be in range; the gather decides what the others read
-                slices: Optional[tuple[slice, ...]] = (slice(None),) * self._ndarray.ndim
+                slices: tuple[slice, ...] = (slice(None),) * self._ndarray.ndim
+                has_holes = False
             else:
                 values = (
                     self._static_values
                     if self._static_values is not StaticValues.IN_BUFFER
                     else self._ndarray
                 )
-                slices = _inverse_image_box(
-                    values, image_range, array_ops.of(values).xp, self.skip_value
-                )
-            if slices is None:
-                raise ValueError("Restriction generates non-contiguous or empty dimensions.")
+                xp = array_ops.of(values).xp
+                box = _inverse_image_box(values, image_range, xp, self.skip_value)
+                if box is None:
+                    raise ValueError("Restriction generates an empty domain.")
+                slices, has_holes = box
+                # a partially kept local dimension would silently drop neighbours from reductions
+                if not _local_dims_whole(values, self.domain, slices, xp, self.skip_value):
+                    raise ValueError(
+                        "Restriction generates a partial local dimension: entries outside the image "
+                        "range that are not skip values would be dropped."
+                    )
 
-            new_domain = self.domain.slice_at[slices]
-            self._inverse_image_cache[image_range] = new_domain
+            result = (self.domain.slice_at[slices], has_holes)
+            self._inverse_image_cache[image_range] = result
 
-        return new_domain
+        return result
 
     def __setitem__(
         self,
@@ -590,6 +602,12 @@ class NdArrayConnectivityField(
         return restricted_connectivity
 
     __getitem__ = restrict
+
+
+# Points of a gather whose connectivity entry is a hole (out of the data's range, not a skip value,
+# but inside the hypercube `_inverse_image` returns) have no defined value. Poisoning them with NaN
+# costs a pass over the result, so it is done only in debug mode.
+_FILL_GATHER_HOLES: bool = __debug__
 
 
 def _domain_premap(data: NdArrayField, *connectivities: common.Connectivity) -> NdArrayField:
@@ -695,6 +713,16 @@ def _gather_premap(data: NdArrayField, *connectivities: common.GatherConnectivit
         indices[0] = indices[0] - offset
     flat_index = functools.reduce(operator.add, indices)
     new_buffer = ops.take(buffer, flat_index, axis=lo)
+    if _FILL_GATHER_HOLES and data.dtype.kind is core_defs.DTypeKind.FLOAT:
+        holes = [
+            _hole_mask(conn, data.domain[conn.codomain].value, new_domain, ops)
+            for conn in connectivities
+            if cast(NdArrayConnectivityField, conn)._inverse_image_with_holes(
+                data.domain[conn.codomain].value
+            )[1]
+        ]
+        if holes:
+            new_buffer = ops.where(functools.reduce(xp.logical_or, holes), xp.nan, new_buffer)
     return data.__class__.from_array(new_buffer, domain=new_domain, dtype=data.dtype)
 
 
@@ -729,6 +757,20 @@ def _aligned_connectivity_table(
     return _lay_out(ops.asarray(conn.ndarray), conn.domain.dims, domain, domain.dims, ops.xp)
 
 
+def _hole_mask(
+    connectivity: common.GatherConnectivity,
+    image_range: common.UnitRange,
+    domain: common.Domain,
+    ops: array_ops.ArrayOps,
+) -> core_defs.NDArrayObject:
+    """Where on `domain` `connectivity` points outside `image_range` to an entry that is not a skip value."""
+    table = _aligned_connectivity_table(connectivity, domain, ops)
+    hole = (table < image_range.start) | (table >= image_range.stop)
+    if connectivity.skip_value is not None:
+        hole = hole & (table != connectivity.skip_value)
+    return hole
+
+
 def _identity_index_array(
     domain: common.Domain,
     dim: common.Dimension,
@@ -756,12 +798,12 @@ def _inverse_image_box(
     image_range: common.UnitRange,
     xp: ModuleType,
     skip_value: Optional[core_defs.IntegralScalar] = None,
-) -> Optional[tuple[slice, ...]]:
+) -> Optional[tuple[tuple[slice, ...], bool]]:
     """
-    Return the hypercube slice that contains all indices in `index_array` that are within `image_range`, or `None` if no such hypercube exists.
+    Return the smallest hypercube slice containing all indices in `index_array` that are within `image_range`.
 
-    If `skip_value` is given, the selected values are ignored. It returns the smallest hypercube.
-    A bigger hypercube could be constructed by adding lines that contain only `skip_value`s.
+    Returns `None` if no index is within `image_range`, otherwise the slices and whether the
+    hypercube has holes, i.e. entries neither within `image_range` nor equal to `skip_value`.
 
     Example:
         index_array =  0  1 -1
@@ -769,7 +811,8 @@ def _inverse_image_box(
                       -1 -1 -1
         skip_value = -1
 
-        would currently select the 2x2 range [0,2], [0,2], but could also select the 3x3 range [0,3], [0,3].
+        with `image_range` [0, 5) selects the 2x2 range [0,2], [0,2] without holes, with
+        [1, 4) the same range with holes at (0, 0) and (1, 1).
     """
     select_mask = (index_array >= image_range.start) & (index_array < image_range.stop)
 
@@ -786,10 +829,31 @@ def _inverse_image_box(
     if skip_value is not None:
         ignore_mask = index_array == skip_value
         hcube = hcube | ignore_mask[tuple(slices)]
-    if not xp.all(hcube):
-        return None
 
-    return slices
+    return slices, not bool(xp.all(hcube))
+
+
+def _local_dims_whole(
+    index_array: core_defs.NDArrayObject,
+    domain: common.Domain,
+    slices: tuple[slice, ...],
+    xp: ModuleType,
+    skip_value: Optional[core_defs.IntegralScalar],
+) -> bool:
+    widened = tuple(
+        slice(0, index_array.shape[i]) if dim.kind is common.DimensionKind.LOCAL else s
+        for i, (dim, s) in enumerate(zip(domain.dims, slices))
+    )
+    for i, (dim, s) in enumerate(zip(domain.dims, slices)):
+        if dim.kind is not common.DimensionKind.LOCAL:
+            continue
+        for dropped in (slice(0, s.start), slice(s.stop, index_array.shape[i])):
+            if dropped.start == dropped.stop:
+                continue
+            slab = index_array[(*widened[:i], dropped, *widened[i + 1 :])]
+            if skip_value is None or not xp.all(slab == skip_value):
+                return False
+    return True
 
 
 # -- Specialized implementations for builtin operations on array fields --
