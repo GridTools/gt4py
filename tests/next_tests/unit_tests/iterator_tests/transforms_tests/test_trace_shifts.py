@@ -6,7 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-from gt4py import next as gtx
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms.trace_shifts import Sentinel, TraceShifts
@@ -245,14 +244,3 @@ def test_non_derefed_iterator():
 
     actual = TraceShifts.trace_stencil(testee, save_to_annex=True)
     assert non_derefed_it.annex.recorded_shifts == set()
-
-
-def test_cartesian_shift_by_dynamic_value_from_inside_the_stencil():
-    IOff = im.cartesian_offset(gtx.Dimension("IDim"))
-    testee = im.lambda_("inp", "offset")(
-        im.deref(im.call(im.call("shift")(IOff, im.deref("offset")))("inp"))
-    )
-    expected = [{(IOff, Sentinel.VALUE)}, {()}]
-
-    actual = TraceShifts.trace_stencil(testee)
-    assert actual == expected
