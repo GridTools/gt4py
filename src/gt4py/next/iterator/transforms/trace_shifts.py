@@ -9,7 +9,7 @@
 import dataclasses
 import sys
 from collections.abc import Callable
-from typing import Any, Final, Iterable, Literal, Optional
+from typing import Any, Final, Iterable, Literal, Optional, TypeAlias
 
 from gt4py import eve
 from gt4py.eve import NodeTranslator, PreserveLocationVisitor
@@ -18,7 +18,7 @@ from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_maker
 from gt4py.next.type_system import type_info
 
 
-ShiftTuple = tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]
+ShiftTuple: TypeAlias = tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]
 
 
 class ValidateRecordedShiftsAnnex(eve.NodeVisitor):
