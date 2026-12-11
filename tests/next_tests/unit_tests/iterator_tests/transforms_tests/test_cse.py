@@ -155,14 +155,14 @@ def test_if_can_deref_no_extraction(offset_provider_type, uids: utils.IDGenerato
     # Test that a subexpression only occurring in one branch of an `if_` is not moved outside the
     # if statement. A case using `can_deref` is used here as it is common.
 
-    # if can_deref(⟪Iₒ, 1ₒ⟫(it)) then ·⟪Iₒ, 1ₒ⟫(it) + ·⟪Iₒ, 1ₒ⟫(it) else 1
+    # if can_deref(⟪Iₒ, 1⟫(it)) then ·⟪Iₒ, 1⟫(it) + ·⟪Iₒ, 1⟫(it) else 1
     testee = im.if_(
         im.can_deref(im.shift("I", 1)("it")),
         im.plus(im.deref(im.shift("I", 1)("it")), im.deref(im.shift("I", 1)("it"))),
         # use something more involved where a subexpression can still be eliminated
         im.literal("1", "int32"),
     )
-    # (λ(_cs_1) → if can_deref(_cs_1) then (λ(_cs_2) → _cs_2 + _cs_2)(·_cs_1) else 1)(⟪Iₒ, 1ₒ⟫(it))
+    # (λ(_cs_1) → if can_deref(_cs_1) then (λ(_cs_2) → _cs_2 + _cs_2)(·_cs_1) else 1)(⟪Iₒ, 1⟫(it))
     expected = im.let("_cs_0", im.shift("I", 1)("it"))(
         im.if_(
             im.can_deref("_cs_0"),
@@ -181,13 +181,13 @@ def test_if_can_deref_eligible_extraction(offset_provider_type, uids: utils.IDGe
     # Test that a subexpression only occurring in both branches of an `if_` is moved outside the
     # if statement. A case using `can_deref` is used here as it is common.
 
-    # if can_deref(⟪Iₒ, 1ₒ⟫(it)) then ·⟪Iₒ, 1ₒ⟫(it) else ·⟪Iₒ, 1ₒ⟫(it) + ·⟪Iₒ, 1ₒ⟫(it)
+    # if can_deref(⟪Iₒ, 1⟫(it)) then ·⟪Iₒ, 1⟫(it) else ·⟪Iₒ, 1⟫(it) + ·⟪Iₒ, 1⟫(it)
     testee = im.if_(
         im.can_deref(im.shift("I", 1)("it")),
         im.deref(im.shift("I", 1)("it")),
         im.plus(im.deref(im.shift("I", 1)("it")), im.deref(im.shift("I", 1)("it"))),
     )
-    # (λ(_cs_3) → (λ(_cs_1) → if can_deref(_cs_3) then _cs_1 else _cs_1 + _cs_1)(·_cs_3))(⟪Iₒ, 1ₒ⟫(it))
+    # (λ(_cs_3) → (λ(_cs_1) → if can_deref(_cs_3) then _cs_1 else _cs_1 + _cs_1)(·_cs_3))(⟪Iₒ, 1⟫(it))
     expected = im.let("_cs_2", im.shift("I", 1)("it"))(
         im.let("_cs_0", im.deref("_cs_2"))(
             im.if_(im.can_deref("_cs_2"), "_cs_0", im.plus("_cs_0", "_cs_0"))

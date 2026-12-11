@@ -90,26 +90,43 @@ def test_get_partial_offsets(reduction, request):
 
 
 def _expected(red, max_neighbors, has_skip_values, shifted_arg=0):
-    acc, offset, step = "_acc_0", "_i_0", "_step_0"
+    acc = "_acc_0"
 
     red_fun, red_init = red.fun.args
 
-    elements = [im.list_get(offset, arg) for arg in red.args]
-
-    step_expr = im.call(red_fun)(acc, *elements)
-    if has_skip_values:
-        neighbors_offset = red.args[shifted_arg].args[0]
-        neighbors_it = red.args[shifted_arg].args[1]
-        can_deref = im.can_deref(im.shift(neighbors_offset, offset)(neighbors_it))
-
-        step_expr = im.if_(can_deref, step_expr, acc)
-    step_fun = im.lambda_(acc, offset)(step_expr)
-
-    step_app = red_init
+    expr = red_init
     for i in range(max_neighbors):
-        step_app = im.call(step)(step_app, ir.OffsetLiteral(value=i))
+        offset = im.literal_from_value(i)
+        step = im.call(red_fun)(acc, *(im.list_get(offset, arg) for arg in red.args))
+        if has_skip_values:
+            neighbors_offset = red.args[shifted_arg].args[0]
+            neighbors_it = red.args[shifted_arg].args[1]
+            can_deref = im.can_deref(im.shift(neighbors_offset, offset)(neighbors_it))
+            step = im.if_(can_deref, step, acc)
+        expr = im.let(acc, expr)(step)
 
-    return im.let(step, step_fun)(step_app)
+    return expr
+
+
+def test_basic_explicit(basic_reduction, uids: utils.IDGeneratorPool):
+    neighbors = basic_reduction.args[0]
+
+    def step(i: int, acc_init: ir.Expr) -> ir.Expr:
+        return im.let("_acc_0", acc_init)(
+            im.if_(
+                im.can_deref(im.shift("Dim", i)("x")),
+                im.call("foo")("_acc_0", im.list_get(i, neighbors)),
+                "_acc_0",
+            )
+        )
+
+    expected = step(1, step(0, im.literal_from_value(0.0)))
+
+    offset_provider_type = {"Dim": dummy_connectivity_type(max_neighbors=2, has_skip_values=True)}
+    actual = UnrollReduce.apply(
+        basic_reduction, offset_provider_type=offset_provider_type, uids=uids
+    )
+    assert actual == expected
 
 
 def test_basic(basic_reduction, has_skip_values, uids: utils.IDGeneratorPool):

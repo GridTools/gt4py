@@ -47,6 +47,42 @@ def test_unapplied_funcall_to_function_object():
     assert expected == actual
 
 
+def test_shift_by_literal_is_integral_constant():
+    testee = im.shift("V2E", 1)("it")
+    expected = gtfn_ir.FunCall(
+        fun=gtfn_ir.SymRef(id="shift"),
+        args=[
+            gtfn_ir.SymRef(id="it"),
+            gtfn_ir.OffsetLiteral(value="V2E"),
+            gtfn_ir.IntegralConstant(value=1),
+        ],
+    )
+
+    actual = it2gtfn.GTFN_lowering(
+        grid_type=gtx.GridType.UNSTRUCTURED, offset_provider_type={}
+    ).visit(testee)
+
+    assert expected == actual
+
+
+def test_shift_by_dynamic_value():
+    testee = im.shift("IOff", "offset")("it")
+    expected = gtfn_ir.FunCall(
+        fun=gtfn_ir.SymRef(id="shift"),
+        args=[
+            gtfn_ir.SymRef(id="it"),
+            gtfn_ir.OffsetLiteral(value="IOff"),
+            gtfn_ir.SymRef(id="offset"),
+        ],
+    )
+
+    actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}).visit(
+        testee
+    )
+
+    assert expected == actual
+
+
 @pytest.mark.parametrize(
     "dim, alias", [(Vertex, it2gtfn._horizontal_dimension), (KDim, it2gtfn._vertical_dimension)]
 )

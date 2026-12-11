@@ -315,8 +315,8 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     value=foast.LocatedNode(type=ts.OffsetType(tag=str() as offset_tag)),
                     index=index,
                 ):
-                    # Constant folding to a `Literal` ensures that `index` becomes an `OffsetLiteral`,
-                    # which can be generated as compile-time value backend code.
+                    # Constant folding to a `Literal` ensures that `index` is a static offset, which
+                    # can be generated as compile-time value in backend code.
                     new_index = constant_folding.ConstantFolding.apply(self.visit(index, **kwargs))
                     assert isinstance(new_index, itir.Literal)
                     current_expr = im.as_fieldop(

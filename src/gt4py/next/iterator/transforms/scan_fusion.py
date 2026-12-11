@@ -63,7 +63,7 @@ from gt4py.next.iterator.ir_utils import (
 )
 from gt4py.next.iterator.transforms import fuse_as_fieldop, inline_lambdas, symbol_ref_utils
 from gt4py.next.iterator.type_system import inference
-from gt4py.next.type_system import type_specifications as ts
+from gt4py.next.type_system import type_info, type_specifications as ts
 
 
 def _is_non_scan_fieldop(node: ir.Expr) -> TypeGuard[ir.FunCall]:
@@ -116,8 +116,8 @@ class _LiftScanShifts(eve.NodeTranslator):
                     == common.as_non_staggered(
                         common.Dimension(axis.codomain.value, axis.codomain.kind)
                     )
-                    and isinstance(distance, ir.OffsetLiteral)
-                    and isinstance(distance.value, int)
+                    and isinstance(distance, ir.Literal)
+                    and type_info.is_integral_scalar(distance.type)
                 ):
                     raise _UnsupportedScanInput()
                 key = str(expr)

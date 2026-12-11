@@ -169,8 +169,10 @@ def translate_domain(
     shifts: dict[itir.CartesianOffset, int],
 ) -> domain_utils.SymbolicDomain:
     # the keys are already `CartesianOffset`s (self-describing offsets); only the integer
-    # shift distances need to be wrapped into `OffsetLiteral`s
-    shift_tuples = [(offset, im.ensure_offset(distance)) for offset, distance in shifts.items()]
+    # shift distances need to be wrapped into literals
+    shift_tuples = [
+        (offset, im.ensure_offset_index(distance)) for offset, distance in shifts.items()
+    ]
 
     shift_list = [item for sublist in shift_tuples for item in sublist]
 
@@ -184,6 +186,16 @@ def translate_domain(
 
 def test_forward_difference_x():
     stencil = im.lambda_("arg0")(im.minus(im.deref(im.shift(Ioff, 1)("arg0")), im.deref("arg0")))
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
+    expected_domains = {"in_field1": {IDim: (0, 12)}}
+    testee, expected = setup_test_as_fieldop(stencil, domain, expected_domains=expected_domains)
+    run_test_expr(testee, expected, domain, expected_domains)
+
+
+def test_shift_by_let_bound_literal():
+    stencil = im.lambda_("arg0")(
+        im.let("i", 1)(im.minus(im.deref(im.shift(Ioff, "i")("arg0")), im.deref("arg0")))
+    )
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
     expected_domains = {"in_field1": {IDim: (0, 12)}}
     testee, expected = setup_test_as_fieldop(stencil, domain, expected_domains=expected_domains)
@@ -205,9 +217,9 @@ def test_multi_length_shift():
             im.call(
                 im.call("shift")(
                     im.ensure_offset(Ioff),
-                    im.ensure_offset(1),
+                    im.ensure_offset_index(1),
                     im.ensure_offset(Ioff),
-                    im.ensure_offset(2),
+                    im.ensure_offset_index(2),
                 )
             )("arg0")
         )
