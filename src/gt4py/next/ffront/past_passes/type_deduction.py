@@ -15,7 +15,7 @@ from gt4py.next.ffront import (
     type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
-from gt4py.next.type_system import type_info, type_specifications as ts
+from gt4py.next.type_system import type_info, type_specifications as ts, type_translation
 
 
 def _ensure_no_sliced_field(entry: past.Expr) -> None:
@@ -31,6 +31,12 @@ def _ensure_no_sliced_field(entry: past.Expr) -> None:
     elif isinstance(entry, past.TupleExpr):
         for param in entry.elts:
             _ensure_no_sliced_field(param)
+
+
+def _contains_sliced_field(expr: past.Expr) -> bool:
+    if isinstance(expr, past.TupleExpr):
+        return any(_contains_sliced_field(elt) for elt in expr.elts)
+    return isinstance(expr, past.Subscript) and isinstance(expr.value.type, ts.FieldType)
 
 
 def _is_integral_scalar(expr: past.Expr) -> bool:
@@ -84,6 +90,11 @@ def _validate_domain_out(
 
     else:
         raise ValueError(f"'domain' must be Dict or TupleExpr, got {type(dom)}.")
+
+
+def _operator_input_kwargs(kwargs: dict) -> dict:
+    """Keyword arguments of a field or scan operator call without `out` and `domain`."""
+    return {name: expr for name, expr in kwargs.items() if name not in ["out", "domain"]}
 
 
 def _validate_operator_call(new_func: past.Name, new_kwargs: dict) -> None:
@@ -166,11 +177,20 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
 
     def visit_Attribute(self, node: past.Attribute, **kwargs: Any) -> past.Attribute:
         new_value = self.visit(node.value, **kwargs)
+        if isinstance(new_value.type, type_translation.NamespaceProxy):
+            new_type = getattr(new_value.type, node.attr)
+        # look up via `keys`: `getattr` on the type would resolve e.g. `keys` or `types`
+        # to the attributes of the type itself
+        elif (
+            isinstance(new_value.type, ts.NamedCollectionType) and node.attr in new_value.type.keys
+        ):
+            new_type = new_value.type.types[new_value.type.keys.index(node.attr)]
+        else:
+            raise errors.DSLError(
+                node.location, f"'{new_value.type}' has no attribute '{node.attr}'."
+            )
         return past.Attribute(
-            value=new_value,
-            attr=node.attr,
-            location=node.location,
-            type=getattr(new_value.type, node.attr),
+            value=new_value, attr=node.attr, location=node.location, type=new_type
         )
 
     def visit_Dict(self, node: past.Dict, **kwargs: Any) -> past.Dict:
@@ -246,14 +266,13 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
             is_operator = isinstance(
                 new_func.type, (ts_ffront.FieldOperatorType, ts_ffront.ScanOperatorType)
             )
+            input_kwargs = _operator_input_kwargs(new_kwargs) if is_operator else new_kwargs
             if is_operator:
                 _validate_operator_call(new_func, new_kwargs)
+                if any(_contains_sliced_field(arg) for arg in [*new_args, *input_kwargs.values()]):
+                    raise ValueError("Only the 'out' argument can be sliced.")
             arg_types = [arg.type for arg in new_args]
-            kwarg_types = {
-                name: expr.type
-                for name, expr in new_kwargs.items()
-                if not (is_operator and name in ["out", "domain"])
-            }
+            kwarg_types = {name: expr.type for name, expr in input_kwargs.items()}
 
             type_info.accepts_args(
                 new_func.type, with_args=arg_types, with_kwargs=kwarg_types, raise_exception=True
