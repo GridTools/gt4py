@@ -49,35 +49,41 @@ class VoidType(TypeSpec):
     """
 
 
-# NOTE: type specifications store only `common.DimensionDefinition` values. The constructors accept
-# dimension classes too and convert them, so that user code can pass what it has.
+def check_dimensions(_instance: typing.Any, _attribute: typing.Any, value: typing.Any) -> None:
+    """
+    Validate a datamodel field holding dimensions: one, or a list or tuple of them.
+
+    A `common.Dimension` annotation also accepts the base classes dimensions are declared from
+    (`common.Index`, `common.CartesianIndex`, ...), which are not dimensions, and the annotations
+    are not checked when Python runs optimized (`-O`). `None`, `...` (`FieldType.dims`) and
+    `"unknown"` (`IteratorType.position_dims`) pass.
+    """
+    if isinstance(value, (list, tuple)):
+        for dim in value:
+            common.dimensions.check_dimension(dim)
+    elif not (
+        value is None or value is Ellipsis or (isinstance(value, str) and value == "unknown")
+    ):
+        common.dimensions.check_dimension(value)
+
+
 def dimension_field() -> typing.Any:
-    """A datamodel field holding a `common.DimensionDefinition`, converting a dimension class."""
-    return eve_datamodels.field(converter=common.dimension_definition)
-
-
-def _optional_dimension_definition(
-    dim: Optional[common.Dimension | common.DimensionDefinition],
-) -> Optional[common.DimensionDefinition]:
-    return None if dim is None else common.dimension_definition(dim)
+    """A datamodel field holding a `common.Dimension`."""
+    return eve_datamodels.field(validator=check_dimensions)
 
 
 def dimension_list_field() -> typing.Any:
-    """A datamodel field holding a list of `common.DimensionDefinition`, converting dimension classes."""
-    return eve_datamodels.field(converter=_dims_list)
+    """A datamodel field holding a list of `common.Dimension`s; any iterable becomes a list."""
+    return eve_datamodels.field(converter=_dims_list, validator=check_dimensions)
 
 
 def _dims_list(dims: typing.Any) -> typing.Any:
     # NOTE: `FieldType.dims` may be `...` (see `FieldType.__str__`), which passes through.
-    return dims if dims is Ellipsis else common.dimension_definitions(dims)
-
-
-def _dims_tuple(dims: typing.Iterable[common.Dimension | common.DimensionDefinition]) -> tuple:
-    return tuple(common.dimension_definitions(dims))
+    return dims if dims is Ellipsis else list(dims)
 
 
 class DimensionType(TypeSpec):
-    dim: common.DimensionDefinition = dimension_field()
+    dim: common.Dimension = dimension_field()
 
     def __str__(self) -> str:
         return str(self.dim)
@@ -88,7 +94,7 @@ class IndexType(TypeSpec):
     Represents the type of an index into a dimension.
     """
 
-    dim: common.DimensionDefinition = dimension_field()
+    dim: common.Dimension = dimension_field()
 
     def __str__(self) -> str:
         return f"Index[{self.dim}]"
@@ -96,11 +102,10 @@ class IndexType(TypeSpec):
 
 class OffsetType(TypeSpec):
     # TODO(havogt): replace by ConnectivityType
-    source: common.DimensionDefinition = dimension_field()
-    target: (
-        tuple[common.DimensionDefinition]
-        | tuple[common.DimensionDefinition, common.DimensionDefinition]
-    ) = eve_datamodels.field(converter=_dims_tuple)
+    source: common.Dimension = dimension_field()
+    target: tuple[common.Dimension] | tuple[common.Dimension, common.Dimension] = (
+        eve_datamodels.field(converter=tuple, validator=check_dimensions)
+    )
     #: The offset-provider key; `None` for the untagged Cartesian `Dim + offset`.
     tag: Optional[common.Tag] = None
 
@@ -144,24 +149,24 @@ class ListType(DataType):
     """
 
     element_type: DataType
-    offset_type: common.DimensionDefinition | None = eve_datamodels.field(
-        converter=_optional_dimension_definition
-    )
+    offset_type: common.Dimension | None = dimension_field()
 
 
 class FieldType(DataType, CallableType):
-    dims: list[common.DimensionDefinition] = dimension_list_field()
+    dims: list[common.Dimension] = dimension_list_field()
     dtype: ScalarType | ListType
 
     def __str__(self) -> str:
         dims = (
-            "..." if self.dims is Ellipsis else f"[{', '.join(dim.qualname for dim in self.dims)}]"
+            "..."
+            if self.dims is Ellipsis
+            else f"[{', '.join(dim.__qualname__ for dim in self.dims)}]"
         )
         return f"Field[{dims}, {self.dtype}]"
 
     @eve_datamodels.validator("dims")
     def _dims_validator(
-        self, attribute: eve_datamodels.Attribute, dims: list[common.DimensionDefinition]
+        self, attribute: eve_datamodels.Attribute, dims: list[common.Dimension]
     ) -> None:
         common.check_dims(dims)
 
@@ -261,4 +266,4 @@ class ConstructorType(CallableType):
 
 
 class DomainType(DataType):
-    dims: list[common.DimensionDefinition] = dimension_list_field()
+    dims: list[common.Dimension] = dimension_list_field()

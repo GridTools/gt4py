@@ -235,7 +235,7 @@ def grid_type_from_domain(domain: itir.FunCall) -> common.GridType:
         return common.GridType.UNSTRUCTURED
 
 
-def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.DimensionDefinition:
+def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.Dimension:
     return axis_literal.dim
 
 
@@ -285,43 +285,47 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
     return getattr(embedded, str(literal.type))(literal.value)
 
 
-def check_consistent_dimension_definitions(
-    definitions: Iterable[common.DimensionDefinition],
-) -> None:
+def check_consistent_dimensions(dims: Iterable[common.Dimension]) -> None:
     """
-    Reject two different definitions spelled with the same tag.
+    Reject two different dimensions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
     offset-provider keys). The base of a staggered dimension is checked as well.
     """
-    seen: dict[common.Tag, common.DimensionDefinition] = {}
-    for definition in (r for top in definitions for r in (top, top.base) if r is not None):
-        if (other := seen.setdefault(definition.tag, definition)) != definition:
+    seen: dict[common.Tag, common.Dimension] = {}
+    for dim in (d for top in dims for d in (top, common.as_non_staggered(top))):
+        if (other := seen.setdefault(dim.tag, dim)) is not dim:
             raise ValueError(
-                f"Two different dimensions share the tag '{definition.tag}': {other!r} and {definition!r}."
-                " Was a dimension redefined (e.g. a notebook cell re-run with another 'kind')?"
+                f"Two different dimensions share the tag '{dim.tag}': {_describe(other)} and"
+                f" {_describe(dim)}. Was a dimension redefined (e.g. a notebook cell re-run with"
+                " another 'kind')?"
             )
 
 
-def check_program_dimension_definitions(
+def _describe(dim: common.Dimension) -> str:
+    axis = ", Cartesian axis" if common.is_cartesian_axis(dim) else ""
+    return f"'{dim.__qualname__}' ({dim.kind}{axis})"
+
+
+def check_program_dimensions(
     program: itir.Program,
     offset_provider_type: common.OffsetProviderType,
 ) -> None:
     """
-    Reject a program in which two different `DimensionDefinition`s share a tag.
+    Reject a program in which two different dimensions share a tag.
 
-    Collects the definitions of the parameter types, the axis literals and the offset-provider types;
-    see `check_consistent_dimension_definitions`.
+    Collects the dimensions of the parameter types, the axis literals and the offset-provider
+    types; see `check_consistent_dimensions`.
     """
-    definitions: list[common.DimensionDefinition] = [
+    dims: list[common.Dimension] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
     ]
     for param in program.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
                 if isinstance(type_, ts.FieldType):
-                    definitions.extend(type_.dims)
+                    dims.extend(type_.dims)
     for conn_type in offset_provider_type.values():
         if isinstance(conn_type, common.ConnectivityType):
-            definitions.extend((*conn_type.domain, conn_type.codomain))
-    check_consistent_dimension_definitions(definitions)
+            dims.extend((*conn_type.domain, conn_type.codomain))
+    check_consistent_dimensions(dims)

@@ -808,7 +808,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         return f"{next(self.uids[lib_node_type])}"
 
     def _make_array_shape_and_strides(
-        self, name: str, dims: Sequence[gtx_common.DimensionDefinition]
+        self, name: str, dims: Sequence[gtx_common.Dimension]
     ) -> tuple[list[dace.symbolic.SymbolicType], list[dace.symbolic.SymbolicType]]:
         """
         Parse field dimensions and allocate symbols for array shape and strides.

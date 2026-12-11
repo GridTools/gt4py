@@ -24,7 +24,7 @@ from gt4py.next.type_system import type_info, type_specifications as ts
 PRG = TypeVar("PRG", bound=itir.Program | itir.Expr)
 
 
-def _broadcast_to(expr: itir.Expr, target_dims: list[common.DimensionDefinition]) -> itir.Expr:
+def _broadcast_to(expr: itir.Expr, target_dims: list[common.Dimension]) -> itir.Expr:
     """Broadcast `expr` to `target_dims` if it does not have these dimensions already."""
     assert isinstance(expr.type, (ts.FieldType, ts.ScalarType))
     if type_info.extract_dims(expr.type) != target_dims:

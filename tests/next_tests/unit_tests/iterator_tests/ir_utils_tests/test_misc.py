@@ -6,7 +6,6 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-import dataclasses
 
 import pytest
 
@@ -128,14 +127,13 @@ class IDim(gtx.CartesianIndex): ...
 class JDim(gtx.CartesianIndex): ...
 
 
-def test_check_consistent_dimension_definitions_rejects_a_shared_tag():
-    definition = common.dimension_definition(IDim)
-    redefined = dataclasses.replace(definition, kind=common.DimensionKind.VERTICAL)
-    misc.check_consistent_dimension_definitions(
-        [definition, definition, common.dimension_definition(JDim)]
+def test_check_consistent_dimensions_rejects_a_shared_tag():
+    redefined = common.dimension_from_tag(
+        IDim.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
     )
+    misc.check_consistent_dimensions([IDim, IDim, JDim])
     with pytest.raises(ValueError, match="share the tag"):
-        misc.check_consistent_dimension_definitions([definition, redefined])
+        misc.check_consistent_dimensions([IDim, redefined])
     # a staggered dimension refers to its base, also where the base itself is absent
-    with pytest.raises(ValueError, match=f"share the tag '{definition.tag}'"):
-        misc.check_consistent_dimension_definitions([common.flip_staggered(definition), redefined])
+    with pytest.raises(ValueError, match=f"share the tag '{IDim.tag}'"):
+        misc.check_consistent_dimensions([common.flip_staggered(IDim), redefined])

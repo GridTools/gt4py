@@ -41,14 +41,14 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
     return all(isinstance(el, OffsetProviderTypeElem) for el in obj.values())
 
 
-def _dimension_tag_key(key: str | dimensions.Dimension | dimensions.DimensionDefinition) -> str:
+def _dimension_tag_key(key: str | dimensions.Dimension) -> str:
     """
     Normalize a key of a string-keyed configuration mapping that may name a dimension.
 
-    A dimension class or definition becomes its tag; a string is kept as is.
+    A dimension becomes its tag; a string is kept as is.
     """
-    if isinstance(key, (dimensions.DimensionMeta, dimensions.DimensionDefinition)):
-        return dimensions.dimension_definition(key).tag
+    if isinstance(key, dimensions.DimensionMeta):
+        return key.tag
     if not isinstance(key, str):
         raise TypeError(f"Expected a string or a dimension as key, got '{key!r}'.")
     return key

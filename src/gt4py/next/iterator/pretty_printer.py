@@ -13,8 +13,8 @@ Inspired by P. Yelland, “A New Approach to Optimal Code Formatting”, 2015
 Dimensions are printed by a short name followed by their kind suffix (`ₕ` horizontal, `ᵥ`
 vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
 dimension's full spelling: its tag `module:qualname`, kind suffix and, for a
-Cartesian axis, `ᵃ`. `pretty_parser` rebuilds the exact `DimensionDefinition`s from it, without
-importing anything:
+Cartesian axis, `ᵃ`. `pretty_parser` gets the exact dimension classes from it, without importing
+anything (see `common.dimension_from_tag`):
 
     dim IDim = my.model.dims:IDimₕᵃ;
     dim Staggered[KDim] = gt4py.next.common.dimensions:Staggered[my.model.dims:KDim]ᵥᵃ;
@@ -161,36 +161,38 @@ AXIS_KIND_SUFFIX: Final = {
     ir.DimensionKind.LOCAL: "ₗ",
 }
 #: Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
-#: enough to rebuild the `DimensionDefinition` without importing anything.
+#: enough to get the dimension class without importing anything.
 _CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
 
 #: Keyword of a dimension header entry: `dim <short name> = <full axis literal>;`.
 DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 
-def format_full_axis_literal(dim: common.DimensionDefinition) -> str:
+def format_full_axis_literal(dim: common.Dimension) -> str:
     """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
-    axis_suffix = _CARTESIAN_AXIS_SUFFIX if dim.is_cartesian_axis else ""
+    axis_suffix = _CARTESIAN_AXIS_SUFFIX if common.is_cartesian_axis(dim) else ""
     return dim.tag + AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
 
 
-def _module_depth(dim: common.DimensionDefinition) -> int:
+def _module_depth(dim: common.Dimension) -> int:
     # A staggered dimension is told apart by its base: its own module is always `common`.
-    return _module_depth(dim.base) if dim.base is not None else dim.module.count(".") + 1
+    if common.is_staggered(dim):
+        return _module_depth(common.as_non_staggered(dim))
+    return dim.__module__.count(".") + 1
 
 
-def _short_name(dim: common.DimensionDefinition, depth: int) -> str:
+def _short_name(dim: common.Dimension, depth: int) -> str:
     """The qualname, prefixed by the last `depth` components of the module path."""
-    if dim.base is not None:
-        owner = dim.qualname.partition("[")[0]
-        return f"{owner}[{_short_name(dim.base, depth)}]"
-    module_suffix = dim.module.split(".")[-depth:] if depth else []
-    return ".".join([*module_suffix, dim.qualname])
+    if common.is_staggered(dim):
+        owner = dim.__qualname__.partition("[")[0]
+        return f"{owner}[{_short_name(common.as_non_staggered(dim), depth)}]"
+    module_suffix = dim.__module__.split(".")[-depth:] if depth else []
+    return ".".join([*module_suffix, dim.__qualname__])
 
 
 def short_dimension_names(
-    dims: Iterable[common.DimensionDefinition],
-) -> dict[common.DimensionDefinition, str]:
+    dims: Iterable[common.Dimension],
+) -> dict[common.Dimension, str]:
     """
     Assign each of `dims` a distinct short name for printing.
 
@@ -202,10 +204,12 @@ def short_dimension_names(
     Returns:
         The short name of each dimension that has one; deterministic for a given set of `dims`.
     """
-    unique = sorted(set(dims), key=lambda dim: (dim.tag, dim.kind.value, dim.is_cartesian_axis))
+    unique = sorted(
+        set(dims), key=lambda dim: (dim.tag, dim.kind.value, common.is_cartesian_axis(dim))
+    )
     depths = dict.fromkeys(unique, 0)
     while True:
-        groups: dict[str, list[common.DimensionDefinition]] = {}
+        groups: dict[str, list[common.Dimension]] = {}
         for dim in unique:
             groups.setdefault(_short_name(dim, depths[dim]), []).append(dim)
         deepened = False
@@ -229,7 +233,7 @@ class PrettyPrinter(NodeTranslator):
         self.indent: int = indent
         self.width: int = width
         #: Dimensions printed by short name; any other is printed in full in place.
-        self.short_names: Mapping[common.DimensionDefinition, str] = {}
+        self.short_names: Mapping[common.Dimension, str] = {}
 
     @staticmethod
     def _hmerge(*blocks: list[str]) -> list[str]:
@@ -312,8 +316,7 @@ class PrettyPrinter(NodeTranslator):
         return [f"{domain}→{codomain}"]
 
     def visit_AxisLiteral(self, node: ir.AxisLiteral, *, prec: int) -> list[str]:
-        # NOTE: the literal carries its `DimensionDefinition`, so printing needs no import. A short
-        # name stands for the full spelling given in the header (see `apply`).
+        # NOTE: a short name stands for the full spelling given in the header (see `apply`).
         dim = node.dim
         if (short_name := self.short_names.get(dim)) is not None:
             return [short_name + AXIS_KIND_SUFFIX[dim.kind]]

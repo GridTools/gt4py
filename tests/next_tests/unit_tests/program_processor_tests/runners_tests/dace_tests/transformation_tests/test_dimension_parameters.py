@@ -13,7 +13,6 @@ from __future__ import annotations
 import pytest
 
 import gt4py.next as gtx
-from gt4py.next import common as gtx_common
 from gt4py.next.program_processors.runners.dace import (
     lowering as gtx_dace_lowering,
     transformations as gtx_transformations,
@@ -32,11 +31,10 @@ _K_VAR = gtx_dace_lowering.get_map_variable(KDim)
 
 @pytest.mark.parametrize(
     "param",
-    [IDim, gtx_common.dimension_definition(IDim), _I_VAR],
-    ids=["class", "definition", "map_variable"],
+    [IDim, _I_VAR],
+    ids=["class", "map_variable"],
 )
 def test_loop_blocking_parameter(param):
-    # a definition must be converted too, or blocking is silently disabled
     assert gtx_transformations.LoopBlocking(blocking_parameters=[param]).blocking_parameters == [
         _I_VAR
     ]
@@ -47,11 +45,11 @@ def test_loop_blocking_parameter(param):
 
 @pytest.mark.parametrize(
     "param",
-    [KDim, gtx_common.dimension_definition(KDim), _K_VAR],
-    ids=["class", "definition", "map_variable"],
+    [KDim, _K_VAR],
+    ids=["class", "map_variable"],
 )
 def test_map_iteration_order_parameter(param):
-    # a single definition used not to be wrapped in a list
+    # a single dimension used not to be wrapped in a list
     assert gtx_transformations.MapIterationOrder(unit_strides_dims=param).unit_strides_dims == [
         _K_VAR
     ]

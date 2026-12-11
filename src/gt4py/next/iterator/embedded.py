@@ -122,8 +122,8 @@ class StridedConnectivityField(common.Connectivity):
 
     def __gt_type__(self) -> common.NeighborConnectivityType:
         return common.NeighborConnectivityType(
-            domain=tuple(common.dimension_definitions(self.domain_dims)),
-            codomain=common.dimension_definition(self.codomain_dim),
+            domain=self.domain_dims,
+            codomain=self.codomain_dim,
             max_neighbors=self._max_neighbors,
             skip_value=self.skip_value,
             dtype=self.dtype,
@@ -1712,23 +1712,20 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type == common.dimension_definition(_ConstListDim):
+        if type_.offset_type is _ConstListDim:
             return domain.insert(
                 len(domain), common.index_range((_ConstListDim, 1))
             ), type_.element_type
         else:
             offset_provider = embedded_context.get_offset_provider()
             offset_type = type_.offset_type
-            assert isinstance(offset_type, common.DimensionDefinition)
+            assert isinstance(offset_type, common.DimensionMeta)
             connectivity = common.get_offset(offset_provider, offset_type.tag)
             assert common.is_neighbor_table(connectivity)
-            # NOTE: the type carries a definition; the embedded field needs the class, which the
-            # connectivity (a runtime object) has.
-            local_dim = connectivity.domain.dims[1]
-            assert common.dimension_definition(local_dim) == offset_type
+            assert connectivity.domain.dims[1] is offset_type
             return domain.insert(
                 len(domain),
-                common.index_range((local_dim, connectivity.__gt_type__().max_neighbors)),
+                common.index_range((offset_type, connectivity.__gt_type__().max_neighbors)),
             ), type_.element_type
     return domain, type_
 

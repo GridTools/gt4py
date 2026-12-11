@@ -10,7 +10,7 @@
 Reloading a module that declares dimensions gives the same dimension classes.
 
 A notebook cell re-run declares a dimension again with the same kind, so the declaration has the
-`DimensionDefinition` of the existing class and returns that class. A field built before the
+tag, kind and axis flag of the existing class and returns that class. A field built before the
 re-run therefore works with a program declared after it. The dimensions come from another
 module, `_redefinable_dims`, which is reloaded (the "re-run") after the field was built.
 """
@@ -32,7 +32,7 @@ first_classes = {name: getattr(dims, name) for name in _NAMES}
 first_i = gtx.as_field([first_classes["IDim"]], np.ones(4))
 first_i_half = common.Staggered[first_classes["IDim"]]
 
-# --- the re-run: the same definitions; everything below is declared on its classes
+# --- the re-run: the same dimensions; everything below is declared on its classes
 dims = importlib.reload(dims)
 IDim = dims.IDim
 

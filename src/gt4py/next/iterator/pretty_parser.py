@@ -140,11 +140,11 @@ def _is_full_tag(name: str) -> bool:
     return ":" in name
 
 
-def _full_dimension_definition(text: str) -> common.DimensionDefinition:
-    # NOTE: the tag and the suffixes rebuild the `DimensionDefinition` without importing the declaring
+def _full_dimension(text: str) -> common.Dimension:
+    # NOTE: the tag and the suffixes give the dimension class without importing the declaring
     # module.
     tag, kind, is_cartesian_axis = _split_axis_literal(text)
-    return common.DimensionDefinition.from_tag(tag, kind, is_cartesian_axis=is_cartesian_axis)
+    return common.dimension_from_tag(tag, kind, is_cartesian_axis=is_cartesian_axis)
 
 
 def _bare_literal(value: str) -> ir.Literal:
@@ -154,7 +154,7 @@ def _bare_literal(value: str) -> ir.Literal:
 
 @lark_visitors.v_args(inline=True)
 class ToIrTransformer(lark_visitors.Transformer):
-    def __init__(self, dimensions: Mapping[str, common.DimensionDefinition]) -> None:
+    def __init__(self, dimensions: Mapping[str, common.Dimension]) -> None:
         """
         Args:
             dimensions: The short dimension names the header declares.
@@ -217,14 +217,14 @@ class ToIrTransformer(lark_visitors.Transformer):
     def AXIS_LITERAL(self, value: lark_lexer.Token) -> ir.AxisLiteral:
         name, kind, is_cartesian_axis = _split_axis_literal(value.value)
         if _is_full_tag(name):
-            return ir.AxisLiteral(dim=_full_dimension_definition(value.value))
+            return ir.AxisLiteral(dim=_full_dimension(value.value))
         if (dim := self.dimensions.get(name)) is None:
             raise ValueError(
                 f"Dimension '{name}' is not declared. A short dimension name needs a header entry"
                 f" '{pretty_printer.DIMENSION_HEADER_KEYWORD} {name} = <module>:<qualname>"
                 "<suffixes>;'; otherwise spell the full tag 'module:qualname' in place."
             )
-        if dim.kind != kind or (is_cartesian_axis and not dim.is_cartesian_axis):
+        if dim.kind != kind or (is_cartesian_axis and not common.is_cartesian_axis(dim)):
             raise ValueError(
                 f"'{value.value}' does not match the declaration of '{name}':"
                 f" '{pretty_printer.format_full_axis_literal(dim)}'."
@@ -386,8 +386,8 @@ class ToIrTransformer(lark_visitors.Transformer):
         return root
 
 
-def _dimension_header(tree: lark_tree.Tree) -> dict[str, common.DimensionDefinition]:
-    dimensions: dict[str, common.DimensionDefinition] = {}
+def _dimension_header(tree: lark_tree.Tree) -> dict[str, common.Dimension]:
+    dimensions: dict[str, common.Dimension] = {}
     for decl in tree.children:
         if not (isinstance(decl, lark_tree.Tree) and decl.data == "dim_decl"):
             continue
@@ -400,7 +400,7 @@ def _dimension_header(tree: lark_tree.Tree) -> dict[str, common.DimensionDefinit
             )
         if name in dimensions:
             raise ValueError(f"Dimension '{name}' is declared twice.")
-        dimensions[name] = _full_dimension_definition(literal)
+        dimensions[name] = _full_dimension(literal)
     return dimensions
 
 

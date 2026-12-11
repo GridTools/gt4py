@@ -352,23 +352,6 @@ def test_unit_stride_dimension(dims, expected):
 
 
 @pytest.mark.parametrize("dims, expected", _UNIT_STRIDE_CASES)
-def test_unit_stride_dimension_of_definitions(dims, expected):
-    seen = []
-
-    def mapper(dims):
-        seen.extend(dims)
-        return next_allocators.horizontal_first_layout_mapper(dims)
-
-    definitions = [common.dimension_definition(dim) for dim in dims]
-
-    result = next_allocators.unit_stride_dimension(mapper, definitions)
-
-    assert result == common.dimension_definition(expected)
-    # the layout mapper of an allocator is always called with the dimension classes
-    assert all(a is b for a, b in zip(seen, dims, strict=True))
-
-
-@pytest.mark.parametrize("dims, expected", _UNIT_STRIDE_CASES)
 def test_unit_stride_dimension_matches_allocated_strides(dims, expected):
     allocator = next_allocators.StandardCPUFieldBufferAllocator()
     domain = common.Domain(

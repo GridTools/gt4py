@@ -191,7 +191,7 @@ def gt_vertical_map_split_fusion(
     validate_all: bool = False,
     allow_shared_output: bool = False,
     shared_output_data: Optional[Sequence[str]] = None,
-    shared_output_split_dimension: Optional[Union[gtx_common.DimensionLike, str]] = None,
+    shared_output_split_dimension: Optional[Union[gtx_common.Dimension, str]] = None,
 ) -> int:
     """Performs vertical map splitting on the provided SDFG.
 
@@ -693,7 +693,7 @@ class VerticalSplitMapRange(SplitMapRange):
         fuse_map_fragments: Optional[bool] = None,
         allow_shared_output: Optional[bool] = None,
         shared_output_data: Optional[Sequence[str]] = None,
-        shared_output_split_dimension: Optional[Union[gtx_common.DimensionLike, str]] = None,
+        shared_output_split_dimension: Optional[Union[gtx_common.Dimension, str]] = None,
         single_use_data: Optional[dict[dace.SDFG, set[str]]] = None,
         consolidate_edges_only_if_not_extending: Optional[bool] = None,
         **kwargs: Any,
@@ -1237,8 +1237,8 @@ class _OrderedVerticalSplit(VerticalSplitMapRange):
 def _check_shared_output_options(
     allow_shared_output: bool,
     shared_output_data: Optional[Sequence[str]],
-    split_dimension: Optional[Union[gtx_common.DimensionLike, str]],
-) -> tuple[bool, Optional[Sequence[str]], Optional[Union[gtx_common.DimensionLike, str]]]:
+    split_dimension: Optional[Union[gtx_common.Dimension, str]],
+) -> tuple[bool, Optional[Sequence[str]], Optional[Union[gtx_common.Dimension, str]]]:
     """Warn about inactive or empty shared-output selections."""
     if not allow_shared_output and (shared_output_data is not None or split_dimension is not None):
         warnings.warn(

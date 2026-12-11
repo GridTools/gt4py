@@ -18,7 +18,7 @@ class TestDimensionKeyedConfiguration:
 
     def test_symbolic_domain_sizes_accept_dimensions(self):
         sizes = common.normalize_symbolic_domain_sizes(
-            {ECDim: "n_cells", common.dimension_definition(IDim): "n_i", KDim.tag: "n_k"}
+            {ECDim: "n_cells", IDim: "n_i", KDim.tag: "n_k"}
         )
         assert sizes == {ECDim.tag: "n_cells", IDim.tag: "n_i", KDim.tag: "n_k"}
 

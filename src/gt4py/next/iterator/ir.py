@@ -91,10 +91,7 @@ class OffsetLiteral(Expr):
 
 
 class AxisLiteral(Expr):
-    #: The dimension, as a self-contained value: all its properties (e.g. the kind) are in the
-    #: IR, so nothing below the frontend imports the module that declared it. A dimension class
-    #: passed to the constructor is converted.
-    dim: common.DimensionDefinition = eve.field(converter=common.dimension_definition, kw_only=True)
+    dim: common.Dimension = eve.field(validator=ts.check_dimensions, kw_only=True)
 
     @property
     def value(self) -> common.Tag:

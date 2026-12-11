@@ -266,17 +266,15 @@ def test_named_range_horizontal():
 
 
 def test_axis_literal_spec_from_suffixes_without_import():
-    # the tag and the suffixes rebuild the definition, and nothing is
+    # the tag and the suffixes give the dimension, and nothing is
     # imported (the module does not exist)
     testee = "not.imported:Outer.Localₗ: [x, y["
     expected = ir.FunCall(
         fun=ir.SymRef(id="named_range"),
         args=[
             ir.AxisLiteral(
-                dim=common.DimensionDefinition(
-                    module="not.imported",
-                    qualname="Outer.Local",
-                    kind=common.DimensionKind.LOCAL,
+                dim=common.dimension_from_tag(
+                    "not.imported:Outer.Local", common.DimensionKind.LOCAL
                 )
             ),
             ir.SymRef(id="x"),
@@ -293,15 +291,13 @@ def test_axis_literal_spec_from_suffixes_without_import():
         (
             "maillage.géo:Δxₕ",
             ir.AxisLiteral(
-                dim=common.DimensionDefinition(
-                    "maillage.géo", "Δx", common.DimensionKind.HORIZONTAL
-                )
+                dim=common.dimension_from_tag("maillage.géo:Δx", common.DimensionKind.HORIZONTAL)
             ),
         ),
         (
             "maillage.géo:_Ñ1ₗ",
             ir.AxisLiteral(
-                dim=common.DimensionDefinition("maillage.géo", "_Ñ1", common.DimensionKind.LOCAL)
+                dim=common.dimension_from_tag("maillage.géo:_Ñ1", common.DimensionKind.LOCAL)
             ),
         ),
         ("Ωzₒ", ir.OffsetLiteral(value="Ωz")),
@@ -498,7 +494,7 @@ def test_short_dimension_name_without_header_is_rejected(testee):
     "testee",
     [
         pytest.param(f"dim IDim = {IDim.tag}ₕᵃ; IDimᵥ", id="kind"),
-        pytest.param(f"dim Cell = pkg:Cellₕ; Cellₕᵃ", id="cartesian_axis"),
+        pytest.param("dim Cell = pkg:Cellₕ; Cellₕᵃ", id="cartesian_axis"),
     ],
 )
 def test_short_dimension_name_contradicting_its_declaration_is_rejected(testee):

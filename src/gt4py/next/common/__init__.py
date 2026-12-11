@@ -54,9 +54,7 @@ from gt4py.next.common.dimensions import (
     CanonicalAbsoluteIndexSequence as CanonicalAbsoluteIndexSequence,
     CartesianIndex as CartesianIndex,
     Dimension as Dimension,
-    DimensionDefinition as DimensionDefinition,
     DimensionKind as DimensionKind,
-    DimensionLike as DimensionLike,
     DimensionMeta as DimensionMeta,
     Dims as Dims,
     DimsT as DimsT,
@@ -80,8 +78,8 @@ from gt4py.next.common.dimensions import (
     cartesian_shift as cartesian_shift,
     check_dims as check_dims,
     codegen_name as codegen_name,
-    dimension_definition as dimension_definition,
-    dimension_definitions as dimension_definitions,
+    dimension_from_tag as dimension_from_tag,
+    dimension_order_key as dimension_order_key,
     flip_staggered as flip_staggered,
     index_range as index_range,
     is_absolute_index_sequence as is_absolute_index_sequence,
@@ -95,7 +93,6 @@ from gt4py.next.common.dimensions import (
     order_dimensions as order_dimensions,
     promote_dims as promote_dims,
     split_parametrized_tag as split_parametrized_tag,
-    synthesize_dimension as synthesize_dimension,
     tag_from_codegen_name as tag_from_codegen_name,
 )
 from gt4py.next.common.domains import (

@@ -104,15 +104,12 @@ class Domain(Sequence[dimensions.IndexRange[ranges_._Rng]], Generic[ranges_._Rng
     def __getitem__(self, index: slice) -> Self: ...
 
     @overload
-    def __getitem__(
-        self, index: dimensions.Dimension | dimensions.DimensionDefinition
-    ) -> dimensions.IndexRange: ...
+    def __getitem__(self, index: dimensions.Dimension) -> dimensions.IndexRange: ...
 
     def __getitem__(
-        self, index: int | slice | dimensions.Dimension | dimensions.DimensionDefinition
+        self, index: int | slice | dimensions.Dimension
     ) -> dimensions.IndexRange | Domain:
-        if isinstance(index, (dimensions.DimensionMeta, dimensions.DimensionDefinition)):
-            # a definition (from a type specification) matches the class it describes
+        if isinstance(index, dimensions.DimensionMeta):
             found = self.dim_index(index)
             if found is None:
                 raise KeyError(f"No Dimension of type '{index}' is present in the Domain.")
@@ -222,7 +219,7 @@ class Domain(Sequence[dimensions.IndexRange[ranges_._Rng]], Generic[ranges_._Rng
     @overload
     def dim_index(
         self,
-        dim: dimensions.Dimension | dimensions.DimensionDefinition,
+        dim: dimensions.Dimension,
         *,
         allow_missing: Literal[False],
     ) -> int: ...
@@ -230,22 +227,18 @@ class Domain(Sequence[dimensions.IndexRange[ranges_._Rng]], Generic[ranges_._Rng
     @overload
     def dim_index(
         self,
-        dim: dimensions.Dimension | dimensions.DimensionDefinition,
+        dim: dimensions.Dimension,
         *,
         allow_missing: Literal[True] = True,
     ) -> Optional[int]: ...
 
     def dim_index(
         self,
-        dim: dimensions.Dimension | dimensions.DimensionDefinition,
+        dim: dimensions.Dimension,
         *,
         allow_missing: bool = True,
     ) -> Optional[int]:
-        if isinstance(dim, dimensions.DimensionDefinition):
-            for i, d in enumerate(self.dims):
-                if dimensions.dimension_definition(d) == dim:
-                    return i
-        elif dim in self.dims:
+        if dim in self.dims:
             return self.dims.index(dim)
         if allow_missing:
             return None

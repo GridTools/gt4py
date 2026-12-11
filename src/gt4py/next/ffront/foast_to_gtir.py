@@ -70,7 +70,7 @@ def _lower_scan(
     param_names: list[str],
     forward: itir.Expr,
     init: itir.Expr,
-    axis: common.DimensionDefinition,
+    axis: common.Dimension,
     args: list[itir.Expr],
 ) -> itir.Expr:
     """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
@@ -327,7 +327,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 case foast.BinOp(
                     op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
                     left=foast.LocatedNode(
-                        type=ts.DimensionType(dim=common.DimensionDefinition() as dim)
+                        type=ts.DimensionType(dim=common.DimensionMeta() as dim)
                     ),
                     right=foast.Constant(value=offset_index),
                 ):
