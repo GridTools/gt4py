@@ -63,6 +63,41 @@ def test_power(cartesian_case):
     cases.verify_with_default_data(cartesian_case, pow, ref=lambda inp1: inp1**2)
 
 
+def test_power_integral_exponents(cartesian_case):
+    @gtx.field_operator
+    def pow(
+        inp1: cases.IFloatField, inp2: cases.IField, n: float64
+    ) -> tuple[
+        cases.IFloatField,
+        cases.IFloatField,
+        cases.IFloatField,
+        cases.IFloatField,
+        cases.IFloatField,
+        cases.IField,
+    ]:
+        return (
+            inp1**2,
+            inp1**3.0,
+            inp1 ** float64(5.0),
+            inp1**6,
+            inp1**n,
+            inp2**3,
+        )
+
+    cases.verify_with_default_data(
+        cartesian_case,
+        pow,
+        ref=lambda inp1, inp2, n: (
+            inp1**2,
+            inp1**3.0,
+            inp1**5.0,
+            inp1**6,
+            inp1**n,
+            inp2**3,
+        ),
+    )
+
+
 @pytest.mark.uses_floordiv
 def test_floordiv(cartesian_case):
     @gtx.field_operator
