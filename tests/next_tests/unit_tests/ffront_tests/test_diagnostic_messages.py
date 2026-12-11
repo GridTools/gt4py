@@ -383,3 +383,47 @@ def test_indexed_dimension_shift_is_rejected_with_a_hint():
     assert err.hints == ["Write the displacement directly, e.g. 'IDim + 1'."]
     assert any("already contains its displacement" in note for note in err.notes)
     assert "return a((IDim + 1)[0])" in str(err)
+
+
+def test_non_literal_cartesian_offset_must_be_index_type():
+    def foo(a: gtx.Field[[IDim], float64], x: float64) -> gtx.Field[[IDim], float64]:
+        return a(IDim + x)
+
+    err = parse_error(foo)
+
+    assert err.message == (
+        "Cartesian offsets with a non-literal right-hand side must be of index type 'int32', "
+        "got 'float64'."
+    )
+    assert err.hints == ["Use a literal such as 'IDim + 0.5' to shift to the staggered dimension."]
+    rendered = str(err)
+    assert "return a(IDim + x)" in rendered
+    assert re.search(r"\| +\^(?!\^)", rendered), rendered
+
+
+def _shift_by_scalar_program():
+    @gtx.field_operator
+    def shift_by(a: gtx.Field[[IDim], float64], m: gtx.int32) -> gtx.Field[[IDim], float64]:
+        return a(IDim + (m - 1))
+
+    @gtx.program
+    def testee(a: gtx.Field[[IDim], float64], m: gtx.int32, out: gtx.Field[[IDim], float64]):
+        shift_by(a, m, out=out)
+
+    return testee
+
+
+@pytest.mark.requires_jax
+def test_traced_shift_distance_under_jax_jit_notes_static_params():
+    import jax
+
+    from gt4py.next import backend as next_backend
+    from gt4py.next.program_processors.runners.experimental.jax_jit import jax_jit
+
+    a = gtx.zeros({IDim: 5}, dtype=float64, allocator=jax_jit)
+    out = gtx.zeros({IDim: 5}, dtype=float64, allocator=jax_jit)
+
+    with pytest.raises(jax.errors.ConcretizationTypeError) as exc_info:
+        _shift_by_scalar_program().with_backend(jax_jit)(a, gtx.int32(1), out, offset_provider={})
+
+    assert next_backend.TRACED_ARGUMENT_NOTE in exc_info.value.__notes__

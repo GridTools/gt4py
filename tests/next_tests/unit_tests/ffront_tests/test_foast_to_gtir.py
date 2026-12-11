@@ -126,10 +126,44 @@ def test_premap_cartesian_invalid_fractional_offset():
 
 
 def test_premap_cartesian_non_literal_offset():
-    def foo(inp: gtx.Field[[TDim], float64], i: int):
+    def foo(inp: gtx.Field[[TDim], float64], i: gtx.int32):
         return inp(TDim + i)
 
-    with pytest.raises(errors.DSLError, match="literal right-hand side"):
+    reference = im.as_fieldop(
+        im.lambda_("__it")(im.deref(im.shift(im.cartesian_offset(TDim), "i")("__it")))
+    )("inp")
+
+    lowered = FieldOperatorLowering.apply(FieldOperatorParser.apply_to_function(foo))
+    assert lowered.expr == reference
+
+
+def test_premap_cartesian_non_literal_offset_negated():
+    def foo(inp: gtx.Field[[TDim], float64], i: gtx.int32):
+        return inp(TDim - i)
+
+    reference = im.as_fieldop(
+        im.lambda_("__it")(
+            im.deref(im.shift(im.cartesian_offset(TDim), im.call("neg")("i"))("__it"))
+        )
+    )("inp")
+
+    lowered = FieldOperatorLowering.apply(FieldOperatorParser.apply_to_function(foo))
+    assert lowered.expr == reference
+
+
+def test_premap_cartesian_non_literal_offset_must_be_index_type():
+    def foo(inp: gtx.Field[[TDim], float64], x: gtx.float64):
+        return inp(TDim + x)
+
+    with pytest.raises(errors.DSLError, match="must be of index type"):
+        FieldOperatorParser.apply_to_function(foo)
+
+
+def test_premap_cartesian_non_literal_offset_must_be_int32():
+    def foo(inp: gtx.Field[[TDim], float64], m: gtx.int64):
+        return inp(TDim - m)
+
+    with pytest.raises(errors.DSLError, match="must be of index type"):
         FieldOperatorParser.apply_to_function(foo)
 
 
