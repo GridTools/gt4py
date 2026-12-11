@@ -6,8 +6,8 @@ tags: [frontend, iterator, embedded, jax, torch]
 
 - **Status**: valid
 - **Authors**: Hannes Vogt (@havogt)
-- **Created**: 2026-11-27
-- **Updated**: 2026-11-27
+- **Created**: 2026-12-11
+- **Updated**: 2026-12-11
 
 Some values in a field operator determine a type or a domain. We decided that such a value may be any expression whose value is known at compile time: a literal, a closed-over constant, or an expression of the parameters in `static_params`. This allows grid-dependent operators without hardcoded values, e.g. `f(I + m)` for a periodic halo of size `m`. We accept one compilation per distinct value, and errors at the first call rather than at definition time.
 
