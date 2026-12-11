@@ -86,10 +86,8 @@ def extract_connectivity_args(
     # Note: this function is on the hot path and needs to have minimal overhead.
     zero_origin = (0, 0)
     assert all(hasattr(conn, "ndarray") for conn in offset_provider.values())
-    # Note: the order here needs to agree with the order of the generated bindings.
-    # This is currently true only because when hashing offset provider dicts,
-    # the keys' order is taken into account. Any modification to the hashing
-    # of offset providers may break this assumption here.
+    # Note: the order here needs to agree with the order of the generated bindings,
+    # which sorts the connectivity names.
     assert all(
         common.is_neighbor_table(conn) and field_utils.verify_device_field_type(conn, device)
         for conn in offset_provider.values()
@@ -97,7 +95,7 @@ def extract_connectivity_args(
     )
     args: list[tuple[core_defs.NDArrayObject, tuple[int, ...]]] = [
         (conn.ndarray, zero_origin)
-        for conn in offset_provider.values()
+        for name, conn in sorted(offset_provider.items())
         if common.is_neighbor_table(conn)
     ]
 

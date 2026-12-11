@@ -102,7 +102,7 @@ class GTFNTranslationStep(
         parameters: list[interface.Parameter] = []
         arg_exprs: list[str] = []
 
-        for name, connectivity_type in offset_provider_type.items():
+        for name, connectivity_type in sorted(offset_provider_type.items()):
             if isinstance(connectivity_type, common.NeighborConnectivityType):
                 if connectivity_type.dtype.scalar_type not in [np.int32, np.int64]:
                     raise ValueError(
