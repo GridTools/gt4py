@@ -26,7 +26,6 @@ import unittest.mock
 import pytest
 
 import gt4py._core.definitions as core_defs
-import gt4py.next as gtx
 from gt4py.next import backend as next_backend, config, custom_layout_allocators
 from gt4py.next.otf import artifacts, workflow
 from gt4py.next.otf.binding import interface
@@ -34,6 +33,8 @@ from gt4py.next.otf.compilation import build_data, cache, compiler, importer
 from gt4py.next.program_processors.codegens.gtfn import gtfn_module
 from gt4py.next.program_processors.runners import gtfn
 from gt4py.next.type_system import type_specifications as ts
+
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim, V2EDim, Vertex
 
 
 def test_make_gtfn_toolchain_device():
@@ -240,25 +241,20 @@ def test_bindings_with_backend_allocator_layout_are_picklable():
     assert pickle.loads(pickle.dumps(bindings)) == bindings
 
 
-_Vertex = gtx.Dimension("Vertex")
-_K = gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)
-_V2E = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
-
-
 @pytest.mark.parametrize(
     "dims, use_backend_allocator_layout, expected_stride_spec",
     [
         # no assumption: all strides are dynamic
-        ([_Vertex, _K], False, f"{_DYN}, {_DYN}"),
-        ([gtx.Dimension("I"), gtx.Dimension("J")], False, f"{_DYN}, {_DYN}"),
+        ([Vertex, KDim], False, f"{_DYN}, {_DYN}"),
+        ([IDim, JDim], False, f"{_DYN}, {_DYN}"),
         # the CPU allocator lays out horizontal dimensions innermost
-        ([_Vertex, _K], True, f"1, {_DYN}"),
+        ([Vertex, KDim], True, f"1, {_DYN}"),
         # cartesian with several horizontal dimensions: the first one is innermost
-        ([gtx.Dimension("I"), gtx.Dimension("J")], True, f"1, {_DYN}"),
+        ([IDim, JDim], True, f"1, {_DYN}"),
         # fields without horizontal dimension have unit stride too
-        ([_K], True, "1"),
+        ([KDim], True, "1"),
         # connectivity tables are passed as fields with a local dimension
-        ([_Vertex, _V2E], True, f"1, {_DYN}"),
+        ([Vertex, V2EDim], True, f"1, {_DYN}"),
     ],
 )
 def test_bindings_static_strides(dims, use_backend_allocator_layout, expected_stride_spec):

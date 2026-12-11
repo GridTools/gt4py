@@ -10,7 +10,7 @@ import abc
 import dataclasses
 import functools
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, Final, Optional, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Final, Optional, TypeAlias, TypeVar, cast
 
 from typing_extensions import Protocol, TypeIs
 
@@ -218,15 +218,19 @@ if TYPE_CHECKING:
     __horizontal_first_layout_mapper: FieldLayoutMapper = horizontal_first_layout_mapper
 
 
+_AnyDimT = TypeVar("_AnyDimT", common.Dimension, common.DimensionDefinition)
+
+
 def unit_stride_dimension(
-    layout_mapper: Optional[FieldLayoutMapper], dims: Sequence[common.Dimension], /
-) -> Optional[common.Dimension]:
+    layout_mapper: Optional[FieldLayoutMapper], dims: Sequence[_AnyDimT], /
+) -> Optional[_AnyDimT]:
     """Find the dimension with unit stride in the layout given by `layout_mapper`.
 
     Args:
         layout_mapper: The layout mapper of an allocator, see `get_layout_mapper()`,
             or `None` if the layout is unknown.
-        dims: The dimensions of a field, in the order given by its type.
+        dims: The dimensions of a field (classes or definitions), in the order given
+            by its type. The layout mapper is always called with the classes.
 
     Returns:
         The innermost dimension of the layout of `dims`, or `None` if `dims` is
@@ -237,7 +241,12 @@ def unit_stride_dimension(
     """
     if layout_mapper is None or not dims:
         return None
-    layout_map = layout_mapper(dims)
+    layout_map = layout_mapper(
+        [
+            common.synthesize_dimension(dim) if isinstance(dim, common.DimensionDefinition) else dim
+            for dim in dims
+        ]
+    )
     if len(layout_map) != len(dims) or not core_allocators.is_valid_layout_map(layout_map):
         raise ValueError(
             f"Layout mapper '{layout_mapper}' returned an invalid layout map {tuple(layout_map)}"

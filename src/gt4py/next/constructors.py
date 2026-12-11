@@ -175,7 +175,7 @@ class FieldConstructor:
     ) -> nd_array_field.NdArrayField:
         """Create a `Field` from an array-like object. See :func:`as_field` for details."""
         if isinstance(domain, Sequence) and all(
-            isinstance(dim, common.Dimension) for dim in domain
+            isinstance(dim, common.DimensionMeta) for dim in domain
         ):
             domain = cast(Sequence[common.Dimension], domain)
             if len(domain) != data.ndim:
@@ -428,7 +428,7 @@ def empty(
         Initialize a field in one dimension with a backend and a range domain:
 
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianIndex): ...
         >>> a = gtx.empty({IDim: range(3, 10)}, allocator=gtx.itir_python)
         >>> a.shape
         (7,)
@@ -437,7 +437,7 @@ def empty(
 
         >>> import numpy as np
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianIndex): ...
         >>> a = gtx.empty({IDim: range(3, 10)}, allocator=np)
         >>> a.shape
         (7,)
@@ -445,7 +445,7 @@ def empty(
         Initialize with a device and an integer domain. It works like a shape with named dimensions:
 
         >>> from gt4py._core import definitions as core_defs
-        >>> JDim = gtx.Dimension("J")
+        >>> class JDim(gtx.CartesianIndex): ...
         >>> b = gtx.empty(
         ...     {IDim: 3, JDim: 3}, int, device=core_defs.Device(core_defs.DeviceType.CPU, 0)
         ... )
@@ -473,7 +473,7 @@ def zeros(
 
     Examples:
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianIndex): ...
         >>> gtx.zeros({IDim: range(3, 10)}, allocator=gtx.itir_python).ndarray
         array([0., 0., 0., 0., 0., 0., 0.])
     """
@@ -498,7 +498,7 @@ def ones(
 
     Examples:
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianIndex): ...
         >>> gtx.ones({IDim: range(3, 10)}, allocator=gtx.itir_python).ndarray
         array([1., 1., 1., 1., 1., 1., 1.])
     """
@@ -529,7 +529,7 @@ def full(
 
     Examples:
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianIndex): ...
         >>> gtx.full({IDim: 3}, 5, allocator=gtx.itir_python).ndarray
         array([5, 5, 5])
     """
@@ -574,7 +574,7 @@ def as_field(
     Examples:
         >>> import numpy as np
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianIndex): ...
         >>> xdata = np.array([1, 2, 3])
 
         Automatic domain from just dimensions:
@@ -648,17 +648,17 @@ def as_connectivity(
     Examples:
         >>> import numpy as np
         >>> from gt4py import next as gtx
-        >>> Vertex = gtx.Dimension("Vertex")
-        >>> Edge = gtx.Dimension("Edge")
-        >>> V2EDim = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
+        >>> class Vertex(gtx.Index): ...
+        >>> class Edge(gtx.Index): ...
+        >>> class V2EDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
         >>> data = np.array([[0, 1], [1, 2], [2, 0]])
         >>> conn = gtx.as_connectivity([Vertex, V2EDim], Edge, data)
         >>> conn.ndarray
         array([[0, 1],
                [1, 2],
                [2, 0]])
-        >>> conn.domain
-        Domain(dims=(Dimension(value='Vertex', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='V2E', kind=<DimensionKind.LOCAL: 'local'>)), ranges=(UnitRange(0, 3), UnitRange(0, 2)))
+        >>> print(conn.domain)
+        Domain(Vertex=(0:3), V2EDim=(0:2))
     """
     if skip_value is eve.NOTHING:
         skip_value = (

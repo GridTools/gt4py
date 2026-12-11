@@ -14,6 +14,9 @@ from gt4py.next.errors import exceptions
 from next_tests.integration_tests.cases_utils import IDim
 
 
+class NewDim(common.CartesianIndex): ...
+
+
 def test_getters():
     DEFAULT = object()
     assert ctx.get_column_ranges(DEFAULT) is DEFAULT
@@ -38,9 +41,7 @@ def test_update_with_both_parameters():
         assert ctx.get_column_ranges() is initial_column_range
         assert ctx.get_offset_provider() is initial_offset_provider
 
-        test_column_range = (
-            common.IndexRange(common.Dimension("NewDim"), common.UnitRange(-1, 1)),
-        )
+        test_column_range = (common.IndexRange(NewDim, common.UnitRange(-1, 1)),)
         test_offset_provider = {"I": "NewDim"}
 
         with ctx.update(column_ranges=test_column_range, offset_provider=test_offset_provider):
@@ -92,9 +93,7 @@ def test_update_with_exception():
             assert ctx.get_column_ranges() is initial_column_range
             assert ctx.get_offset_provider() is initial_offset_provider
 
-            test_column_range = (
-                common.IndexRange(common.Dimension("NewDim"), common.UnitRange(-1, 1)),
-            )
+            test_column_range = (common.IndexRange(NewDim, common.UnitRange(-1, 1)),)
             test_offset_provider = {"I": "NewDim"}
 
             with pytest.raises(RuntimeError, match="Inner exception"):

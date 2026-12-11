@@ -25,7 +25,7 @@ from gt4py.next.ffront.source_utils import get_closure_vars_from_function
 from next_tests.toy_connectivity import C2EDim, Cell, Edge
 
 
-C2E = gtx.FieldOffset("C2E", source=Edge, target=(Cell, C2EDim))
+C2E = gtx.FieldOffset(C2EDim.tag, source=Edge, target=(Cell, C2EDim))
 
 CField = gtx.Field[Dims[Cell], float64]
 EField = gtx.Field[Dims[Edge], float64]

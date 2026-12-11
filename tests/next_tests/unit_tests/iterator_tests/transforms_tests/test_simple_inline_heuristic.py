@@ -8,10 +8,11 @@
 
 import pytest
 
-from gt4py.next import common
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.transforms.simple_inline_heuristic import is_eligible_for_inlining
 from gt4py.next.iterator.ir_utils import ir_makers as im
+
+from next_tests.integration_tests.cases_utils import KDim
 
 
 @pytest.fixture
@@ -31,7 +32,7 @@ def scan():
             ),
             im.literal("True", "bool"),
             im.literal("0.0", "float64"),
-            im.axis_literal(common.Dimension("KDim", common.DimensionKind.VERTICAL)),
+            im.axis_literal(KDim),
         ],
     )
 

@@ -8,23 +8,27 @@
 
 """Test the translation stage of the dace backend workflow."""
 
-import dace
-import pytest
-
 import re
 import uuid
 from typing import Callable
 from unittest import mock
+
+import dace
+import pytest
+from dace import nodes as dace_nodes
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import common as gtx_common, custom_layout_allocators, fingerprinting
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.otf import arguments as otf_arguments, workflow as otf_workflow
-from gt4py.next.program_processors.runners.dace import lowering as gtx_dace_lowering
+from gt4py.next.program_processors.runners.dace import (
+    lowering as gtx_dace_lowering,
+    sdfg_args as gtx_dace_args,
+)
 from gt4py.next.program_processors.runners.dace.workflow import (
-    translation as dace_wf_translation,
     common as dace_wf_common,
+    translation as dace_wf_translation,
 )
 from gt4py.next.type_system import type_specifications as ts
 
@@ -34,11 +38,10 @@ from next_tests.integration_tests.cases_utils import (
     IDim,
     JDim,
     KDim,
+    V2EDim,
     Vertex,
     skip_value_mesh,
 )
-
-from dace import nodes as dace_nodes
 
 
 HORIZONTAL_FIRST = custom_layout_allocators.horizontal_first_layout_mapper
@@ -131,16 +134,16 @@ def test_find_constant_symbols(layout_mapper, disable_field_origin):
     if layout_mapper is not None:
         # The vertical dimension stride symbols must not be set to 1.
         expected |= {
-            "__x_Edge_stride": 1,
-            "__y_Vertex_stride": 1,
-            "__gt_conn_V2E_source_stride": 1,
+            gtx_dace_args.field_stride_symbol("x", Edge).name: 1,
+            gtx_dace_args.field_stride_symbol("y", Vertex).name: 1,
+            f"__{gtx_dace_args.connectivity_identifier(V2EDim.tag)}_source_stride": 1,
         }
     if disable_field_origin:
         expected |= {
-            "__x_Edge_range_0": 0,
-            "__x_KDim_range_0": 0,
-            "__y_Vertex_range_0": 0,
-            "__y_KDim_range_0": 0,
+            gtx_dace_args.range_start_symbol("x", Edge).name: 0,
+            gtx_dace_args.range_start_symbol("x", KDim).name: 0,
+            gtx_dace_args.range_start_symbol("y", Vertex).name: 0,
+            gtx_dace_args.range_start_symbol("y", KDim).name: 0,
         }
     assert constant_symbols == expected
 
@@ -185,31 +188,35 @@ def test_translation_grid_type(grid_type, layout_mapper, expected_horizontal_uni
     if grid_type == gtx_common.GridType.UNSTRUCTURED:
         ir = _make_unstructured_program("translation_unit_strides_unstructured")
         offset_provider = skip_value_mesh(None).offset_provider
+        v2e_conn = gtx_dace_args.connectivity_identifier(V2EDim.tag)
+        stride = gtx_dace_args.field_stride_symbol
         if expected_horizontal_unit_stride:
             expected_strides = {
-                "x": ("1", "__x_KDim_stride"),
-                "y": ("1", "__y_KDim_stride"),
-                "gt_conn_V2E": ("1", "__gt_conn_V2E_neighbor_stride"),
+                "x": ("1", stride("x", KDim).name),
+                "y": ("1", stride("y", KDim).name),
+                v2e_conn: ("1", f"__{v2e_conn}_neighbor_stride"),
             }
         else:
             expected_strides = {
-                "x": ("__x_Edge_stride", "__x_KDim_stride"),
-                "y": ("__y_Vertex_stride", "__y_KDim_stride"),
-                "gt_conn_V2E": ("__gt_conn_V2E_source_stride", "__gt_conn_V2E_neighbor_stride"),
+                "x": (stride("x", Edge).name, stride("x", KDim).name),
+                "y": (stride("y", Vertex).name, stride("y", KDim).name),
+                v2e_conn: (f"__{v2e_conn}_source_stride", f"__{v2e_conn}_neighbor_stride"),
             }
-        expected_connectivity_keys = ("V2E",)
+        # the mesh provides more offsets, but the program only takes the 'V2E' table
+        expected_connectivity_keys = (V2EDim.tag,)
     else:
         ir = _make_cartesian_program("translation_unit_strides_cartesian")
         offset_provider = {}
+        stride = gtx_dace_args.field_stride_symbol
         if expected_horizontal_unit_stride:
             expected_strides = {
-                "x": ("1", "__x_JDim_stride"),
-                "y": ("1", "__y_JDim_stride"),
+                "x": ("1", stride("x", JDim).name),
+                "y": ("1", stride("y", JDim).name),
             }
         else:
             expected_strides = {
-                "x": ("__x_IDim_stride", "__x_JDim_stride"),
-                "y": ("__y_IDim_stride", "__y_JDim_stride"),
+                "x": (stride("x", IDim).name, stride("x", JDim).name),
+                "y": (stride("y", IDim).name, stride("y", JDim).name),
             }
         expected_connectivity_keys = ()
 
@@ -334,14 +341,20 @@ def test_find_constant_symbols_tuple_args(layout_mapper, disable_field_origin):
     field_names = ["x_0", "y_0", "y_1_0", "y_1_1"]
     expected = {}
     if layout_mapper is not None:
-        expected |= {f"__{name}_Vertex_stride": 1 for name in field_names}
+        expected |= {
+            gtx_dace_args.field_stride_symbol(name, Vertex).name: 1 for name in field_names
+        }
     if disable_field_origin:
-        expected |= {f"__{name}_Vertex_range_0": 0 for name in field_names}
+        expected |= {gtx_dace_args.range_start_symbol(name, Vertex).name: 0 for name in field_names}
     assert constant_symbols == expected
 
     # check that the symbols have been replaced in the translated SDFG
     for name in field_names:
-        expected_stride = "1" if layout_mapper is not None else f"__{name}_Vertex_stride"
+        expected_stride = (
+            "1"
+            if layout_mapper is not None
+            else gtx_dace_args.field_stride_symbol(name, Vertex).name
+        )
         assert [str(stride) for stride in sdfg.arrays[name].strides] == [expected_stride]
 
 
@@ -374,7 +387,7 @@ def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_names)
     }
 
     assert dace_wf_translation.find_constant_symbols(**kwargs, layout_mapper=HORIZONTAL_FIRST) == {
-        f"__{name}_IDim_stride": 1 for name in field_names
+        gtx_dace_args.field_stride_symbol(name, IDim).name: 1 for name in field_names
     }
 
     # no symbol is replaced when the memory layout is unknown
@@ -397,7 +410,7 @@ def test_find_constant_symbols_without_horizontal_dim():
         offset_provider_type={},
         disable_field_origin_on_program_arguments=False,
         layout_mapper=HORIZONTAL_FIRST,
-    ) == {"__x_KDim_stride": 1}
+    ) == {gtx_dace_args.field_stride_symbol("x", KDim).name: 1}
 
 
 def _make_program_with_params(*param_types: ts.TypeSpec) -> itir.Program:

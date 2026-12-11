@@ -9,16 +9,37 @@
 """A pretty printer for the functional IR.
 
 Inspired by P. Yelland, “A New Approach to Optimal Code Formatting”, 2015
+
+Dimensions are printed by a short name followed by their kind suffix (`ₕ` horizontal, `ᵥ`
+vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
+dimension's full spelling: its tag `module:qualname`, kind suffix and, for a
+Cartesian axis, `ᵃ`. `pretty_parser` rebuilds the exact `DimensionDefinition`s from it, without
+importing anything:
+
+    dim IDim = my.model.dims:IDimₕᵃ;
+    dim Staggered[KDim] = gt4py.next.common.dimensions:Staggered[my.model.dims:KDim]ᵥᵃ;
+    c⟨ IDimₕ: [0, 10[, Staggered[KDim]ᵥ: [0, 81[ ⟩
+
+The short name is the qualname. Different dimensions sharing one are told apart by the
+shortest module suffix that distinguishes them (`dims.IDim`, `other.dims.IDim`). Dimensions
+that share their whole tag (they differ only in the suffixes) have no distinguishing
+short name and are printed in full in place.
+
+`pformat` serializes: it prints the header, so its output parses back. `str(node)` displays:
+it prints the same short names without the header, to read well inside messages, and does not
+parse back.
 """
 
 # TODO(tehrengruber): add support for printing the types of itir.Sym nodes
 from __future__ import annotations
 
 import types as _types
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from typing import Final
 
+from gt4py import eve
 from gt4py.eve import NodeTranslator
+from gt4py.next import common
 from gt4py.next.iterator import ir
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
@@ -139,6 +160,63 @@ AXIS_KIND_SUFFIX: Final = {
     ir.DimensionKind.VERTICAL: "ᵥ",
     ir.DimensionKind.LOCAL: "ₗ",
 }
+#: Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
+#: enough to rebuild the `DimensionDefinition` without importing anything.
+_CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
+
+#: Keyword of a dimension header entry: `dim <short name> = <full axis literal>;`.
+DIMENSION_HEADER_KEYWORD: Final = "dim"
+
+
+def format_full_axis_literal(dim: common.DimensionDefinition) -> str:
+    """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
+    axis_suffix = _CARTESIAN_AXIS_SUFFIX if dim.is_cartesian_axis else ""
+    return dim.tag + AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
+
+
+def _module_depth(dim: common.DimensionDefinition) -> int:
+    # A staggered dimension is told apart by its base: its own module is always `common`.
+    return _module_depth(dim.base) if dim.base is not None else dim.module.count(".") + 1
+
+
+def _short_name(dim: common.DimensionDefinition, depth: int) -> str:
+    """The qualname, prefixed by the last `depth` components of the module path."""
+    if dim.base is not None:
+        owner = dim.qualname.partition("[")[0]
+        return f"{owner}[{_short_name(dim.base, depth)}]"
+    module_suffix = dim.module.split(".")[-depth:] if depth else []
+    return ".".join([*module_suffix, dim.qualname])
+
+
+def short_dimension_names(
+    dims: Iterable[common.DimensionDefinition],
+) -> dict[common.DimensionDefinition, str]:
+    """
+    Assign each of `dims` a distinct short name for printing.
+
+    The short name is the qualname. Where several dimensions would share one, each of them is
+    prefixed by one more component of its module path, until the names differ or the module
+    paths are exhausted. Dimensions that still share a name (their tags are equal, they differ
+    in the suffixes only) get none.
+
+    Returns:
+        The short name of each dimension that has one; deterministic for a given set of `dims`.
+    """
+    unique = sorted(set(dims), key=lambda dim: (dim.tag, dim.kind.value, dim.is_cartesian_axis))
+    depths = dict.fromkeys(unique, 0)
+    while True:
+        groups: dict[str, list[common.DimensionDefinition]] = {}
+        for dim in unique:
+            groups.setdefault(_short_name(dim, depths[dim]), []).append(dim)
+        deepened = False
+        for group in groups.values():
+            if len(group) > 1:
+                for dim in group:
+                    if depths[dim] < _module_depth(dim):
+                        depths[dim] += 1
+                        deepened = True
+        if not deepened:
+            return {group[0]: name for name, group in groups.items() if len(group) == 1}
 
 
 class PrettyPrinter(NodeTranslator):
@@ -150,6 +228,8 @@ class PrettyPrinter(NodeTranslator):
         super().__init__()
         self.indent: int = indent
         self.width: int = width
+        #: Dimensions printed by short name; any other is printed in full in place.
+        self.short_names: Mapping[common.DimensionDefinition, str] = {}
 
     @staticmethod
     def _hmerge(*blocks: list[str]) -> list[str]:
@@ -232,7 +312,12 @@ class PrettyPrinter(NodeTranslator):
         return [f"{domain}→{codomain}"]
 
     def visit_AxisLiteral(self, node: ir.AxisLiteral, *, prec: int) -> list[str]:
-        return [str(node.value) + AXIS_KIND_SUFFIX[node.kind]]
+        # NOTE: the literal carries its `DimensionDefinition`, so printing needs no import. A short
+        # name stands for the full spelling given in the header (see `apply`).
+        dim = node.dim
+        if (short_name := self.short_names.get(dim)) is not None:
+            return [short_name + AXIS_KIND_SUFFIX[dim.kind]]
+        return [format_full_axis_literal(dim)]
 
     def visit_SymRef(self, node: ir.SymRef, *, prec: int) -> list[str]:
         return [node.id]
@@ -408,13 +493,47 @@ class PrettyPrinter(NodeTranslator):
         )
 
     @classmethod
-    def apply(cls, node: ir.Node, indent: int, width: int) -> str:
-        return "\n".join(cls(indent=indent, width=width).visit(node, prec=0))
+    def apply(cls, node: ir.Node, indent: int, width: int, *, dimension_header: bool = True) -> str:
+        """Print `node` with short dimension names, preceded by their header if requested."""
+        printer = cls(indent=indent, width=width)
+        dims = eve.walk_values(node).if_isinstance(ir.AxisLiteral).getattr("dim")
+        printer.short_names = short_dimension_names(dims)
+        header = (
+            [
+                f"{DIMENSION_HEADER_KEYWORD} {name} = {format_full_axis_literal(dim)};"
+                for dim, name in sorted(printer.short_names.items(), key=lambda item: item[1])
+            ]
+            if dimension_header
+            else []
+        )
+        return "\n".join([*header, *printer.visit(node, prec=0)])
 
 
-def pformat(x: ir.Node, indent: int = DEFAULT_INDENT, width: int = DEFAULT_WIDTH) -> str:
-    return PrettyPrinter.apply(x, indent, width)
+def pformat(
+    x: ir.Node,
+    indent: int = DEFAULT_INDENT,
+    width: int = DEFAULT_WIDTH,
+    *,
+    dimension_header: bool = True,
+) -> str:
+    """
+    Print `x` in the syntax `pretty_parser.pparse` reads back.
+
+    Args:
+        x: The node to print.
+        indent: Spaces per indentation level.
+        width: Preferred maximum line width.
+        dimension_header: Whether to declare the short dimension names in a header. Without
+            it (as in `str(node)`) the text is for display only and does not parse back.
+    """
+    return PrettyPrinter.apply(x, indent, width, dimension_header=dimension_header)
 
 
-def pprint(x: ir.Node, indent: int = DEFAULT_INDENT, width: int = DEFAULT_WIDTH) -> None:
-    print(pformat(x, indent, width))
+def pprint(
+    x: ir.Node,
+    indent: int = DEFAULT_INDENT,
+    width: int = DEFAULT_WIDTH,
+    *,
+    dimension_header: bool = True,
+) -> None:
+    print(pformat(x, indent, width, dimension_header=dimension_header))

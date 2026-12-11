@@ -21,7 +21,10 @@ def test_safe_replace_symbolic():
     ) == dace.symbolic.pystr_to_symbolic("y*y + x")
 
 
+class _IDim(gtx_common.CartesianIndex): ...
+
+
 def test_as_map_variable():
-    dim = gtx_common.Dimension("IDim")
-    assert gtir_to_sdfg_utils.as_map_variable(dim) == gtir_to_sdfg_utils.get_map_variable(dim)
+    for dim in (_IDim, gtx_common.dimension_definition(_IDim)):  # a class or a definition
+        assert gtir_to_sdfg_utils.as_map_variable(dim) == gtir_to_sdfg_utils.get_map_variable(dim)
     assert gtir_to_sdfg_utils.as_map_variable("i_j") == "i_j"

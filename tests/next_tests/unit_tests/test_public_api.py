@@ -101,7 +101,7 @@ def test_dace_cpu_program_creates_no_gpu_context(tmp_path):
 import numpy as np
 import gt4py.next as gtx
 
-I = gtx.Dimension("I")
+class I(gtx.CartesianIndex): ...
 
 @gtx.field_operator
 def increment(a: gtx.Field[[I], gtx.float64]) -> gtx.Field[[I], gtx.float64]:

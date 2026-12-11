@@ -75,7 +75,7 @@ class TorchCompileBackend(next_backend.EmbeddedBackend):
     """
     Runs programs and field operators embedded, under `torch.compile`.
 
-    Dynamo cannot rebuild frozen dataclasses such as `Dimension` and `Domain` from a
+    Dynamo cannot rebuild dimension classes and frozen dataclasses such as `Domain` from a
     region input, so the static arguments are closed over by one region per
     combination of their values. The `out` fields are assigned to in place.
     """

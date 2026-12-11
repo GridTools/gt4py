@@ -462,7 +462,7 @@ class ITIRTypeInference(eve.NodeTranslator):
                 assert target_type.dtype == expr_type.dtype
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs) -> ts.DimensionType:
-        return ts.DimensionType(dim=common.Dimension(value=node.value, kind=node.kind))
+        return ts.DimensionType(dim=node.dim)
 
     # TODO: revisit what we want to do with OffsetLiterals as we already have an Offset type in
     #  the frontend.
@@ -563,7 +563,7 @@ class ITIRTypeInference(eve.NodeTranslator):
             if is_call_to(stencil, "scan"):
                 axis = stencil.args[3]
                 assert isinstance(axis, itir.AxisLiteral)
-                syntactic_info["scan_axis"] = common.Dimension(value=axis.value, kind=axis.kind)
+                syntactic_info["scan_axis"] = axis.dim
 
         fun = self.visit(node.fun, ctx=ctx)
         args = self.visit(node.args, ctx=ctx)

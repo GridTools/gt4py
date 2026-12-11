@@ -88,9 +88,12 @@ def test_copy_execution(cartesian_case, copy_program_def):
     cases.verify_with_default_data(cartesian_case, copy_program, ref=lambda in_field: in_field)
 
 
+class EmbeddedSilentDim(gtx.CartesianIndex): ...
+
+
 def test_embedded_program_call_is_silent():
     """Embedded execution is the default (no backend): calling it must not warn."""
-    dim = gtx.Dimension("EmbeddedSilentDim")
+    dim = EmbeddedSilentDim
 
     @gtx.field_operator
     def add_one(a: gtx.Field[gtx.Dims[dim], gtx.float64]) -> gtx.Field[gtx.Dims[dim], gtx.float64]:

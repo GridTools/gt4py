@@ -49,13 +49,13 @@ import struct
 import sys
 import types
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import Any, Final, Optional, TypeAlias, TypeVar
+from typing import Any, Final, Optional, TypeAlias, TypeVar, cast
 from unittest import mock
 
 import xxhash
 
 from gt4py.eve import concepts, datamodels, utils as eve_utils
-from gt4py.next import utils as next_utils
+from gt4py.next import common, utils as next_utils
 
 
 _T = TypeVar("_T")
@@ -222,6 +222,13 @@ _COMMON_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
         *((member.name, member.value) for member in obj),
         state=b"enum_class\0" + eve_utils.get_fully_qualified_name(obj).encode(),
     ),
+    # `Staggered[K]` is a dimension like any other (its definition holds its base); the bare `Staggered`
+    # base is an ordinary class.
+    common.StaggeredMeta: lambda obj: (
+        _dimension_deconstruction(obj)
+        if "base" in obj.__dict__
+        else EmptyDeconstruction.from_reference(obj)
+    ),
     type(None): lambda obj: EmptyDeconstruction.from_typed_value(type(None)),
     bool: lambda obj: EmptyDeconstruction.from_typed_value(bool, b"1" if obj else b"0"),
     int: lambda obj: EmptyDeconstruction.from_typed_value(type(obj), str(int(obj)).encode()),
@@ -326,8 +333,24 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
     )
 
 
+def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
+    # NOTE: by its definition -- the qualified name, `kind`, whether it is a Cartesian axis and the base
+    # of a staggered one -- without resolving the name: in a compile worker the class may have been
+    # synthesized from its definition (`common.synthesize_dimension`). `kind` and the axis flag decide a field's
+    # layout order (`order_dimensions`), the scan axis and whether there is index arithmetic, so a
+    # dimension redefined with other ones (a re-run notebook cell) must not reuse cached stages or
+    # artifacts. See ADR 0030.
+    if common.dimensions.is_declaration_base(obj):
+        # not a dimension (e.g. `AnyCartesianIndex` in an annotation): a class like any other
+        return EmptyDeconstruction.from_reference(obj)
+    return Deconstruction.from_pieces(
+        common.dimension_definition(cast(common.Dimension, obj)), state=b"dimension"
+    )
+
+
 #: Strict deconstructors map used by `strict_fingerprinter`
 STRICT_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = _COMMON_DECONSTRUCTORS | {
+    common.DimensionMeta: _dimension_deconstruction,
     type: EmptyDeconstruction.from_reference,
     types.FunctionType: EmptyDeconstruction.from_reference,
     types.BuiltinFunctionType: EmptyDeconstruction.from_reference,
@@ -387,6 +410,7 @@ _lenient_reference = functools.partial(Deconstruction.from_reference, strict=Fal
 
 #: Tolerant deconstructors map used by `lenient_fingerprinter`
 LENIENT_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
+    common.DimensionMeta: _dimension_deconstruction,
     types.FunctionType: _lenient_function_deconstruction,
     types.BuiltinFunctionType: _lenient_reference,
     types.ModuleType: _lenient_reference,

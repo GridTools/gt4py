@@ -13,20 +13,40 @@ import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionKind, Index
+from gt4py.next.common import CartesianIndex, Index, DimensionKind
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import fbuiltins
 
 
-D0 = Dimension("D0")
-D1 = Dimension("D1")
+class I(CartesianIndex): ...
+
+
+class J(CartesianIndex): ...
+
+
+class V(Index): ...
+
+
+class E(Index): ...
+
+
+class E2V(Index, kind=DimensionKind.LOCAL): ...
+
+
+class C(Index): ...
+
+
+class B(Index): ...
+
+
+class KV(CartesianIndex, kind=DimensionKind.VERTICAL): ...
 
 
 @pytest.mark.requires_jax
 def test_jax_jit_field_arguments():
     import jax
 
-    domain = common.domain({D0: (1, 3), D1: (2, 5)})
+    domain = common.domain({I: (1, 3), J: (2, 5)})
     a = common._field(
         jax.numpy.asarray(np.arange(6, dtype=np.float64).reshape(2, 3)), domain=domain
     )
@@ -47,7 +67,7 @@ def test_jax_jit_field_arguments():
 def test_jax_pytree_roundtrip():
     import jax
 
-    domain = common.domain({D0: (1, 3), D1: (2, 5)})
+    domain = common.domain({I: (1, 3), J: (2, 5)})
     field = common._field(jax.numpy.ones((2, 3), dtype=np.float64), domain=domain)
 
     children, treedef = jax.tree_util.tree_flatten(field)
@@ -59,7 +79,7 @@ def test_jax_pytree_roundtrip():
     assert restored.domain == domain
 
     other_field = common._field(
-        jax.numpy.ones((2, 3), dtype=np.float64), domain=common.domain({D0: (0, 2), D1: (2, 5)})
+        jax.numpy.ones((2, 3), dtype=np.float64), domain=common.domain({I: (0, 2), J: (2, 5)})
     )
     # the domain is part of the tree structure, hence a domain change forces a 'jax.jit' retrace
     assert jax.tree_util.tree_structure(other_field) != treedef
@@ -69,7 +89,7 @@ def test_jax_pytree_roundtrip():
 def test_jax_pytree_rejects_fields_of_other_libraries():
     import jax
 
-    field = common._field(np.ones(3), domain=common.domain({D0: 3}))
+    field = common._field(np.ones(3), domain=common.domain({I: 3}))
 
     with pytest.raises(TypeError, match="Only fields of JAX arrays"):
         jax.jit(lambda f: f * 2.0)(field)
@@ -79,17 +99,16 @@ def test_jax_pytree_rejects_fields_of_other_libraries():
 def test_jax_pytree_non_array_leaves():
     import jax
 
-    D_BATCH = Dimension("D_BATCH")
-    field = common._field(jax.numpy.arange(3.0), domain=common.domain({D0: 3}))
-    batched = common._field(jax.numpy.ones((2, 3)), domain=common.domain({D_BATCH: 2, D0: 3}))
+    field = common._field(jax.numpy.arange(3.0), domain=common.domain({I: 3}))
+    batched = common._field(jax.numpy.ones((2, 3)), domain=common.domain({B: 2, I: 3}))
 
     shapes = jax.tree.map(lambda x: x.shape, field)
     assert jax.tree.leaves(shapes) == [3]
     assert jax.eval_shape(lambda f: f * 2.0, field).ndarray.shape == (3,)
     # a field with an axis index as leaf, as `vmap` prefix for the batched field's buffer
-    axes = nd_array_field.NdArrayField(common.domain({D0: 3}), 0)
+    axes = nd_array_field.NdArrayField(common.domain({I: 3}), 0)
     sums = jax.vmap(lambda f: f.ndarray.sum(), in_axes=(axes,))(
-        nd_array_field.NdArrayField(common.domain({D0: 3}), batched.ndarray)
+        nd_array_field.NdArrayField(common.domain({I: 3}), batched.ndarray)
     )
     np.testing.assert_allclose(sums, [3.0, 3.0])
 
@@ -98,7 +117,7 @@ def test_jax_pytree_non_array_leaves():
 def test_jax_traced_array_dispatch():
     import jax
 
-    domain = common.domain({D0: (0, 3)})
+    domain = common.domain({I: (0, 3)})
     x = jax.numpy.arange(3, dtype=np.float64)
 
     def loss(arr):
@@ -111,10 +130,10 @@ def test_jax_traced_array_dispatch():
     np.testing.assert_allclose(jax.jit(loss)(x), loss(x))
 
     offsets = jax.numpy.asarray([[2, 0], [1, 2]])
-    codomain = common.domain({D0: (0, 2), D1: (0, 2)})
+    codomain = common.domain({I: (0, 2), J: (0, 2)})
 
     def make_connectivity(arr):
-        return common._connectivity(arr, codomain=D0, domain=codomain).ndarray
+        return common._connectivity(arr, codomain=I, domain=codomain).ndarray
 
     np.testing.assert_array_equal(jax.jit(make_connectivity)(offsets), offsets)
 
@@ -123,20 +142,17 @@ def test_jax_traced_array_dispatch():
 def test_jax_grad_through_premap_with_skip_values():
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
     e2v = common._connectivity(
         jax.numpy.asarray([[0, 1], [2, -1]], dtype=np.int32),
         codomain=V,
-        domain=common.domain({E: (0, 2), E2VDim: (0, 2)}),
+        domain=common.domain({E: (0, 2), E2V: (0, 2)}),
         skip_value=-1,
     )
 
     def loss(x):
         field = common._field(x, domain=common.domain({V: (0, 4)}))
-        with embedded_context.update(offset_provider={"E2V": e2v}):
-            result = fbuiltins.neighbor_sum(fbuiltins.sqrt(field.premap(e2v)), axis=E2VDim)
+        with embedded_context.update(offset_provider={E2V.tag: e2v}):
+            result = fbuiltins.neighbor_sum(fbuiltins.sqrt(field.premap(e2v)), axis=E2V)
         return jax.numpy.sum(result.ndarray)
 
     x = jax.numpy.asarray([4.0, 9.0, 16.0, -1.0])
@@ -158,16 +174,13 @@ def _skip_value_e2v_table(num_vertices: int) -> np.ndarray:
 def test_jax_jit_premap_with_connectivity_argument(num_field_vertices):
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
     table = _skip_value_e2v_table(300)
-    conn_domain = common.domain({E: (0, table.shape[0]), E2VDim: (0, 2)})
+    conn_domain = common.domain({E: (0, table.shape[0]), E2V: (0, 2)})
     field_domain = common.domain({V: (0, num_field_vertices)})
 
     def premap_and_reduce(field, conn):
-        with embedded_context.update(offset_provider={"E2V": conn}):
-            return fbuiltins.neighbor_sum(field.premap(conn), axis=E2VDim)
+        with embedded_context.update(offset_provider={E2V.tag: conn}):
+            return fbuiltins.neighbor_sum(field.premap(conn), axis=E2V)
 
     expected = premap_and_reduce(
         common._field(np.arange(num_field_vertices, dtype=np.float64), domain=field_domain),
@@ -209,11 +222,10 @@ def test_jax_jit_premap_with_unsupported_connectivity_is_not_wrong():
     import jax
 
     E, field, conn_a, _ = _jax_narrowing_setup()
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
     conn_2d = common._connectivity(
         jax.numpy.asarray([[0, 1], [1, 2], [3, 3]], dtype=np.int32),
         codomain=conn_a.codomain,
-        domain=common.domain({E: (0, 3), E2VDim: (0, 2)}),
+        domain=common.domain({E: (0, 3), E2V: (0, 2)}),
     )
 
     def built_in_trace(conn):
@@ -226,8 +238,8 @@ def test_jax_jit_premap_with_unsupported_connectivity_is_not_wrong():
         # closed over by the trace
         (lambda: jax.jit(lambda f: f.premap(conn_a))(field), lambda: field.premap(conn_a)),
         (
-            lambda: jax.jit(lambda f: f.premap(conn_2d[Index(E2VDim, 1)]))(field),
-            lambda: field.premap(conn_2d[Index(E2VDim, 1)]),
+            lambda: jax.jit(lambda f: f.premap(conn_2d[E2V(1)]))(field),
+            lambda: field.premap(conn_2d[E2V(1)]),
         ),
         # built from another tracer, directly and behind a pytree boundary
         (
@@ -255,10 +267,8 @@ def test_jax_jit_premap_with_as_offset_computed_in_trace():
 
     from gt4py.next.ffront import experimental
 
-    C = Dimension("C")
-    K = Dimension("K", kind=DimensionKind.VERTICAL)
-    Koff = fbuiltins.FieldOffset("Koff", source=K, target=(K,))
-    domain = common.domain({C: (0, 2), K: (0, 4)})
+    Koff = fbuiltins.FieldOffset("Koff", source=KV, target=(KV,))
+    domain = common.domain({C: (0, 2), KV: (0, 4)})
     values = np.arange(8, dtype=np.float64).reshape(2, 4)
     offsets = np.asarray([[1, 1, 0, -1], [0, 2, 1, 0]], dtype=np.int32)
 
@@ -292,20 +302,17 @@ def test_jax_jit_premap_with_as_offset_computed_in_trace():
 def test_jax_jit_premap_with_field_offset_does_not_leak_tracers():
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
-    E2V = fbuiltins.FieldOffset("E2V", source=V, target=(E, E2VDim))
+    E2V_off = fbuiltins.FieldOffset(E2V.tag, source=V, target=(E, E2V))
     conn = common._connectivity(
         jax.numpy.asarray([[0, 1], [2, 3]], dtype=np.int32),
         codomain=V,
-        domain=common.domain({E: (0, 2), E2VDim: (0, 2)}),
+        domain=common.domain({E: (0, 2), E2V: (0, 2)}),
     )
     field = common._field(jax.numpy.arange(4, dtype=np.float64), domain=common.domain({V: (0, 4)}))
 
     def shifted(field, conn):
-        with embedded_context.update(offset_provider={"E2V": conn}):
-            return field(E2V)
+        with embedded_context.update(offset_provider={E2V.tag: conn}):
+            return field(E2V_off)
 
     with jax.checking_leaks():
         result = jax.jit(shifted)(field, conn)
@@ -317,20 +324,17 @@ def test_jax_jit_premap_with_field_offset_does_not_leak_tracers():
 def test_nested_jax_jit_premap_narrows():
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
     conn = common._connectivity(
         jax.numpy.asarray([[0, 1], [2, 3], [4, 5]], dtype=np.int32),
         codomain=V,
-        domain=common.domain({E: (0, 3), E2VDim: (0, 2)}),
+        domain=common.domain({E: (0, 3), E2V: (0, 2)}),
     )
     field = common._field(jax.numpy.arange(4, dtype=np.float64), domain=common.domain({V: (0, 4)}))
 
     inner = jax.jit(lambda field, conn: field.premap(conn))
     result = jax.jit(lambda field, conn: inner(field, conn))(field, conn)
 
-    assert result.domain == common.domain({E: (0, 2), E2VDim: (0, 2)})
+    assert result.domain == common.domain({E: (0, 2), E2V: (0, 2)})
     np.testing.assert_array_equal(result.asnumpy(), [[0.0, 1.0], [2.0, 3.0]])
 
 
@@ -338,11 +342,8 @@ def test_nested_jax_jit_premap_narrows():
 def test_jax_jit_retraces_per_connectivity_buffer():
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
     table = jax.numpy.asarray(_skip_value_e2v_table(8))
-    conn_domain = common.domain({E: (0, table.shape[0]), E2VDim: (0, 2)})
+    conn_domain = common.domain({E: (0, table.shape[0]), E2V: (0, 2)})
     field = common._field(jax.numpy.arange(8, dtype=np.float64), domain=common.domain({V: (0, 8)}))
     traces = 0
 
@@ -373,8 +374,6 @@ def test_jax_jit_retraces_per_connectivity_buffer():
 def test_jax_jit_premap_non_contiguous_inverse_image_raises():
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
     conn = common._connectivity(
         jax.numpy.asarray([0, 5, 1], dtype=np.int32),
         codomain=V,
@@ -390,15 +389,12 @@ def test_jax_jit_premap_non_contiguous_inverse_image_raises():
 def test_jax_jit_premap_with_restricted_connectivity_argument():
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
-    E2VDim = Dimension("E2V", kind=DimensionKind.LOCAL)
     table = _skip_value_e2v_table(8)
-    conn_domain = common.domain({E: (0, table.shape[0]), E2VDim: (0, 2)})
+    conn_domain = common.domain({E: (0, table.shape[0]), E2V: (0, 2)})
     field_domain = common.domain({V: (0, 4)})
 
     def premap_first_neighbor(field, conn):
-        return field.premap(conn[Index(E2VDim, 0)])
+        return field.premap(conn[E2V(0)])
 
     expected = premap_first_neighbor(
         common._field(np.arange(4, dtype=np.float64), domain=field_domain),
@@ -419,8 +415,6 @@ def _jax_narrowing_setup():
     """A field on V:(1,4) and two tables on E:(0,5) mapping into it on E:(1,4) and on E:(0,3)."""
     import jax
 
-    V = Dimension("V")
-    E = Dimension("E")
     field = common._field(jax.numpy.asarray([10.0, 20.0, 30.0]), domain=common.domain({V: (1, 4)}))
     conn_domain = common.domain({E: (0, 5)})
     conn_a = common._connectivity(
@@ -618,9 +612,8 @@ def test_jax_jit_as_offset_connectivity_through_cond_and_scan():
 
     from gt4py.next.ffront import experimental
 
-    K = Dimension("K", kind=DimensionKind.VERTICAL)
-    Koff = fbuiltins.FieldOffset("Koff", source=K, target=(K,))
-    domain = common.domain({K: (0, 4)})
+    Koff = fbuiltins.FieldOffset("Koff", source=KV, target=(KV,))
+    domain = common.domain({KV: (0, 4)})
     field = common._field(jax.numpy.asarray([0.0, 1.0, 2.0, 3.0]), domain=domain)
     offsets = common._field(jax.numpy.asarray([1, 1, 0, -1], dtype=np.int32), domain=domain)
 
@@ -650,7 +643,7 @@ def test_jax_jit_as_offset_connectivity_through_cond_and_scan():
 def test_jax_jit_traced_scalar_operands():
     import jax
 
-    field = common._field(jax.numpy.arange(3.0), domain=common.domain({D0: 3}))
+    field = common._field(jax.numpy.arange(3.0), domain=common.domain({I: 3}))
 
     @jax.jit
     def compute(f, a, n):
@@ -668,7 +661,7 @@ def test_jax_jit_traced_scalar_operands():
 def test_jax_jit_traced_python_scalar_keeps_the_field_dtype():
     import jax
 
-    field = common._field(jax.numpy.arange(3.0, dtype=np.float32), domain=common.domain({D0: 3}))
+    field = common._field(jax.numpy.arange(3.0, dtype=np.float32), domain=common.domain({I: 3}))
 
     for expression, expected in (
         (lambda f, a: a * f, [0.0, 4.0, 8.0]),
@@ -684,11 +677,11 @@ def test_jax_jit_traced_python_scalar_keeps_the_field_dtype():
 def test_jax_jit_setitem_traced_scalar():
     import jax
 
-    field = common._field(jax.numpy.zeros(3), domain=common.domain({D0: 3}))
+    field = common._field(jax.numpy.zeros(3), domain=common.domain({I: 3}))
 
     @jax.jit
     def fill(f, a):
-        f[common.domain({D0: (1, 2)})] = a
+        f[common.domain({I: (1, 2)})] = a
         return f
 
     np.testing.assert_array_equal(fill(field, 7.0).asnumpy(), [0.0, 7.0, 0.0])
@@ -698,9 +691,9 @@ def test_jax_jit_setitem_traced_scalar():
 def test_jax_jit_as_scalar_of_traced_field():
     import jax
 
-    field = common._field(jax.numpy.arange(3.0), domain=common.domain({D0: 3}))
+    field = common._field(jax.numpy.arange(3.0), domain=common.domain({I: 3}))
 
-    result = jax.jit(lambda f: f[Index(D0, 2)].as_scalar() * 2.0)(field)
+    result = jax.jit(lambda f: f[I(2)].as_scalar() * 2.0)(field)
 
     assert float(result) == 4.0
 
@@ -711,18 +704,16 @@ def test_jax_jit_scan_operator():
 
     import gt4py.next as gtx
 
-    K = Dimension("K", kind=DimensionKind.VERTICAL)
-
-    @gtx.scan_operator(axis=K, forward=True, init=0.0)
+    @gtx.scan_operator(axis=KV, forward=True, init=0.0)
     def scaled_cumsum(state: gtx.float64, x: gtx.float64, a: gtx.float64) -> gtx.float64:
         return state + a * x
 
     def run(x, a):
-        out = common._field(jax.numpy.zeros(4), domain=common.domain({K: 4}))
+        out = common._field(jax.numpy.zeros(4), domain=common.domain({KV: 4}))
         scaled_cumsum(x, a, out=out, offset_provider={})
         return out
 
-    x = common._field(jax.numpy.arange(1.0, 5.0), domain=common.domain({K: 4}))
+    x = common._field(jax.numpy.arange(1.0, 5.0), domain=common.domain({KV: 4}))
 
     np.testing.assert_array_equal(jax.jit(run)(x, 2.0).asnumpy(), run(x, 2.0).asnumpy())
     np.testing.assert_array_equal(jax.jit(run)(x, 2.0).asnumpy(), [2.0, 6.0, 12.0, 20.0])

@@ -18,6 +18,30 @@ import gt4py.next.common as common
 import gt4py.storage.allocators as core_allocators
 
 
+class D0(common.CartesianIndex, kind=common.DimensionKind.HORIZONTAL): ...
+
+
+class D1(common.CartesianIndex, kind=common.DimensionKind.HORIZONTAL): ...
+
+
+class D2(common.CartesianIndex, kind=common.DimensionKind.HORIZONTAL): ...
+
+
+class D0_vertical(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+
+
+class D1_local(common.Index, kind=common.DimensionKind.LOCAL): ...
+
+
+class D2_vertical(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+
+
+class D2_local(common.Index, kind=common.DimensionKind.LOCAL): ...
+
+
+class D1_vertical(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+
+
 class DummyAllocator(next_allocators.FieldBufferAllocatorProtocol):
     __gt_device_type__ = core_defs.DeviceType.CPU
 
@@ -113,35 +137,39 @@ def test_horizontal_first_layout_mapper():
 
     # Test with only horizontal dimensions
     dims = [
-        common.Dimension("D0", common.DimensionKind.HORIZONTAL),
-        common.Dimension("D1", common.DimensionKind.HORIZONTAL),
-        common.Dimension("D2", common.DimensionKind.HORIZONTAL),
+        D0,
+        D1,
+        D2,
     ]
     expected_layout_map = core_allocators.BufferLayoutMap((2, 1, 0))
     assert horizontal_first_layout_mapper(dims) == expected_layout_map
 
     # Test with no horizontal dimensions
     dims = [
-        common.Dimension("D0", common.DimensionKind.VERTICAL),
-        common.Dimension("D1", common.DimensionKind.LOCAL),
-        common.Dimension("D2", common.DimensionKind.VERTICAL),
+        D0_vertical,
+        D1_local,
+        D2_vertical,
     ]
     expected_layout_map = core_allocators.BufferLayoutMap((2, 0, 1))
     assert horizontal_first_layout_mapper(dims) == expected_layout_map
 
     # Test with a mix of dimensions
     dims = [
-        common.Dimension("D2", common.DimensionKind.LOCAL),
-        common.Dimension("D0", common.DimensionKind.HORIZONTAL),
-        common.Dimension("D1", common.DimensionKind.VERTICAL),
+        D2_local,
+        D0,
+        D1_vertical,
     ]
     expected_layout_map = core_allocators.BufferLayoutMap((0, 2, 1))
     assert horizontal_first_layout_mapper(dims) == expected_layout_map
 
 
-Cell = common.Dimension("Cell", common.DimensionKind.HORIZONTAL)
-Edge = common.Dimension("Edge", common.DimensionKind.HORIZONTAL)
-K = common.Dimension("K", common.DimensionKind.VERTICAL)
+class Cell(common.Index, kind=common.DimensionKind.HORIZONTAL): ...
+
+
+class Edge(common.Index, kind=common.DimensionKind.HORIZONTAL): ...
+
+
+class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
 
 
 class TestBaseFieldBufferAllocatorAlignedIndex:
@@ -166,7 +194,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
         domain = common.Domain(
             dims=(Cell, K), ranges=(common.UnitRange(0, 10), common.UnitRange(0, 5))
         )
-        aligned = [common.Index(Cell, 3)]
+        aligned = [Cell(3)]
         result = allocator.__gt_allocate__(domain, core_defs.dtype(float), aligned_index=aligned)
         assert result.shape == (10, 5)
         assert result.aligned_index == (3, 0)
@@ -177,7 +205,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
         domain = common.Domain(
             dims=(Cell, K), ranges=(common.UnitRange(100, 110), common.UnitRange(0, 5))
         )
-        aligned = [common.Index(Cell, 103)]
+        aligned = [Cell(103)]
         result = allocator.__gt_allocate__(domain, core_defs.dtype(float), aligned_index=aligned)
         assert result.shape == (10, 5)
         assert result.aligned_index == (3, 0)
@@ -188,7 +216,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
         domain = common.Domain(
             dims=(Edge, K), ranges=(common.UnitRange(200, 212), common.UnitRange(0, 5))
         )
-        aligned = [common.Index(Edge, 207)]
+        aligned = [Edge(207)]
         result = allocator.__gt_allocate__(domain, core_defs.dtype(float), aligned_index=aligned)
         assert result.shape == (12, 5)
         assert result.aligned_index == (7, 0)
@@ -199,7 +227,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
         domain = common.Domain(
             dims=(Cell, K), ranges=(common.UnitRange(50, 60), common.UnitRange(10, 15))
         )
-        aligned = [common.Index(Cell, 53), common.Index(K, 12)]
+        aligned = [Cell(53), K(12)]
         result = allocator.__gt_allocate__(domain, core_defs.dtype(float), aligned_index=aligned)
         assert result.shape == (10, 5)
         assert result.aligned_index == (3, 2)
@@ -210,7 +238,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
         domain = common.Domain(
             dims=(Cell, K), ranges=(common.UnitRange(100, 110), common.UnitRange(20, 25))
         )
-        aligned = [common.Index(Cell, 100), common.Index(K, 20)]
+        aligned = [Cell(100), K(20)]
         result = allocator.__gt_allocate__(domain, core_defs.dtype(float), aligned_index=aligned)
         assert result.shape == (10, 5)
         assert result.aligned_index == (0, 0)
@@ -219,7 +247,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
         """Same aligned_index with both Cell and Edge can be used to allocate
         both a Cell-field and an Edge-field; the irrelevant dimension is ignored."""
         allocator = self._make_allocator()
-        aligned = [common.Index(Cell, 103), common.Index(Edge, 207)]
+        aligned = [Cell(103), Edge(207)]
 
         cell_domain = common.Domain(
             dims=(Cell, K), ranges=(common.UnitRange(100, 110), common.UnitRange(0, 5))
@@ -251,7 +279,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
             allocator.__gt_allocate__(
                 domain,
                 core_defs.dtype(float),
-                aligned_index=[common.Index(Cell, 50)],
+                aligned_index=[Cell(50)],
             )
 
         # After domain end
@@ -259,7 +287,7 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
             allocator.__gt_allocate__(
                 domain,
                 core_defs.dtype(float),
-                aligned_index=[common.Index(Cell, 120)],
+                aligned_index=[Cell(120)],
             )
 
         # Exactly at domain end (exclusive upper bound)
@@ -267,13 +295,18 @@ class TestBaseFieldBufferAllocatorAlignedIndex:
             allocator.__gt_allocate__(
                 domain,
                 core_defs.dtype(float),
-                aligned_index=[common.Index(Cell, 110)],
+                aligned_index=[Cell(110)],
             )
 
 
-IDim = common.Dimension("IDim", common.DimensionKind.HORIZONTAL)
-JDim = common.Dimension("JDim", common.DimensionKind.HORIZONTAL)
-C2E = common.Dimension("C2E", common.DimensionKind.LOCAL)
+class IDim(common.CartesianIndex): ...
+
+
+class JDim(common.CartesianIndex): ...
+
+
+class C2E(common.Index, kind=common.DimensionKind.LOCAL): ...
+
 
 _UNIT_STRIDE_CASES = [
     ((Cell, K), Cell),
@@ -316,6 +349,23 @@ def test_layout_mapper_is_picklable():
 def test_unit_stride_dimension(dims, expected):
     mapper = next_allocators.horizontal_first_layout_mapper
     assert next_allocators.unit_stride_dimension(mapper, dims) == expected
+
+
+@pytest.mark.parametrize("dims, expected", _UNIT_STRIDE_CASES)
+def test_unit_stride_dimension_of_definitions(dims, expected):
+    seen = []
+
+    def mapper(dims):
+        seen.extend(dims)
+        return next_allocators.horizontal_first_layout_mapper(dims)
+
+    definitions = [common.dimension_definition(dim) for dim in dims]
+
+    result = next_allocators.unit_stride_dimension(mapper, definitions)
+
+    assert result == common.dimension_definition(expected)
+    # the layout mapper of an allocator is always called with the dimension classes
+    assert all(a is b for a, b in zip(seen, dims, strict=True))
 
 
 @pytest.mark.parametrize("dims, expected", _UNIT_STRIDE_CASES)

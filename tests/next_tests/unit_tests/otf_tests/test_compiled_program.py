@@ -5,10 +5,10 @@
 #
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
-import dataclasses
 import collections
 import concurrent.futures
 import contextvars
+import dataclasses
 import gc
 import traceback
 import warnings
@@ -18,19 +18,26 @@ import numpy as np
 import pytest
 
 from gt4py import eve, next as gtx
-from gt4py.next import utils
-from gt4py.next import errors, backend, broadcast, common
-from gt4py.next.iterator.transforms.collapse_tuple import CollapseTuple
-from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py._core import definitions as core_defs
-from gt4py.next.otf import arguments, compilation_tasks, compiled_program, runners, workflow
-from gt4py.next import config, fingerprinting
-from gt4py.next.type_system import type_specifications as ts
+from gt4py.next import (
+    backend,
+    broadcast,
+    common,
+    config,
+    errors,
+    fingerprinting,
+    neighbor_sum,
+    utils,
+)
 from gt4py.next.iterator import ir as itir
-from gt4py.next.program_processors.runners import gtfn
+from gt4py.next.iterator.ir_utils import domain_utils, ir_makers as im
+from gt4py.next.iterator.transforms.collapse_tuple import CollapseTuple
+from gt4py.next.otf import arguments, compilation_tasks, compiled_program, runners, workflow
 from gt4py.next.program_processors.codegens.gtfn import gtfn_module
-from gt4py.next.iterator.ir_utils import domain_utils
-from gt4py.next import neighbor_sum
+from gt4py.next.program_processors.runners import gtfn
+from gt4py.next.type_system import type_specifications as ts
+
+from next_tests.toy_connectivity import E2V, V2E, E2VDim, Edge, V2EDim, Vertex
 
 
 def test_static_arg_from_enum():
@@ -69,7 +76,13 @@ def test_sanitize_static_args_wrong_type():
         static_arg.validate("foo", ts.ScalarType(kind=ts.ScalarKind.INT32))
 
 
-TDim = gtx.Dimension("TDim")
+class TDim(gtx.CartesianIndex): ...
+
+
+class T2TDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
+
+
+class ScanKDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 @pytest.fixture
@@ -255,20 +268,19 @@ class _RecordingRunner:
 def test_variants_compile_against_shared_compile_time_connectivities(testee_prog, monkeypatch, xp):
     runner = _RecordingRunner()
     monkeypatch.setattr(compiled_program.runners, "get_default_runner", lambda: runner)
-    LocalDim = gtx.Dimension("Local", kind=gtx.DimensionKind.LOCAL)
     table = np.array([[0, 1], [1, 0]], dtype=np.int32)
-    conn = gtx.as_connectivity([TDim, LocalDim], TDim, xp.asarray(table))
-    offset_provider = {"T2T": conn}
+    conn = gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))
+    offset_provider = {T2TDim.tag: conn}
 
     testee_prog.compile(cond=[True, False], offset_provider=offset_provider)
     testee_prog(cond=True, out=gtx.zeros({TDim: 2}, dtype=bool), offset_provider=offset_provider)
 
-    first, second = (task.compilable.args.offset_provider["T2T"] for task in runner.tasks)
+    first, second = (task.compilable.args.offset_provider[T2TDim.tag] for task in runner.tasks)
     assert first is second
     assert type(first) is compilation_tasks._CompileTimeConnectivity
     assert np.array_equal(first.ndarray, table)
     (call,) = runner.calls
-    assert call["offset_provider"]["T2T"] is conn
+    assert call["offset_provider"][T2TDim.tag] is conn
 
 
 _LOADED_FINGERPRINTS: list[str] = []
@@ -295,9 +307,8 @@ class _FingerprintingExecutor:
     ids=lambda xp: getattr(xp, "__name__", "cupy"),
 )
 def test_compilable_fingerprint_is_independent_of_runner(testee_prog, monkeypatch, tmp_path, xp):
-    LocalDim = gtx.Dimension("Local", kind=gtx.DimensionKind.LOCAL)
     table = np.array([[0, 1], [1, 0]], dtype=np.int32)
-    offset_provider = {"T2T": gtx.as_connectivity([TDim, LocalDim], TDim, xp.asarray(table))}
+    offset_provider = {T2TDim.tag: gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))}
     all_runners = [
         runners.SerialRunner(),
         runners.ThreadRunner(max_workers=1),
@@ -365,9 +376,8 @@ class _PersistentLookupExecutor:
 def test_persistent_cache_filled_in_process_mode_hits_in_other_modes(
     testee_prog, monkeypatch, tmp_path, xp
 ):
-    LocalDim = gtx.Dimension("Local", kind=gtx.DimensionKind.LOCAL)
     table = np.asfortranarray(np.array([[0, 1], [1, 0]], dtype=np.int32))
-    offset_provider = {"T2T": gtx.as_connectivity([TDim, LocalDim], TDim, xp.asarray(table))}
+    offset_provider = {T2TDim.tag: gtx.as_connectivity([TDim, T2TDim], TDim, xp.asarray(table))}
     all_runners = [
         runners.ProcessRunner(max_workers=1, shared_session_cache_dir=str(tmp_path / "session")),
         runners.ThreadRunner(max_workers=1),
@@ -421,18 +431,12 @@ class _TranslatingExecutor:
     ids=lambda xp: getattr(xp, "__name__", "cupy"),
 )
 def test_translation_against_compile_time_view_matches_runtime_tables(monkeypatch, xp):
-    V = gtx.Dimension("V")
-    E = gtx.Dimension("E")
-    V2EDim = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
-    E2VDim = gtx.Dimension("E2V", kind=gtx.DimensionKind.LOCAL)
-    V2E = gtx.FieldOffset("V2E", source=E, target=(V, V2EDim))
-    E2V = gtx.FieldOffset("E2V", source=V, target=(E, E2VDim))
     rng = np.random.default_rng(0)
     e2v = np.asfortranarray(rng.integers(0, 50, size=(80, 2)).astype(np.int32))
     v2e = np.asfortranarray(rng.integers(0, 80, size=(50, 4)).astype(np.int32))
     offset_provider = {
-        "V2E": gtx.as_connectivity([V, V2EDim], E, xp.asarray(v2e)),
-        "E2V": gtx.as_connectivity([E, E2VDim], V, xp.asarray(e2v)),
+        V2EDim.tag: gtx.as_connectivity([Vertex, V2EDim], Edge, xp.asarray(v2e)),
+        E2VDim.tag: gtx.as_connectivity([Edge, E2VDim], Vertex, xp.asarray(e2v)),
     }
     static_translations = []
     translate_statically = domain_utils._unstructured_translate_range_statically
@@ -458,24 +462,24 @@ def test_translation_against_compile_time_view_matches_runtime_tables(monkeypatc
         )
 
         @gtx.field_operator
-        def fop(v: gtx.Field[[V], gtx.int32]) -> gtx.Field[[V], gtx.int32]:
+        def fop(v: gtx.Field[[Vertex], gtx.int32]) -> gtx.Field[[Vertex], gtx.int32]:
             e = neighbor_sum(v(E2V), axis=E2VDim)
             return neighbor_sum(e(V2E), axis=V2EDim)
 
         @gtx.program(backend=translating_backend, static_domains=True)
-        def prog(v: gtx.Field[[V], gtx.int32], out: gtx.Field[[V], gtx.int32]):
-            fop(v, out=out, domain={V: (3, 40)})
+        def prog(v: gtx.Field[[Vertex], gtx.int32], out: gtx.Field[[Vertex], gtx.int32]):
+            fop(v, out=out, domain={Vertex: (3, 40)})
 
         prog(
-            gtx.zeros({V: 50}, dtype=np.int32),
-            gtx.zeros({V: 50}, dtype=np.int32),
+            gtx.zeros({Vertex: 50}, dtype=np.int32),
+            gtx.zeros({Vertex: 50}, dtype=np.int32),
             offset_provider=offset_provider,
         )
 
     view_source, runtime_source = _TRANSLATED_SOURCES
     assert view_source == runtime_source
     assert "_CompileTimeConnectivity" in static_translations
-    assert type(offset_provider["V2E"]).__name__ in static_translations
+    assert type(offset_provider[V2EDim.tag]).__name__ in static_translations
 
 
 def _formatted_traceback(error: BaseException) -> str:
@@ -541,18 +545,16 @@ def test_generic_call_key_ignores_argument_object_identity(monkeypatch):
     runner = _RecordingRunner()
     monkeypatch.setattr(compiled_program.runners, "get_default_runner", lambda: runner)
 
-    KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
-
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0, backend=gtfn.run_gtfn)
+    @gtx.scan_operator(axis=ScanKDim, forward=True, init=0.0, backend=gtfn.run_gtfn)
     def testee(state: float, inp: float, factor: float) -> float:
         return state + inp * factor
 
-    inp = gtx.zeros({KDim: 3})
-    out = gtx.zeros({KDim: 3})
+    inp = gtx.zeros({ScanKDim: 3})
+    out = gtx.zeros({ScanKDim: 3})
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        # Both calls have the argument types `(Field[[KDim], float64], float64)`, but the
+        # Both calls have the argument types `(Field[[ScanKDim], float64], float64)`, but the
         # type of the python scalar shares its dtype object with the type of the field.
         testee(inp, 1.0, out=out, offset_provider={})
         testee(inp, np.float64(1.0), out=out, offset_provider={})

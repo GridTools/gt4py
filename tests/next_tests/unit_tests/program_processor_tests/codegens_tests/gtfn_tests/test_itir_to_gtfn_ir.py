@@ -16,9 +16,13 @@ from gt4py.next.program_processors.codegens.gtfn import gtfn_ir, itir_to_gtfn_ir
 from gt4py.next.type_system import type_specifications as ts
 
 
-Cell = gtx.Dimension("Cell")
-Vertex = gtx.Dimension("Vertex")
-KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
+class Cell(gtx.Index): ...
+
+
+class Vertex(gtx.Index): ...
+
+
+class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 def test_funcall_to_op():
@@ -73,7 +77,7 @@ def test_unstructured_param_dimension_tag(dim, alias):
     )
     result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={})
     aliases = {str(tag.name.id): tag.alias for tag in result.offset_definitions}
-    assert aliases[dim.value] == alias
+    assert aliases[common.codegen_name(dim.tag)] == alias
 
 
 def _scan_execution(axis: str, output: str) -> gtfn_ir.ScanExecution:
