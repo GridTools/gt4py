@@ -294,11 +294,26 @@ geopotential(a, out=result)
 print(result.asnumpy())
 ```
 
+A single global scalar is accepted if it is annotated as `typing.Final`
+(`GRAVITY: Final = 9.80665`), and so is a scalar captured from an enclosing
+function, for example a parameter of a function that creates operators. Such a
+function may not capture another operator, though: a program that uses two
+operators created by it with different captured operators is rejected. Scalars
+inside a tuple, a `NamedTuple` or a dataclass are rejected as well, even if the
+collection is constant.
+
+```{note}
+From Python 3.14 on, a notebook keeps only the annotations of the statement it
+ran last, so earlier `Final` globals are no longer recognized as constants. Put
+`from __future__ import annotations` in the first cell of a notebook that
+defines `Final` globals.
+```
+
 ```{important}
 The compiled backends **inline the values of the constants** in the generated
 code when the operator is compiled. This is why they have to be immutable: a
-plain global variable (`GRAVITY = 9.80665`) is only accepted in embedded
-execution, and the compiled backends reject it.
+plain global variable (`GRAVITY = 9.80665`) is rejected when the operator is
+defined.
 ```
 
 ```{tip}

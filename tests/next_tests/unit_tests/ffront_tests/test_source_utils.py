@@ -18,6 +18,8 @@ Free variables need no such treatment: the enclosing code object carries a cell 
 them.
 """
 
+import pytest
+
 import gt4py.next as gtx
 from gt4py.next import Dims, float64, neighbor_sum
 from gt4py.next.ffront import source_utils
@@ -106,3 +108,29 @@ def test_values_are_looked_up_on_every_call(monkeypatch):
     assert get_closure_vars_from_function(_module_level_operator)["scale"] is scale
     monkeypatch.setitem(globals(), "scale", 42)
     assert get_closure_vars_from_function(_module_level_operator)["scale"] == 42
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from typing import Final\nX: Final = 1.0\n", True),
+        ("from typing import Final\nX: Final[float] = 1.0\n", True),
+        ("import typing\nX: typing.Final = 1.0\n", True),
+        ("X: float = 1.0\n", False),
+        ("X = 1.0\n", False),
+        ("from typing import Final\nX: 'Final[float]' = 1.0\n", True),
+        (
+            "from __future__ import annotations\n"
+            "from typing import TYPE_CHECKING, Final\n"
+            "if TYPE_CHECKING:\n"
+            "    from numpy import float64 as wpfloat\n"
+            "X: Final[wpfloat] = 1.0\n",
+            True,
+        ),
+        ("from __future__ import annotations\nX: float = 1.0\n", False),
+    ],
+)
+def test_is_final(source, expected):
+    namespace: dict = {}
+    exec(source, namespace)
+    assert source_utils.is_final(namespace, "X") is expected

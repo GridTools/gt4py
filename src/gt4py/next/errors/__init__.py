@@ -18,7 +18,9 @@ from .exceptions import (
     MissingArgumentError,
     MissingAttributeError,
     MissingParameterAnnotationError,
+    NonConstantClosureVariableError,
     UndefinedSymbolError,
+    UnsupportedClosureVariableError,
     UnsupportedPythonFeatureError,
 )
 
@@ -32,6 +34,8 @@ __all__ = [
     "MissingArgumentError",
     "MissingAttributeError",
     "MissingParameterAnnotationError",
+    "NonConstantClosureVariableError",
     "UndefinedSymbolError",
+    "UnsupportedClosureVariableError",
     "UnsupportedPythonFeatureError",
 ]

@@ -221,9 +221,48 @@ def test_toolchain_step_attaches_definition_context():
     assert "While processing the definition of 'misspelled'." in exc_info.value.__notes__
 
 
+NON_FINAL_SCALAR = 2.0
+
+
+def test_non_final_global_scalar_suggests_final():
+    def uses_global(a: gtx.Field[[IDim], float64]) -> gtx.Field[[IDim], float64]:
+        return a * NON_FINAL_SCALAR
+
+    err = parse_error(uses_global)
+
+    assert isinstance(err, errors.NonConstantClosureVariableError)
+    assert (
+        err.message == "Scalar closure variable 'NON_FINAL_SCALAR' is not a compile-time constant."
+    )
+    rendered = str(err)
+    assert "return a * NON_FINAL_SCALAR" in rendered
+    assert re.search(r"\| +\^{16}", rendered), rendered
+    assert "Hint: Annotate the global as 'Final'" in rendered
+
+
+CONFIG_PAIR = (2.0, 3.0)
+
+
+def test_scalar_in_tuple_closure_variable_suggests_namespace():
+    def uses_tuple(a: gtx.Field[[IDim], float64]) -> gtx.Field[[IDim], float64]:
+        return a * CONFIG_PAIR[0]
+
+    err = parse_error(uses_tuple)
+
+    assert isinstance(err, errors.UnsupportedClosureVariableError)
+    assert err.message == (
+        "Closure variable 'CONFIG_PAIR' of type 'tuple' holds scalars, which is not supported."
+    )
+    rendered = str(err)
+    assert "return a * CONFIG_PAIR[0]" in rendered
+    assert "Hint: Group the constants in a 'FrozenNamespace'" in rendered
+
+
 def test_diagnostic_codes_are_stable():
     assert errors.UndefinedSymbolError.code == "undefined-symbol"
     assert errors.UnsupportedPythonFeatureError.code == "unsupported-syntax"
+    assert errors.NonConstantClosureVariableError.code == "non-constant-closure-variable"
+    assert errors.UnsupportedClosureVariableError.code == "unsupported-closure-variable"
     assert errors.DSLError.code is None
 
 

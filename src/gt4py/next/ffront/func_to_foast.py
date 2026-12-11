@@ -55,7 +55,8 @@ def func_to_foast(inp: DSLFieldOperatorDef) -> FOASTOperatorDef:
         >>> from gt4py import next as gtx
         >>> IDim = gtx.Dimension("I")
 
-        >>> const = gtx.float32(2.0)
+        >>> from typing import Final
+        >>> const: Final = gtx.float32(2.0)
         >>> def dsl_operator(a: gtx.Field[[IDim], gtx.float32]) -> gtx.Field[[IDim], gtx.float32]:
         ...     return a * const
 
@@ -73,7 +74,12 @@ def func_to_foast(inp: DSLFieldOperatorDef) -> FOASTOperatorDef:
     closure_vars = source_utils.get_closure_vars_from_function(inp.definition)
     annotations = typing.get_type_hints(inp.definition)
     try:
-        foast_definition_node = FieldOperatorParser.apply(source_def, closure_vars, annotations)
+        foast_definition_node = FieldOperatorParser.apply(
+            source_def,
+            closure_vars,
+            annotations,
+            constant_closure_var_names=source_utils.get_constant_closure_var_names(inp.definition),
+        )
         loc = foast_definition_node.location
         operator_attribute_nodes = {
             key: foast.Constant(value=value, type=type_translation.from_value(value), location=loc)
@@ -183,8 +189,10 @@ class FieldOperatorParser(DialectParser[foast.FunctionDefinition]):
         foast_node: foast.FunctionDefinition | foast.FieldOperator,
         closure_vars: dict[str, Any],
         annotations: dict[str, Any],
+        *,
+        constant_closure_var_names: frozenset[str],
     ) -> foast.FunctionDefinition:
-        foast_node = ClosureVarFolding.apply(foast_node, closure_vars)
+        foast_node = ClosureVarFolding.apply(foast_node, closure_vars, constant_closure_var_names)
         foast_node = DeadClosureVarElimination.apply(foast_node)
         foast_node = ClosureVarTypeDeduction.apply(foast_node, closure_vars)
         foast_node = FieldOperatorTypeDeduction.apply(foast_node)
