@@ -563,6 +563,10 @@ class TestDimensionEquality:
             common.dimension_from_tag(None, "horizontal")
         with pytest.raises(ValueError, match="is not a dimension tag"):
             common.dimension_from_tag("IDim", "horizontal")
+        with pytest.raises(TypeError, match="already staggered"):
+            common.dimension_from_tag(
+                f"gt4py.next.common.dimensions:Staggered[{common.Staggered[KDim].tag}]", "vertical"
+            )
 
     def test_from_tag_only_staggered_is_parametrized(self):
         with pytest.raises(ValueError, match="only 'Staggered' is parametrized"):

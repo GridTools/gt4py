@@ -820,7 +820,9 @@ def _load_dimension(tag: Tag, kind: str, is_cartesian_axis: bool) -> Dimension:
         owner_tag, base_tag = parts
         if owner_tag != f"{Staggered.__module__}:Staggered":
             raise ValueError(f"'{tag}' is not a dimension tag: only 'Staggered' is parametrized.")
-        return flip_staggered(_load_dimension(base_tag, dim_kind, True))
+        base = _load_dimension(base_tag, dim_kind, True)
+        # not `flip_staggered`, which would unstagger a staggered base
+        return Staggered[base]  # type: ignore[valid-type] # runtime subscription
     module, sep, qualname = tag.partition(":")
     if not sep or not module or not qualname or ":" in qualname:
         raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
