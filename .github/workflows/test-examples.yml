@@ -9,7 +9,7 @@ on:
       - main
 
 # On pull requests, a new push cancels the running checks of the commit it replaces.
-# Other events get a group per run, so they are never cancelled or queued.
+# Other events get a group per run, so they are never cancelled and never wait for another run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
