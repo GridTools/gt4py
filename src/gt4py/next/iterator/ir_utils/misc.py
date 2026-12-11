@@ -80,23 +80,68 @@ def is_equal(a: itir.Expr, b: itir.Expr) -> bool:
     )
 
 
-def canonicalize_as_fieldop(expr: itir.FunCall) -> itir.FunCall:
+_RebuildAppliedFieldop = Callable[[itir.Expr, list[itir.Expr], itir.Expr | None], itir.FunCall]
+
+
+def _rebuild_applied_as_fieldop(
+    stencil: itir.Expr, args: list[itir.Expr], domain: itir.Expr | None
+) -> itir.FunCall:
+    return im.as_fieldop(stencil, domain)(*args)
+
+
+def _rebuild_applied_scan(
+    stencil: itir.Expr, args: list[itir.Expr], domain: itir.Expr | None
+) -> itir.FunCall:
+    assert cpm.is_call_to(stencil, "scan")
+    scan_pass, forward, init, axis = stencil.args
+    assert isinstance(axis, itir.AxisLiteral)
+    return im.scan(scan_pass, forward, init, axis, domain)(*args)
+
+
+def unwrap_applied_fieldop(
+    node: itir.Expr,
+) -> tuple[itir.Expr, list[itir.Expr], itir.Expr | None, _RebuildAppliedFieldop]:
+    """
+    Split an applied `as_fieldop` or an applied scan into its stencil, arguments and domain.
+
+    The stencil of a scan is `scan(pass, forward, init, axis)` without the domain, the form
+    `unwrap_scan` and `trace_shifts.trace_stencil` accept. The returned function rebuilds a node
+    of the same kind from a stencil, arguments and domain.
+
+    >>> K = common.Dimension("K", common.DimensionKind.VERTICAL)
+    >>> node = im.scan(im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))), True, 0.0, K)(
+    ...     "a"
+    ... )
+    >>> stencil, args, domain, rebuild = unwrap_applied_fieldop(node)
+    >>> str(stencil), [str(arg) for arg in args], domain
+    ('scan(λ(state, arg) → state + ·arg, True, 0.0, Kᵥ)', ['a'], None)
+    >>> assert rebuild(stencil, args, domain) == node
+    """
+    if cpm.is_applied_scan(node):
+        scan_pass, forward, init, axis, *scan_domain = node.fun.args
+        return (
+            im.call("scan")(scan_pass, forward, init, axis),
+            node.args,
+            scan_domain[0] if scan_domain else None,
+            _rebuild_applied_scan,
+        )
+    assert cpm.is_applied_as_fieldop(node)
+    stencil, *domain = node.fun.args
+    return stencil, node.args, domain[0] if domain else None, _rebuild_applied_as_fieldop
+
+
+def canonicalize_as_fieldop(expr: itir.Expr) -> itir.FunCall:
     """
     Canonicalize applied `as_fieldop`s.
 
     In case the stencil argument is a `deref` wrap it into a lambda such that we have a unified
     format to work with (e.g. each parameter has a name without the need to special case).
+    Applied scans are returned unchanged.
     """
-    assert cpm.is_applied_as_fieldop(expr)
-
-    stencil = expr.fun.args[0]
-    domain = expr.fun.args[1] if len(expr.fun.args) > 1 else None
+    stencil, args, domain, rebuild = unwrap_applied_fieldop(expr)
     if cpm.is_ref_to(stencil, "deref"):
-        stencil = im.lambda_("arg")(im.deref("arg"))
-        new_expr = im.as_fieldop(stencil, domain)(*expr.args)
-
-        return new_expr
-
+        return rebuild(im.lambda_("arg")(im.deref("arg")), args, domain)
+    assert isinstance(expr, itir.FunCall)
     return expr
 
 
@@ -112,7 +157,7 @@ def _remove_let_alias(let_expr: itir.FunCall) -> itir.FunCall:
 
 
 def unwrap_scan(
-    stencil: itir.Lambda | itir.FunCall,
+    stencil: itir.Expr,
 ) -> tuple[itir.Lambda, Callable[[itir.Lambda], itir.FunCall | itir.Lambda]]:
     """
     If given a scan, extract stencil part of its scan pass and a back-transformation into a scan.
@@ -121,7 +166,7 @@ def unwrap_scan(
     identity function. This function allows treating a scan stencil like a regular stencil during
     a transformation avoiding the complexity introduced by the different IR format.
 
-    >>> scan = im.scan(
+    >>> scan = im.call("scan")(
     ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))),
     ...     True,
     ...     0.0,
@@ -154,7 +199,7 @@ def unwrap_scan(
                     )
                 )
             )
-            return im.scan(new_scan_pass, direction, init, axis)
+            return im.call("scan")(new_scan_pass, direction, init, axis)
 
         return stencil_like, restore_scan
 
@@ -178,7 +223,7 @@ def extract_projector(
     A projector is an expression that consists only of `make_tuple` of `tuple_get` of the same expression,
     possibly in a let statement.
 
-    This is needed for expressions like `as_fieldop(scan(λ(state, val) → {val, state[0]+val}))(inp)[1]`,
+    This is needed for expressions like `scan(λ(state, val) → {val, state[0]+val}, ...)(inp)[1]`,
     where only element 1 of the state is used. In this example the projector is `λ(_proj) → _proj[1]`.
 
     Returns the projector and the expression it is applied to.

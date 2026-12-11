@@ -380,9 +380,9 @@ def test_inline_as_fieldop_with_list_dtype(uids: utils.IDGeneratorPool):
 
 def test_inline_into_scan(uids: utils.IDGeneratorPool):
     d = im.domain("cartesian_domain", {IDim: (0, 1)})
-    scan = im.scan(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0, IDim)
-    testee = im.as_fieldop(scan, d)(im.as_fieldop("deref")(im.ref("a", field_type)))
-    expected = im.as_fieldop(scan, d)(im.ref("a", field_type))
+    scan = im.scan(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0, IDim, d)
+    testee = scan(im.as_fieldop("deref")(im.ref("a", field_type)))
+    expected = scan(im.ref("a", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
         testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids
     )
@@ -391,8 +391,9 @@ def test_inline_into_scan(uids: utils.IDGeneratorPool):
 
 def test_no_inline_into_scan(uids: utils.IDGeneratorPool):
     d = im.domain("cartesian_domain", {IDim: (0, 1)})
-    scan_stencil = im.scan(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0, IDim)
-    scan = im.as_fieldop(scan_stencil, d)(im.ref("a", field_type))
+    scan = im.scan(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0, IDim, d)(
+        im.ref("a", field_type)
+    )
     testee = im.as_fieldop(im.lambda_("arg")(im.deref("arg")), d)(scan)
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
         testee, offset_provider_type={}, allow_undeclared_symbols=True, enable_cse=False, uids=uids

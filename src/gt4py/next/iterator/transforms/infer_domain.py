@@ -71,7 +71,7 @@ class DomainAnnexDebugger(eve.NodeVisitor):
     """
 
     def visit_Node(self, node: itir.Node):
-        if cpm.is_applied_as_fieldop(node):
+        if cpm.is_applied_fieldop_like(node):
             if not hasattr(node.annex, "domain"):
                 breakpoint()  # noqa: T100
         return self.generic_visit(node)
@@ -188,24 +188,20 @@ def _infer_as_fieldop(
     keep_existing_domains: bool,
     revisit_already_inferred: bool,
 ) -> tuple[itir.FunCall, AccessedDomains]:
-    assert isinstance(applied_fieldop, itir.FunCall)
-    assert cpm.is_call_to(applied_fieldop.fun, "as_fieldop")
+    stencil, inputs, existing_domain, rebuild = ir_misc.unwrap_applied_fieldop(applied_fieldop)
     if not allow_uninferred and target_domain is DomainAccessDescriptor.NEVER:
         raise ValueError("'target_domain' cannot be 'NEVER' unless `allow_uninferred=True`.")
 
-    if len(applied_fieldop.fun.args) == 2 and keep_existing_domains:
-        target_domain = SymbolicDomain.from_expr(applied_fieldop.fun.args[1])
+    if existing_domain is not None and keep_existing_domains:
+        target_domain = SymbolicDomain.from_expr(existing_domain)
 
     # FIXME[#1582](tehrengruber): Temporary solution for `tuple_get` on scan result. See `test_solve_triag`.
     if isinstance(target_domain, tuple):
         target_domain = _domain_union(*flatten_nested_tuple(target_domain))  # type: ignore[arg-type]  # mypy not smart enough
     assert isinstance(target_domain, (domain_utils.SymbolicDomain, DomainAccessDescriptor))
 
-    # `as_fieldop(stencil)(inputs...)`
-    stencil, inputs = applied_fieldop.fun.args[0], applied_fieldop.args
-
     # ensure stencil has as many params as arguments
-    assert not isinstance(stencil, itir.Lambda) or len(stencil.params) == len(applied_fieldop.args)
+    assert not isinstance(stencil, itir.Lambda) or len(stencil.params) == len(inputs)
 
     input_ids: list[str] = []
 
@@ -246,7 +242,7 @@ def _infer_as_fieldop(
         target_domain_expr = domain_utils.SymbolicDomain.as_expr(target_domain)
     else:
         target_domain_expr = None
-    transformed_call = im.as_fieldop(stencil, target_domain_expr)(*transformed_inputs)
+    transformed_call = rebuild(stencil, transformed_inputs, target_domain_expr)
 
     accessed_domains_without_tmp = {
         k: v for k, v in accessed_domains.items() if not k.startswith(tmp_uid_gen.prefix)
@@ -413,7 +409,7 @@ def _infer_expr(
         return expr, {str(expr.id): domain}
     elif isinstance(expr, itir.Literal):
         return expr, {}
-    elif cpm.is_applied_as_fieldop(expr):
+    elif cpm.is_applied_fieldop_like(expr):
         return _infer_as_fieldop(expr, domain, **kwargs)
     elif cpm.is_let(expr):
         return _infer_let(expr, domain, **kwargs)
@@ -495,8 +491,10 @@ def infer_expr(
         bidirectional=False if not isinstance(expr.type, ts.DeferredType) else True,
     )
 
-    if cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan"):
-        axis_literal = expr.fun.args[0].args[3]
+    if cpm.is_applied_scan(expr):
+        scan, *_ = ir_misc.unwrap_applied_fieldop(expr)
+        assert isinstance(scan, itir.FunCall)
+        axis_literal = scan.args[3]
         assert isinstance(axis_literal, itir.AxisLiteral)
         axis = ir_misc.dim_from_axis_literal(axis_literal)
         additional_dims = gtx_utils.tree_map(

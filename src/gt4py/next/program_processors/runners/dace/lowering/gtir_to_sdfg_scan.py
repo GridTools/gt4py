@@ -432,27 +432,23 @@ def translate_scan_fieldop(
     sdfg_builder: gtir_to_sdfg.SDFGBuilder,
 ) -> gtir_to_sdfg_types.FieldopResult:
     """
-    Generates the dataflow subgraph for the `as_fieldop` builtin with a scan operator.
+    Generates the dataflow subgraph for an applied `scan` builtin.
 
     It differs from `translate_as_fieldop()` in that the horizontal domain is lowered
     to a map scope, while the scan column computation is lowered to a `LoopRegion`
     on the vertical dimension, that is inside the horizontal map.
     The current design choice is to keep the map scope on the outer level, and
-    the `LoopRegion` inside. This choice follows the GTIR representation where
-    the `scan` operator is called inside the `as_fieldop` node.
+    the `LoopRegion` inside.
 
     Implements the `PrimitiveTranslator` protocol.
     """
-    assert cpm.is_applied_as_fieldop(node)
+    assert cpm.is_applied_scan(node)
     assert isinstance(node.type, (ts.FieldType, ts.TupleType))
 
-    fun_node = node.fun
-    if len(fun_node.args) != 2:
-        raise ValueError(
-            f"'as_fieldop' expects exactly 2 arguments (expression, domain): '{node}'."
-        )
-    scan_expr, scan_domain_expr = fun_node.args
-    assert cpm.is_call_to(scan_expr, "scan")
+    scan_expr, _, scan_domain_expr, _ = ir_misc.unwrap_applied_fieldop(node)
+    if scan_domain_expr is None:
+        raise ValueError(f"Expected a scan with a domain: '{node}'.")
+    assert isinstance(scan_expr, gtir.FunCall)
 
     # parse the domain of the scan field operator
     assert isinstance(scan_domain_expr.type, ts.DomainType)

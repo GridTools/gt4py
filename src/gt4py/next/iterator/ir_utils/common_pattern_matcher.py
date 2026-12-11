@@ -100,6 +100,16 @@ def is_applied_as_fieldop(arg: itir.Node) -> TypeGuard[_FunCallToFunCallToRef]:
     return isinstance(arg, itir.FunCall) and is_call_to(arg.fun, "as_fieldop")
 
 
+def is_applied_scan(arg: itir.Node) -> TypeGuard[_FunCallToFunCallToRef]:
+    """Match expressions of the form `scan(pass, forward, init, axis[, domain])(*args)`."""
+    return isinstance(arg, itir.FunCall) and is_call_to(arg.fun, "scan")
+
+
+def is_applied_fieldop_like(arg: itir.Node) -> TypeGuard[_FunCallToFunCallToRef]:
+    """Match an applied `as_fieldop` or an applied scan."""
+    return is_applied_as_fieldop(arg) or is_applied_scan(arg)
+
+
 _FunCallToLambda: TypeAlias = _FunCallTo[itir.Lambda]
 
 

@@ -526,23 +526,16 @@ def as_fieldop(expr: itir.Expr | str, domain: Optional[itir.Expr] = None) -> Cal
     >>> str(as_fieldop(lambda_("it1", "it2")(plus(deref("it1"), deref("it2"))))("field1", "field2"))
     '(⇑(λ(it1, it2) → ·it1 + ·it2))(field1, field2)'
     """
-    from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, domain_utils
-
-    result = call(
-        call("as_fieldop")(
-            *(
-                (
-                    expr,
-                    domain,
-                )
-                if domain
-                else (expr,)
-            )
-        )
+    return _applied_with_domain_annex(
+        call("as_fieldop")(*((expr, domain) if domain else (expr,))), domain
     )
 
-    def _populate_domain_annex_wrapper(*args, **kwargs):
-        node = result(*args, **kwargs)
+
+def _applied_with_domain_annex(fieldop: itir.FunCall, domain: Optional[itir.Expr]) -> Callable:
+    from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, domain_utils
+
+    def _populate_domain_annex_wrapper(*args):
+        node = call(fieldop)(*args)
         # note: if the domain is not a direct construction, e.g. because it is only a reference
         # to a domain defined in a let, don't populate the annex, since we can not create a
         # symbolic domain for it.
@@ -663,9 +656,26 @@ def reduce(op, expr):
     return call(call("reduce")(op, expr))
 
 
-def scan(expr, forward, init, axis: itir.AxisLiteral | common.Dimension):
-    """Create a `scan` call."""
-    return call("scan")(expr, forward, init, axis)
+def scan(
+    expr,
+    forward,
+    init,
+    axis: itir.AxisLiteral | common.Dimension,
+    domain: Optional[itir.Expr] = None,
+) -> Callable:
+    """
+    Create a `scan` call, to be applied to its field arguments.
+
+    >>> K = common.Dimension("K", common.DimensionKind.VERTICAL)
+    >>> str(scan(lambda_("acc", "it")(plus("acc", deref("it"))), True, 0.0, K)("field"))
+    'scan(λ(acc, it) → acc + ·it, True, 0.0, Kᵥ)(field)'
+    """
+    return _applied_with_domain_annex(
+        call("scan")(
+            *((expr, forward, init, axis, domain) if domain else (expr, forward, init, axis))
+        ),
+        domain,
+    )
 
 
 def list_get(list_idx, list_):

@@ -10,7 +10,11 @@ from typing import Optional, Protocol
 
 from gt4py.next import common, utils
 from gt4py.next.iterator import ir as itir
-from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
+from gt4py.next.iterator.ir_utils import (
+    common_pattern_matcher as cpm,
+    ir_makers as im,
+    misc as ir_misc,
+)
 from gt4py.next.iterator.transforms import (
     concat_where,
     dead_code_elimination,
@@ -72,12 +76,10 @@ def _has_dynamic_domains(ir: itir.Program) -> bool:
     # workaround we don't care about this corner case.
     domains = set()
     domains |= ir.walk_values().if_isinstance(itir.SetAt).getattr("domain").to_set()
-    for as_fop in (
-        ir.walk_values()
-        .if_isinstance(itir.FunCall)
-        .filter(lambda node: cpm.is_call_to(node, "as_fieldop") and len(node.args) == 2)
-    ):
-        domains.add(as_fop.args[1])
+    for applied_fieldop in ir.walk_values().filter(cpm.is_applied_fieldop_like):
+        _, _, domain, _ = ir_misc.unwrap_applied_fieldop(applied_fieldop)
+        if domain is not None:
+            domains.add(domain)
     return len(symbol_ref_utils.collect_symbol_refs(domains)) > 0
 
 

@@ -1221,12 +1221,10 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
         # Pattern-matched builtins (structural, not name-based)
         if cpm.is_let(node):
             return self._visit_let(node, ctx)
+        if cpm.is_applied_scan(node):
+            return gtir_to_sdfg_scan.translate_scan_fieldop(node, ctx, self)
         if cpm.is_applied_as_fieldop(node):
-            return (
-                gtir_to_sdfg_scan.translate_scan_fieldop(node, ctx, self)
-                if cpm.is_call_to(node.fun.args[0], "scan")
-                else gtir_to_sdfg_primitives.translate_as_fieldop(node, ctx, self)
-            )
+            return gtir_to_sdfg_primitives.translate_as_fieldop(node, ctx, self)
         # Name-matched builtins
         if isinstance(node.fun, gtir.SymRef):
             name = str(node.fun.id)

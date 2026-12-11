@@ -8,7 +8,7 @@
 
 import dataclasses
 import functools
-from typing import Any, Callable, ClassVar, Iterable, Optional, Type, TypeGuard, Union
+from typing import Any, Callable, ClassVar, Iterable, Optional, Type, Union
 
 from ordered_set import OrderedSet
 
@@ -138,10 +138,6 @@ def _add_staggered_aliases(
 def _literal_as_integral_constant(node: itir.Literal) -> IntegralConstant:
     assert type_info.is_integral_scalar(node.type)
     return IntegralConstant(value=int(node.value))
-
-
-def _is_scan(node: itir.Node) -> TypeGuard[itir.FunCall]:
-    return isinstance(node, itir.FunCall) and node.fun == itir.SymRef(id="scan")
 
 
 def _bool_from_literal(node: itir.Node) -> bool:
@@ -539,10 +535,9 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         projector = self.visit(itir_projector, **kwargs) if itir_projector is not None else None
         node.expr = extracted_expr
 
-        assert cpm.is_applied_as_fieldop(node.expr), node.expr
-        stencil = node.expr.fun.args[0]
+        assert cpm.is_applied_fieldop_like(node.expr), node.expr
+        stencil, inputs, _, _ = ir_utils_misc.unwrap_applied_fieldop(node.expr)
         domain = node.domain
-        inputs = node.expr.args
         lowered_inputs = []
         for input_ in inputs:
             lowered_input = self.visit(input_, **kwargs)
@@ -566,7 +561,8 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             lowered_inputs.append(lowered_input_as_sid)
 
         backend = Backend(domain=self.visit(domain, stencil=stencil, **kwargs))
-        if _is_scan(stencil):
+        if cpm.is_applied_scan(node.expr):
+            assert isinstance(stencil, itir.FunCall)
             scan_id = next(self.uids["_scan"])
             scan_lambda = self.visit(stencil.args[0], **kwargs)
             forward = _bool_from_literal(stencil.args[1])

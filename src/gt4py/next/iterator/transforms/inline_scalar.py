@@ -24,7 +24,7 @@ class InlineScalar(eve.NodeTranslator):
         return cls().visit(program)
 
     def generic_visit(self, node, **kwargs):
-        if cpm.is_call_to(node, "as_fieldop"):
+        if cpm.is_call_to(node, ("as_fieldop", "scan")):
             return node
 
         return super().generic_visit(node, **kwargs)

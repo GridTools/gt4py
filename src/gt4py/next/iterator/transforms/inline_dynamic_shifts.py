@@ -12,18 +12,16 @@ import gt4py.next.iterator.ir_utils.common_pattern_matcher as cpm
 from gt4py import eve
 from gt4py.next import common, utils
 from gt4py.next.iterator import ir as itir
+from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.transforms import fuse_as_fieldop, inline_lambdas, trace_shifts
 from gt4py.next.iterator.transforms.symbol_ref_utils import collect_symbol_refs
 
 
 def _dynamic_shift_args(node: itir.Expr) -> list[bool] | None:
-    if not cpm.is_applied_as_fieldop(node):
+    if not cpm.is_applied_fieldop_like(node):
         return None
-    params_shifts = trace_shifts.trace_stencil(
-        node.fun.args[0],
-        num_args=len(node.args),
-        save_to_annex=True,
-    )
+    stencil, args, _, _ = ir_misc.unwrap_applied_fieldop(node)
+    params_shifts = trace_shifts.trace_stencil(stencil, num_args=len(args), save_to_annex=True)
     dynamic_shifts = [
         any(trace_shifts.Sentinel.VALUE in shifts for shifts in param_shifts)
         for param_shifts in params_shifts
@@ -72,7 +70,7 @@ class InlineDynamicShifts(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         # strict subterms of itself, or drops a tuple-of-literals argument entirely.
         expr: itir.Expr = node
         while dynamic_shift_args := _dynamic_shift_args(expr):
-            assert isinstance(expr, itir.FunCall) and len(expr.fun.args) in [1, 2]  # type: ignore[attr-defined]  # ensured by is_applied_as_fieldop in _dynamic_shift_args
+            assert cpm.is_applied_fieldop_like(expr)
             fuse_args = [
                 not isinstance(inp, itir.SymRef) and dynamic_shift_arg
                 for inp, dynamic_shift_arg in zip(expr.args, dynamic_shift_args, strict=True)

@@ -482,9 +482,10 @@ class CommonSubexpressionElimination(PreserveLocationVisitor, NodeTranslator):
         return cls(uids=uids).visit(node, within_stencil=within_stencil)
 
     def generic_visit(self, node, **kwargs):
-        if cpm.is_call_to(node, "as_fieldop"):
+        is_fieldop = cpm.is_call_to(node, ("as_fieldop", "scan"))
+        if is_fieldop:
             assert not kwargs.get("within_stencil")
-        within_stencil = cpm.is_call_to(node, "as_fieldop") or kwargs.get("within_stencil")
+        within_stencil = is_fieldop or kwargs.get("within_stencil")
 
         return super().generic_visit(node, **(kwargs | {"within_stencil": within_stencil}))
 

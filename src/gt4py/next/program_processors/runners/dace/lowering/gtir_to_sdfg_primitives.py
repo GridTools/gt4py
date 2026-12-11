@@ -104,11 +104,6 @@ def translate_as_fieldop(
         domain_utils.SymbolicDomain.from_expr(fieldop_domain_expr)
     )
 
-    if cpm.is_call_to(fieldop_expr, "scan"):
-        raise AssertionError(
-            "The 'scan' operator should be lowered by 'translate_scan_fieldop()' instead of 'translate_as_fieldop()'."
-        )
-
     if cpm.is_ref_to(fieldop_expr, "deref"):
         assert isinstance(node.type, ts.FieldType)
         arg_type = node.args[0].type

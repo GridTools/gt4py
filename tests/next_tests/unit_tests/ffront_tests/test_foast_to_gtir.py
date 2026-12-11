@@ -1024,9 +1024,9 @@ def test_scan_call():
     lowered = FieldOperatorLowering.apply(parsed)
 
     scan_op = im.lambda_("inp", "scalar")(
-        im.as_fieldop(
-            im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim)
-        )("inp", "scalar")
+        im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim)(
+            "inp", "scalar"
+        )
     )
     reference = im.call(scan_op)("a", "s")
 
@@ -1043,8 +1043,8 @@ def test_scan_operator():
     scan_pass = im.lambda_("carry", "inp", "scalar")(
         im.plus("carry", im.multiplies_("inp", "scalar"))
     )
-    reference = im.as_fieldop(
-        im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim)
-    )("inp", "scalar")
+    reference = im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim)(
+        "inp", "scalar"
+    )
 
     assert lowered.expr == reference

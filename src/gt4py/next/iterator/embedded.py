@@ -1586,8 +1586,14 @@ class _Scan:
 
 
 @builtins.scan.register(EMBEDDED)
-def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.Dimension) -> _Scan:
-    return _Scan(scan_pass, is_forward, init, axis)
+def scan(
+    scan_pass: Callable,
+    is_forward: bool,
+    init: Any,
+    axis: common.Dimension,
+    domain: runtime.CartesianDomain | runtime.UnstructuredDomain,
+) -> Callable:
+    return as_fieldop(_Scan(scan_pass, is_forward, init, axis), domain)
 
 
 def _dimension_to_tag(
