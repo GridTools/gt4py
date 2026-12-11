@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import copyreg
-import dataclasses
 import enum
 import functools
 import re
@@ -91,162 +90,34 @@ class DimensionKind(StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
-@dataclasses.dataclass(frozen=True, eq=False)
-class DimensionDefinition:
+class _DimensionKey(NamedTuple):
     """
-    The immutable definition of a dimension, for everything below the frontend.
+    What identifies a dimension, by value: the key of the registry `_DIMENSIONS`.
 
-    Type specifications, the IR and the backends carry it instead of the class, so they do not
-    need to import the module that declared the dimension. `dimension_definition(cls)` creates it.
-
-    A definition never compares equal to a dimension class: such a comparison is a missed conversion
-    and raises `TypeError`. Hash-based lookups (`cls in {definition}`) cannot be checked and are simply
-    misses.
-
-    Examples:
-        >>> class I(CartesianIndex): ...
-        >>> definition = dimension_definition(I)
-        >>> definition
-        DimensionDefinition(gt4py.next.common.dimensions:I, horizontal, cartesian_axis)
-        >>> str(definition)  # the display form, same as the class's
-        'I[horizontal]'
-        >>> flip_staggered(definition) == dimension_definition(Staggered[I])
-        True
+    The tag holds the qualified name and, for a staggered dimension, the tag of its base. Not
+    used outside this module: the toolchain carries the dimension classes themselves.
     """
 
-    module: str
-    qualname: str
+    tag: Tag
     kind: DimensionKind
     #: Whether it is either cell class of a Cartesian axis: a `CartesianIndex` or a
     #: `Staggered[...]`. Not derivable from `kind`: `IDim` and `Cell` are both `HORIZONTAL`.
-    is_cartesian_axis: bool = False
-    #: The base dimension of a staggered dimension, `None` otherwise.
-    base: Optional[DimensionDefinition] = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.module, str) or not isinstance(self.qualname, str):
-            raise TypeError(
-                f"Invalid dimension module or qualname: {self.module!r}, {self.qualname!r}."
-            )
-        if not isinstance(self.is_cartesian_axis, bool):
-            raise TypeError(
-                f"'is_cartesian_axis' must be a 'bool', got {self.is_cartesian_axis!r}."
-            )
-        if self.base is not None and not isinstance(self.base, DimensionDefinition):
-            raise TypeError(f"Invalid staggered base: {self.base!r}.")
-        # a string kind is accepted, e.g. from `dataclasses.replace(definition, kind="vertical")`
-        object.__setattr__(self, "kind", DimensionKind(self.kind))
-        if self.is_cartesian_axis and self.kind is DimensionKind.LOCAL:
-            raise ValueError(f"A Cartesian axis cannot have kind 'local': '{self!r}'.")
-        if self.base is not None:
-            base = self.base
-            if base.base is not None or not base.is_cartesian_axis:
-                raise TypeError(
-                    f"'{base}' is not a declared Cartesian axis and cannot be staggered."
-                )
-            if (
-                self.module != Staggered.__module__
-                or self.qualname != f"Staggered[{base.qualname}]"
-                or self.kind is not base.kind
-                or not self.is_cartesian_axis
-            ):
-                raise ValueError(f"'{self!r}' is not the staggered dimension of '{base!r}'.")
-
-    def __reduce__(self) -> tuple[Any, ...]:
-        # By value, through the constructor, so that an unpickled definition is validated too.
-        return (DimensionDefinition, self._identity_key())
-
-    @property
-    def tag(self) -> Tag:
-        """
-        The dimension's IR spelling: `module:qualname`, `<staggered>[<base tag>]` if staggered.
-        """
-        if self.base is not None:
-            return f"{self.module}:Staggered[{self.base.tag}]"
-        return f"{self.module}:{self.qualname}"
-
-    # All fields: the same qualified name with e.g. another kind is another dimension.
-    def _identity_key(self) -> tuple[Any, ...]:
-        return (self.module, self.qualname, self.kind, self.is_cartesian_axis, self.base)
-
-    def __eq__(self, other: object) -> bool:
-        if self is other:
-            return True
-        if isinstance(other, DimensionDefinition):
-            return self._identity_key() == other._identity_key()
-        if isinstance(other, DimensionMeta):
-            raise TypeError(
-                f"Comparing {self!r} with the dimension class {other!r}: missing a conversion"
-                " to 'DimensionDefinition'? (use 'common.dimension_definition(cls)')."
-            )
-        return NotImplemented
-
-    def __ne__(self, other: object) -> bool:
-        result = self.__eq__(other)
-        return result if result is NotImplemented else not result
-
-    # Cached, since definitions are hashed often. Not a dataclass field, so it is left out of the
-    # pickle (see `__reduce__`) and of the fingerprint.
-    @functools.cached_property
-    def _hash(self) -> int:
-        return hash(self._identity_key())
-
-    def __hash__(self) -> int:
-        return self._hash
-
-    def __str__(self) -> str:
-        # the display form, same as `str()` of the class
-        return f"{self.qualname}[{self.kind}]"
-
-    def __repr__(self) -> str:
-        # distinct from the class's repr (`pkg:IDim[horizontal]`)
-        axis = ", cartesian_axis" if self.is_cartesian_axis else ""
-        return f"DimensionDefinition({self.tag}, {self.kind}{axis})"
-
-    @classmethod
-    def from_tag(
-        cls, tag: Tag, kind: DimensionKind, *, is_cartesian_axis: bool = False
-    ) -> DimensionDefinition:
-        """
-        Rebuild a definition from its properties.
-        """
-        if (parts := split_parametrized_tag(tag)) is not None:
-            owner_tag, base_tag = parts
-            if owner_tag != f"{Staggered.__module__}:Staggered":
-                raise ValueError(
-                    f"'{tag}' is not a dimension tag: only 'Staggered' is parametrized."
-                )
-            base = cls.from_tag(base_tag, kind, is_cartesian_axis=True)
-            return _staggered_definition(base)
-        module, sep, qualname = tag.partition(":")
-        if not sep or not module or not qualname or ":" in qualname:
-            raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
-        return cls(module=module, qualname=qualname, kind=kind, is_cartesian_axis=is_cartesian_axis)
+    is_cartesian_axis: bool
 
 
-def _staggered_definition(base: DimensionDefinition) -> DimensionDefinition:
-    return DimensionDefinition(
-        module=Staggered.__module__,
-        qualname=f"Staggered[{base.qualname}]",
-        kind=base.kind,
-        is_cartesian_axis=True,
-        base=base,
-    )
+#: Name of the class attribute holding a dimension class's `_DimensionKey`.
+_KEY_ATTR: Final = "_gt_dimension_key_"
 
-
-#: Name of the class attribute holding a dimension class's definition.
-_DEFINITION_ATTR: Final = "_gt_dimension_definition_"
-
-#: The class of each declared or synthesized dimension, by its definition. This is not a cache:
-#: it is what makes a dimension one class object, however often it is declared, unpickled or
+#: The class of each declared or synthesized dimension, by its key. This is not a cache: it is
+#: what makes a dimension one class object, however often it is declared, unpickled or
 #: synthesized, so that dimensions are compared by identity. A dimension class lives as long as
 #: the process.
 #:
 #: NOTE: there is no lock. Classes are only added with `dict.setdefault` (see
 #: `DimensionMeta.__new__`), which in CPython inserts the key or returns the existing value in one
-#: step, so threads racing for a definition all get the same class. Nothing is ever built from a
-#: class before it is registered (see `StaggeredMeta.__getitem__`).
-_DIMENSIONS: Final[dict[DimensionDefinition, Dimension]] = {}
+#: step, so threads racing for a key all get the same class. Nothing is ever built from a class
+#: before it is registered (see `StaggeredMeta.__getitem__`).
+_DIMENSIONS: Final[dict[_DimensionKey, Dimension]] = {}
 
 
 _DECLARATION_BASE_NAMES: Final = frozenset(
@@ -259,41 +130,32 @@ def is_declaration_base(dim: DimensionMeta) -> bool:
     return dim.__module__ == __name__ and dim.__qualname__ in _DECLARATION_BASE_NAMES
 
 
-def dimension_definition(dim: Dimension | DimensionDefinition) -> DimensionDefinition:
-    """
-    Return the definition of `dim` (a dimension class or already a definition).
-    """
-    # TODO(egparedes): accept only dimension classes. First split the helpers that both embedded
-    # execution (classes) and type inference (definitions) call, such as `promote_dims`,
-    # `is_cartesian_axis` and `dimension_definitions`, and convert explicitly where type specifications
-    # and IR nodes are built from classes.
-    if isinstance(dim, DimensionDefinition):
-        return dim
+def _dimension_key(dim: Any) -> _DimensionKey:
+    """Return the key of the dimension class `dim`, rejecting anything that is not a dimension."""
     if not isinstance(dim, DimensionMeta):
         raise TypeError(f"Expected a dimension, got '{dim!r}'.")
-    if (definition := dim.__dict__.get(_DEFINITION_ATTR)) is None:
+    if (key := dim.__dict__.get(_KEY_ATTR)) is None:
         if is_declaration_base(dim):
             raise TypeError(
                 f"'{dim.__qualname__}' is a base class for declaring dimensions, not a dimension."
             )
-        if "base" in dim.__dict__:  # a staggered dimension, see `is_staggered`
-            definition = _staggered_definition(dimension_definition(dim.base))  # type: ignore[attr-defined] # staggered
+        if is_staggered(cast(Dimension, dim)):
+            tag = f"{Staggered.__module__}:Staggered[{dim.base.tag}]"  # type: ignore[attr-defined] # staggered
         else:
-            definition = DimensionDefinition(
-                module=dim.__module__,
-                qualname=dim.__qualname__,
-                kind=dim.kind,
-                is_cartesian_axis=issubclass(dim, AnyCartesianIndex),
-            )
-        type.__setattr__(dim, _DEFINITION_ATTR, definition)
-    return definition
+            tag = f"{dim.__module__}:{dim.__qualname__}"
+        key = _DimensionKey(tag, dim.kind, issubclass(dim, AnyCartesianIndex))
+        type.__setattr__(dim, _KEY_ATTR, key)
+    return key
 
 
-def dimension_definitions(
-    dims: Iterable[Dimension | DimensionDefinition],
-) -> list[DimensionDefinition]:
-    """`dimension_definition` over a sequence; a converter for type-specification fields."""
-    return [dimension_definition(dim) for dim in dims]
+def check_dimension(obj: object) -> None:
+    """
+    Raise `TypeError` if `obj` is not a dimension.
+
+    A dimension is a dimension class, but not one of the base classes dimensions are declared from
+    (`Index`, `CartesianIndex`, ...): a `type[Index]` annotation accepts those too.
+    """
+    _dimension_key(obj)
 
 
 #: The names a dimension declaration may have in its class body, besides those Python sets.
@@ -321,9 +183,9 @@ class DimensionMeta(type):
     """
     Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I < 5`.
 
-    A dimension is identified by its definition, and has one class (ADR 0030): declaring a
-    dimension whose definition already has a class, e.g. in a re-run notebook cell, returns that
-    class. Dimension classes therefore compare by identity, like other classes. With an integer,
+    A dimension is identified by its tag, kind and whether it is a Cartesian axis, and has one
+    class (ADR 0030): declaring a dimension that already has a class, e.g. in a re-run notebook
+    cell, returns that class. Dimension classes therefore compare by identity, like other classes. With an integer,
     `==` and `!=` build a `Domain`, like the ordering operators.
     """
 
@@ -341,16 +203,17 @@ class DimensionMeta(type):
     ) -> DimensionMeta:
         # NOTE: a `class` statement puts `__qualname__` in the namespace, a plain call of the
         # metaclass (e.g. in a factory function) does not. Classes made that way could share a
-        # tag while being meant as different dimensions, and a declaration with the definition of
-        # an existing dimension returns that dimension. This guards against accidents only: a
-        # caller that sets `__qualname__` itself passes, as `synthesize_dimension` does.
+        # tag while being meant as different dimensions, and a declaration of an existing
+        # dimension returns that dimension. This guards against accidents only: a caller that
+        # sets `__qualname__` itself passes, as `dimension_from_tag` does.
         if "__qualname__" not in namespace:
             raise TypeError(
                 f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
                 " tag is its qualified name, which has to name one declaration."
             )
-        # NOTE: a dimension is what its definition holds, and a class rebuilt from the definition (after
-        # pickling, or by the toolchain) has nothing else. `tag` and `at` have their own errors.
+        # NOTE: a dimension is what its tag, kind and axis flag hold, and a class rebuilt from them
+        # (after pickling, or by the toolchain) has nothing else. `tag` and `at` have their own
+        # errors.
         if namespace.get("__module__") != __name__ and (
             extra := namespace.keys() - _DECLARATION_NAMES - {"tag", "at"}
         ):
@@ -369,33 +232,32 @@ class DimensionMeta(type):
         if is_declaration_base(cls):
             return cls
         # after `__init_subclass__`, which validated the declaration and normalized its module
-        definition = dimension_definition(cast(Dimension, cls))
-        dim = _DIMENSIONS.setdefault(definition, cast(Dimension, cls))
+        dim = _DIMENSIONS.setdefault(_dimension_key(cls), cast(Dimension, cls))
         if dim is not cls and not _synthesized:
             # A redeclaration: the new class is dropped and the existing one returned, with the
             # new docstring. `type.__call__` then runs `type.__init__` on it, which does nothing.
-            # A synthesized class has no docstring of its own, see `synthesize_dimension`.
+            # A synthesized class has no docstring of its own, see `dimension_from_tag`.
             type.__setattr__(dim, "__doc__", cls.__doc__)
         return dim
 
-    def _check_not_in_definition(cls, name: str) -> None:
+    def _check_not_in_key(cls, name: str) -> None:
         if name == "kind":
             raise AttributeError(
                 f"The kind of dimension '{cls.__qualname__}' cannot be changed after its declaration."
             )
         if name in ("__module__", "__qualname__", "__name__"):
-            # the definition, and with it the tag, keeps the names of the declaration
+            # the registry key, and with it the tag, keeps the names of the declaration
             raise AttributeError(
                 f"Dimension '{cls.__qualname__}' cannot be renamed after its declaration."
             )
 
     def __setattr__(cls, name: str, value: Any) -> None:
-        cls._check_not_in_definition(name)
+        cls._check_not_in_key(name)
         super().__setattr__(name, value)
 
     def __delattr__(cls, name: str) -> None:
         # deleting e.g. `kind` would uncover the inherited value
-        cls._check_not_in_definition(name)
+        cls._check_not_in_key(name)
         super().__delattr__(name)
 
     @property
@@ -405,7 +267,7 @@ class DimensionMeta(type):
 
         Use `__qualname__` for display, see `__str__`.
         """
-        return dimension_definition(cast(Dimension, cls)).tag
+        return _dimension_key(cls).tag
 
     @property
     def value(cls) -> NoReturn:
@@ -530,13 +392,17 @@ class DimensionMeta(type):
 
     @overload  # type: ignore[override]  # incompatible with `type.__eq__`, which returns `bool`.
     def __eq__(cls, value: DimensionMeta) -> bool: ...
+    # TODO(egparedes): a dimension compared with an integer is truthy (`I == 3` is a non-empty
+    #   `Domain`), so generic comparisons of values holding dimensions, e.g. `[I] == [3]`, are
+    #   true. This might be fixed in the future by using the `.at()` syntax to create the ranges
+    #   for `concat_where()`.
     @overload
     def __eq__(cls, value: core_defs.IntegralScalar) -> domains.Domain: ...
     def __eq__(  # type: ignore[misc]
         cls: Dimension, value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
         if isinstance(value, DimensionMeta):
-            # a definition has at most one class, see `__new__`
+            # a dimension has one class, see `__new__`
             return cls is value
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             return domains.Domain(dims=(cls,), ranges=(ranges.UnitRange(value, value + 1),))
@@ -588,9 +454,10 @@ class Index(metaclass=DimensionMeta):
         >>> I(0).dim is I, I(0).value
         (True, 0)
 
-        A dimension is identified by its definition: the qualified name, the kind, whether it is
-        a Cartesian axis and the staggered base. Declaring it again, e.g. in a re-run notebook
-        cell, returns the class declared first, so dimensions compare by identity:
+        A dimension is identified by its tag (the qualified name, which holds the base of a
+        staggered dimension), its kind and whether it is a Cartesian axis. Declaring it again,
+        e.g. in a re-run notebook cell, returns the class declared first, so dimensions compare by
+        identity:
 
         >>> class I2(CartesianIndex): ...
         >>> I == I, I == I2
@@ -635,7 +502,7 @@ class Index(metaclass=DimensionMeta):
             len(cls.__bases__) == 1
             and (cls.__bases__[0] is Index or cls.__bases__[0] is CartesianIndex)
         ):
-            # A dimension is what its definition holds: other bases would add to it.
+            # A dimension is what its tag, kind and axis flag hold: other bases would add to it.
             raise TypeError(
                 f"'{cls.__qualname__}' must subclass exactly one of 'Index' and"
                 " 'CartesianIndex': a dimension cannot derive from another dimension or"
@@ -675,10 +542,6 @@ class Index(metaclass=DimensionMeta):
 #: plain alias of `type[X]` would return `type("I")`, i.e. `str`. Code that inspects annotations
 #: must resolve the alias first, see `xtyping.resolve_annotation`.
 type Dimension = type[Index]
-
-
-#: A dimension class (in user code) or its `DimensionDefinition` (in the toolchain).
-type DimensionLike = Dimension | DimensionDefinition
 
 
 class AnyCartesianIndex(Index):
@@ -918,38 +781,76 @@ def _new_staggered(base: Dimension) -> Dimension:
     )
 
 
-def synthesize_dimension(definition: DimensionDefinition) -> Dimension:
+def dimension_from_tag(
+    tag: Tag, kind: DimensionKind, *, is_cartesian_axis: bool = False
+) -> Dimension:
     """
-    Return the dimension class with the definition `definition`, without importing its module.
+    Return the dimension class with these properties, without importing its module.
 
-    That is the class declared (or synthesized) before with this definition. If there is none,
-    a new class is made, and a later declaration of the dimension returns it (see
-    `DimensionMeta.__new__`).
+    That is the class declared (or made here) before with them. If there is none, a new class is
+    made, and a later declaration of the dimension returns it (see `DimensionMeta.__new__`).
+
+    Args:
+        tag: The tag, `module:qualname`; `<staggered tag>[<base tag>]` for a staggered dimension.
+        kind: The kind.
+        is_cartesian_axis: Whether it is a Cartesian axis. A staggered dimension always is one.
+
+    Examples:
+        >>> class I(CartesianIndex): ...
+        >>> dimension_from_tag(I.tag, I.kind, is_cartesian_axis=True) is I
+        True
+        >>> staggered = flip_staggered(I)
+        >>> staggered.tag
+        'gt4py.next.common.dimensions:Staggered[gt4py.next.common.dimensions:I]'
+        >>> dimension_from_tag(staggered.tag, I.kind) is staggered
+        True
     """
-    if (dim := _DIMENSIONS.get(definition)) is not None:
+    return _load_dimension(tag, kind, is_cartesian_axis)
+
+
+def _load_dimension(tag: Tag, kind: str, is_cartesian_axis: bool) -> Dimension:
+    # The loader of `dimension_from_tag` and of pickles (see `_reduce_dimension`), which
+    # validates the values: a pickle can be built by hand.
+    if not isinstance(tag, str):
+        raise TypeError(f"A dimension tag must be a 'str', got {tag!r}.")
+    if not isinstance(is_cartesian_axis, bool):
+        raise TypeError(f"'is_cartesian_axis' must be a 'bool', got {is_cartesian_axis!r}.")
+    dim_kind = DimensionKind(kind)
+    if (parts := split_parametrized_tag(tag)) is not None:
+        owner_tag, base_tag = parts
+        if owner_tag != f"{Staggered.__module__}:Staggered":
+            raise ValueError(f"'{tag}' is not a dimension tag: only 'Staggered' is parametrized.")
+        base = _load_dimension(base_tag, dim_kind, True)
+        # not `flip_staggered`, which would unstagger a staggered base
+        return Staggered[base]  # type: ignore[valid-type] # runtime subscription
+    module, sep, qualname = tag.partition(":")
+    if not sep or not module or not qualname or ":" in qualname:
+        raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
+    if (dim := _DIMENSIONS.get(_DimensionKey(tag, dim_kind, is_cartesian_axis))) is not None:
         return dim
-    if definition.base is not None:
-        return flip_staggered(synthesize_dimension(definition.base))
+    # `__init_subclass__` validates the rest, e.g. a local Cartesian axis
     return types.new_class(
-        definition.qualname.rpartition(".")[2],
-        (CartesianIndex if definition.is_cartesian_axis else Index,),
-        {"kind": definition.kind, "_synthesized": True},
-        lambda ns: ns.update(__module__=definition.module, __qualname__=definition.qualname),
+        qualname.rpartition(".")[2],
+        (CartesianIndex if is_cartesian_axis else Index,),
+        {"kind": dim_kind, "_synthesized": True},
+        lambda ns: ns.update(__module__=module, __qualname__=qualname),
     )
 
 
 def _reduce_dimension(cls: DimensionMeta) -> Any:
     """
-    Pickle a dimension class as its definition, so that it does not have to be importable where it is
-    loaded (e.g. one declared in a notebook) and `Staggered[K]` needs no name of its own.
+    Pickle a dimension class by its tag, kind and axis flag, so that it does not have to be
+    importable where it is loaded (e.g. one declared in a notebook) and `Staggered[K]` needs no
+    name of its own.
 
-    Loading gives the class with that definition in the loading process, see `synthesize_dimension`.
-    The base classes declared in this module are pickled by reference.
+    Loading gives the class with these properties in the loading process, see
+    `dimension_from_tag`. The base classes declared in this module are pickled by reference.
     """
-    dim = cast(Dimension, cls)
-    if is_declaration_base(dim):
-        return dim.__qualname__
-    return (synthesize_dimension, (dimension_definition(dim),))
+    if is_declaration_base(cls):
+        return cls.__qualname__
+    # plain values only: `kind.value`, not the enum member, which would be reduced again
+    key = _dimension_key(cls)
+    return (_load_dimension, (key.tag, key.kind.value, key.is_cartesian_axis))
 
 
 # `copyreg` looks the reduction up by the exact metaclass
@@ -957,71 +858,41 @@ copyreg.pickle(DimensionMeta, _reduce_dimension)
 copyreg.pickle(StaggeredMeta, _reduce_dimension)
 
 
-_AnyDimT = TypeVar("_AnyDimT", bound="Dimension | DimensionDefinition")
-
-
-def is_staggered(dim: Dimension | DimensionDefinition) -> bool:
+def is_staggered(dim: Dimension) -> bool:
     """
-    Return whether `dim` (a class or a definition) is a staggered dimension.
+    Return whether `dim` is a staggered dimension.
 
     Not `issubclass(dim, Staggered)`, which is also true for the bare `Staggered`.
     """
-    if isinstance(dim, DimensionDefinition):
-        return dim.base is not None
     return "base" in dim.__dict__
 
 
-@overload
-def flip_staggered(dim: DimensionDefinition) -> DimensionDefinition: ...
-@overload
-def flip_staggered(dim: Dimension) -> Dimension: ...
-def flip_staggered(dim: Dimension | DimensionDefinition) -> Dimension | DimensionDefinition:
-    """Return the staggered counterpart of `dim` (a class or a definition, answered in kind)."""
-    if isinstance(dim, DimensionDefinition):
-        if dim.base is not None:
-            return dim.base
-        if not dim.is_cartesian_axis:
-            raise TypeError(
-                f"'{dim.qualname}' is not a declared Cartesian axis and cannot be staggered:"
-                " only a dimension declared as 'CartesianIndex' has a staggered partner."
-            )
-        return _staggered_definition(dim)
+def flip_staggered(dim: Dimension) -> Dimension:
+    """Return the staggered counterpart of `dim`."""
     if is_staggered(dim):
         return cast(Dimension, dim.base)  # type: ignore[attr-defined] # guarded by is_staggered
     return Staggered[dim]  # type: ignore[valid-type] # runtime subscription
 
 
-@overload
-def as_non_staggered(dim: DimensionDefinition) -> DimensionDefinition: ...
-@overload
-def as_non_staggered(dim: Dimension) -> Dimension: ...
-def as_non_staggered(dim: Dimension | DimensionDefinition) -> Dimension | DimensionDefinition:
+def as_non_staggered(dim: Dimension) -> Dimension:
     """Return the non-staggered base dimension of `dim` (`dim` itself if already non-staggered)."""
     if is_staggered(dim):
         return flip_staggered(dim)
     return dim
 
 
-def is_cartesian_axis(dim: Dimension | DimensionDefinition) -> bool:
-    """Return whether `dim` (a class or a definition) is either cell class of a Cartesian axis."""
-    return dimension_definition(dim).is_cartesian_axis
+def is_cartesian_axis(dim: Dimension) -> bool:
+    """Return whether `dim` is either cell class of a Cartesian axis."""
+    return _dimension_key(dim).is_cartesian_axis
 
 
-@overload
-def cartesian_shift(
-    dim: DimensionDefinition, offset: int | float
-) -> tuple[int, DimensionDefinition]: ...
-@overload
-def cartesian_shift(dim: Dimension, offset: int | float) -> tuple[int, Dimension]: ...
-def cartesian_shift(
-    dim: Dimension | DimensionDefinition, offset: int | float
-) -> tuple[int, Dimension | DimensionDefinition]:
+def cartesian_shift(dim: Dimension, offset: int | float) -> tuple[int, Dimension]:
     """
     Return the integral index offset and the codomain of shifting `dim` by `offset`.
 
     An integer `offset` shifts within `dim` (the codomain stays `dim`). A half-integer `offset`
     (fractional part `0.5`) shifts to the staggered counterpart of `dim` (the codomain becomes
-    `flip_staggered(dim)`). Works on a class or a definition alike (answered in kind).
+    `flip_staggered(dim)`).
 
     The half-integer case encodes the convention that a staggered index sits half a cell *below*
     its base index (see ADR 0026): `IHalf(0)` is the edge below `I(0)`. Because of this asymmetry,
@@ -1048,32 +919,43 @@ def cartesian_shift(
         return int(integral_offset), dim
 
 
-def _dimension_order_key(dim: Dimension | DimensionDefinition) -> tuple[int, str, str]:
-    # NOTE: `qualname` first, not `tag`: moving a declaration to another module must not reorder a
-    # field's dimensions. `tag` only breaks ties between same-named dimensions.
-    base = as_non_staggered(dimension_definition(dim))
-    return (_DIM_KIND_ORDER[base.kind], base.qualname, base.tag)
+def dimension_order_key(tag: Tag, kind: DimensionKind) -> tuple[int, str, str]:
+    """
+    Return the sort key of the dimension with `tag` and `kind` in `order_dimensions`.
+
+    It needs no dimension class, e.g. for names in generated code that only spell the tag.
+    """
+    # NOTE: the qualname first, not the tag: moving a declaration to another module must not
+    # reorder a field's dimensions. The tag only breaks ties between same-named dimensions. A
+    # staggered dimension is ordered as its base.
+    if (parts := split_parametrized_tag(tag)) is not None:
+        tag = parts[1]
+    return (_DIM_KIND_ORDER[kind], tag.partition(":")[2], tag)
 
 
-def order_dimensions(dims: Iterable[_AnyDimT]) -> list[_AnyDimT]:
-    """Find the canonical ordering of the dimensions in `dims` (classes or definitions)."""
+def _dimension_order_key(dim: Dimension) -> tuple[int, str, str]:
+    return dimension_order_key(dim.tag, dim.kind)
+
+
+def order_dimensions(dims: Iterable[Dimension]) -> list[Dimension]:
+    """Find the canonical ordering of the dimensions in `dims`."""
     if sum(1 for dim in dims if dim.kind == DimensionKind.LOCAL) > 1:
         raise ValueError("There are more than one dimension with DimensionKind 'LOCAL'.")
     return sorted(dims, key=_dimension_order_key)
 
 
-def check_dims(dims: Sequence[Dimension] | Sequence[DimensionDefinition]) -> None:
+def check_dims(dims: Sequence[Dimension]) -> None:
     _check_dims(tuple(dims))
 
 
 @functools.cache
-def _check_dims(dims: tuple[Dimension, ...] | tuple[DimensionDefinition, ...]) -> None:
+def _check_dims(dims: tuple[Dimension, ...]) -> None:
     # A dimension and its staggered counterpart (i.e. sharing the same non-staggered base dimension)
     # denote different grid locations and must not appear together in the same field/domain: mixing
     # them is ambiguous (it makes `order_dimensions` non-total and produces duplicate backend tags).
-    seen: dict[DimensionDefinition, Dimension | DimensionDefinition] = {}
+    seen: dict[Dimension, Dimension] = {}
     for dim in dims:
-        base = as_non_staggered(dimension_definition(dim))
+        base = as_non_staggered(dim)
         if base in seen:
             raise ValueError(
                 f"Dimensions '{seen[base]}' and '{dim}' cannot be combined: a dimension and its "
@@ -1086,7 +968,7 @@ def _check_dims(dims: tuple[Dimension, ...] | tuple[DimensionDefinition, ...]) -
         )
 
 
-def promote_dims(*dims_list: Sequence[_AnyDimT]) -> list[_AnyDimT]:
+def promote_dims(*dims_list: Sequence[Dimension]) -> list[Dimension]:
     """
     Find an ordering of multiple lists of dimensions.
 
@@ -1118,13 +1000,13 @@ def promote_dims(*dims_list: Sequence[_AnyDimT]) -> list[_AnyDimT]:
 
 
 @functools.cache
-def _promote_dims(dims_list: tuple[tuple[_AnyDimT, ...], ...]) -> tuple[_AnyDimT, ...]:
+def _promote_dims(dims_list: tuple[tuple[Dimension, ...], ...]) -> tuple[Dimension, ...]:
     for dims in dims_list:
-        check_dims(dims)  # type: ignore[arg-type] # homogeneous
+        check_dims(dims)
     unique_dims = {dim for dims in dims_list for dim in dims}
 
     promoted_dims = order_dimensions(unique_dims)
-    check_dims(promoted_dims)  # type: ignore[arg-type] # homogeneous
+    check_dims(promoted_dims)
     return tuple(promoted_dims)
 
 

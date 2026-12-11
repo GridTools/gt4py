@@ -25,6 +25,5 @@ class _IDim(gtx_common.CartesianIndex): ...
 
 
 def test_as_map_variable():
-    for dim in (_IDim, gtx_common.dimension_definition(_IDim)):  # a class or a definition
-        assert gtir_to_sdfg_utils.as_map_variable(dim) == gtir_to_sdfg_utils.get_map_variable(dim)
+    assert gtir_to_sdfg_utils.as_map_variable(_IDim) == gtir_to_sdfg_utils.get_map_variable(_IDim)
     assert gtir_to_sdfg_utils.as_map_variable("i_j") == "i_j"

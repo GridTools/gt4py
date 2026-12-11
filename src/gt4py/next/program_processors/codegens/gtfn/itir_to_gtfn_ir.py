@@ -81,7 +81,7 @@ def _is_tuple_of_ref_or_literal(expr: itir.Expr) -> bool:
     return False
 
 
-def _dimension_tag(dim: common.DimensionDefinition, grid_type: common.GridType) -> TagDefinition:
+def _dimension_tag(dim: common.Dimension, grid_type: common.GridType) -> TagDefinition:
     alias = None
     if grid_type == common.GridType.UNSTRUCTURED:
         alias = {
@@ -101,7 +101,7 @@ def _collect_tag_definitions(
 
     A staggered dimension becomes an alias of its base dimension.
     """
-    dims: OrderedSet[common.DimensionDefinition] = OrderedSet()
+    dims: OrderedSet[common.Dimension] = OrderedSet()
     for param in node.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
@@ -120,10 +120,11 @@ def _collect_tag_definitions(
     staggered_aliases: dict[str, TagDefinition] = {}
     for dim in dims:
         tag_def = _dimension_tag(dim, grid_type)
-        if tag_def.alias is None and dim.base is not None:
+        if tag_def.alias is None and common.is_staggered(dim):
             # a staggered dimension is an alias of its base, which has to be defined as well
-            base_name = common.codegen_name(dim.base.tag)
-            dimension_tags.setdefault(dim.base.tag, TagDefinition(name=Sym(id=base_name)))
+            base_tag = common.as_non_staggered(dim).tag
+            base_name = common.codegen_name(base_tag)
+            dimension_tags.setdefault(base_tag, TagDefinition(name=Sym(id=base_name)))
             staggered_aliases[dim.tag] = TagDefinition(
                 name=tag_def.name, alias=SymRef(id=base_name)
             )

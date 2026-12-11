@@ -312,26 +312,28 @@ def test_dimension_header_is_printed_once_at_the_root():
     assert pformat(testee) == expected
 
 
-def _definition(
+def _dimension(
     module: str,
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
-) -> common.DimensionDefinition:
-    return common.DimensionDefinition(module, qualname, kind, is_cartesian_axis)
+) -> common.Dimension:
+    return common.dimension_from_tag(
+        f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
+    )
 
 
 def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
     dims = [
-        _definition("pkg.x.dims", "Vertex"),
-        _definition("pkg.y.dims", "Vertex"),
-        _definition("dims", "Vertex"),
+        _dimension("pkg.x.dims", "Vertex"),
+        _dimension("pkg.y.dims", "Vertex"),
+        _dimension("dims", "Vertex"),
     ]
     names = pretty_printer.short_dimension_names(dims)
     assert names == {
-        _definition("dims", "Vertex"): "dims.Vertex",
-        _definition("pkg.x.dims", "Vertex"): "x.dims.Vertex",
-        _definition("pkg.y.dims", "Vertex"): "y.dims.Vertex",
+        _dimension("dims", "Vertex"): "dims.Vertex",
+        _dimension("pkg.x.dims", "Vertex"): "x.dims.Vertex",
+        _dimension("pkg.y.dims", "Vertex"): "y.dims.Vertex",
     }
     # deterministic: independent of the order the dimensions are met in
     assert pretty_printer.short_dimension_names(reversed(dims)) == names
@@ -340,15 +342,10 @@ def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
 def test_colliding_staggered_short_names_are_told_apart_by_their_base():
     vertical = common.DimensionKind.VERTICAL
     k1, k2 = (
-        _definition(module, "K", vertical, is_cartesian_axis=True)
+        _dimension(module, "K", vertical, is_cartesian_axis=True)
         for module in ("pkg.one", "pkg.two")
     )
-    k1_half, k2_half = (
-        common.DimensionDefinition.from_tag(
-            f"gt4py.next.common.dimensions:Staggered[{k.tag}]", vertical, is_cartesian_axis=True
-        )
-        for k in (k1, k2)
-    )
+    k1_half, k2_half = (common.flip_staggered(k) for k in (k1, k2))
     testee = im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in (k1, k2, k1_half, k2_half)))
     assert pformat(testee).splitlines()[-1] == (
         "{one.Kᵥ, two.Kᵥ, Staggered[one.K]ᵥ, Staggered[two.K]ᵥ}"
@@ -357,8 +354,8 @@ def test_colliding_staggered_short_names_are_told_apart_by_their_base():
 
 def test_colliding_short_names_in_the_header():
     testee = im.make_tuple(
-        ir.AxisLiteral(dim=_definition("pkg.dims", "I")),
-        ir.AxisLiteral(dim=_definition("other.dims", "I")),
+        ir.AxisLiteral(dim=_dimension("pkg.dims", "I")),
+        ir.AxisLiteral(dim=_dimension("other.dims", "I")),
     )
     assert pformat(testee) == (
         "dim other.dims.I = other.dims:Iₕ;\ndim pkg.dims.I = pkg.dims:Iₕ;\n"
@@ -369,8 +366,8 @@ def test_colliding_short_names_in_the_header():
 
 def test_dimensions_sharing_their_tag_are_printed_in_full():
     # equal tags, different kinds: no short name tells them apart
-    horizontal = _definition("pkg", "X")
-    vertical = _definition("pkg", "X", common.DimensionKind.VERTICAL)
+    horizontal = _dimension("pkg", "X")
+    vertical = _dimension("pkg", "X", common.DimensionKind.VERTICAL)
     testee = im.make_tuple(ir.AxisLiteral(dim=horizontal), ir.AxisLiteral(dim=vertical))
     assert pformat(testee) == "{pkg:Xₕ, pkg:Xᵥ}"
 
@@ -441,7 +438,7 @@ def test_lambda_call():
     assert actual == expected
 
 
-def test_function_definition():
+def test_function_dimension():
     testee = ir.FunctionDefinition(id="f", params=[ir.Sym(id="x")], expr=ir.SymRef(id="x"))
     expected = "f = λ(x) → x;"
     actual = pformat(testee)

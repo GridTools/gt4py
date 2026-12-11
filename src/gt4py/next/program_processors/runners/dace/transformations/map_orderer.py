@@ -19,7 +19,7 @@ from gt4py.next.program_processors.runners.dace import lowering as gtx_dace_lowe
 def gt_set_iteration_order(
     sdfg: dace.SDFG,
     unit_strides_dim: Optional[
-        Union[str, gtx_common.DimensionLike, list[Union[str, gtx_common.DimensionLike]]]
+        Union[str, gtx_common.Dimension, list[Union[str, gtx_common.Dimension]]]
     ] = None,
     unit_strides_kind: Optional[gtx_common.DimensionKind] = None,
     validate: bool = True,
@@ -118,7 +118,7 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
     def __init__(
         self,
         unit_strides_dims: Optional[
-            Union[str, gtx_common.DimensionLike, list[Union[str, gtx_common.DimensionLike]]]
+            Union[str, gtx_common.Dimension, list[Union[str, gtx_common.Dimension]]]
         ] = None,
         unit_strides_kind: Optional[gtx_common.DimensionKind] = None,
         *args: Any,
@@ -128,9 +128,7 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
         if unit_strides_dims is not None and unit_strides_kind is not None:
             raise ValueError("Specified both 'unit_strides_dims' and 'unit_strides_kind'.")
         elif unit_strides_dims is not None:
-            if isinstance(
-                unit_strides_dims, (gtx_common.DimensionMeta, gtx_common.DimensionDefinition, str)
-            ):
+            if isinstance(unit_strides_dims, (gtx_common.DimensionMeta, str)):
                 unit_strides_dims = [unit_strides_dims]
             self.unit_strides_dims = [
                 gtx_dace_lowering.as_map_variable(unit_strides_dim)
@@ -224,22 +222,14 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
         #  the first dimension of a kind has the smallest stride, it must be last. The
         #  order must not depend on the current one, otherwise the transformation
         #  would not be idempotent.
-        dims = {
+        def order_key(map_param: str) -> tuple[int, str, str]:
             # `LoopBlocking` adds a prefix to the name of the map parameter.
-            # The order does not depend on whether a dimension is a Cartesian axis, which the
-            #  map parameter does not tell.
-            map_param: gtx_common.DimensionDefinition.from_tag(
-                gtx_dace_lowering.get_dimension_tag_from_map_variable(
-                    map_param.removeprefix("__gtx_coarse_"), self.unit_strides_kind
-                ),
-                self.unit_strides_kind,
+            tag = gtx_dace_lowering.get_dimension_tag_from_map_variable(
+                map_param.removeprefix("__gtx_coarse_"), self.unit_strides_kind
             )
-            for map_param in map_params_to_order
-        }
-        ordered_dims = gtx_common.order_dimensions(dims.values())
-        map_params_to_order.sort(
-            key=lambda map_param: ordered_dims.index(dims[map_param]), reverse=True
-        )
+            return gtx_common.dimension_order_key(tag, self.unit_strides_kind)
+
+        map_params_to_order.sort(key=order_key, reverse=True)
         new_map_params: list[str] = [
             map_param for map_param in map_params if map_param not in map_params_to_order
         ]
