@@ -26,7 +26,7 @@ jobs:
         uses: ./.github/actions/get-python-versions
         with:
           # Pull requests test the default Python only; other events test the lowest and highest.
-          which: ${{ github.event_name == 'pull_request' && 'default-list' || 'bounds' }}
+          which: ${{ github.event_name == 'pull_request' && 'default' || 'bounds' }}
 
   # Test-running job
   test-package:
