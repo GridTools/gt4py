@@ -42,6 +42,16 @@ def test_shift_by_dynamic_value():
     assert actual == expected
 
 
+def test_shift_by_if_of_literals():
+    testee = im.lambda_("inp", "cond")(
+        im.deref(im.shift("I", im.if_(im.deref("cond"), 1, 2))("inp"))
+    )
+    expected = [{(ir.OffsetLiteral(value="I"), Sentinel.VALUE)}, {()}]
+
+    actual = TraceShifts.trace_stencil(testee)
+    assert actual == expected
+
+
 def test_if_with_literal_branch():
     testee = im.lambda_("inp")(im.if_(True, 1, im.deref("inp")))
     expected = [{()}]
