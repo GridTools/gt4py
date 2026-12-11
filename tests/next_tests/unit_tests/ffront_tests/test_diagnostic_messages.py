@@ -385,15 +385,15 @@ def test_indexed_dimension_shift_is_rejected_with_a_hint():
     assert "return a((IDim + 1)[0])" in str(err)
 
 
-def test_non_literal_cartesian_offset_must_be_integral():
+def test_non_literal_cartesian_offset_must_be_index_type():
     def foo(a: gtx.Field[[IDim], float64], x: float64) -> gtx.Field[[IDim], float64]:
         return a(IDim + x)
 
     err = parse_error(foo)
 
     assert err.message == (
-        "Cartesian offsets with a non-literal right-hand side must be integral, "
-        "but 'float64' is not."
+        "Cartesian offsets with a non-literal right-hand side must be of index type 'int32', "
+        "got 'float64'."
     )
     assert err.hints == ["Use a literal such as 'IDim + 0.5' to shift to the staggered dimension."]
     rendered = str(err)

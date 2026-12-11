@@ -66,20 +66,20 @@ def _shift_by_scalar_program(a: cases.IJKField, m: gtx.int32, out: cases.IJKFiel
 @pytest.mark.uses_cartesian_shift
 def test_shift_by_static_scalar(cartesian_case):
     program = _shift_by_scalar_program.with_static_params("m")
-    m = 2
-    a = cases.allocate(cartesian_case, program, "a").extend({IDim: (m - 1, m)})()
-    out = cases.allocate(cartesian_case, program, "out")()
     size = cartesian_case.default_sizes[IDim]
+    for m in (2, 3):
+        a = cases.allocate(cartesian_case, program, "a").extend({IDim: (m - 1, m)})()
+        out = cases.allocate(cartesian_case, program, "out")()
 
-    cases.verify(
-        cartesian_case,
-        program,
-        a,
-        gtx.int32(m),
-        out,
-        inout=out,
-        ref=a.asnumpy()[2 * m - 1 :] + a.asnumpy()[:size],
-    )
+        cases.verify(
+            cartesian_case,
+            program,
+            a,
+            gtx.int32(m),
+            out,
+            inout=out,
+            ref=a.asnumpy()[2 * m - 1 :] + a.asnumpy()[:size],
+        )
 
 
 @pytest.mark.uses_cartesian_shift
