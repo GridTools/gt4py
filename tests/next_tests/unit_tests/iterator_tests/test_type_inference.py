@@ -18,7 +18,11 @@ import pytest
 
 from gt4py.next import common
 from gt4py.next.iterator import ir as itir
-from gt4py.next.iterator.ir_utils import ir_makers as im, common_pattern_matcher as cpm
+from gt4py.next.iterator.ir_utils import (
+    common_pattern_matcher as cpm,
+    ir_makers as im,
+    misc as ir_misc,
+)
 from gt4py.next.iterator.type_system import (
     inference as itir_type_inference,
     type_specifications as it_ts,
@@ -325,7 +329,7 @@ def test_expression_type(test_case):
 
 @pytest.mark.parametrize(
     "test_case",
-    [(expr, type_) for expr, type_ in expression_test_cases() if cpm.is_applied_as_fieldop(expr)],
+    [(expr, type_) for expr, type_ in expression_test_cases() if cpm.is_applied_fieldop_like(expr)],
 )
 def test_expression_type_as_fieldop_no_domain(test_case):
     mesh = simple_mesh(None)
@@ -336,7 +340,8 @@ def test_expression_type_as_fieldop_no_domain(test_case):
         testee_with_domain, offset_provider_type=offset_provider_type, allow_undeclared_symbols=True
     )
     # testee stays as is, but we remove the domain
-    testee_without_domain = im.as_fieldop(testee_with_domain.fun.args[0])(*testee_with_domain.args)
+    stencil, args, _, rebuild = ir_misc.unwrap_applied_fieldop(testee_with_domain)
+    testee_without_domain = rebuild(stencil, args, None)
     result_without_domain = itir_type_inference.infer(
         testee_without_domain,
         offset_provider_type=offset_provider_type,

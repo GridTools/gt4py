@@ -96,8 +96,26 @@ def is_applied_shift(arg: itir.Node) -> TypeGuard[_FunCallToFunCallToRef]:
 
 
 def is_applied_as_fieldop(arg: itir.Node) -> TypeGuard[_FunCallToFunCallToRef]:
-    """Match expressions of the form `as_fieldop(stencil)(*args)`."""
-    return isinstance(arg, itir.FunCall) and is_call_to(arg.fun, "as_fieldop")
+    """Match expressions of the form `as_fieldop(stencil)(*args)`, where `stencil` is not a scan."""
+    return (
+        isinstance(arg, itir.FunCall)
+        and is_call_to(arg.fun, "as_fieldop")
+        and not is_call_to(arg.fun.args[0], "scan")
+    )
+
+
+def is_applied_scan(arg: itir.Node) -> TypeGuard[_FunCallToFunCallToRef]:
+    """Match expressions of the form `as_fieldop(scan(...))(*args)`."""
+    return (
+        isinstance(arg, itir.FunCall)
+        and is_call_to(arg.fun, "as_fieldop")
+        and is_call_to(arg.fun.args[0], "scan")
+    )
+
+
+def is_applied_fieldop_like(arg: itir.Node) -> TypeGuard[_FunCallToFunCallToRef]:
+    """Match an applied `as_fieldop` or an applied scan."""
+    return is_applied_as_fieldop(arg) or is_applied_scan(arg)
 
 
 _FunCallToLambda: TypeAlias = _FunCallTo[itir.Lambda]

@@ -18,7 +18,8 @@ from gt4py import eve
 from gt4py.eve import concepts
 from gt4py.next import common
 from gt4py.next.iterator import builtins, ir as itir
-from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_as_fieldop, is_call_to
+from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, misc as ir_misc
+from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_call_to
 from gt4py.next.iterator.transforms import symbol_ref_utils, trace_shifts
 from gt4py.next.iterator.type_system import type_specifications as it_ts, type_synthesizer
 from gt4py.next.type_system import type_info, type_specifications as ts
@@ -550,17 +551,18 @@ class ITIRTypeInference(eve.NodeTranslator):
 
         # Additional information beyond what is given by the argument types
         syntactic_info: dict[str, Any] = {}
-        if is_applied_as_fieldop(node):
+        if cpm.is_applied_fieldop_like(node):
             # Collect shifts and pass them as a kwarg to :func:`type_synthesizer.applied_as_fieldop`.
             # The node is available here, but not within the `TypeSynthesizer`, so we handle it here.
-            stencil = node.fun.args[0]
+            stencil, args, _, _ = ir_misc.unwrap_applied_fieldop(node)
             referenced_fun_names = symbol_ref_utils.collect_symbol_refs(stencil)
             syntactic_info["shift_sequences_per_param"] = (
-                trace_shifts.trace_stencil(stencil, num_args=len(node.args))
+                trace_shifts.trace_stencil(stencil, num_args=len(args))
                 if not referenced_fun_names
                 else None
             )
-            if is_call_to(stencil, "scan"):
+            if cpm.is_applied_scan(node):
+                assert isinstance(stencil, itir.FunCall)
                 axis = stencil.args[3]
                 assert isinstance(axis, itir.AxisLiteral)
                 syntactic_info["scan_axis"] = common.Dimension(value=axis.value, kind=axis.kind)

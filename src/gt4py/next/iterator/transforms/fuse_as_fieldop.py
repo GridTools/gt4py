@@ -128,14 +128,9 @@ def fuse_as_fieldop(
     enable_cse: bool,
     uids: utils.IDGeneratorPool,
 ) -> itir.Expr:
-    assert cpm.is_applied_as_fieldop(expr)
-
-    assert isinstance(expr.fun.args[0], itir.Lambda) or cpm.is_call_to(expr.fun.args[0], "scan")
-    stencil, restore_scan = ir_misc.unwrap_scan(expr.fun.args[0])
-
-    domain = expr.fun.args[1] if len(expr.fun.args) > 1 else None
-
-    args: list[itir.Expr] = expr.args
+    scan_or_stencil, args, domain, rebuild = ir_misc.unwrap_applied_fieldop(expr)
+    assert isinstance(scan_or_stencil, itir.Lambda) or cpm.is_call_to(scan_or_stencil, "scan")
+    stencil, restore_scan = ir_misc.unwrap_scan(scan_or_stencil)
 
     new_args: dict[str, itir.Expr] = {}
     new_stencil_body: itir.Expr = stencil.expr
@@ -189,7 +184,7 @@ def fuse_as_fieldop(
     )
     new_stencil = inline_lifts.InlineLifts().visit(new_stencil)
 
-    new_node = im.as_fieldop(new_stencil, domain)(*new_args.values())
+    new_node = rebuild(new_stencil, list(new_args.values()), domain)
     if enable_cse:
         # TODO(havogt): We should investigate how to keep the tree small without having to run CSE.
         new_node = cse.CommonSubexpressionElimination.apply(
@@ -205,10 +200,7 @@ def _arg_inline_predicate(
     if _is_tuple_expr_of_literals(node):
         return True
 
-    if (
-        is_applied_fieldop := cpm.is_applied_as_fieldop(node)
-        and not cpm.is_call_to(node.fun.args[0], "scan")
-    ) or cpm.is_call_to(node, "if_"):
+    if (is_applied_fieldop := cpm.is_applied_as_fieldop(node)) or cpm.is_call_to(node, "if_"):
         # always inline arg if it is an applied fieldop with only a single arg
         if is_applied_fieldop and len(node.args) == 1:
             return True
@@ -235,7 +227,7 @@ def _arg_inline_predicate(
 
 
 def _make_tuple_element_inline_predicate(node: itir.Expr):
-    if cpm.is_applied_as_fieldop(node):  # field, or tuple of fields
+    if cpm.is_applied_fieldop_like(node):  # field, or tuple of fields
         return True
     if isinstance(node.type, ts.FieldType) and isinstance(node, itir.SymRef):
         return True
@@ -414,18 +406,17 @@ class FuseAsFieldOp(
         `arg_predicate` can restrict the standard eligibility checks. It cannot
         make an otherwise ineligible input fuse. The input must already be typed.
         """
-        if not cpm.is_applied_as_fieldop(node):
+        if not cpm.is_applied_fieldop_like(node):
             return node
         original = node
         node = ir_misc.canonicalize_as_fieldop(node)
-        assert isinstance(node.fun, itir.FunCall)
-        stencil = node.fun.args[0]
+        stencil, args, _, _ = ir_misc.unwrap_applied_fieldop(node)
         assert isinstance(stencil, itir.Lambda) or cpm.is_call_to(stencil, "scan")
-        shifts = trace_shifts.trace_stencil(stencil, num_args=len(node.args))
+        shifts = trace_shifts.trace_stencil(stencil, num_args=len(args))
         eligible = [
             (arg_predicate is None or arg_predicate(arg, accesses))
             and _arg_inline_predicate(arg, accesses)
-            for arg, accesses in zip(node.args, shifts, strict=True)
+            for arg, accesses in zip(args, shifts, strict=True)
         ]
         if not any(eligible):
             return original
@@ -438,7 +429,7 @@ class FuseAsFieldOp(
         )
 
     def transform_fuse_as_fieldop(self, node: itir.Node, **kwargs):
-        if not cpm.is_applied_as_fieldop(node):
+        if not cpm.is_applied_fieldop_like(node):
             return None
         fused = self.fuse_once(
             node,
@@ -462,8 +453,9 @@ class FuseAsFieldOp(
         return None
 
     def generic_visit(self, node, **kwargs):
-        if cpm.is_applied_as_fieldop(node):  # don't descend in stencil
-            return im.as_fieldop(*node.fun.args)(*self.visit(node.args, **kwargs))
+        if cpm.is_applied_fieldop_like(node):  # don't descend in stencil
+            stencil, args, domain, rebuild = ir_misc.unwrap_applied_fieldop(node)
+            return rebuild(stencil, self.visit(args, **kwargs), domain)
 
         # TODO(tehrengruber): This is a common pattern that should be absorbed in
         #  `FixedPointTransformation`.

@@ -80,23 +80,51 @@ def is_equal(a: itir.Expr, b: itir.Expr) -> bool:
     )
 
 
-def canonicalize_as_fieldop(expr: itir.FunCall) -> itir.FunCall:
+_RebuildAppliedFieldop = Callable[[itir.Expr, list[itir.Expr], itir.Expr | None], itir.FunCall]
+
+
+def _rebuild_applied_fieldop(
+    stencil: itir.Expr, args: list[itir.Expr], domain: itir.Expr | None
+) -> itir.FunCall:
+    return im.as_fieldop(stencil, domain)(*args)
+
+
+def unwrap_applied_fieldop(
+    node: itir.Expr,
+) -> tuple[itir.Expr, list[itir.Expr], itir.Expr | None, _RebuildAppliedFieldop]:
+    """
+    Split an applied `as_fieldop` or an applied scan into its stencil, arguments and domain.
+
+    The stencil of a scan is `scan(pass, forward, init, axis)`, the form `unwrap_scan` and
+    `trace_shifts.trace_stencil` accept. The returned function rebuilds a node of the same kind
+    from a stencil, arguments and domain.
+
+    >>> K = common.Dimension("K", common.DimensionKind.VERTICAL)
+    >>> node = im.as_fieldop(
+    ...     im.scan(im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))), True, 0.0, K)
+    ... )("a")
+    >>> stencil, args, domain, rebuild = unwrap_applied_fieldop(node)
+    >>> str(stencil), [str(arg) for arg in args], domain
+    ('scan(λ(state, arg) → state + ·arg, True, 0.0, Kᵥ)', ['a'], None)
+    >>> assert rebuild(stencil, args, domain) == node
+    """
+    assert cpm.is_applied_fieldop_like(node)
+    stencil, *domain = node.fun.args
+    return stencil, node.args, domain[0] if domain else None, _rebuild_applied_fieldop
+
+
+def canonicalize_as_fieldop(expr: itir.Expr) -> itir.FunCall:
     """
     Canonicalize applied `as_fieldop`s.
 
     In case the stencil argument is a `deref` wrap it into a lambda such that we have a unified
     format to work with (e.g. each parameter has a name without the need to special case).
+    Applied scans are returned unchanged.
     """
-    assert cpm.is_applied_as_fieldop(expr)
-
-    stencil = expr.fun.args[0]
-    domain = expr.fun.args[1] if len(expr.fun.args) > 1 else None
+    stencil, args, domain, rebuild = unwrap_applied_fieldop(expr)
     if cpm.is_ref_to(stencil, "deref"):
-        stencil = im.lambda_("arg")(im.deref("arg"))
-        new_expr = im.as_fieldop(stencil, domain)(*expr.args)
-
-        return new_expr
-
+        return rebuild(im.lambda_("arg")(im.deref("arg")), args, domain)
+    assert isinstance(expr, itir.FunCall)
     return expr
 
 
@@ -112,7 +140,7 @@ def _remove_let_alias(let_expr: itir.FunCall) -> itir.FunCall:
 
 
 def unwrap_scan(
-    stencil: itir.Lambda | itir.FunCall,
+    stencil: itir.Expr,
 ) -> tuple[itir.Lambda, Callable[[itir.Lambda], itir.FunCall | itir.Lambda]]:
     """
     If given a scan, extract stencil part of its scan pass and a back-transformation into a scan.

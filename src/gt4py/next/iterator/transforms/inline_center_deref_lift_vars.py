@@ -12,7 +12,11 @@ from typing import ClassVar, TypeVar
 from gt4py import eve
 from gt4py.next import utils
 from gt4py.next.iterator import ir as itir
-from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
+from gt4py.next.iterator.ir_utils import (
+    common_pattern_matcher as cpm,
+    ir_makers as im,
+    misc as ir_misc,
+)
 from gt4py.next.iterator.transforms import trace_shifts
 from gt4py.next.iterator.transforms.inline_lambdas import inline_lambda
 from gt4py.next.iterator.transforms.inline_lifts import InlineLifts
@@ -70,11 +74,9 @@ class InlineCenterDerefLiftVars(eve.NodeTranslator):
     def visit_FunCall(self, node: itir.FunCall, **kwargs):
         # TODO(tehrengruber): move the analysis out of this pass and just make it a requirement
         #  such that we don't need to run in multiple times if multiple passes use it.
-        if cpm.is_call_to(node.fun, "as_fieldop"):
-            assert len(node.fun.args) in [1, 2]
-            trace_shifts.trace_stencil(
-                node.fun.args[0], num_args=len(node.args), save_to_annex=True
-            )
+        if cpm.is_applied_fieldop_like(node):
+            stencil, args, _, _ = ir_misc.unwrap_applied_fieldop(node)
+            trace_shifts.trace_stencil(stencil, num_args=len(args), save_to_annex=True)
 
         node = self.generic_visit(node)
 

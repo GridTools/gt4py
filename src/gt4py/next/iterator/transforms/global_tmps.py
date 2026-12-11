@@ -111,14 +111,6 @@ def _populate_and_homogenize_domains(stmts: list[itir.Stmt]) -> list[itir.Stmt]:
     return new_stmts
 
 
-def _is_as_fieldop_of_scan(expr: itir.Expr) -> bool:
-    return (
-        cpm.is_applied_as_fieldop(expr)
-        and isinstance(expr.fun, itir.FunCall)
-        and cpm.is_call_to(expr.fun.args[0], "scan")
-    )
-
-
 def _transform_if(
     stmt: itir.Stmt,
     declarations: list[itir.Temporary],
@@ -190,7 +182,7 @@ def _transform_by_pattern(
 
             tmp_domains: SymbolicDomain | tuple[SymbolicDomain | tuple, ...] = tmp_expr.annex.domain
 
-            if cpm.is_applied_as_fieldop(tmp_expr):
+            if cpm.is_applied_fieldop_like(tmp_expr):
                 # In this case all tuple elements have the same size (or will be `NEVER`).
                 # Create the tuple structure with that domain.
                 domain = list(
@@ -281,7 +273,7 @@ def _transform_stmt(
         _transform_if,
         # extract applied `as_fieldop` to top-level
         functools.partial(
-            _transform_by_pattern, predicate=lambda expr, _: cpm.is_applied_as_fieldop(expr)
+            _transform_by_pattern, predicate=lambda expr, _: cpm.is_applied_fieldop_like(expr)
         ),
         # extract if_ call to the top-level
         functools.partial(

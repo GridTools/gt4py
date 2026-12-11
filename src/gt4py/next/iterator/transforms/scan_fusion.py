@@ -51,7 +51,7 @@ scan. Callers must not supply overlapping runtime buffers under different
 field names, since the symbolic checks cannot detect those aliases.
 """
 
-from typing import Any, TypeGuard
+from typing import Any
 
 from gt4py import eve
 from gt4py.next import common, utils
@@ -66,24 +66,20 @@ from gt4py.next.iterator.type_system import inference
 from gt4py.next.type_system import type_specifications as ts
 
 
-def _is_non_scan_fieldop(node: ir.Expr) -> TypeGuard[ir.FunCall]:
-    return cpm.is_applied_as_fieldop(node) and not cpm.is_call_to(node.fun.args[0], "scan")
-
-
 class _UnsupportedScanInput(Exception):
     """Keep the original statement when a fused scan needs unsupported accesses."""
 
 
 class _LiftScanShifts(eve.NodeTranslator):
     def visit_FunCall(self, node: ir.FunCall, **kwargs: Any) -> ir.FunCall:
-        if not (cpm.is_applied_as_fieldop(node) and cpm.is_call_to(node.fun.args[0], "scan")):
+        if not cpm.is_applied_scan(node):
             return self.generic_visit(node, **kwargs)
-        scan = node.fun.args[0]
-        if not isinstance(scan.args[0], ir.Lambda) or len(node.fun.args) != 2:
+        scan, args, domain, rebuild = ir_misc.unwrap_applied_fieldop(node)
+        assert isinstance(scan, ir.FunCall)
+        if not isinstance(scan.args[0], ir.Lambda) or domain is None:
             raise _UnsupportedScanInput()
         stencil, restore_scan = ir_misc.unwrap_scan(scan)
-        domain = node.fun.args[1]
-        arguments = dict(zip((str(p.id) for p in stencil.params), node.args, strict=True))
+        arguments = dict(zip((str(p.id) for p in stencil.params), args, strict=True))
         # Do not lift accesses through a shadowed parameter or another scan.
         for expr in stencil.expr.pre_walk_values():
             if isinstance(expr, ir.Lambda) and any(str(p.id) in arguments for p in expr.params):
@@ -136,11 +132,11 @@ class _LiftScanShifts(eve.NodeTranslator):
         referenced_names = set(symbol_ref_utils.collect_symbol_refs(body))
         inputs = [
             (str(param.id), arg)
-            for param, arg in zip(stencil.params, node.args, strict=True)
+            for param, arg in zip(stencil.params, args, strict=True)
             if str(param.id) in referenced_names
         ] + list(added.values())
         new_scan = restore_scan(im.lambda_(*(name for name, _ in inputs))(body))
-        return im.as_fieldop(new_scan, node.fun.args[1])(*(arg for _, arg in inputs))
+        return rebuild(new_scan, [arg for _, arg in inputs], domain)
 
 
 def normalize_scan_producers(
@@ -162,8 +158,7 @@ def normalize_scan_producers(
     scan_names = {
         str(function.id)
         for function in program.function_definitions
-        if cpm.is_applied_as_fieldop(function.expr)
-        and cpm.is_call_to(function.expr.fun.args[0], "scan")
+        if cpm.is_applied_scan(function.expr)
         and len(function.expr.args) == len(function.params)
         and all(
             isinstance(arg, ir.SymRef) and arg.id == param.id
@@ -177,13 +172,13 @@ def normalize_scan_producers(
     def is_local_arithmetic(expr: ir.Expr) -> bool:
         if isinstance(expr, (ir.SymRef, ir.Literal)):
             return True
-        if _is_non_scan_fieldop(expr):
+        if cpm.is_applied_as_fieldop(expr):
             return all(is_local_arithmetic(arg) for arg in expr.args)
         return isinstance(expr.type, ts.ScalarType)
 
     class NormalizeProducer(eve.NodeTranslator):
         def visit_FunCall(self, node: ir.FunCall, **kwargs: Any) -> ir.Expr:
-            if not cpm.is_applied_as_fieldop(node) or cpm.is_call_to(node.fun.args[0], "scan"):
+            if not cpm.is_applied_as_fieldop(node):
                 return node
             args = [self.visit(arg) for arg in node.args]
             node = inference.infer(
@@ -195,7 +190,7 @@ def normalize_scan_producers(
             return fuse_as_fieldop.FuseAsFieldOp.fuse_once(
                 node,
                 arg_predicate=lambda arg, accesses: (
-                    _is_non_scan_fieldop(arg) and accesses in (set(), {()})
+                    cpm.is_applied_as_fieldop(arg) and accesses in (set(), {()})
                 ),
                 offset_provider_type=offset_provider_type,
                 enable_cse=False,
@@ -322,7 +317,7 @@ def fuse_scan_inputs(
                 updated = im.call(im.lambda_(*(param.id for param in node.fun.params))(body))(*args)
                 # Clean up lets without revisiting the newly exposed inputs.
                 return inline_lambdas.inline_lambda(updated, opcount_preserving=True)
-            if not (cpm.is_applied_as_fieldop(node) and cpm.is_call_to(node.fun.args[0], "scan")):
+            if not cpm.is_applied_scan(node):
                 return self.generic_visit(node, **kwargs)
             # Only reads moved into this recurrence matter. Unrelated outputs
             # of the enclosing assignment can be updated in place. Follow let
@@ -331,7 +326,7 @@ def fuse_scan_inputs(
                 return node
             fused = fuse_as_fieldop.FuseAsFieldOp.fuse_once(
                 node,
-                arg_predicate=lambda arg, _: _is_non_scan_fieldop(arg),
+                arg_predicate=lambda arg, _: cpm.is_applied_as_fieldop(arg),
                 offset_provider_type=offset_provider_type,
                 uids=utils.IDGeneratorPool(),
             )

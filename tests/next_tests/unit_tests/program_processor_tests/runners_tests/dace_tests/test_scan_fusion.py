@@ -374,11 +374,7 @@ def test_fuses_immediate_inputs_without_recursively_fusing_upstream():
     before = copy.deepcopy(program)
     upstream = copy.deepcopy(program.body[0].expr.args[0].args[0])
     result = scan_fusion.fuse_scan_inputs(program, offset_provider_type={})
-    call = next(
-        node
-        for node in result.pre_walk_values()
-        if cpm.is_applied_as_fieldop(node) and cpm.is_call_to(node.fun.args[0], "scan")
-    )
+    call = next(node for node in result.pre_walk_values() if cpm.is_applied_scan(node))
     assert upstream in call.args
     assert all(arg not in call.args for arg in before.body[0].expr.args)
     assert program == before
@@ -438,11 +434,7 @@ def test_field_operator_scope_preserves_upstream_boundary():
     prepared = scan_fusion.normalize_scan_producers(program, offset_provider_type={})
     normalized = pass_manager.apply_fieldview_transforms(prepared, offset_provider={})
     result = scan_fusion.fuse_scan_inputs(normalized, offset_provider_type={})
-    scans = [
-        n
-        for n in result.pre_walk_values()
-        if cpm.is_applied_as_fieldop(n) and cpm.is_call_to(n.fun.args[0], "scan")
-    ]
+    scans = [n for n in result.pre_walk_values() if cpm.is_applied_scan(n)]
     assert len(scans) == 1
     scan = scans[0]
     assert "13.75" not in str(scan.fun.args[0])
@@ -520,11 +512,7 @@ def test_stage_normalization_accepts_identity_fieldop():
     prepared = scan_fusion.normalize_scan_producers(program, offset_provider_type={})
     normalized = pass_manager.apply_fieldview_transforms(prepared, offset_provider={})
     result = scan_fusion.fuse_scan_inputs(normalized, offset_provider_type={})
-    scan = next(
-        n
-        for n in result.pre_walk_values()
-        if cpm.is_applied_as_fieldop(n) and cpm.is_call_to(n.fun.args[0], "scan")
-    )
+    scan = next(n for n in result.pre_walk_values() if cpm.is_applied_scan(n))
     assert "0.5" in str(scan.fun.args[0])
 
 

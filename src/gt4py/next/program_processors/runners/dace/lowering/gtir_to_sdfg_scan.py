@@ -443,16 +443,13 @@ def translate_scan_fieldop(
 
     Implements the `PrimitiveTranslator` protocol.
     """
-    assert cpm.is_applied_as_fieldop(node)
+    assert cpm.is_applied_scan(node)
     assert isinstance(node.type, (ts.FieldType, ts.TupleType))
 
-    fun_node = node.fun
-    if len(fun_node.args) != 2:
-        raise ValueError(
-            f"'as_fieldop' expects exactly 2 arguments (expression, domain): '{node}'."
-        )
-    scan_expr, scan_domain_expr = fun_node.args
-    assert cpm.is_call_to(scan_expr, "scan")
+    scan_expr, _, scan_domain_expr, _ = ir_misc.unwrap_applied_fieldop(node)
+    if scan_domain_expr is None:
+        raise ValueError(f"Expected a scan with a domain: '{node}'.")
+    assert isinstance(scan_expr, gtir.FunCall)
 
     # parse the domain of the scan field operator
     assert isinstance(scan_domain_expr.type, ts.DomainType)
