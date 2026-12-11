@@ -12,7 +12,7 @@ For `gtscript.function`s, we can't inject the real types because `@gtscript.func
 
 ## Decision
 
-We decided to extend the `gtscript` language with a `@gtscript.lazy_function(before_annotation=None, after_annotation=None)` allowing user extending `gt4py.cartesian` to delay the annotation process of those functions until they are actually used from within a stencil or another function.
+We decided to extend the `gtscript` language with a `@gtscript.lazy_function(before_annotation=None, after_annotation=None)` allowing users extending `gt4py.cartesian` to delay the annotation process of those functions until they are actually used from within a stencil or another function.
 
 ## Consequences
 
@@ -60,7 +60,7 @@ Avoiding types that are run-time dependent solves many issues. It is, however, t
 
 ### Extend the current `gtscript.function`
 
-It might be possible to extend the existing `gtscript.function` decorator with a flag to distinguish eager and delayed execution. One could argue that this would require less duplicated code. However, I'd argue the bulk of the work is adding support in the frontend, which needs to happen in either case.
+It might be possible to extend the existing `gtscript.function` decorator with a flag to distinguish eager and delayed annotation. One could argue that this would require less duplicated code. However, I'd argue the bulk of the work is adding support in the frontend, which needs to happen in either case.
 
 ## References
 
