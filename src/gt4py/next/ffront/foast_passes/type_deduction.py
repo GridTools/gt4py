@@ -805,8 +805,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         ):
             # e.g. `IDim+1` or `IDim+0.5`
             if not isinstance(right, foast.Constant):
-                # e.g. `IDim+m`: the value of `m` is not known here, so it can not decide
-                # whether the shift goes to the staggered dimension; only integers are allowed
+                # e.g. `IDim+m`: for a float `m`, whether the shift goes to the staggered dimension
+                # would depend on its value, so only integral types are allowed.
+                # TODO(havogt): require full-integer offsets to be `int` and every float offset to
+                #  be a half-integer; then a float type always means the staggered dimension and
+                #  `IDim+h` with a static float `h` can be allowed.
                 if not type_info.is_integral(right.type):
                     raise errors.DSLError(
                         right.location,
