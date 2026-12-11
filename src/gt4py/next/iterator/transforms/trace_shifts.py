@@ -118,24 +118,13 @@ class CombinedTracer(Tracer):
         return Sentinel.VALUE
 
 
-def _forget_static_value(val):
-    """
-    Replace static values (integral `Literal`s) by `Sentinel.VALUE`, also inside tuples.
-
-    Used where a result is no longer statically known even if all inputs are, e.g. a shift by
-    `if_(cond, 1, 2)` is dynamic.
-    """
-    if isinstance(val, ir.Literal):
-        return Sentinel.VALUE
-    if isinstance(val, tuple):
-        return tuple(_forget_static_value(el) for el in val)
-    return val
+def _is_value(val) -> bool:
+    """A value is `Sentinel.VALUE` or a static value, i.e. an integral `Literal`."""
+    return val is Sentinel.VALUE or isinstance(val, ir.Literal)
 
 
 def _combine(*values):
-    if not all(
-        val in [Sentinel.VALUE, Sentinel.TYPE] or isinstance(val, ir.Literal) for val in values
-    ):
+    if not all(_is_value(val) or val is Sentinel.TYPE for val in values):
         raise AssertionError("All arguments must be values or types.")
     return Sentinel.VALUE
 
@@ -220,19 +209,16 @@ def _primitive_constituents(
         raise ValueError()
 
 
-def _if(cond: Literal[Sentinel.VALUE], true_branch, false_branch):
-    cond, true_branch, false_branch = (
-        _forget_static_value(arg) for arg in (cond, true_branch, false_branch)
-    )
-    assert cond is Sentinel.VALUE
+def _if(cond, true_branch, false_branch):
+    assert _is_value(cond)
     if any(isinstance(branch, tuple) for branch in (false_branch, true_branch)):
         # Broadcast branches to tuple of same length. This is required for cases like:
         #  `if_(cond, deref(iterator_of_tuples), make_tuple(...))`.
         if not isinstance(true_branch, tuple):
-            assert all(el == Sentinel.VALUE for el in false_branch)
+            assert all(_is_value(el) for el in false_branch)
             true_branch = (true_branch,) * len(false_branch)
         if not isinstance(false_branch, tuple):
-            assert all(el == Sentinel.VALUE for el in true_branch)
+            assert all(_is_value(el) for el in true_branch)
             false_branch = (false_branch,) * len(true_branch)
 
         result = []
@@ -245,7 +231,7 @@ def _if(cond: Literal[Sentinel.VALUE], true_branch, false_branch):
     if is_iterator_arg == (False, True, True):
         return CombinedTracer((true_branch, false_branch))
     assert is_iterator_arg == (False, False, False) and all(
-        arg in [Sentinel.VALUE, Sentinel.TYPE] for arg in (cond, true_branch, false_branch)
+        _is_value(arg) or arg is Sentinel.TYPE for arg in (cond, true_branch, false_branch)
     )
     return Sentinel.VALUE
 
