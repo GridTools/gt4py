@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import gt4py.next as gtx
+from gt4py.next import common
 from gt4py.next.iterator.builtins import deref, named_range, shift, unstructured_domain, as_fieldop
 from gt4py.next.iterator.runtime import set_at, fendef, fundef, offset
 
@@ -50,7 +51,8 @@ def test_strided_offset_provider(program_processor):
     program_processor, validate = program_processor
 
     LocA_size = 2
-    max_neighbors = LocA2LocAB_offset_provider.__gt_type__().max_neighbors
+    # a table's own `__gt_type__()` is only structural: the neighbor count is in its table type
+    max_neighbors = common.neighbor_table_type(LocA2LocAB_offset_provider).max_neighbors
     LocAB_size = LocA_size * max_neighbors
 
     rng = np.random.default_rng()

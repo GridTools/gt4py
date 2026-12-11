@@ -94,7 +94,7 @@ def _dimension_tag(dim: common.DimensionDefinition, grid_type: common.GridType) 
 def _collect_tag_definitions(
     node: itir.Program,
     grid_type: common.GridType,
-    offset_provider_type: common.OffsetProviderType,
+    offset_provider_type: common.TableTypes,
 ) -> dict[str, TagDefinition]:
     """
     Collect dimension and offset tags from parameters, domains, shifts and connectivities.
@@ -114,7 +114,7 @@ def _collect_tag_definitions(
         .to_list()
     )
     for connectivity_type in offset_provider_type.values():
-        assert isinstance(connectivity_type, common.NeighborConnectivityType)
+        assert isinstance(connectivity_type, common.NeighborTableType)
         dims.update([*connectivity_type.domain, connectivity_type.codomain])
     dimension_tags: dict[str, TagDefinition] = {}
     staggered_aliases: dict[str, TagDefinition] = {}
@@ -247,7 +247,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
     }
     _unary_op_map: ClassVar[dict[str, str]] = {"not_": "!"}
 
-    offset_provider_type: common.OffsetProviderType
+    offset_provider_type: common.TableTypes
     grid_type: common.GridType
 
     # we use one UID generator per instance such that the generated ids are
@@ -261,7 +261,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         cls,
         node: itir.Program,
         *,
-        offset_provider_type: common.OffsetProviderType,
+        offset_provider_type: common.TableTypes,
     ) -> Program:
         if not isinstance(node, itir.Program):
             raise TypeError(f"Expected a 'Program', got '{type(node).__name__}'.")
@@ -410,7 +410,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             for o in shift_offsets:
                 if o in self.offset_provider_type and isinstance(
                     common.get_offset_type(self.offset_provider_type, o),
-                    common.NeighborConnectivityType,
+                    common.NeighborTableType,
                 ):
                     # `o` is an offset-provider key, i.e. a qualified tag: mangle it exactly as
                     # its `TagDefinition` was, or the reference names an undeclared tag type.

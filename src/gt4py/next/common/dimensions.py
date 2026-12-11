@@ -250,7 +250,7 @@ _DIMENSIONS: Final[dict[DimensionDefinition, Dimension]] = {}
 
 
 _DECLARATION_BASE_NAMES: Final = frozenset(
-    {"Index", "AnyCartesianIndex", "CartesianIndex", "Staggered"}
+    {"Index", "LocalIndex", "AnyCartesianIndex", "CartesianIndex", "Staggered"}
 )
 
 
@@ -633,13 +633,13 @@ class Index(metaclass=DimensionMeta):
             type.__setattr__(cls, "__module__", "__main__")
         if not (is_declaration_base(cls) or "base" in cls.__dict__) and not (
             len(cls.__bases__) == 1
-            and (cls.__bases__[0] is Index or cls.__bases__[0] is CartesianIndex)
+            and any(cls.__bases__[0] is base for base in (Index, LocalIndex, CartesianIndex))
         ):
             # A dimension is what its definition holds: other bases would add to it.
             raise TypeError(
-                f"'{cls.__qualname__}' must subclass exactly one of 'Index' and"
-                " 'CartesianIndex': a dimension cannot derive from another dimension or"
-                " from other classes."
+                f"'{cls.__qualname__}' must subclass exactly one of 'Index',"
+                " 'LocalIndex' and 'CartesianIndex': a dimension cannot derive from"
+                " another dimension or from other classes."
             )
         type.__setattr__(cls, "kind", DimensionKind(cls.kind if kind is None else kind))
         if cls.kind is DimensionKind.LOCAL and issubclass(cls, AnyCartesianIndex):
@@ -718,6 +718,41 @@ class CartesianIndex(AnyCartesianIndex):
     """
 
     __slots__ = ()
+
+
+class LocalIndex(Index):
+    """
+    A local dimension: the axis that runs over the neighbors of one element.
+
+    A shorthand for an `Index` of kind `DimensionKind.LOCAL`. A local dimension is
+    recognized by its kind, not by this class: one declared as `Index` with
+    `kind=DimensionKind.LOCAL`, and the stand-in the toolchain makes from a definition
+    (`synthesize_dimension`), are local dimensions too.
+
+    A connectivity declares its local dimension as its nested `Local` class (see
+    `NeighborConnectivity`); a local axis that indexes no table, such as the coefficients of a
+    fixed-size stencil, is declared on its own.
+
+    Examples:
+        >>> class LsqCoeff(LocalIndex): ...
+        >>> LsqCoeff.kind
+        <DimensionKind.LOCAL: 'local'>
+        >>> str(LsqCoeff)
+        'LsqCoeff[local]'
+    """
+
+    __slots__ = ()
+
+    kind: ClassVar[DimensionKind] = DimensionKind.LOCAL
+
+    def __init_subclass__(cls, /, kind: Optional[DimensionKind] = None, **kwargs: Any) -> None:
+        # NOTE: the kind can also be set in the class body, which the keyword does not see
+        for given in (kind, cls.kind):
+            if given is not None and DimensionKind(given) is not DimensionKind.LOCAL:
+                raise TypeError(
+                    f"'{cls.__qualname__}' is a local dimension: its kind is 'local', got '{given}'."
+                )
+        super().__init_subclass__(**kwargs)
 
 
 _STAGGERED_TAG_RE: Final = re.compile(r"^(?P<owner>[^\[\]]+)\[(?P<base>.+)\]$")

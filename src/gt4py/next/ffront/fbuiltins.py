@@ -29,7 +29,7 @@ from typing import (
 from numpy import float32, float64, int8, int16, int32, int64, uint8, uint16, uint32, uint64
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common, named_collections
+from gt4py.next import common, errors, named_collections
 from gt4py.next.common import Dimension, Field  # noqa: F401 [unused-import] for TYPE_BUILTINS
 from gt4py.next.embedded import (
     array_ops,
@@ -132,9 +132,9 @@ def _type_conversion_helper(t: type) -> type[ts.TypeSpec] | tuple[type[ts.TypeSp
     elif t is common.Dimension:
         return ts.DimensionType
     elif t is FieldOffset:
-        return ts.OffsetType
+        return ts.ShiftType
     elif t is common.Connectivity:
-        return ts.OffsetType
+        return ts.ShiftType
     elif t is core_defs.ScalarT:
         return ts.ScalarType
     elif t is common.Domain:
@@ -509,14 +509,22 @@ class FieldOffset(runtime.Offset):
         if len(self.target) == 2 and self.target[1].kind != common.DimensionKind.LOCAL:
             raise ValueError("Second dimension in offset must be a local dimension.")
 
-    def __gt_type__(self) -> ts.OffsetType:
-        return ts.OffsetType(source=self.source, target=self.target, tag=self.value)
+    def __gt_type__(self) -> ts.ShiftType:
+        return ts.ShiftType(codomain=self.source, domain=self.target, tag=self.value)
+
+    @property
+    def Local(self) -> common.Dimension:
+        """The local dimension, as `V2E.Local` names it on a `NeighborConnectivity`."""
+        if len(self.target) != 2:
+            raise AttributeError(
+                f"'{self.value}' is a Cartesian offset and has no local dimension."
+            )
+        return self.target[1]
 
     def __getitem__(self, offset: int) -> common.Connectivity:
         """Serve as a connectivity factory."""
         assert isinstance(self.value, str)
-        current_offset_provider = embedded_context.get_offset_provider(None)
-        assert current_offset_provider is not None
+        current_offset_provider = _offset_provider_for_neighbor_selection(f"{self.value}[{offset}]")
         offset_definition = common.get_offset(current_offset_provider, self.value)
 
         assert common.is_neighbor_table(offset_definition)
@@ -538,10 +546,41 @@ class FieldOffset(runtime.Offset):
         return offset_definition
 
 
-def is_cartesian_offset(offset: FieldOffset | ts.OffsetType) -> bool:
+def field_offset_of(connectivity: type[common.NeighborConnectivity]) -> FieldOffset:
+    """The `FieldOffset` equivalent to a connectivity declaration, tagged with its `offset_tag`."""
+    return FieldOffset(
+        connectivity.offset_tag,
+        source=connectivity.codomain,
+        target=(connectivity.domain, common.local_dimension_of(connectivity)),
+    )
+
+
+def _offset_provider_for_neighbor_selection(expression: str) -> common.OffsetProvider:
+    if (offset_provider := embedded_context.get_offset_provider(None)) is None:
+        raise errors.exceptions.EmbeddedExecutionError(
+            f"'{expression}' selects neighbors from the table in the offset provider of embedded"
+            " execution, and there is none: use it in a field operator, or within"
+            " 'embedded.context.update(offset_provider=...)'."
+        )
+    return offset_provider
+
+
+def _select_neighbor(
+    connectivity: type[common.NeighborConnectivity], index: int
+) -> common.Connectivity:
+    _offset_provider_for_neighbor_selection(f"{connectivity}[{index}]")
+    return field_offset_of(connectivity)[index]
+
+
+# `V2E[i]` outside DSL code, as `FieldOffset[i]`; see `common.connectivities._neighbor_selector`.
+common.connectivities.register_neighbor_selector(_select_neighbor)
+
+
+def is_cartesian_offset(offset: FieldOffset | ts.ShiftType) -> bool:
+    shift_type = offset.__gt_type__() if isinstance(offset, FieldOffset) else offset
     return (
-        len(offset.target) == 1
-        and offset.source == offset.target[0]
-        and offset.source.kind == offset.target[0].kind
-        and offset.target[0].kind != common.DimensionKind.LOCAL
+        len(shift_type.domain) == 1
+        and shift_type.codomain == shift_type.domain[0]
+        and shift_type.codomain.kind == shift_type.domain[0].kind
+        and shift_type.domain[0].kind != common.DimensionKind.LOCAL
     )
