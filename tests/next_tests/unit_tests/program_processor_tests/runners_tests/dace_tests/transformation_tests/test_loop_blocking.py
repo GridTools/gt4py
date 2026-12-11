@@ -1351,17 +1351,12 @@ def _make_full_blocking_sdfg(
     indep = state.add_tasklet("indep", {"__in"}, {"__out"}, "__out = __in + 1.0")
     dep = state.add_tasklet("dep", {"__in0", "__in1"}, {"__out"}, "__out = __in0 + __in1")
 
-    state.add_edge(a, None, mentry, "IN_a", sdfg.make_array_memlet("a"))
-    state.add_edge(b, None, mentry, "IN_b", sdfg.make_array_memlet("b"))
-    state.add_edge(mentry, "OUT_a", indep, "__in", dace.Memlet("a[i]"))
+    state.add_memlet_path(a, mentry, indep, dst_conn="__in", memlet=dace.Memlet("a[i]"))
     state.add_edge(indep, "__out", tmp, None, dace.Memlet("tmp[0]"))
     state.add_edge(tmp, None, dep, "__in0", dace.Memlet("tmp[0]"))
-    state.add_edge(mentry, "OUT_b", dep, "__in1", dace.Memlet("b[i, k]"))
-    state.add_edge(dep, "__out", mexit, "IN_c", dace.Memlet("c[i, k]"))
-    state.add_edge(mexit, "OUT_c", c, None, sdfg.make_array_memlet("c"))
-    for name in "ab":
-        mentry.add_scope_connectors(name)
-    mexit.add_scope_connectors("c")
+    state.add_memlet_path(b, mentry, dep, dst_conn="__in1", memlet=dace.Memlet("b[i, k]"))
+    state.add_memlet_path(dep, mexit, c, src_conn="__out", memlet=dace.Memlet("c[i, k]"))
+
     sdfg.validate()
 
     return sdfg, state

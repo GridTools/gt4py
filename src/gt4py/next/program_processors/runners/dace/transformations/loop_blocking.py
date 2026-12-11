@@ -190,10 +190,10 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             raise ValueError("No blocking parameters were specified.")
         elif not self.blocking_size:
             raise ValueError("The blocking size was not specified.")
-        elif self.blocking_size < 0 and not self._is_full_blocking():
+        elif self.blocking_size <= 0 and not self._is_full_blocking():
             raise ValueError(
                 f"Invalid blocking size {self.blocking_size}, expected a positive"
-                f" integer or {self.FULL_BLOCKING} (full blocking)."
+                f" non-zero integer or {self.FULL_BLOCKING} (full blocking)."
             )
             
 
@@ -233,7 +233,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         #                    the transformation.
         # TODO(amherz): When full blocking the block is the whole range, so we only
         #   require that there is more than one iteration.
-        min_range_size = 40 if self._is_full_blocking() else self.blocking_size
+        min_range_size = 1 if self._is_full_blocking() else self.blocking_size
         if (map_range_size[block_var_idx] <= min_range_size) == True:  # noqa: E712 [true-false-comparison]  # SymPy Fancy comparison.
             return False
 
