@@ -9,7 +9,7 @@ tags: [frontend, iterator, embedded, jax, torch]
 - **Created**: 2026-12-11
 - **Updated**: 2026-12-11
 
-Some values in a field operator determine a type or a domain. We decided that such a value may be any expression whose value is known at compile time: a literal, a closed-over constant, or an expression of the parameters in `static_params`. This allows grid-dependent operators without hardcoded values, e.g. `f(I + m)` for a periodic halo of size `m`. We accept one compilation per distinct value, and errors at the first call rather than at definition time.
+Some values in a field operator determine a type or a domain. We decided that such a value may be any expression whose value is known at compile time: a literal, a supported closed-over constant, or an expression of the parameters in `static_params`. This allows grid-dependent operators without hardcoded values, e.g. `f(I + m)` for a periodic halo of size `m`. We accept one compilation per distinct value, and errors at the first call rather than at definition time.
 
 ## Context
 
@@ -22,7 +22,7 @@ JAX draws the same line under `jax.jit`. A traced value may decide _where_ to re
 
 ## Decision
 
-A value that determines a type or a domain must be known at compile time. Literals, closed-over constants and `static_params` all qualify; they are interchangeable. `static_params` is the same escape hatch as JAX's static arguments.
+A value that determines a type or a domain must be known at compile time. Literals, all supported closed-over constants and `static_params` qualify; they are interchangeable. `static_params` is the same escape hatch as JAX's static arguments.
 
 This covers:
 
@@ -40,7 +40,7 @@ A value that is not known at compile time is an error at the first call.
 ### Implementation
 
 - **Value-independent types.** When the type does not depend on the value, the frontend accepts the expression and the value is resolved after static substitution and constant folding. This is implemented for Cartesian shift distances; offset indices are to follow the same path.
-- **Value-dependent types.** When the type depends on the value, type deduction has to run after static binding, once per specialization rather than once per definition. This is a bigger change to the frontend; until then, these uses require a literal or a closed-over constant.
+- **Value-dependent types.** When the type depends on the value, type deduction has to run after static binding, once per specialization rather than once per definition. This is a bigger change to the frontend; until then, these uses require a literal or a supported closed-over constant.
 
 ## Consequences
 
