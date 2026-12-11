@@ -15,7 +15,7 @@ from gt4py.next.embedded import nd_array_field
 from gt4py.next.program_processors.runners import gtfn
 
 from next_tests.integration_tests.cases import IDim, JDim
-from next_tests.integration_tests.cases_utils import V2E, Edge, V2EDim, Vertex
+from next_tests.integration_tests.cases_utils import E2V, V2E, E2VDim, Edge, V2EDim, Vertex
 
 
 def test_different_buffer_sizes():
@@ -160,3 +160,39 @@ def test_backend_allocator_layout_connectivity_mismatch():
     with pytest.raises(ValueError, match="doesn't match dynamic stride"):
         v2e_sum(edge_field, out=out, offset_provider={"V2E": v2e_connectivity(np)})
     assert np.all(out.asnumpy() == 0)  # the program did not run
+
+
+def test_offset_provider_key_order_does_not_change_results():
+    """Reordered offset provider entries must not swap the connectivity arguments."""
+
+    @gtx.field_operator
+    def fo(v: gtx.Field[[Vertex], gtx.int32]) -> gtx.Field[[Vertex], gtx.int32]:
+        e = neighbor_sum(v(E2V), axis=E2VDim)
+        return neighbor_sum(e(V2E), axis=V2EDim)
+
+    @gtx.program(backend=gtfn.run_gtfn)
+    def prog(v: gtx.Field[[Vertex], gtx.int32], out: gtx.Field[[Vertex], gtx.int32]):
+        fo(v, out=out)
+
+    v2e = gtx.as_connectivity(
+        [Vertex, V2EDim],
+        Edge,
+        np.array([[0, 2], [1, 2]], dtype=np.int32),
+        allocator=gtfn.run_gtfn,
+    )
+    e2v = gtx.as_connectivity(
+        [Edge, E2VDim],
+        Vertex,
+        np.array([[0, 0], [1, 1], [0, 1]], dtype=np.int32),
+        allocator=gtfn.run_gtfn,
+    )
+    v = gtx.as_field([Vertex], np.array([1, 10], dtype=np.int32))
+
+    results = []
+    for offset_provider in ({"V2E": v2e, "E2V": e2v}, {"E2V": e2v, "V2E": v2e}):
+        out = gtx.zeros({Vertex: 2}, dtype=gtx.int32)
+        prog(v, out, offset_provider=offset_provider)
+        results.append(out.asnumpy().copy())
+
+    assert np.array_equal(results[0], [13, 31])
+    assert np.array_equal(results[1], [13, 31])
