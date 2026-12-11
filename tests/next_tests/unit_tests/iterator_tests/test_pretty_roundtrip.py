@@ -35,7 +35,6 @@ ROUNDTRIP_CASES = [
     pytest.param(im.ref("x"), id="symref"),
     pytest.param(im.lambda_("x")(im.ref("x")), id="lambda"),
     pytest.param(ir.OffsetLiteral(value="I"), id="offset_literal"),
-    pytest.param(ir.OffsetLiteral(value=1), id="offset_literal_int"),
     pytest.param(
         im.divides_(
             im.multiplies_(
@@ -61,7 +60,7 @@ ROUNDTRIP_CASES = [
         id="bool_arithmetic",
     ),
     pytest.param(
-        im.call("shift")(im.ensure_offset("I"), im.ensure_offset(1)),
+        im.call("shift")(im.ensure_offset("I"), im.ensure_offset_index(1)),
         id="shift",
     ),
     pytest.param(
@@ -77,6 +76,27 @@ ROUNDTRIP_CASES = [
     ),
     pytest.param(
         ir.AxisLiteral(value="I", kind=ir.DimensionKind.VERTICAL), id="axis_literal_vertical"
+    ),
+    pytest.param(ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL), id="axis_literal_local"),
+    pytest.param(
+        im.call("broadcast")(
+            "a",
+            im.make_tuple(
+                ir.AxisLiteral(value="Vertex"),
+                ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL),
+            ),
+        ),
+        id="broadcast_to_local_dimension",
+    ),
+    pytest.param(
+        im.call("shift")(
+            im.ensure_offset("Δx"),
+            im.call("named_range")(
+                ir.AxisLiteral(value="Ωz", kind=ir.DimensionKind.VERTICAL), "x", "y"
+            ),
+            ir.AxisLiteral(value="_Ñ1", kind=ir.DimensionKind.LOCAL),
+        ),
+        id="non_ascii_names",
     ),
     pytest.param(
         im.named_range(ir.AxisLiteral(value="IDim"), "x", "y"), id="named_range_horizontal"

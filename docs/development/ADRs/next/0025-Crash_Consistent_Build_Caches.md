@@ -55,8 +55,8 @@ validate-on-read absorbs the rare torn write.
 Per layer:
 
 - **Translation cache** — `FileCache.__setitem__` publishes atomically;
-  `__getitem__` treats any unpicklable entry (`EOFError`, `UnpicklingError`,
-  `OSError`, and `AttributeError`/`ImportError` from version skew) as a miss,
+  `__getitem__` treats any unpicklable entry (any exception from loading it, e.g.
+  `EOFError`, `UnpicklingError`, or `AttributeError`/`ImportError` from version skew) as a miss,
   evicting the file and raising `KeyError` so `CachedStep` recomputes.
 - **gtfn build folder** — `build_data.write_data` publishes atomically, so the
   `COMPILED` status is a proper commit marker written last; `read_data` returns

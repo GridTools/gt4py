@@ -135,7 +135,7 @@ def build_dace_sdfg(
             symbolic_domain_sizes=pass_manager._max_domain_range_sizes(offset_provider),
         )
     offset_provider_type = gtx_common.offset_provider_to_type(offset_provider)
-    return dace_lowering.lower_program_to_sdfg(ir, offset_provider_type, column_axis=KDim)
+    return dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
 
 
 def apply_margin_on_field_domain(
@@ -1018,9 +1018,9 @@ def test_gtir_connectivity_shift():
                 im.call(
                     im.call("shift")(
                         im.ensure_offset("E2V"),
-                        im.ensure_offset(E2V_neighbor_idx),
+                        im.ensure_offset_index(E2V_neighbor_idx),
                         im.ensure_offset("C2E"),
-                        im.ensure_offset(C2E_neighbor_idx),
+                        im.ensure_offset_index(C2E_neighbor_idx),
                     )
                 )("it")
             )
@@ -1223,14 +1223,13 @@ def test_gtir_neighbors_as_input():
             gtir.SetAt(
                 expr=im.let(
                     "x",
-                    im.as_fieldop_neighbors("V2E", "edges", outer_domain),
+                    im.as_fieldop_neighbors("V2E", "edges"),
                 )(
                     im.as_fieldop(
                         im.lambda_("it")(
                             im.reduce("plus", im.literal_from_value(init_value))(im.deref("it"))
-                        ),
-                        inner_domain,
-                    )(im.op_as_fieldop(im.map_list("divides"), inner_domain)("v2e_field", "x"))
+                        )
+                    )(im.op_as_fieldop(im.map_list("divides"))("v2e_field", "x"))
                 ),
                 domain=outer_domain,
                 target=gtir.SymRef(id="vertices"),
@@ -1238,9 +1237,7 @@ def test_gtir_neighbors_as_input():
         ],
     )
 
-    # skip domain inference to test correct symbol mapping in let-statements,
-    # based on canonical order of field dimensions
-    sdfg = build_dace_sdfg(testee, SIMPLE_MESH.offset_provider, skip_domain_inference=True)
+    sdfg = build_dace_sdfg(testee, SIMPLE_MESH.offset_provider)
 
     connectivity_V2E = SIMPLE_MESH.offset_provider["V2E"]
 
@@ -2319,6 +2316,7 @@ def test_gtir_scan(id, use_symbolic_column_size):
                         ),
                         True,
                         im.make_tuple(0.0, True),
+                        KDim,
                     )
                 )("x"),
                 domain=im.make_tuple(domain, domain),
@@ -2383,6 +2381,7 @@ def test_gtir_scan_single_level_output():
                         ),
                         True,
                         im.make_tuple(VAL0, VAL1),
+                        KDim,
                     )
                 )("x"),
                 domain=im.make_tuple(full_domain, one_level_domain),
@@ -2416,3 +2415,48 @@ def test_gtir_scan_single_level_output():
     sdfg(a, b, c, **symbols)
     assert np.allclose(b, ref + VAL0)
     assert np.allclose(c, np.concatenate([c[:, :-1], ref[:, -1:] + VAL1], axis=1))
+
+
+def test_gtir_scan_float32_literal():
+    VAL = "4192.664"
+    FLOAT32_TYPE = ts.ScalarType(kind=ts.ScalarKind.FLOAT32)
+    KFTYPE_FLOAT32 = ts.FieldType(dims=[IDim, KDim], dtype=FLOAT32_TYPE)
+    domain = im.get_field_domain(gtx_common.GridType.CARTESIAN, "y", [IDim, KDim])
+    testee = gtir.Program(
+        id="gtir_scan_float32_literal",
+        function_definitions=[],
+        params=[
+            gtir.Sym(id="x", type=KFTYPE_FLOAT32),
+            gtir.Sym(id="y", type=KFTYPE_FLOAT32),
+        ],
+        declarations=[],
+        body=[
+            gtir.SetAt(
+                expr=im.as_fieldop(
+                    im.scan(
+                        im.lambda_("state", "inp")(
+                            im.plus(
+                                "state", im.multiplies_(im.deref("inp"), im.literal(VAL, "float32"))
+                            )
+                        ),
+                        True,
+                        im.literal("0.0", "float32"),
+                        KDim,
+                    )
+                )("x"),
+                domain=domain,
+                target=gtir.SymRef(id="y"),
+            )
+        ],
+    )
+
+    sdfg = build_dace_sdfg(testee, CARTESIAN_OFFSETS)
+
+    tasklet_code = [
+        node.code.as_string
+        for node, _ in sdfg.all_nodes_recursive()
+        if isinstance(node, dace.nodes.Tasklet) and VAL in node.code.as_string
+    ]
+    assert tasklet_code
+    for code in tasklet_code:
+        assert code.count(VAL) == code.count(f"dace.float32({VAL})"), code

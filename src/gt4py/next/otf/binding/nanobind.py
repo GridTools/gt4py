@@ -16,7 +16,7 @@ from typing import Any, Optional, Sequence, TypeVar, Union
 
 import gt4py.eve as eve
 from gt4py.eve.codegen import JinjaTemplate as as_jinja, TemplatedGenerator
-from gt4py.next import common, config
+from gt4py.next import custom_layout_allocators as next_allocators
 from gt4py.next.otf import artifacts, cpp_utils
 from gt4py.next.otf.binding import cpp_interface, interface
 from gt4py.next.type_system import type_specifications as ts
@@ -125,25 +125,25 @@ class BindingCodeGenerator(TemplatedGenerator):
     def visit_WrapperFunction(
         self, node: WrapperFunction, **kwargs: Any
     ) -> Union[str, Collection[str]]:
-        return_stmt = "return _gt4py_return;" if isinstance(node.body, ReturnStmt) else ""
+        return_stmt = "return _gt_return;" if isinstance(node.body, ReturnStmt) else ""
         return self.generic_visit(node, return_stmt=return_stmt)
 
     WrapperFunction = as_jinja(
         """\
         decltype(auto) {{name}}(
-            {{"\n,".join(parameters + ["std::optional<nanobind::dict> exec_info"])}}
+            {{"\n,".join(parameters + ["std::optional<nanobind::dict> _gt_exec_info"])}}
         )
         {
-            if (!exec_info.has_value()) {
+            if (!_gt_exec_info.has_value()) {
                 {{body}}            
                 {{return_stmt}}
             }
             else {
-                auto start = std::chrono::high_resolution_clock::now();
+                auto _gt_start = std::chrono::high_resolution_clock::now();
                 {{body}}
                 {% if _this_node.on_device %}cudaDeviceSynchronize();{% endif %}
-                auto stop = std::chrono::high_resolution_clock::now();
-                exec_info->operator[]("run_cpp_duration") = std::chrono::duration<double>(stop - start).count();
+                auto _gt_stop = std::chrono::high_resolution_clock::now();
+                _gt_exec_info->operator[]("run_cpp_duration") = std::chrono::duration<double>(_gt_stop - _gt_start).count();
                 {{return_stmt}}
             }
         }\
@@ -154,7 +154,7 @@ class BindingCodeGenerator(TemplatedGenerator):
 
     ExprStmt = as_jinja("""{{expr}};""")
 
-    ReturnStmt = as_jinja("""auto _gt4py_return = {{expr}};""")
+    ReturnStmt = as_jinja("""auto _gt_return = {{expr}};""")
 
     BindingModule = as_jinja(
         """\
@@ -204,20 +204,18 @@ def _tuple_get(index: int, var: str) -> str:
 
 
 def make_argument(
-    name: str, type_: ts.TypeSpec, unstructured_horizontal_has_unit_stride: bool
+    name: str,
+    type_: ts.TypeSpec,
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> str | BufferSID | Tuple:
     if isinstance(type_, ts.FieldType):
+        unit_stride_dim = next_allocators.unit_stride_dimension(layout_mapper, type_.dims)
         return BufferSID(
             source_buffer=name,
             dimensions=[
                 DimensionSpec(
                     name=dim.value,
-                    static_stride=1
-                    if (
-                        unstructured_horizontal_has_unit_stride
-                        and dim.kind == common.DimensionKind.HORIZONTAL
-                    )
-                    else None,
+                    static_stride=1 if dim == unit_stride_dim else None,
                 )
                 for dim in type_.dims
             ],
@@ -225,8 +223,7 @@ def make_argument(
         )
     elif isinstance(type_, ts.TupleType):
         elements = [
-            make_argument(_tuple_get(i, name), t, unstructured_horizontal_has_unit_stride)
-            for i, t in enumerate(type_.types)
+            make_argument(_tuple_get(i, name), t, layout_mapper) for i, t in enumerate(type_.types)
         ]
         return Tuple(elems=elements)
     elif isinstance(type_, ts.ScalarType):
@@ -237,21 +234,31 @@ def make_argument(
 
 def create_bindings(
     program_source: artifacts.ProgramSource[CodeSpecT],
-    unstructured_horizontal_has_unit_stride: bool,
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> artifacts.BindingSource[CodeSpecT, artifacts.PythonCodeSpec]:
     """
     Generate Python bindings through which a C++ function can be called.
 
-    Parameters
-    ----------
-    program_source
-        The program source for which the bindings are created
+    Args:
+        program_source: The program source for which the bindings are created.
+        layout_mapper: Memory layout assumed for the field and connectivity
+            arguments: the innermost dimension gets a static unit stride, see
+            `custom_layout_allocators.unit_stride_dimension()`. `None` makes no
+            assumption.
+
+    Returns:
+        The binding source wrapping the program source.
+
+    Raises:
+        ValueError: If `program_source` is not a C++-like program source.
     """
     if not isinstance(program_source.code_spec, artifacts.CPPLikeCodeSpec):
         raise ValueError(
             f"Can only create bindings for C++ program sources, received '{program_source.code_spec.source_language}'."
         )
     wrapper_name = program_source.entry_point.name + "_wrapper"
+    # Wrapper locals are `_gt_*` but never `_gt_p_*`, so parameters cannot clash with them.
+    params = [(f"_gt_p_{p.name}", p.type_) for p in program_source.entry_point.parameters]
 
     Stmt = ReturnStmt if program_source.entry_point.returns else ExprStmt
     file_binding = BindingFile(
@@ -275,19 +282,11 @@ def create_bindings(
         ],
         wrapper=WrapperFunction(
             name=wrapper_name,
-            parameters=[
-                FunctionParameter(name=param.name, type_=param.type_)
-                for param in program_source.entry_point.parameters
-            ],
+            parameters=[FunctionParameter(name=name, type_=type_) for name, type_ in params],
             body=Stmt(
                 expr=FunctionCall(
                     target=program_source.entry_point,
-                    args=[
-                        make_argument(
-                            param.name, param.type_, unstructured_horizontal_has_unit_stride
-                        )
-                        for param in program_source.entry_point.parameters
-                    ],
+                    args=[make_argument(name, type_, layout_mapper) for name, type_ in params],
                 )
             ),
             on_device=isinstance(
@@ -309,11 +308,10 @@ def create_bindings(
         ),
     )
 
-    src = artifacts.format_source(
-        program_source.code_spec, BindingCodeGenerator.apply(file_binding)
+    return artifacts.BindingSource(
+        BindingCodeGenerator.apply(file_binding),
+        (interface.LibraryDependency("nanobind", "2.0.0"),),
     )
-
-    return artifacts.BindingSource(src, (interface.LibraryDependency("nanobind", "2.0.0"),))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -322,14 +320,13 @@ class ExtensionGenerator:
     Generate a Python extension module that contains the bindings for a C++ function.
     """
 
-    unstructured_horizontal_has_unit_stride: bool = config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE
+    #: Memory layout assumed for the arguments, see `create_bindings()`.
+    layout_mapper: next_allocators.FieldLayoutMapper | None = None
 
     def __call__(
         self, program_source: artifacts.ProgramSource[CodeSpecT]
     ) -> artifacts.ExtensionSource[CodeSpecT, artifacts.PythonCodeSpec]:
-        binding_source = create_bindings(
-            program_source, self.unstructured_horizontal_has_unit_stride
-        )
+        binding_source = create_bindings(program_source, self.layout_mapper)
         return artifacts.ExtensionSource(
             program_source=program_source, binding_source=binding_source
         )

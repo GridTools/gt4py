@@ -14,9 +14,9 @@ import numpy as np
 import sympy
 
 from gt4py.eve import codegen
-from gt4py.eve.codegen import FormatTemplate as as_fmt
 from gt4py.next.iterator import builtins, ir as gtir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm
+from gt4py.next.type_system import type_specifications as ts
 
 
 MATH_BUILTINS_MAPPING = {
@@ -125,6 +125,13 @@ def format_builtin(builtin: str, *args: Any) -> str:
         raise NotImplementedError(f"'{builtin}' not implemented.")
 
 
+def format_literal(node: gtir.Literal) -> str:
+    # An unsuffixed literal is a C++ double, which would promote float32 arithmetic to FP64.
+    if node.type == ts.ScalarType(kind=ts.ScalarKind.FLOAT32):
+        return _builtin_cast(node.value, "float32")
+    return node.value
+
+
 class PythonCodegen(codegen.TemplatedGenerator):
     """Helper class to visit a symbolic expression and translate it to Python code.
 
@@ -132,7 +139,8 @@ class PythonCodegen(codegen.TemplatedGenerator):
     as in the case of field domain definitions, for sybolic array shape and map range.
     """
 
-    Literal = as_fmt("{value}")
+    def visit_Literal(self, node: gtir.Literal, **kwargs: Any) -> str:
+        return format_literal(node)
 
     def visit_AxisLiteral(self, node: gtir.AxisLiteral, **kwargs: Any) -> str:
         return node.value

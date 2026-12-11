@@ -110,8 +110,8 @@ def ${id}(${','.join(params)}):
 
 # Caches the generated source by IR hash so re-codegen is skipped within a process.
 _SOURCE_CACHE: dict[int, tuple[str, str]] = {}
-# Caches the loaded module by source string so re-exec is skipped within a process.
-_MODULE_CACHE: dict[str, types.ModuleType] = {}
+# Caches the loaded module by source string and debug flag so re-exec is skipped within a process.
+_MODULE_CACHE: dict[tuple[str, bool], types.ModuleType] = {}
 
 
 def _generate_source(
@@ -128,7 +128,6 @@ def _generate_source(
         (
             ir,
             transforms,
-            debug,
             use_embedded,
             tuple(common.offset_provider_to_type(offset_provider).items()),
         )
@@ -142,17 +141,8 @@ def _generate_source(
 
     program = EmbeddedDSL.apply(ir)
 
-    # format output in debug mode for better debuggability
-    # (e.g. line numbers, overview in the debugger).
-    if debug:
-        program = codegen.format_python_source(program)
-
     offset_literals: Iterable[str] = (
-        ir.pre_walk_values()
-        .if_isinstance(itir.OffsetLiteral)
-        .getattr("value")
-        .if_isinstance(str)
-        .to_set()
+        ir.pre_walk_values().if_isinstance(itir.OffsetLiteral).getattr("value").to_set()
     )
     axis_literals_set: Iterable[itir.AxisLiteral] = (
         ir.pre_walk_values().if_isinstance(itir.AxisLiteral).to_set()
@@ -187,8 +177,9 @@ def _generate_source(
 
 
 def _load_module(source_code: str, debug: bool) -> types.ModuleType:
-    if source_code in _MODULE_CACHE:
-        return _MODULE_CACHE[source_code]
+    cache_key = (source_code, debug)
+    if cache_key in _MODULE_CACHE:
+        return _MODULE_CACHE[cache_key]
 
     if debug:
         # Write to a real .py so debuggers/tracebacks have file/line info.
@@ -205,7 +196,7 @@ def _load_module(source_code: str, debug: bool) -> types.ModuleType:
         mod = types.ModuleType("roundtrip_module")
         exec(compile(source_code, "<roundtrip>", "exec"), mod.__dict__)
 
-    _MODULE_CACHE[source_code] = mod
+    _MODULE_CACHE[cache_key] = mod
     return mod
 
 
@@ -220,23 +211,18 @@ class RoundtripArtifact:
 
     source_code: str
     entry_point_name: str
-    column_axis: common.Dimension | None
     dispatch_backend: next_backend.Backend | None
     debug: bool
 
     def load(self) -> artifacts.ExecutableProgram:
         mod = _load_module(self.source_code, self.debug)
         fencil = getattr(mod, self.entry_point_name)
-        captured_column_axis = self.column_axis
         dispatch_backend = self.dispatch_backend
 
         def decorated_fencil(
             *args: Any,
             offset_provider: dict[str, common.Connectivity | common.Dimension],
             out: Any = None,
-            column_axis: Optional[
-                common.Dimension
-            ] = None,  # TODO(tehrengruber): unused, kept for signature compat
             **kwargs: Any,
         ) -> None:
             if out is not None:
@@ -245,7 +231,6 @@ class RoundtripArtifact:
                 *args,
                 offset_provider=offset_provider,
                 backend=dispatch_backend,
-                column_axis=captured_column_axis,
                 **kwargs,
             )
 
@@ -273,7 +258,6 @@ class Roundtrip(workflow.Workflow[stages.CompilableProgramDef, RoundtripArtifact
         return RoundtripArtifact(
             source_code=source_code,
             entry_point_name=entry_point_name,
-            column_axis=inp.args.column_axis,
             dispatch_backend=self.dispatch_backend,
             debug=debug,
         )

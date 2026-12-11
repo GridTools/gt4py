@@ -11,23 +11,13 @@ from __future__ import annotations
 import abc
 import dataclasses
 import enum
+from collections.abc import Callable, Mapping
+from typing import Any, Generic, Hashable, Self, TypeAlias, TypeVar, cast, final
+
+from typing_extensions import TypeIs
 
 from gt4py._core import definitions as core_defs
-from gt4py.eve.extended_typing import (
-    Any,
-    Callable,
-    Generic,
-    Hashable,
-    Mapping,
-    MaybeNestedInTuple,
-    Optional,
-    Self,
-    TypeAlias,
-    TypeIs,
-    TypeVar,
-    cast,
-    final,
-)
+from gt4py.eve.xtyping import MaybeNestedInTuple
 from gt4py.next import common, errors, named_collections, utils
 from gt4py.next.type_system import type_info, type_specifications as ts, type_translation
 
@@ -146,7 +136,6 @@ class CompileTimeArgs:
     args: tuple[ts.TypeSpec, ...]
     kwargs: dict[str, ts.TypeSpec]
     offset_provider: common.OffsetProvider  # TODO(havogt): replace with common.OffsetProviderType once the temporary pass doesn't require the runtime information
-    column_axis: Optional[common.Dimension]
     #: A mapping from an argument descriptor type to a context containing the actual descriptors.
     #: If an argument or element of an argument has no descriptor, the respective value is `None`.
     #: E.g., for a tuple argument `a` with type `ts.TupleTupe(types=[field_t, int32_t])` a possible
@@ -164,7 +153,6 @@ class CompileTimeArgs:
         return cls(
             args=tuple(type_translation.from_value(arg) for arg in args),
             offset_provider=kwargs_copy.pop("offset_provider", {}),
-            column_axis=kwargs_copy.pop("column_axis", None),
             kwargs={
                 k: type_translation.from_value(v) for k, v in kwargs_copy.items() if v is not None
             },
@@ -173,7 +161,7 @@ class CompileTimeArgs:
 
     @classmethod
     def empty(cls) -> Self:
-        return cls(tuple(), {}, {}, None, {})
+        return cls(tuple(), {}, {}, {})
 
 
 # This is not really accurate, just an approximation

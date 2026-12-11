@@ -11,10 +11,10 @@ from __future__ import annotations
 import dataclasses
 import functools
 import inspect
-from typing import TypeVar, cast, overload
+from collections.abc import Callable, Iterable
+from typing import Optional, TypeVar, Union, cast, overload
 
 from gt4py.eve import utils as eve_utils
-from gt4py.eve.extended_typing import Callable, Iterable, Optional, Union
 from gt4py.next import common, utils
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import misc as ir_misc
@@ -26,7 +26,7 @@ def _type_synth_arg_cache_key(type_or_synth: TypeOrTypeSynthesizer) -> int:
     if isinstance(type_or_synth, TypeSynthesizer):
         return id(type_or_synth)
     # TODO(tehrengruber): use regular __hash__ again when ts.TypeSpec supports it.
-    return hash(eve_utils.content_hash(type_or_synth))
+    return hash(eve_utils.content_hash(type_or_synth, ignore_identity=True))
 
 
 @dataclasses.dataclass
@@ -228,10 +228,7 @@ def make_const_list(scalar: ts.ScalarType) -> ts.ListType:
 
 
 @_register_builtin_type_synthesizer
-def list_get(index: ts.ScalarType | it_ts.OffsetLiteralType, list_: ts.ListType) -> ts.DataType:
-    if isinstance(index, it_ts.OffsetLiteralType):
-        assert isinstance(index.value, ts.ScalarType)
-        index = index.value
+def list_get(index: ts.ScalarType, list_: ts.ListType) -> ts.DataType:
     assert isinstance(index, ts.ScalarType) and type_info.is_integral(index)
     assert isinstance(list_, ts.ListType)
     return list_.element_type
@@ -315,9 +312,7 @@ def neighbors(
     it: it_ts.IteratorType,
     offset_provider_type: common.OffsetProviderType,
 ) -> ts.ListType:
-    assert isinstance(offset_literal, it_ts.OffsetLiteralType) and isinstance(
-        offset_literal.value, str
-    )
+    assert isinstance(offset_literal, it_ts.OffsetLiteralType)
     assert isinstance(it, it_ts.IteratorType)
     conn_type = common.get_offset_type(offset_provider_type, offset_literal.value)
     assert isinstance(conn_type, common.NeighborConnectivityType)
@@ -448,7 +443,7 @@ def _canonicalize_nb_fields(
 
 def _resolve_dimensions(
     input_dims: list[common.Dimension],
-    shift_tuple: tuple[itir.OffsetLiteral | itir.CartesianOffset, ...],
+    shift_tuple: tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...],
     offset_provider_type: common.OffsetProviderType,
 ) -> list[common.Dimension]:
     """
@@ -465,11 +460,11 @@ def _resolve_dimensions(
     Examples:
         Consider the following expression
         ```
-        (⇑(λ(it) → ·⟪V2Eₒ, 0ₒ⟫(it)))(inp)
+        (⇑(λ(it) → ·⟪V2Eₒ, 0⟫(it)))(inp)
         ```
         where `inp` is a field defined on [Edge, K] that is given to an `as_fieldop` then
         ```
-        _resolve_dimensions([Edge, K], (V2Eₒ, 0ₒ), ...)
+        _resolve_dimensions([Edge, K], (V2Eₒ, 0), ...)
         ```
         tells you the dimensions of the field returned by the `as_fieldop`, in this case
         `[Vertex, K]`.
@@ -480,12 +475,13 @@ def _resolve_dimensions(
         >>> K = common.Dimension(value="K", kind=common.DimensionKind.VERTICAL)
         >>> V2E = common.Dimension(value="V2E")
         >>> C2V = common.Dimension(value="C2V")
+        >>> from gt4py.next.iterator.ir_utils import ir_makers as im
         >>> input_dims = [Edge, K]
         >>> shift_tuple = (
         ...     itir.OffsetLiteral(value="C2V"),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ...     itir.OffsetLiteral(value="V2E"),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ... )
         >>> offset_provider_type = {
         ...     "C2V": common.NeighborConnectivityType(
@@ -505,7 +501,6 @@ def _resolve_dimensions(
         ... }
         >>> _resolve_dimensions(input_dims, shift_tuple, offset_provider_type)
         [Dimension(value='Cell', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='K', kind=<DimensionKind.VERTICAL: 'vertical'>)]
-        >>> from gt4py.next.iterator.ir_utils import ir_makers as im
         >>> IDim = common.Dimension(value="IDim")
         >>> IHalfDim = common.flip_staggered(IDim)
         >>> JDim = common.Dimension(value="JDim")
@@ -515,13 +510,13 @@ def _resolve_dimensions(
         ...     itir.CartesianOffset(
         ...         domain=im.axis_literal(IDim), codomain=im.axis_literal(IHalfDim)
         ...     ),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ...     itir.CartesianOffset(domain=im.axis_literal(JDim), codomain=im.axis_literal(IDim)),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ...     itir.CartesianOffset(
         ...         domain=im.axis_literal(IHalfDim), codomain=im.axis_literal(JDim)
         ...     ),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ... )
         >>> _resolve_dimensions(input_dims, shift_tuple, offset_provider_type)
         [Dimension(value='JDim', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='IDim', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)]
@@ -538,9 +533,7 @@ def _resolve_dimensions(
                 if resolved_dim == ir_misc.dim_from_axis_literal(off_literal.codomain):
                     resolved_dim = ir_misc.dim_from_axis_literal(off_literal.domain)
             else:
-                assert isinstance(off_literal, itir.OffsetLiteral) and isinstance(
-                    off_literal.value, str
-                )
+                assert isinstance(off_literal, itir.OffsetLiteral)
                 offset_type = common.get_offset_type(offset_provider_type, off_literal.value)
                 if isinstance(offset_type, common.NeighborConnectivityType):
                     if resolved_dim == offset_type.codomain:  # Check if input fits to offset
@@ -565,7 +558,11 @@ def as_fieldop(
         *fields: ts.TupleType,
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
-        shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral, ...]]] | None,
+        shift_sequences_per_param: list[
+            set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]
+        ]
+        | None,
+        scan_axis: common.Dimension | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(
             isinstance(el, ts.DeferredType)
@@ -596,6 +593,11 @@ def as_fieldop(
 
                         assert all(isinstance(dim, common.Dimension) for dim in output_dims)
                         deduced_domain = ts.DomainType(dims=output_dims)
+
+            if deduced_domain and scan_axis is not None:
+                deduced_domain = ts.DomainType(
+                    dims=common.promote_dims(deduced_domain.dims, [scan_axis])
+                )
 
             if deduced_domain:
                 domain = deduced_domain
@@ -628,9 +630,13 @@ def get_domain_range(field: ts.FieldType, dim: ts.DimensionType) -> ts.TupleType
 
 @_register_builtin_type_synthesizer
 def scan(
-    scan_pass: TypeSynthesizer, direction: ts.ScalarType, init: ts.ScalarType
+    scan_pass: TypeSynthesizer,
+    direction: ts.ScalarType,
+    init: ts.ScalarType,
+    axis: ts.DimensionType,
 ) -> TypeSynthesizer:
     assert isinstance(direction, ts.ScalarType) and direction.kind == ts.ScalarKind.BOOL
+    assert isinstance(axis, ts.DimensionType)
 
     @type_synthesizer
     def apply_scan(
@@ -739,7 +745,6 @@ def shift(*offset_literals, offset_provider_type: common.OffsetProviderType) -> 
                     source_dim, target_dim = offset_axis.domain, offset_axis.codomain
                 else:
                     assert isinstance(offset_axis, it_ts.OffsetLiteralType)
-                    assert isinstance(offset_axis.value, str)
                     type_ = common.get_offset_type(offset_provider_type, offset_axis.value)
                     assert isinstance(type_, common.NeighborConnectivityType)
                     source_dim, target_dim = type_.domain[0], type_.codomain

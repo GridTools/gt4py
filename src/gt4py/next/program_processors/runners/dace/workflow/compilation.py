@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import os
 import pathlib
@@ -18,10 +19,9 @@ from typing import Any, Final, TypeAlias
 
 import dace
 import dace.codegen.compiler as dace_compiler
-import factory
 
 from gt4py._core import definitions as core_defs, locking
-from gt4py.eve import extended_typing as xtyping
+from gt4py.eve import xtyping
 from gt4py.next import common, config, fingerprinting
 from gt4py.next.otf import artifacts, workflow
 from gt4py.next.otf.compilation import cache as gtx_cache
@@ -88,7 +88,9 @@ def _map_storage_to_device(storage: dace.StorageType) -> core_defs.DeviceType:
 
 
 def _validate_external_workspace(
-    wsp: xtyping.ArrayInterface | xtyping.CUDAArrayInterface, storage: dace.StorageType, nbytes: int
+    wsp: xtyping.ArrayInterface | xtyping.CUDAArrayInterface,
+    storage: dace.StorageType,
+    nbytes: int,
 ) -> None:
     """Validate that the provided ``wsp`` workspace satisfies the requirements.
 
@@ -289,15 +291,21 @@ class DaCeCompiler(
     cmake_build_type: config.CMakeBuildType = dataclasses.field(
         default_factory=lambda: config.CMAKE_BUILD_TYPE
     )
-    # we store the non-default values of `dace.Config` in order to include it in the stage fingerprint
-    dace_config_nondefaults: dict[str, Any] = dataclasses.field(init=False)
 
-    def __post_init__(self) -> None:
+    @functools.cached_property
+    def dace_config_nondefaults(self) -> dict[str, Any]:
+        """Non-default values of `dace.Config`, whose fingerprint names the build folder.
+
+        Note:
+            This should never be computed at construction, because `dace.Config`
+            queries the device architecture, which creates a CUDA context, and
+            toolchains are constructed at `gt4py.next` import.
+        """
         with gtx_wfdcommon.dace_context(
             device_type=self.device_type,
             cmake_build_type=self.cmake_build_type,
         ):
-            object.__setattr__(self, "dace_config_nondefaults", dace.Config._data.nondefaults())
+            return dace.Config._data.nondefaults()
 
     def __call__(self, inp: SDFGExtensionSource) -> DaCeCompilationArtifact:
         with gtx_wfdcommon.dace_context(
@@ -365,8 +373,3 @@ class DaCeCompiler(
             bind_func_name=self.bind_func_name,
             device_type=self.device_type,
         )
-
-
-class DaCeCompilationStepFactory(factory.Factory):
-    class Meta:
-        model = DaCeCompiler

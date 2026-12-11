@@ -11,10 +11,11 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
+from collections.abc import Callable
+from typing import Any, Optional, TypeVar, Union
 
 from gt4py import eve
 from gt4py.eve import concepts
-from gt4py.eve.extended_typing import Any, Callable, Optional, TypeVar, Union
 from gt4py.next import common
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_as_fieldop, is_call_to
@@ -22,14 +23,6 @@ from gt4py.next.iterator.transforms import symbol_ref_utils, trace_shifts
 from gt4py.next.iterator.type_system import type_specifications as it_ts, type_synthesizer
 from gt4py.next.type_system import type_info, type_specifications as ts
 from gt4py.next.type_system.type_info import primitive_constituents
-
-
-def _is_representable_as_int(s: int | str) -> bool:
-    try:
-        int(s)
-        return True
-    except ValueError:
-        return False
 
 
 def _set_node_type(node: itir.Node, type_: ts.TypeSpec) -> None:
@@ -466,15 +459,7 @@ class ITIRTypeInference(eve.NodeTranslator):
     # TODO: revisit what we want to do with OffsetLiterals as we already have an Offset type in
     #  the frontend.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs) -> it_ts.OffsetLiteralType:
-        if _is_representable_as_int(node.value):
-            return it_ts.OffsetLiteralType(
-                value=ts.ScalarType(
-                    kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper())
-                )
-            )
-        else:
-            assert isinstance(node.value, str)
-            return it_ts.OffsetLiteralType(value=node.value)
+        return it_ts.OffsetLiteralType(value=node.value)
 
     def visit_CartesianOffset(
         self, node: itir.CartesianOffset, *, ctx
@@ -548,7 +533,7 @@ class ITIRTypeInference(eve.NodeTranslator):
             return tuple_.type.types[index]
 
         # Additional information beyond what is given by the argument types
-        syntactic_info = {}
+        syntactic_info: dict[str, Any] = {}
         if is_applied_as_fieldop(node):
             # Collect shifts and pass them as a kwarg to :func:`type_synthesizer.applied_as_fieldop`.
             # The node is available here, but not within the `TypeSynthesizer`, so we handle it here.
@@ -559,6 +544,10 @@ class ITIRTypeInference(eve.NodeTranslator):
                 if not referenced_fun_names
                 else None
             )
+            if is_call_to(stencil, "scan"):
+                axis = stencil.args[3]
+                assert isinstance(axis, itir.AxisLiteral)
+                syntactic_info["scan_axis"] = common.Dimension(value=axis.value, kind=axis.kind)
 
         fun = self.visit(node.fun, ctx=ctx)
         args = self.visit(node.args, ctx=ctx)

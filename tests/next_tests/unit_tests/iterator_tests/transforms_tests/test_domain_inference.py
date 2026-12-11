@@ -25,15 +25,11 @@ from gt4py.next.iterator.ir_utils import (
 from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.iterator.transforms.constant_folding import ConstantFolding
 from gt4py.next.type_system import type_specifications as ts
+from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
+from next_tests.toy_connectivity import E2VDim, Edge, Vertex
 
 
 float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
-IDim = common.Dimension(value="IDim", kind=common.DimensionKind.HORIZONTAL)
-JDim = common.Dimension(value="JDim", kind=common.DimensionKind.HORIZONTAL)
-KDim = common.Dimension(value="KDim", kind=common.DimensionKind.VERTICAL)
-Vertex = common.Dimension(value="Vertex", kind=common.DimensionKind.HORIZONTAL)
-Edge = common.Dimension(value="Edge", kind=common.DimensionKind.HORIZONTAL)
-E2VDim = common.Dimension(value="E2V", kind=common.DimensionKind.LOCAL)
 float_i_field = ts.FieldType(dims=[IDim], dtype=float_type)
 float_ij_field = ts.FieldType(dims=[IDim, JDim], dtype=float_type)
 tuple_float_i_field = ts.TupleType(
@@ -173,8 +169,10 @@ def translate_domain(
     shifts: dict[itir.CartesianOffset, int],
 ) -> domain_utils.SymbolicDomain:
     # the keys are already `CartesianOffset`s (self-describing offsets); only the integer
-    # shift distances need to be wrapped into `OffsetLiteral`s
-    shift_tuples = [(offset, im.ensure_offset(distance)) for offset, distance in shifts.items()]
+    # shift distances need to be wrapped into literals
+    shift_tuples = [
+        (offset, im.ensure_offset_index(distance)) for offset, distance in shifts.items()
+    ]
 
     shift_list = [item for sublist in shift_tuples for item in sublist]
 
@@ -188,6 +186,16 @@ def translate_domain(
 
 def test_forward_difference_x():
     stencil = im.lambda_("arg0")(im.minus(im.deref(im.shift(Ioff, 1)("arg0")), im.deref("arg0")))
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
+    expected_domains = {"in_field1": {IDim: (0, 12)}}
+    testee, expected = setup_test_as_fieldop(stencil, domain, expected_domains=expected_domains)
+    run_test_expr(testee, expected, domain, expected_domains)
+
+
+def test_shift_by_let_bound_literal():
+    stencil = im.lambda_("arg0")(
+        im.let("i", 1)(im.minus(im.deref(im.shift(Ioff, "i")("arg0")), im.deref("arg0")))
+    )
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
     expected_domains = {"in_field1": {IDim: (0, 12)}}
     testee, expected = setup_test_as_fieldop(stencil, domain, expected_domains=expected_domains)
@@ -209,9 +217,9 @@ def test_multi_length_shift():
             im.call(
                 im.call("shift")(
                     im.ensure_offset(Ioff),
-                    im.ensure_offset(1),
+                    im.ensure_offset_index(1),
                     im.ensure_offset(Ioff),
-                    im.ensure_offset(2),
+                    im.ensure_offset_index(2),
                 )
             )("arg0")
         )
@@ -1152,10 +1160,10 @@ def test_arithmetic_builtin():
 def test_scan():
     domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 11)})
     testee = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0)
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim)
     )(im.ref("a", float_i_field))
     expected = im.as_fieldop(
-        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0),
+        im.scan(im.lambda_("init", "it")(im.deref(im.shift(Ioff, 1)("it"))), True, 0.0, KDim),
         domain,
     )(im.ref("a", float_i_field))
 

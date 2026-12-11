@@ -8,16 +8,17 @@
 
 from __future__ import annotations
 
+import collections
 import dataclasses
-from typing import Any, Optional
+from typing import Any, Final, Literal
 
 import dace
-import factory
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common
+from gt4py.next import common, custom_layout_allocators as next_allocators
 from gt4py.next.instrumentation import metrics
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
+from gt4py.next.iterator.transforms import scan_fusion as gtx_scan_fusion
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import interface
 from gt4py.next.program_processors.runners.dace import (
@@ -29,70 +30,119 @@ from gt4py.next.program_processors.runners.dace.workflow import common as gtx_wf
 from gt4py.next.type_system import type_specifications as ts
 
 
+def _field_params(ir: itir.Program) -> list[tuple[str, ts.FieldType]]:
+    """Collect all fields in the program arguments, including the elements of tuples."""
+    field_params: list[tuple[str, ts.FieldType]] = []
+    for p in ir.params:
+        psymbols = (
+            gtx_dace_lowering.flatten_tuple_fields(p.id, p.type)
+            if isinstance(p.type, ts.TupleType)
+            else [p]
+        )
+        field_params.extend(
+            (str(sym.id), sym.type) for sym in psymbols if isinstance(sym.type, ts.FieldType)
+        )
+    return field_params
+
+
 def find_constant_symbols(
     ir: itir.Program,
     sdfg: dace.SDFG,
     offset_provider_type: common.OffsetProviderType,
     disable_field_origin_on_program_arguments: bool,
-    unstructured_horizontal_has_unit_stride: bool,
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
 ) -> dict[str, int]:
-    """Helper function to find symbols to replace with constant values."""
-    constant_symbols: dict[str, int] = {}
+    """
+    Helper function to find symbols to replace with constant values.
 
-    if unstructured_horizontal_has_unit_stride:
-        # Search the stride symbols corresponding to the horizontal dimension
-        for p in ir.params:
-            if isinstance(p.type, ts.FieldType):
-                h_dims = [dim for dim in p.type.dims if dim.kind == common.DimensionKind.HORIZONTAL]
-                if len(h_dims) == 0:
-                    continue
-                elif len(h_dims) == 1:
-                    dim = h_dims[0]
-                else:
-                    raise NotImplementedError(
-                        f"Unsupported field with multiple horizontal dimensions '{p}'."
-                    )
-                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(str(p.id), dim)
+    If `layout_mapper` is given, the fields and connectivity tables passed as
+    program arguments are assumed to have that memory layout: the stride of
+    their innermost dimension is set to 1.
+    """
+    constant_symbols: dict[str, int] = {}
+    field_params = _field_params(ir)
+
+    if layout_mapper is not None:
+        # Search the stride symbols of the dimensions with unit stride
+        for name, field_type in field_params:
+            if (
+                unit_stride_dim := next_allocators.unit_stride_dimension(
+                    layout_mapper, field_type.dims
+                )
+            ) is not None:
+                sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(name, unit_stride_dim)
                 constant_symbols[sdfg_stride_symbol.name] = 1
-        # Same for connectivity tables, for which the first dimension is always horizontal
+        # Same for connectivity tables, whose dimensions are `(source_dim, neighbor_dim)`
         for offset, conn_type in offset_provider_type.items():
             if (
                 isinstance(conn_type, common.NeighborConnectivityType)
                 and (conn_id := gtx_dace_args.connectivity_identifier(offset)) in sdfg.arrays
             ):
                 assert not sdfg.arrays[conn_id].transient
-                assert conn_type.source_dim.kind == common.DimensionKind.HORIZONTAL
+                unit_stride_dim = next_allocators.unit_stride_dimension(
+                    layout_mapper, conn_type.domain
+                )
+                assert unit_stride_dim is not None
                 sdfg_stride_symbol = gtx_dace_args.field_stride_symbol(
-                    conn_id, conn_type.source_dim, offset_provider_type
+                    conn_id, unit_stride_dim, offset_provider_type
                 )
                 constant_symbols[sdfg_stride_symbol.name] = 1
 
     if disable_field_origin_on_program_arguments:
-        # collect symbols used as range start for all program arguments
-        for p in ir.params:
-            if isinstance(p.type, ts.TupleType):
-                psymbols = [
-                    sym
-                    for sym in gtx_dace_lowering.flatten_tuple_fields(p.id, p.type)
-                    if isinstance(sym.type, ts.FieldType)
-                ]
-            elif isinstance(p.type, ts.FieldType):
-                psymbols = [p]
-            else:
-                psymbols = []
-            for psymbol in psymbols:
-                assert isinstance(psymbol.type, ts.FieldType)
-                if len(psymbol.type.dims) == 0:
-                    # zero-dimensional field
-                    continue
-                # set all range start symbols to constant value 0
-                sdfg_origin_symbols = [
-                    gtx_dace_args.range_start_symbol(str(psymbol.id), dim)
-                    for dim in psymbol.type.dims
-                ]
-                constant_symbols |= {sdfg_symbol.name: 0 for sdfg_symbol in sdfg_origin_symbols}
+        # set all range start symbols of the program arguments to constant value 0
+        for name, field_type in field_params:
+            constant_symbols |= {
+                gtx_dace_args.range_start_symbol(name, dim).name: 0 for dim in field_type.dims
+            }
 
     return constant_symbols
+
+
+def unit_stride_kind(
+    ir: itir.Program,
+    layout_mapper: next_allocators.FieldLayoutMapper | None,
+) -> common.DimensionKind | None:
+    """
+    Find the dimension kind with unit stride in the fields passed to the program.
+
+    The DaCe optimizer orders the maps and sets the strides of the transients by
+    dimension kind, see `gt_auto_optimize()`, because at that stage the map
+    parameters can only be associated with a dimension kind. Within a kind, it
+    assumes that the first dimension is innermost, as in the layout of
+    `custom_layout_allocators.horizontal_first_layout_mapper()`.
+
+    Each field argument votes for the kind of its unit-stride dimension (the
+    dimension that `find_constant_symbols()` gives a constant stride of 1), and
+    the most common kind wins.
+
+    Only fields with dimensions of at least two different kinds vote, e.g.
+    `(Cell, K)`. A field whose dimensions all have the same kind, e.g. a `(K,)`
+    coefficient field, says nothing about the layout: its unit-stride dimension
+    has that kind whatever the layout is. Counting such fields could let them
+    outvote the fields that do show the layout. If no field has dimensions of
+    different kinds, all fields vote.
+
+    Returns:
+        The most common kind of the unit-stride dimension of the field arguments,
+        or `None` if the layout is unknown or the program has no field arguments.
+    """
+    if layout_mapper is None:
+        return None
+    unit_stride_dims = [
+        (unit_stride_dim, field_type)
+        for _, field_type in _field_params(ir)
+        if (
+            unit_stride_dim := next_allocators.unit_stride_dimension(layout_mapper, field_type.dims)
+        )
+        is not None
+    ]
+    informative = [
+        (dim, field_type)
+        for dim, field_type in unit_stride_dims
+        if len({d.kind for d in field_type.dims}) > 1
+    ]
+    kinds = collections.Counter(dim.kind for dim, _ in (informative or unit_stride_dims))
+    return kinds.most_common(1)[0][0] if kinds else None
 
 
 def make_sdfg_call_async(sdfg: dace.SDFG, gpu: bool) -> None:
@@ -340,6 +390,59 @@ def make_sdfg_call_sync(sdfg: dace.SDFG, gpu: bool) -> None:
     )
 
 
+#: The parameters of `gt_auto_optimize()` that the translation step derives from
+#: its own configuration, and which therefore cannot be customized.
+_DERIVED_OPTIMIZATION_ARGS: Final[frozenset[str]] = frozenset({"gpu", "constant_symbols"})
+
+#: The parameters of `gt_auto_optimize()` that the translation step derives from
+#: its configuration only when it assumes a memory layout (`layout_mapper` is set).
+_LAYOUT_DERIVED_OPTIMIZATION_ARGS: Final[frozenset[str]] = frozenset({"unit_strides_kind"})
+
+#: The accepted values of the `scan_fusion_scope` option in `auto_optimize_args`.
+_SCAN_FUSION_SCOPES: Final[frozenset[str]] = frozenset({"immediate", "field_operator"})
+
+
+def _preprocess_program(
+    ir: itir.Program,
+    offset_provider: common.OffsetProvider,
+    fuse_scan_inputs: bool,
+    scan_fusion_scope: Literal["immediate", "field_operator"],
+    use_max_domain_range_on_unstructured_shift: bool | None,
+) -> itir.Program:
+    """
+    Prepare scan producers and normalize field expressions before lowering.
+
+    `fuse_scan_inputs` enables bounded scan-input fusion when auto-optimization
+    is enabled. It is implemented as an ITIR transformation, therefore it is applied
+    before lowering to SDFG. The `scan_fusion_scope="immediate"` argument considers
+    one producer layer; `"field_operator"` first combines local arithmetic within
+    function boundaries.
+    """
+    if fuse_scan_inputs and scan_fusion_scope == "field_operator":
+        ir = gtx_scan_fusion.normalize_scan_producers(
+            ir, offset_provider_type=common.offset_provider_to_type(offset_provider)
+        )
+
+    ir = itir_transforms.apply_fieldview_transforms(
+        ir,
+        offset_provider=offset_provider,
+        use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
+    )
+
+    if fuse_scan_inputs:
+        offset_provider_type = common.offset_provider_to_type(offset_provider)
+        fused = gtx_scan_fusion.fuse_scan_inputs(ir, offset_provider_type=offset_provider_type)
+        if fused is not ir:
+            # Fusion introduces field expressions whose domains need refreshing.
+            ir = itir_transforms.apply_fieldview_transforms(
+                fused,
+                offset_provider=offset_provider,
+                use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
+            )
+
+    return ir
+
+
 @dataclasses.dataclass(frozen=True)
 class DaCeTranslator(
     workflow.ChainableWorkflowMixin[
@@ -351,16 +454,43 @@ class DaCeTranslator(
         artifacts.ProgramSource[artifacts.SDFGCodeSpec],
     ],
 ):
+    """Lower iterator IR and configure the generated SDFG."""
+
     device_type: core_defs.DeviceType
     auto_optimize: bool
     auto_optimize_args: dict[str, Any] | None
     async_sdfg_call: bool
-    unstructured_horizontal_has_unit_stride: bool
     use_metrics: bool
 
-    disable_itir_transforms: bool = False
     disable_field_origin_on_program_arguments: bool = False
     use_max_domain_range_on_unstructured_shift: bool | None = None
+    #: Memory layout assumed for the program arguments, see `find_constant_symbols()`.
+    layout_mapper: next_allocators.FieldLayoutMapper | None = None
+
+    def __post_init__(self) -> None:
+        if self.auto_optimize_args and (
+            derived_args := self.auto_optimize_args.keys() & _DERIVED_OPTIMIZATION_ARGS
+        ):
+            raise ValueError(
+                f"The following optimization arguments cannot be overridden: {derived_args}."
+            )
+        if (
+            self.auto_optimize_args
+            and self.layout_mapper is not None
+            and (derived_args := self.auto_optimize_args.keys() & _LAYOUT_DERIVED_OPTIMIZATION_ARGS)
+        ):
+            raise ValueError(
+                f"The following optimization arguments cannot be overridden when the"
+                f" backend allocator layout is assumed: {derived_args}."
+            )
+        if (
+            self.auto_optimize_args
+            and (scope := self.auto_optimize_args.get("scan_fusion_scope", "immediate"))
+            not in _SCAN_FUSION_SCOPES
+        ):
+            raise ValueError(
+                f"Invalid 'scan_fusion_scope' {scope!r}, expected one of {sorted(_SCAN_FUSION_SCOPES)}."
+            )
 
     def generate_sdfg(
         self,
@@ -374,30 +504,39 @@ class DaCeTranslator(
         self,
         ir: itir.Program,
         offset_provider: common.OffsetProvider,
-        column_axis: Optional[common.Dimension],
     ) -> dace.SDFG:
-        if not self.disable_itir_transforms:
-            ir = itir_transforms.apply_fieldview_transforms(
-                ir,
-                use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
-                offset_provider=offset_provider,
-            )
         offset_provider_type = common.offset_provider_to_type(offset_provider)
         on_gpu = self.device_type != core_defs.DeviceType.CPU
 
-        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, offset_provider_type, column_axis)
+        # `fuse_scan_inputs` enables bounded scan-input fusion when auto-optimization
+        # is enabled. It is implemented as an ITIR transformation, therefore it is applied
+        # before lowering to SDFG.
+        # The corresponding arguments are removed from (a copy of) `auto_optimize_args`
+        # to avoid passing them to `gt_auto_optimize()`.
+        auto_optimize_args = dict(self.auto_optimize_args or {})
+        fuse_scan_inputs = auto_optimize_args.pop("fuse_scan_inputs", False)
+        scan_fusion_scope = auto_optimize_args.pop("scan_fusion_scope", "immediate")
+        ir = _preprocess_program(
+            ir=ir,
+            offset_provider=offset_provider,
+            fuse_scan_inputs=(self.auto_optimize and fuse_scan_inputs),
+            scan_fusion_scope=scan_fusion_scope,
+            use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
+        )
+
+        sdfg = gtx_dace_lowering.lower_program_to_sdfg(ir, offset_provider_type)
 
         constant_symbols = find_constant_symbols(
             ir,
             sdfg,
             offset_provider_type,
             self.disable_field_origin_on_program_arguments,
-            self.unstructured_horizontal_has_unit_stride,
+            self.layout_mapper,
         )
 
         if self.auto_optimize:
-            auto_optimize_args = {} if self.auto_optimize_args is None else self.auto_optimize_args
-
+            if self.layout_mapper is not None:
+                auto_optimize_args["unit_strides_kind"] = unit_stride_kind(ir, self.layout_mapper)
             gtx_transformations.gt_auto_optimize(
                 sdfg,
                 gpu=on_gpu,
@@ -419,13 +558,6 @@ class DaCeTranslator(
 
         elif len(constant_symbols) != 0:
             # Target CPU without SDFG transformations, but still replace constant symbols.
-            # Replacing the SDFG symbols for field origin in global arrays is strictly
-            # required by dace orchestration, which runs the translation stage
-            # with `disable_field_origin_on_program_arguments=True`. The program
-            # decorator used by dace orchestartion cannot handle field origin.
-            # It also requires skipping auto-optimize on the `SDFGConvertible` objects,
-            # because it targets the full-application SDFG, so we have to explicitly
-            # apply `gt_substitute_compiletime_symbols()` here.
             gtx_transformations.gt_substitute_compiletime_symbols(
                 sdfg, constant_symbols, validate=True
             )
@@ -450,10 +582,18 @@ class DaCeTranslator(
         sdfg = self.generate_sdfg(
             program,
             inp.args.offset_provider,  # TODO(havogt): should be offset_provider_type once the transformation don't require run-time info
-            inp.args.column_axis,
         )
 
         arg_types = inp.args.args
+
+        connectivity_keys = tuple(
+            sorted(
+                offset
+                for offset in inp.args.offset_provider
+                if (conn_id := gtx_dace_args.connectivity_identifier(offset)) in sdfg.arrays
+                and not sdfg.arrays[conn_id].transient
+            )
+        )
 
         program_parameters = tuple(
             interface.Parameter(param.id, arg_type)
@@ -464,11 +604,6 @@ class DaCeTranslator(
             entry_point=interface.Function(program.id, program_parameters),
             source_code=gtx_wfdcommon.serialize_sdfg_as_json(sdfg),  # type: ignore[arg-type] # The source code is typed as a `str`, but we assign a JSON dictionary.
             library_deps=tuple(),
-            code_spec=artifacts.SDFGCodeSpec(),
+            code_spec=artifacts.SDFGCodeSpec(connectivity_keys=connectivity_keys),
         )
         return module
-
-
-class DaCeTranslationStepFactory(factory.Factory):
-    class Meta:
-        model = DaCeTranslator

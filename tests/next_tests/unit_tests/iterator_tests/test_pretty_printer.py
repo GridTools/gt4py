@@ -226,9 +226,9 @@ def test_bool_arithmetic():
 
 def test_shift():
     testee = ir.FunCall(
-        fun=ir.SymRef(id="shift"), args=[ir.OffsetLiteral(value="I"), ir.OffsetLiteral(value=1)]
+        fun=ir.SymRef(id="shift"), args=[ir.OffsetLiteral(value="I"), im.literal("1", "int32")]
     )
-    expected = "⟪Iₒ, 1ₒ⟫"
+    expected = "⟪Iₒ, 1⟫"
     actual = pformat(testee)
     assert actual == expected
 
@@ -269,6 +269,13 @@ def test_axis_literal_horizontal():
 def test_axis_literal_vertical():
     testee = ir.AxisLiteral(value="I", kind=ir.DimensionKind.VERTICAL)
     expected = "Iᵥ"
+    actual = pformat(testee)
+    assert actual == expected
+
+
+def test_axis_literal_local():
+    testee = ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL)
+    expected = "V2Eₗ"
     actual = pformat(testee)
     assert actual == expected
 

@@ -116,7 +116,10 @@ def _f(fun, *args):
 # shift promotes its arguments to literals, therefore special
 @iterator.builtins.shift.register(TRACING)
 def shift(*offsets):
-    offsets = tuple(OffsetLiteral(value=o) if isinstance(o, (str, int)) else o for o in offsets)
+    offsets = tuple(
+        OffsetLiteral(value=o) if isinstance(o, str) else im.ensure_offset_index(make_node(o))
+        for o in offsets
+    )
     return _f("shift", *offsets)
 
 

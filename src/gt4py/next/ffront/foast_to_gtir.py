@@ -8,10 +8,9 @@
 
 
 import dataclasses
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Never, Optional
 
 from gt4py import eve
-from gt4py.eve.extended_typing import Never
 from gt4py.next import common, utils
 from gt4py.next.ffront import (
     dialect_ast_enums,
@@ -64,6 +63,22 @@ def promote_to_list(node_type: ts.TypeSpec) -> Callable[[itir.Expr], itir.Expr]:
     if not type_info.contains_local_field(node_type):
         return lambda x: im.op_as_fieldop("make_const_list")(x)
     return lambda x: x
+
+
+def _lower_scan(
+    scan_pass: itir.Expr,
+    param_names: list[str],
+    forward: itir.Expr,
+    init: itir.Expr,
+    axis: common.Dimension,
+    args: list[itir.Expr],
+) -> itir.Expr:
+    """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
+    carry, *arg_params = param_names
+    definition = im.lambda_(carry, *arg_params)(
+        im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
+    )
+    return im.as_fieldop(im.scan(definition, forward, init, axis))(*args)
 
 
 @dataclasses.dataclass
@@ -123,8 +138,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     def visit_ScanOperator(
         self, node: foast.ScanOperator, **kwargs: Any
     ) -> itir.FunctionDefinition:
-        # note: we don't need the axis here as this is handled by the program
-        #  decorator
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
 
         # We are lowering node.forward and node.init to iterators, but here we expect values -> `deref`.
@@ -135,19 +148,18 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
 
         # lower definition function
         func_definition: itir.FunctionDefinition = self.visit(node.definition, **kwargs)
-        new_body = func_definition.expr
-
-        stencil_args: list[itir.Expr] = []
         assert not node.type.definition.pos_only_args and not node.type.definition.kw_only_args
-        for param in func_definition.params[1:]:
-            new_body = im.let(param.id, im.deref(param.id))(new_body)
-            stencil_args.append(im.ref(param.id))
+        params = func_definition.params
+        body = _lower_scan(
+            itir.Lambda(params=params, expr=func_definition.expr),
+            [param.id for param in params],
+            forward,
+            init,
+            node.type.axis,
+            [im.ref(param.id) for param in params[1:]],
+        )
 
-        definition = itir.Lambda(params=func_definition.params, expr=new_body)
-
-        body = im.as_fieldop(im.scan(definition, forward, init))(*stencil_args)
-
-        return itir.FunctionDefinition(id=node.id, params=definition.params[1:], expr=body)
+        return itir.FunctionDefinition(id=node.id, params=params[1:], expr=body)
 
     def visit_Stmt(self, node: foast.Stmt, **kwargs: Any) -> Never:
         raise AssertionError("Statements must always be visited in the context of a function.")
@@ -254,7 +266,10 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             return im.as_fieldop_deref_list_get(
                 node.index.args[0].value, self.visit(node.value, **kwargs)
             )
-        return im.tuple_get(foast_utils.expr_to_index(node.index), self.visit(node.value, **kwargs))
+        assert isinstance(node.value.type, ts.COLLECTION_TYPE_SPECS)
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = foast_utils.expr_to_index(node.index) % len(node.value.type.types)
+        return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_TupleExpr(self, node: foast.TupleExpr, **kwargs: Any) -> itir.Expr:
         return im.make_tuple(*[self.visit(el, **kwargs) for el in node.elts])
@@ -300,8 +315,8 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     value=foast.LocatedNode(type=ts.OffsetType(tag=str() as offset_tag)),
                     index=index,
                 ):
-                    # Constant folding to a `Literal` ensures that `index` becomes an `OffsetLiteral`,
-                    # which can be generated as compile-time value backend code.
+                    # Constant folding to a `Literal` ensures that `index` is a static offset, which
+                    # can be generated as compile-time value in backend code.
                     new_index = constant_folding.ConstantFolding.apply(self.visit(index, **kwargs))
                     assert isinstance(new_index, itir.Literal)
                     current_expr = im.as_fieldop(
@@ -315,13 +330,11 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 ):
                     if arg.op == dialect_ast_enums.BinaryOperator.SUB:
                         offset_index *= -1
-                    conn = common.connectivity_for_cartesian_shift(dim, offset_index)
+                    shift_offset, codomain = common.cartesian_shift(dim, offset_index)
                     current_expr = im.as_fieldop(
                         im.lambda_("__it")(
                             im.deref(
-                                im.shift(
-                                    im.cartesian_offset(conn.domain_dim, conn.codomain), conn.offset
-                                )("__it")
+                                im.shift(im.cartesian_offset(dim, codomain), shift_offset)("__it")
                             )
                         )
                     )(current_expr)
@@ -392,6 +405,31 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         raise AssertionError(
             f"Call to object of type '{type(node.func.type).__name__}' not understood."
         )
+
+    def _visit_scan(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
+        # `scan(scan_pass, axis=..., forward=..., init=...)`, lowered to a function of the
+        # scan pass's arguments
+        assert isinstance(node.type, ts_ffront.ScanOperatorType)
+        forward = (
+            self.visit(node.kwargs["forward"], **kwargs)
+            if "forward" in node.kwargs
+            else im.literal_from_value(fbuiltins.SCAN_DEFAULTS["forward"])
+        )
+        init = (
+            self.visit(node.kwargs["init"], **kwargs)
+            if "init" in node.kwargs
+            else im.literal_from_value(fbuiltins.SCAN_DEFAULTS["init"])
+        )
+        param_names = list(node.type.definition.pos_or_kw_args)
+        body = _lower_scan(
+            self.visit(node.args[0], **kwargs),
+            param_names,
+            forward,
+            init,
+            node.type.axis,
+            [im.ref(param) for param in param_names[1:]],
+        )
+        return im.lambda_(*param_names[1:])(body)
 
     def _visit_astype(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
         # Note: the type to convert to is uniquely identified by its GT4Py type (`ConstructorType`),

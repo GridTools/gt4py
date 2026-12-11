@@ -17,7 +17,7 @@ from typing import Callable
 from unittest import mock
 
 from gt4py._core import definitions as core_defs
-from gt4py.next import common as gtx_common, fingerprinting
+from gt4py.next import common as gtx_common, custom_layout_allocators, fingerprinting
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.otf import arguments as otf_arguments, workflow as otf_workflow
@@ -32,6 +32,8 @@ from next_tests.integration_tests.cases_utils import (
     V2E,
     Edge,
     IDim,
+    JDim,
+    KDim,
     Vertex,
     skip_value_mesh,
 )
@@ -39,10 +41,11 @@ from next_tests.integration_tests.cases_utils import (
 from dace import nodes as dace_nodes
 
 
+HORIZONTAL_FIRST = custom_layout_allocators.horizontal_first_layout_mapper
+
 FLOAT_TYPE = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
 IFTYPE = ts.FieldType(dims=[IDim], dtype=FLOAT_TYPE)
-EFTYPE = ts.FieldType(dims=[Edge], dtype=FLOAT_TYPE)
-VFTYPE = ts.FieldType(dims=[Vertex], dtype=FLOAT_TYPE)
+IJFTYPE = ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)
 
 
 @pytest.fixture(
@@ -72,22 +75,21 @@ def _translate_gtir_to_sdfg(
             auto_optimize=auto_optimize,
             auto_optimize_args=None,
             async_sdfg_call=async_sdfg_call,
-            unstructured_horizontal_has_unit_stride=False,
             use_metrics=use_metrics,
-        ).generate_sdfg(ir, offset_provider=offset_provider, column_axis=None)
+        ).generate_sdfg(ir, offset_provider=offset_provider)
 
 
-@pytest.mark.parametrize("has_unit_stride", [False, True])
-@pytest.mark.parametrize("disable_field_origin", [False, True])
-def test_find_constant_symbols(has_unit_stride, disable_field_origin):
-    SKIP_VALUE_MESH = skip_value_mesh(None)
+def _make_unstructured_program(program_id: str) -> itir.Program:
+    """Neighbor reduction over 'V2E' on fields with a vertical dimension."""
+    ekftype = ts.FieldType(dims=[Edge, KDim], dtype=FLOAT_TYPE)
+    vkftype = ts.FieldType(dims=[Vertex, KDim], dtype=FLOAT_TYPE)
 
-    ir = itir.Program(
-        id="find_constant_symbols_sdfg",
+    return itir.Program(
+        id=program_id,
         function_definitions=[],
         params=[
-            itir.Sym(id="x", type=EFTYPE),
-            itir.Sym(id="y", type=VFTYPE),
+            itir.Sym(id="x", type=ekftype),
+            itir.Sym(id="y", type=vkftype),
         ],
         declarations=[],
         body=[
@@ -95,11 +97,19 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
                 expr=im.as_fieldop(
                     im.lambda_("it")(im.reduce("plus", im.literal_from_value(1.0))(im.deref("it")))
                 )(im.as_fieldop_neighbors(V2E.value, "x")),
-                domain=im.get_field_domain(gtx_common.GridType.UNSTRUCTURED, "y", VFTYPE.dims),
+                domain=im.get_field_domain(gtx_common.GridType.UNSTRUCTURED, "y", vkftype.dims),
                 target=itir.SymRef(id="y"),
             )
         ],
     )
+
+
+@pytest.mark.parametrize("layout_mapper", [None, HORIZONTAL_FIRST], ids=["none", "horizontal"])
+@pytest.mark.parametrize("disable_field_origin", [False, True])
+def test_find_constant_symbols(layout_mapper, disable_field_origin):
+    """Unit stride must only be set on the horizontal dimension, not on the vertical one."""
+    SKIP_VALUE_MESH = skip_value_mesh(None)
+    ir = _make_unstructured_program("find_constant_symbols_sdfg")
 
     sdfg = _translate_gtir_to_sdfg(
         ir=ir,
@@ -114,11 +124,12 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
         sdfg=sdfg,
         offset_provider_type=SKIP_VALUE_MESH.offset_provider_type,
         disable_field_origin_on_program_arguments=disable_field_origin,
-        unstructured_horizontal_has_unit_stride=has_unit_stride,
+        layout_mapper=layout_mapper,
     )
 
     expected = {}
-    if has_unit_stride:
+    if layout_mapper is not None:
+        # The vertical dimension stride symbols must not be set to 1.
         expected |= {
             "__x_Edge_stride": 1,
             "__y_Vertex_stride": 1,
@@ -127,9 +138,354 @@ def test_find_constant_symbols(has_unit_stride, disable_field_origin):
     if disable_field_origin:
         expected |= {
             "__x_Edge_range_0": 0,
+            "__x_KDim_range_0": 0,
             "__y_Vertex_range_0": 0,
+            "__y_KDim_range_0": 0,
         }
     assert constant_symbols == expected
+
+
+def _make_cartesian_program(program_id: str) -> itir.Program:
+    """Point-wise operation on fields with two horizontal dimensions."""
+    return itir.Program(
+        id=program_id,
+        declarations=[],
+        function_definitions=[],
+        params=[
+            itir.Sym(id="x", type=ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)),
+            itir.Sym(id="y", type=ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)),
+        ],
+        body=[
+            itir.SetAt(
+                expr=im.op_as_fieldop("plus")("x", 1.0),
+                domain=im.get_field_domain(gtx_common.GridType.CARTESIAN, "y", [IDim, JDim]),
+                target=itir.SymRef(id="y"),
+            ),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "grid_type, layout_mapper, expected_horizontal_unit_stride",
+    [
+        (gtx_common.GridType.UNSTRUCTURED, HORIZONTAL_FIRST, True),
+        (gtx_common.GridType.UNSTRUCTURED, None, False),
+        (gtx_common.GridType.CARTESIAN, None, False),
+        # cartesian with several horizontal dimensions: the standard allocator
+        # gives unit stride to the first one
+        (gtx_common.GridType.CARTESIAN, HORIZONTAL_FIRST, True),
+    ],
+)
+def test_translation_grid_type(grid_type, layout_mapper, expected_horizontal_unit_stride):
+    """
+    The emitted SDFG has unit stride on the horizontal dimension only for unstructured programs.
+
+    The code spec lists the offset-provider keys of the connectivity tables the SDFG takes.
+    """
+    if grid_type == gtx_common.GridType.UNSTRUCTURED:
+        ir = _make_unstructured_program("translation_unit_strides_unstructured")
+        offset_provider = skip_value_mesh(None).offset_provider
+        if expected_horizontal_unit_stride:
+            expected_strides = {
+                "x": ("1", "__x_KDim_stride"),
+                "y": ("1", "__y_KDim_stride"),
+                "gt_conn_V2E": ("1", "__gt_conn_V2E_neighbor_stride"),
+            }
+        else:
+            expected_strides = {
+                "x": ("__x_Edge_stride", "__x_KDim_stride"),
+                "y": ("__y_Vertex_stride", "__y_KDim_stride"),
+                "gt_conn_V2E": ("__gt_conn_V2E_source_stride", "__gt_conn_V2E_neighbor_stride"),
+            }
+        expected_connectivity_keys = ("V2E",)
+    else:
+        ir = _make_cartesian_program("translation_unit_strides_cartesian")
+        offset_provider = {}
+        if expected_horizontal_unit_stride:
+            expected_strides = {
+                "x": ("1", "__x_JDim_stride"),
+                "y": ("1", "__y_JDim_stride"),
+            }
+        else:
+            expected_strides = {
+                "x": ("__x_IDim_stride", "__x_JDim_stride"),
+                "y": ("__y_IDim_stride", "__y_JDim_stride"),
+            }
+        expected_connectivity_keys = ()
+
+    compilable_program = otf_workflow.ConcreteArtifact(
+        data=ir,
+        args=otf_arguments.CompileTimeArgs(
+            args=tuple(param.type for param in ir.params),
+            kwargs={},
+            offset_provider=offset_provider,
+            argument_descriptor_contexts={},
+        ),
+    )
+    translator = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=False,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        use_metrics=False,
+        layout_mapper=layout_mapper,
+    )
+
+    program_source = translator(compilable_program)
+
+    sdfg = dace.SDFG.from_json(program_source.source_code)
+    strides = {
+        name: tuple(str(stride) for stride in desc.strides)
+        for name, desc in sdfg.arrays.items()
+        if not desc.transient
+    }
+    assert strides == expected_strides
+    assert program_source.code_spec.connectivity_keys == expected_connectivity_keys
+
+
+def test_translation_unit_strides_auto_optimize():
+    """With auto-optimization, the Maps are ordered such that the unit-stride
+    dimension is associated to the innermost loop."""
+    ir = _make_cartesian_program("translation_unit_strides_auto_optimize")
+    offset_provider = {}
+
+    compilable_program = otf_workflow.ConcreteArtifact(
+        data=ir,
+        args=otf_arguments.CompileTimeArgs(
+            args=tuple(param.type for param in ir.params),
+            kwargs={},
+            offset_provider=offset_provider,
+            argument_descriptor_contexts={},
+        ),
+    )
+    translator = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=True,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        use_metrics=False,
+        layout_mapper=HORIZONTAL_FIRST,
+    )
+
+    program_source = translator(compilable_program)
+
+    sdfg = dace.SDFG.from_json(program_source.source_code)
+    idim_map_variable = gtx_dace_lowering.get_map_variable(IDim)
+    map_params = [
+        map_entry.map.params
+        for state in sdfg.states()
+        for map_entry in state.nodes()
+        if isinstance(map_entry, dace_nodes.MapEntry)
+    ]
+    assert map_params, "expected at least one Map"
+    assert all(params[-1] == idim_map_variable for params in map_params)
+
+
+@pytest.mark.parametrize("layout_mapper", [None, HORIZONTAL_FIRST], ids=["none", "horizontal"])
+@pytest.mark.parametrize("disable_field_origin", [False, True])
+def test_find_constant_symbols_tuple_args(layout_mapper, disable_field_origin):
+    """Fields nested in tuple arguments, both inputs and targets, are also considered."""
+    vftype = ts.FieldType(dims=[Vertex], dtype=FLOAT_TYPE)
+    domain = im.get_field_domain(
+        gtx_common.GridType.UNSTRUCTURED, im.tuple_get(0, "y"), vftype.dims
+    )
+    ir = itir.Program(
+        id="find_constant_symbols_tuple_args_sdfg",
+        function_definitions=[],
+        params=[
+            # the scalar element has no field symbols
+            itir.Sym(id="x", type=ts.TupleType(types=[vftype, FLOAT_TYPE])),
+            itir.Sym(
+                id="y", type=ts.TupleType(types=[vftype, ts.TupleType(types=[vftype, vftype])])
+            ),
+        ],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.make_tuple(
+                    im.op_as_fieldop("plus")(im.tuple_get(0, "x"), im.tuple_get(1, "x")),
+                    im.make_tuple(im.tuple_get(0, "x"), im.tuple_get(0, "x")),
+                ),
+                # the domain has the same tuple structure as the target
+                domain=im.make_tuple(domain, im.make_tuple(domain, domain)),
+                target=itir.SymRef(id="y"),
+            )
+        ],
+    )
+
+    sdfg = dace_wf_translation.DaCeTranslator(
+        device_type=core_defs.DeviceType.CPU,
+        auto_optimize=False,
+        auto_optimize_args=None,
+        async_sdfg_call=False,
+        use_metrics=False,
+        disable_field_origin_on_program_arguments=disable_field_origin,
+        layout_mapper=layout_mapper,
+    ).generate_sdfg(ir, offset_provider={})
+
+    constant_symbols = dace_wf_translation.find_constant_symbols(
+        ir=ir,
+        sdfg=sdfg,
+        offset_provider_type={},
+        disable_field_origin_on_program_arguments=disable_field_origin,
+        layout_mapper=layout_mapper,
+    )
+
+    field_names = ["x_0", "y_0", "y_1_0", "y_1_1"]
+    expected = {}
+    if layout_mapper is not None:
+        expected |= {f"__{name}_Vertex_stride": 1 for name in field_names}
+    if disable_field_origin:
+        expected |= {f"__{name}_Vertex_range_0": 0 for name in field_names}
+    assert constant_symbols == expected
+
+    # check that the symbols have been replaced in the translated SDFG
+    for name in field_names:
+        expected_stride = "1" if layout_mapper is not None else f"__{name}_Vertex_stride"
+        assert [str(stride) for stride in sdfg.arrays[name].strides] == [expected_stride]
+
+
+@pytest.mark.parametrize(
+    "param_type, field_names",
+    [
+        pytest.param(IJFTYPE, ["x"], id="field"),
+        pytest.param(ts.TupleType(types=[IFTYPE, IJFTYPE]), ["x_0", "x_1"], id="tuple"),
+        pytest.param(
+            ts.TupleType(types=[IFTYPE, ts.TupleType(types=[IFTYPE, IJFTYPE])]),
+            ["x_0", "x_1_0", "x_1_1"],
+            id="nested_tuple",
+        ),
+    ],
+)
+def test_find_constant_symbols_multiple_horizontal_dims(param_type, field_names):
+    """Unit stride is set on the first one of multiple horizontal dimensions only."""
+    ir = itir.Program(
+        id="find_constant_symbols_multiple_horizontal_dims",
+        function_definitions=[],
+        params=[itir.Sym(id="x", type=param_type)],
+        declarations=[],
+        body=[],
+    )
+    kwargs = {
+        "ir": ir,
+        "sdfg": dace.SDFG("find_constant_symbols_multiple_horizontal_dims"),
+        "offset_provider_type": {},
+        "disable_field_origin_on_program_arguments": False,
+    }
+
+    assert dace_wf_translation.find_constant_symbols(**kwargs, layout_mapper=HORIZONTAL_FIRST) == {
+        f"__{name}_IDim_stride": 1 for name in field_names
+    }
+
+    # no symbol is replaced when the memory layout is unknown
+    assert dace_wf_translation.find_constant_symbols(**kwargs, layout_mapper=None) == {}
+
+
+def test_find_constant_symbols_without_horizontal_dim():
+    """The innermost dimension of the layout gets unit stride, whatever its kind."""
+    ir = itir.Program(
+        id="find_constant_symbols_without_horizontal_dim",
+        function_definitions=[],
+        params=[itir.Sym(id="x", type=ts.FieldType(dims=[KDim], dtype=FLOAT_TYPE))],
+        declarations=[],
+        body=[],
+    )
+
+    assert dace_wf_translation.find_constant_symbols(
+        ir=ir,
+        sdfg=dace.SDFG("find_constant_symbols_without_horizontal_dim"),
+        offset_provider_type={},
+        disable_field_origin_on_program_arguments=False,
+        layout_mapper=HORIZONTAL_FIRST,
+    ) == {"__x_KDim_stride": 1}
+
+
+def _make_program_with_params(*param_types: ts.TypeSpec) -> itir.Program:
+    return itir.Program(
+        id="unit_stride_kind",
+        function_definitions=[],
+        params=[itir.Sym(id=f"x{i}", type=t) for i, t in enumerate(param_types)],
+        declarations=[],
+        body=[],
+    )
+
+
+def test_unit_stride_kind():
+    ikftype = ts.FieldType(dims=[IDim, KDim], dtype=FLOAT_TYPE)
+    ir = _make_program_with_params(ikftype, ts.TupleType(types=[ikftype, FLOAT_TYPE]))
+
+    assert dace_wf_translation.unit_stride_kind(ir, None) is None
+    assert dace_wf_translation.unit_stride_kind(ir, HORIZONTAL_FIRST) is (
+        gtx_common.DimensionKind.HORIZONTAL
+    )
+
+    def vertical_innermost_layout_mapper(dims):
+        is_vertical = [dim.kind is gtx_common.DimensionKind.VERTICAL for dim in dims]
+        order = [i for i, v in enumerate(is_vertical) if not v] + [
+            i for i, v in enumerate(is_vertical) if v
+        ]
+        layout_map = [0] * len(dims)
+        for pos, i in enumerate(order):
+            layout_map[i] = pos
+        return tuple(layout_map)
+
+    assert dace_wf_translation.unit_stride_kind(ir, vertical_innermost_layout_mapper) is (
+        gtx_common.DimensionKind.VERTICAL
+    )
+
+    # without field arguments there is no unit-stride dimension
+    assert (
+        dace_wf_translation.unit_stride_kind(
+            _make_program_with_params(FLOAT_TYPE), HORIZONTAL_FIRST
+        )
+        is None
+    )
+
+
+def test_unit_stride_kind_position_based_layout():
+    """The kind follows the unit-stride dimension of the fields, also for a layout
+    mapper that does not order the dimensions by kind."""
+
+    def c_order_layout_mapper(dims):
+        return tuple(range(len(dims)))
+
+    kftype = ts.FieldType(dims=[KDim], dtype=FLOAT_TYPE)
+    ikftype = ts.FieldType(dims=[IDim, KDim], dtype=FLOAT_TYPE)
+    ir = _make_program_with_params(ikftype, ikftype, IFTYPE)
+
+    # the last dimension is innermost: `KDim` in two fields, `IDim` in one
+    assert dace_wf_translation.unit_stride_kind(ir, c_order_layout_mapper) is (
+        gtx_common.DimensionKind.VERTICAL
+    )
+    assert (
+        dace_wf_translation.unit_stride_kind(
+            _make_program_with_params(kftype), c_order_layout_mapper
+        )
+        is gtx_common.DimensionKind.VERTICAL
+    )
+
+
+def test_unit_stride_kind_vertical_coefficient_fields():
+    """
+    Fields whose dimensions are all of one kind must not outvote the others.
+
+    The unit-stride dimension of a `(K,)` field is vertical whatever the layout,
+    so it carries no information about it, while the horizontal fields need the
+    horizontal maps innermost. Otherwise `gt_auto_optimize` would put the K map
+    innermost: correct results, but slow, and on GPU a warning that the leading
+    dimension is not horizontal.
+    """
+    vkftype = ts.FieldType(dims=[Vertex, KDim], dtype=FLOAT_TYPE)
+    kftype = ts.FieldType(dims=[KDim], dtype=FLOAT_TYPE)
+    ir = _make_program_with_params(vkftype, kftype, kftype, kftype, vkftype)
+
+    assert dace_wf_translation.unit_stride_kind(ir, HORIZONTAL_FIRST) is (
+        gtx_common.DimensionKind.HORIZONTAL
+    )
+    # without fields of more than one kind, all fields are considered
+    assert dace_wf_translation.unit_stride_kind(
+        _make_program_with_params(kftype, kftype, IFTYPE), HORIZONTAL_FIRST
+    ) is (gtx_common.DimensionKind.VERTICAL)
 
 
 def _are_streams_set_to_default_stream(sdfg: dace.SDFG) -> bool:
@@ -174,7 +530,7 @@ def _check_sdfg_with_async_call(sdfg: dace.SDFG) -> None:
 
 
 def _check_sdfg_without_async_call(sdfg: dace.SDFG) -> None:
-    states = sdfg.states()
+    states = list(sdfg.states())
     sink_states = sdfg.sink_nodes()
 
     # Test if the distinctive sink node is present.
@@ -449,7 +805,6 @@ def _make_simple_field_operator_compilable_program() -> otf_workflow.ConcreteArt
             args=tuple(param.type for param in ir.params),
             kwargs={},
             offset_provider={},
-            column_axis=None,
             argument_descriptor_contexts={},
         ),
     )
@@ -486,7 +841,6 @@ def test_translation_source_code_invariant_under_guid_change():
         auto_optimize=False,
         auto_optimize_args=None,
         async_sdfg_call=False,
-        unstructured_horizontal_has_unit_stride=False,
         use_metrics=False,
     )
 
