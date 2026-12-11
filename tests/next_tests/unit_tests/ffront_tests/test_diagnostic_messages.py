@@ -16,7 +16,6 @@ regress. When changing a message, update the expectation here alongside.
 """
 
 import ast
-import pickle
 import re
 import types
 
@@ -414,28 +413,6 @@ def _shift_by_scalar_program():
     return testee
 
 
-@pytest.mark.parametrize("backend_name", ["gtfn_cpu", "dace_cpu"])
-def test_non_static_shift_distance(backend_name):
-    backend = getattr(gtx, backend_name)
-    a = gtx.zeros({IDim: 5}, dtype=float64)
-    out = gtx.zeros({IDim: 5}, dtype=float64)
-
-    with pytest.raises(errors.NonStaticShiftError) as exc_info:
-        _shift_by_scalar_program().with_backend(backend)(a, gtx.int32(1), out, offset_provider={})
-
-    err = exc_info.value
-    assert err.message == (
-        "The distance of a Cartesian shift along 'IDim' is not known at compile time."
-    )
-    assert err.label == "depends on 'm'"
-    assert err.hints == [
-        "Make 'm' a static parameter, e.g. 'with_static_params(\"m\")', or use a literal."
-    ]
-    rendered = str(err)
-    assert "return a(IDim + (m - 1))" in rendered
-    assert re.search(r"\| +\^{14}(?!\^)", rendered), rendered
-
-
 @pytest.mark.requires_jax
 def test_traced_shift_distance_under_jax_jit_notes_static_params():
     import jax
@@ -450,14 +427,3 @@ def test_traced_shift_distance_under_jax_jit_notes_static_params():
         _shift_by_scalar_program().with_backend(jax_jit)(a, gtx.int32(1), out, offset_provider={})
 
     assert next_backend.TRACED_ARGUMENT_NOTE in exc_info.value.__notes__
-
-
-def test_dsl_error_survives_pickling():
-    err = errors.NonStaticShiftError(None, "IDim", ["m"])
-    err.add_note("Extra context.")
-
-    restored = pickle.loads(pickle.dumps(err))
-
-    assert type(restored) is errors.NonStaticShiftError
-    assert str(restored) == str(err)
-    assert restored.__notes__ == ["Extra context."]

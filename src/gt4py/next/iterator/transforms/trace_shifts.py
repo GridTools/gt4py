@@ -13,10 +13,8 @@ from typing import Any, Final, Iterable, Literal, Optional, TypeAlias
 
 from gt4py import eve
 from gt4py.eve import NodeTranslator, PreserveLocationVisitor
-from gt4py.next import errors
 from gt4py.next.iterator import builtins, ir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
-from gt4py.next.iterator.transforms.symbol_ref_utils import collect_symbol_refs
 from gt4py.next.type_system import type_info
 
 
@@ -271,30 +269,6 @@ _START_CTX: Final = {
 }
 
 
-class _NonStaticCartesianShiftCheck(eve.NodeVisitor):
-    """
-    Raise on a Cartesian shift whose offset refers to a symbol from outside the stencil.
-
-    Such an offset is a scalar that is the same at every point but not known at compile time, so
-    the accessed domain can not be translated by it. Offsets read inside the stencil, e.g. `deref`
-    of an offset field, are dynamic shifts.
-    """
-
-    def visit_Lambda(self, node: ir.Lambda, *, bound: frozenset[str]) -> None:
-        self.generic_visit(node, bound=bound | {str(p.id) for p in node.params})
-
-    def visit_FunCall(self, node: ir.FunCall, *, bound: frozenset[str]) -> None:
-        self.generic_visit(node, bound=bound)
-        if not cpm.is_call_to(node, "shift"):
-            return
-        for tag, offset in zip(node.args[::2], node.args[1::2]):
-            if isinstance(tag, ir.CartesianOffset) and not isinstance(offset, ir.Literal):
-                if free_symbols := sorted(set(collect_symbol_refs(offset)) - bound):
-                    raise errors.NonStaticShiftError(
-                        node.location, str(tag.domain.value), free_symbols
-                    )
-
-
 # TODO(tehrengruber): This pass is unnecessarily very inefficient and easily exceeds the default
 #  recursion limit.
 @dataclasses.dataclass(frozen=True)
@@ -375,8 +349,6 @@ class TraceShifts(PreserveLocationVisitor, NodeTranslator):
         if not isinstance(num_args, int):
             raise ValueError("Stencil must be an 'itir.Lambda', scan, or `num_args` is given.")
         assert isinstance(num_args, int)
-
-        _NonStaticCartesianShiftCheck().visit(stencil, bound=frozenset())
 
         args = [im.ref(f"__arg{i}") for i in range(num_args)]
 

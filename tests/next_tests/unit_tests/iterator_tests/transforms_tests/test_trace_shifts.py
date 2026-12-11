@@ -6,10 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-import pytest
-
 from gt4py import next as gtx
-from gt4py.next import errors
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms.trace_shifts import Sentinel, TraceShifts
@@ -259,13 +256,3 @@ def test_cartesian_shift_by_dynamic_value_from_inside_the_stencil():
 
     actual = TraceShifts.trace_stencil(testee)
     assert actual == expected
-
-
-def test_cartesian_shift_by_symbol_from_outside_the_stencil():
-    IOff = im.cartesian_offset(gtx.Dimension("IDim"))
-    testee = im.lambda_("inp")(im.deref(im.call(im.call("shift")(IOff, im.minus("m", 1)))("inp")))
-
-    with pytest.raises(errors.NonStaticShiftError) as exc_info:
-        TraceShifts.trace_stencil(testee)
-
-    assert exc_info.value.symbols == ["m"]
