@@ -418,3 +418,19 @@ def test_indexed_dimension_shift_is_rejected_with_a_hint():
     assert err.hints == ["Write the displacement directly, e.g. 'IDim + 1'."]
     assert any("already contains its displacement" in note for note in err.notes)
     assert "return a((IDim + 1)[0])" in str(err)
+
+
+def test_variable_length_tuple_unpacking_suggests_tuple_comprehension():
+    def unpack(args: tuple[gtx.Field[[IDim], float64], ...]) -> gtx.Field[[IDim], float64]:
+        a, _b = args
+        return a
+
+    err = parse_error(unpack)
+
+    assert err.message == "Cannot unpack a variable-length tuple."
+    assert err.label == "this has type 'tuple[Field[[IDim], float64], ...]'"
+    assert any("not known" in note for note in err.notes)
+    assert any("'tuple(f(x) for x in args)'" in hint for hint in err.hints)
+    rendered = str(err)
+    assert "a, _b = args" in rendered
+    assert re.search(r"\| +\^{4}(?!\^) this has type", rendered), rendered

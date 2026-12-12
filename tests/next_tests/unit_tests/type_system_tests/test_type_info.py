@@ -567,3 +567,39 @@ def test_is_concretizable_tuple_with_nested_vararg():
         nested, ts.TupleType(types=[ts.TupleType(types=[float_type]), field_type])
     )
     assert not type_info.is_concretizable(nested, ts.TupleType(types=[field_type]))
+
+
+def test_element_type_from_collection_by_path():
+    float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    int_type = ts.ScalarType(kind=ts.ScalarKind.INT32)
+    vararg = ts.VarLenTupleType(element_type=float_type)
+    nested = ts.TupleType(types=[vararg, int_type])
+
+    assert type_info.element_type_from_collection_by_path(nested, ()) == nested
+    assert type_info.element_type_from_collection_by_path(nested, (1,)) == int_type
+    # any index into a variable-length tuple gives its element type
+    assert type_info.element_type_from_collection_by_path(nested, (0, 7)) == float_type
+    assert (
+        type_info.element_type_from_collection_by_path(
+            nested, (0, type_info.VAR_LENGTH_TUPLE_ELEMENT)
+        )
+        == float_type
+    )
+    # the representative element of a homogeneous fixed-length tuple
+    homogeneous = ts.TupleType(types=[int_type, int_type])
+    assert (
+        type_info.element_type_from_collection_by_path(
+            homogeneous, (type_info.VAR_LENGTH_TUPLE_ELEMENT,)
+        )
+        == int_type
+    )
+
+    heterogeneous = ts.TupleType(types=[int_type, float_type])
+    with pytest.raises(IndexError, match="must be equal"):
+        type_info.element_type_from_collection_by_path(
+            heterogeneous, (type_info.VAR_LENGTH_TUPLE_ELEMENT,)
+        )
+    with pytest.raises(IndexError, match="does not exist"):
+        type_info.element_type_from_collection_by_path(nested, (2,))
+    with pytest.raises(IndexError, match="Can not index"):
+        type_info.element_type_from_collection_by_path(nested, (1, 0))

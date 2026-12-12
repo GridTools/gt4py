@@ -28,13 +28,13 @@ def asnumpy(field: common.Field | np.ndarray) -> np.ndarray:
 
 
 def field_from_typespec(
-    type_: ts.CollectionTypeSpec | ts.ScalarType, domain: common.Domain, xp: ModuleType
+    type_: ts.FixedLengthCollectionTypeSpec | ts.ScalarType, domain: common.Domain, xp: ModuleType
 ) -> common.MutableField | tuple[common.MutableField | tuple, ...]:
     """
     Allocate a field or (arbitrarily nested) tuple(s) of fields.
 
     The tuple structure and dtype is taken from a type_specifications.DataType,
-    which is either ScalarType or a CollectionTypeSpec of ScalarType (possibly nested).
+    which is either ScalarType or a fixed-length collection of ScalarType (possibly nested).
 
     >>> field_from_typespec(
     ...     ts.ScalarType(kind=ts.ScalarKind.INT32), common.domain({common.Dimension("I"): 1}), np
@@ -54,7 +54,7 @@ def field_from_typespec(
     """
 
     def _constructor(
-        type_: ts.CollectionTypeSpec,
+        type_: ts.FixedLengthCollectionTypeSpec,
         elems: NestedTuple[common.MutableField],
     ) -> named_collections.NamedCollection:
         if isinstance(type_, ts.NamedCollectionType):

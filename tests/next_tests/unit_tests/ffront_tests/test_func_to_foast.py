@@ -572,3 +572,15 @@ def test_tuple_compr_unpacking_failure():
         match=re.escape("Cannot unpack non-iterable 'int32' object."),
     ):
         _ = FieldOperatorParser.apply_to_function(testee)
+
+
+def test_var_len_tuple_target_assign_failure():
+    def testee(args: tuple[int32, ...]):
+        a, _b = args
+        return a
+
+    with pytest.raises(
+        errors.DSLError,
+        match=re.escape("Cannot unpack a variable-length tuple."),
+    ):
+        _ = FieldOperatorParser.apply_to_function(testee)

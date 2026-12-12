@@ -145,7 +145,7 @@ def primitive_constituents(
             yield from constituents_yielder(
                 symbol_type.element_type, (*path, VAR_LENGTH_TUPLE_ELEMENT)
             )
-        elif isinstance(symbol_type, ts.COLLECTION_TYPE_SPECS):
+        elif isinstance(symbol_type, ts.FIXED_LENGTH_COLLECTION_TYPE_SPECS):
             for i, el_type in enumerate(symbol_type.types):
                 yield from constituents_yielder(el_type, (*path, i))
         else:
@@ -164,7 +164,7 @@ _C = TypeVar("_C")
 def _tree_map_type_collection_elements(value: ts.TypeSpec) -> Iterable[ts.TypeSpec]:
     if isinstance(value, ts.VarLenTupleType):
         return (value.element_type,)
-    assert isinstance(value, ts.COLLECTION_TYPE_SPECS)
+    assert isinstance(value, ts.FIXED_LENGTH_COLLECTION_TYPE_SPECS)
     return value.types
 
 
@@ -174,14 +174,67 @@ def _tree_map_type_collection_keys(value: ts.TypeSpec) -> Iterable[Any]:
     return itertools.count()
 
 
+def element_type_from_collection_by_path(
+    type_: ts.TypeSpec, path: Iterable[int | VarLenTupleElementKey]
+) -> ts.TypeSpec:
+    """
+    Get the element type of a (nested) collection type by following `path`.
+
+    Since the elements of a variable-length tuple all have the same type, any index into
+    one gives its element type, and conversely `VAR_LENGTH_TUPLE_ELEMENT` indexes into a
+    fixed-length collection of equal element types.
+
+    Args:
+        type_: The (possibly nested) collection type to index into.
+        path: The indices to follow, outermost first. Each is an integer position or
+            `VAR_LENGTH_TUPLE_ELEMENT`.
+
+    Returns:
+        The type found at `path`; `type_` itself for an empty path.
+
+    Raises:
+        IndexError: If `path` does not exist in `type_`: an index is out of range, a
+            non-collection type is indexed, or `VAR_LENGTH_TUPLE_ELEMENT` indexes a
+            fixed-length collection whose element types differ.
+
+    Examples:
+        >>> int_type = ts.ScalarType(kind=ts.ScalarKind.INT32)
+        >>> var_len_tuple = ts.VarLenTupleType(element_type=int_type)
+        >>> element_type_from_collection_by_path(
+        ...     ts.TupleType(types=[var_len_tuple, int_type]), (0, 3)
+        ... )
+        ScalarType(kind=<ScalarKind.INT32: 6>, shape=None)
+    """
+    for idx in path:
+        if isinstance(type_, ts.VarLenTupleType):
+            type_ = type_.element_type
+        elif isinstance(type_, ts.FIXED_LENGTH_COLLECTION_TYPE_SPECS):
+            if isinstance(idx, VarLenTupleElementKey):
+                if not all(el == type_.types[0] for el in type_.types):
+                    raise IndexError(
+                        f"All elements of '{type_}' must be equal to address its "
+                        "(representative) element."
+                    )
+                idx = 0
+            try:
+                type_ = type_.types[idx]
+            except IndexError:
+                raise IndexError(f"Index '{idx}' does not exist in '{type_}'.") from None
+        else:
+            raise IndexError(f"Can not index into '{type_}'.")
+    return type_
+
+
 def tree_map_type_constructor(
-    value: ts.CollectionTypeSpecT | ts.VarLenTupleType,
+    value: ts.CollectionTypeSpecT,
     elems: Iterable[ts.DataType | ts.DimensionType | ts.DeferredType],
-) -> ts.CollectionTypeSpecT | ts.VarLenTupleType:
+) -> ts.CollectionTypeSpecT:
     if isinstance(value, ts.VarLenTupleType):
         (element_type,) = elems
         assert isinstance(element_type, (ts.DataType, ts.DeferredType))
-        return ts.VarLenTupleType(element_type=element_type)
+        # mypy checks the body against each `CollectionTypeSpecT` constraint separately and
+        # does not understand that this branch is only taken for the `VarLenTupleType` one
+        return ts.VarLenTupleType(element_type=element_type)  # type: ignore[return-value]
     return (
         ts.NamedCollectionType(
             keys=value.keys, original_python_type=value.original_python_type, types=list(elems)
@@ -238,7 +291,7 @@ def tree_map_type(
         )
     return next_utils.tree_map(
         fun,
-        collection_type=(*ts.COLLECTION_TYPE_SPECS, ts.VarLenTupleType),
+        collection_type=ts.COLLECTION_TYPE_SPECS,
         collection_elements=_tree_map_type_collection_elements,
         collection_keys=_tree_map_type_collection_keys,
         result_collection_constructor=result_collection_constructor,

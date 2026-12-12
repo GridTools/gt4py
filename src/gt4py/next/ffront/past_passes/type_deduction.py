@@ -90,7 +90,7 @@ def _validate_domain_out(
                 f"Per-element domain tuples are not supported for the variable-length tuple "
                 f"output '{out}'; use a single domain that applies to every element."
             )
-        if isinstance(out, ts.CollectionTypeSpec):
+        if isinstance(out, ts.FixedLengthCollectionTypeSpec):
             # TODO(havogt): for NamedCollectionType, we assume the domain tuple is in element order
             out_elts = out.types
         else:
@@ -164,7 +164,7 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
 
     def visit_Subscript(self, node: past.Subscript, **kwargs: Any) -> past.Subscript:
         value = self.visit(node.value, **kwargs)
-        if isinstance(value.type, (*ts.COLLECTION_TYPE_SPECS, ts.VarLenTupleType)):
+        if isinstance(value.type, ts.COLLECTION_TYPE_SPECS):
             # A subscript on a program argument is a domain slice; applying one to a
             # (possibly variable-length) tuple is not supported, and element selection is
             # not supported for any tuple argument.

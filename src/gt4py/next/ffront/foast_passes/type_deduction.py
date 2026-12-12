@@ -325,7 +325,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         TargetType: TypeAlias = list[foast.Starred | foast.Symbol]
         values = self.visit(node.value, **kwargs)
 
-        if isinstance(values.type, ts.COLLECTION_TYPE_SPECS):
+        if isinstance(values.type, ts.FIXED_LENGTH_COLLECTION_TYPE_SPECS):
             num_elts: int = len(values.type.types)
             targets: TargetType = node.targets
             indices: list[tuple[int, int] | int] = foast_utils.compute_assign_indices(
@@ -366,6 +366,25 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                     new_target, refine_type=new_type, location=old_target.location, **kwargs
                 )
                 new_targets.append(new_target)
+        elif isinstance(values.type, ts.VarLenTupleType):
+            name = values.id if isinstance(values, foast.Name) else "values"
+            raise errors.DSLError(
+                values.location,
+                "Cannot unpack a variable-length tuple.",
+                label=f"this has type '{values.type}'",
+                notes=[
+                    (
+                        "The length of a variable-length tuple is not known when the field "
+                        "operator is defined, so it can not be matched against the targets."
+                    )
+                ],
+                hints=[
+                    (
+                        f"Process the elements with a tuple comprehension, e.g. "
+                        f"'tuple(f(x) for x in {name})', or annotate a fixed-length tuple type."
+                    )
+                ],
+            )
         else:
             raise errors.DSLError(
                 node.location, f"Assignment value must be of type tuple, got '{values.type}'."
@@ -1190,7 +1209,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 dtype=type_info.extract_dtype(promoted),
             )
 
-        return deduce_return_type(true_branch, false_branch)
+        return_type = deduce_return_type(true_branch, false_branch)
+        # `tree_map_type` preserves structure and the branches are fixed-length (see signature) so
+        # this is safe
+        assert not isinstance(return_type, ts.VarLenTupleType)
+        return return_type
 
     def _visit_where(self, node: foast.Call, **kwargs: Any) -> foast.Call:
         mask_type, true_branch_type, false_branch_type = (arg.type for arg in node.args)
