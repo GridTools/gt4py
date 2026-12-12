@@ -8,6 +8,12 @@ on:
     branches:
       - main
 
+# On pull requests, a new push cancels the running checks of the commit it replaces.
+# Other events get a group per run, so they are never cancelled and never wait for another run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # First job to read Python versions from .python-versions file
   get-python-versions:
@@ -30,7 +36,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ fromJSON(needs.get-python-versions.outputs.python-versions) }}
+          python-version: ${{ fromJSON(needs.get-python-versions.outputs.python-versions)[0] }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -58,7 +64,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: ${{ fromJSON(needs.get-python-versions.outputs.python-versions) }}
+          python-version: ${{ fromJSON(needs.get-python-versions.outputs.python-versions)[0] }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -68,4 +74,4 @@ jobs:
 
       - name: "Run typing checks on exported entities"
         run: |
-          ./noxfile.py -s 'test_typing_exports-${{ fromJson(needs.get-python-versions.outputs.python-versions) }}'
+          ./noxfile.py -s 'test_typing_exports-${{ fromJson(needs.get-python-versions.outputs.python-versions)[0] }}'

@@ -144,8 +144,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
         "gtfn::unstructured_domain(${tagged_sizes}, ${tagged_offsets}, connectivities__...)"
     )
 
-    def visit_OffsetLiteral(self, node: gtfn_ir.OffsetLiteral, **kwargs: Any) -> str:
-        return node.value if isinstance(node.value, str) else f"{node.value}_c"
+    OffsetLiteral = as_fmt("{value}")
 
     SidComposite = as_mako(
         "::gridtools::sid::composite::keys<${','.join(f'::gridtools::integral_constant<int,{i}>' for i in range(len(values)))}>::make_values(${','.join(values)})"

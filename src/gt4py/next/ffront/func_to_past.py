@@ -115,7 +115,7 @@ class ProgramParser(DialectParser[past.Program]):
         closure_symbols: list[past.Symbol] = [
             past.Symbol(
                 id=name,
-                type=type_translation.from_value(val),
+                type=type_translation.from_value(val, allow_deferred=True),
                 namespace=dialect_ast_enums.Namespace.CLOSURE,
                 location=self.get_location(node),
             )

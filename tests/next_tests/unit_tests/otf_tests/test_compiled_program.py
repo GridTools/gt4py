@@ -536,6 +536,31 @@ def test_dispatch_miss_without_jit_names_static_domain(testee_prog, noop_runner)
         testee(cond=True, out=gtx.zeros(domain={TDim: 2}, dtype=bool), offset_provider={})
 
 
+def test_generic_call_key_ignores_argument_object_identity(monkeypatch):
+    """Equal argument types give the same variant, however the type objects were built."""
+    runner = _RecordingRunner()
+    monkeypatch.setattr(compiled_program.runners, "get_default_runner", lambda: runner)
+
+    KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
+
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0, backend=gtfn.run_gtfn)
+    def testee(state: float, inp: float, factor: float) -> float:
+        return state + inp * factor
+
+    inp = gtx.zeros({KDim: 3})
+    out = gtx.zeros({KDim: 3})
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        # Both calls have the argument types `(Field[[KDim], float64], float64)`, but the
+        # type of the python scalar shares its dtype object with the type of the field.
+        testee(inp, 1.0, out=out, offset_provider={})
+        testee(inp, np.float64(1.0), out=out, offset_provider={})
+
+    assert len(runner.tasks) == 1
+    assert len(runner.calls) == 2
+
+
 def _compile_and_collect_warnings(testee_prog) -> list[warnings.WarningMessage]:
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
