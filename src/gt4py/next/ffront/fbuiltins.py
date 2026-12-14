@@ -129,7 +129,7 @@ _R = TypeVar("_R")
 def _type_conversion_helper(t: type) -> type[ts.TypeSpec] | tuple[type[ts.TypeSpec], ...]:
     if t is common.Field:
         return ts.FieldType
-    elif t == type[common.Dimension]:
+    elif t == common.DimensionClass:
         return ts.DimensionType
     elif t is FieldOffset:
         return ts.OffsetType
@@ -270,23 +270,23 @@ class WhereBuiltinFunction(
 
 
 @BuiltInFunction
-def neighbor_sum(field: common.Field, /, axis: type[common.Dimension]) -> common.Field:
+def neighbor_sum(field: common.Field, /, axis: common.DimensionClass) -> common.Field:
     raise NotImplementedError()
 
 
 @BuiltInFunction
-def max_over(field: common.Field, /, axis: type[common.Dimension]) -> common.Field:
+def max_over(field: common.Field, /, axis: common.DimensionClass) -> common.Field:
     raise NotImplementedError()
 
 
 @BuiltInFunction
-def min_over(field: common.Field, /, axis: type[common.Dimension]) -> common.Field:
+def min_over(field: common.Field, /, axis: common.DimensionClass) -> common.Field:
     raise NotImplementedError()
 
 
 @BuiltInFunction
 def broadcast(
-    field: common.Field | core_defs.ScalarT, dims: tuple[type[common.Dimension], ...], /
+    field: common.Field | core_defs.ScalarT, dims: tuple[common.DimensionClass, ...], /
 ) -> common.Field:
     assert array_ops.is_scalar_like(
         field
@@ -306,7 +306,7 @@ def scan(
     scan_pass: Callable,
     /,
     *,
-    axis: type[common.Dimension],
+    axis: common.DimensionClass,
     forward: bool = True,
     init: core_defs.Scalar | Tuple = 0.0,
 ) -> Callable[..., common.Field | Tuple]:
@@ -502,8 +502,8 @@ assert (diff := actual_export - should_export) == set(), (
 class FieldOffset(runtime.Offset):
     #: The tag, i.e. the offset-provider key.
     value: str
-    source: type[common.Dimension]
-    target: tuple[type[common.Dimension]] | tuple[type[common.Dimension], type[common.Dimension]]
+    source: common.DimensionClass
+    target: tuple[common.DimensionClass] | tuple[common.DimensionClass, common.DimensionClass]
 
     def __post_init__(self) -> None:
         if len(self.target) == 2 and self.target[1].kind != common.DimensionKind.LOCAL:

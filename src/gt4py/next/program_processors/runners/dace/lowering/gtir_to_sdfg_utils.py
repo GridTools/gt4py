@@ -50,7 +50,7 @@ def debug_info(
     return default
 
 
-def as_map_variable(param: type[gtx_common.Dimension] | str) -> str:
+def as_map_variable(param: gtx_common.DimensionClass | str) -> str:
     """
     Turn a map-parameter option of a DaCe transformation into a map variable name.
 
@@ -61,7 +61,7 @@ def as_map_variable(param: type[gtx_common.Dimension] | str) -> str:
     return param
 
 
-def get_map_variable(dim: type[gtx_common.Dimension]) -> str:
+def get_map_variable(dim: gtx_common.DimensionClass) -> str:
     """
     Format map variable name based on the naming convention for application-specific SDFG transformations.
     """

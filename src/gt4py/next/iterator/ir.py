@@ -91,7 +91,7 @@ class OffsetLiteral(Expr):
 
 
 class AxisLiteral(Expr):
-    dim: type[common.Dimension] = eve.field(validator=ts.check_dimensions, kw_only=True)
+    dim: common.DimensionClass = eve.field(validator=ts.check_dimensions, kw_only=True)
 
     @property
     def value(self) -> common.Tag:

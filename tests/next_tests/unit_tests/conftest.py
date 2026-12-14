@@ -104,8 +104,8 @@ def run_processor(
 class DummyConnectivity(common.Connectivity):
     max_neighbors: int
     has_skip_values: int
-    source_dim: type[gtx.Dimension] = dummy_origin
-    codomain: type[gtx.Dimension] = dummy_neighbor
+    source_dim: gtx.DimensionClass = dummy_origin
+    codomain: gtx.DimensionClass = dummy_neighbor
 
 
 def _optional_module(name: str) -> list[ModuleType]:

@@ -49,7 +49,7 @@ def _is_dimension_tag(tag: str) -> bool:
     return bool(sep and module and qualname and ":" not in qualname and not set("[]") & set(tag))
 
 
-def _dimension_tag_key(key: str | type[dimensions.Dimension]) -> str:
+def _dimension_tag_key(key: str | dimensions.DimensionClass) -> str:
     """
     Normalize a key of a string-keyed configuration mapping that may name a dimension.
 
@@ -66,7 +66,7 @@ _V = TypeVar("_V")
 
 
 def normalize_symbolic_domain_sizes(
-    sizes: Optional[Mapping[str | type[dimensions.Dimension], _V]],
+    sizes: Optional[Mapping[str | dimensions.DimensionClass, _V]],
 ) -> Optional[dict[str, _V]]:
     """
     Key `symbolic_domain_sizes` by dimension tag; a dimension class is accepted in place of its tag.

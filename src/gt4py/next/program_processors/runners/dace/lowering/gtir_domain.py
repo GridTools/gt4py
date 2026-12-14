@@ -33,7 +33,7 @@ class FieldopDomainRange:
         stop: symbolic expression for upper bound (exclusive)
     """
 
-    dim: type[gtx_common.Dimension]
+    dim: gtx_common.DimensionClass
     start: dace.symbolic.SymbolicType
     stop: dace.symbolic.SymbolicType
 
@@ -85,7 +85,7 @@ def extract_target_domain(node: gtir.Expr) -> TargetDomain:
 
 
 def get_element_subset(
-    dims: Sequence[type[gtx_common.Dimension]],
+    dims: Sequence[gtx_common.DimensionClass],
     origin: Optional[Sequence[dace.symbolic.SymExpr]],
 ) -> dace_subsets.Range:
     """
@@ -116,7 +116,7 @@ def get_element_subset(
 def get_field_layout(
     field_domain: FieldopDomain,
 ) -> tuple[
-    list[type[gtx_common.Dimension]], list[dace.symbolic.SymExpr], list[dace.symbolic.SymExpr]
+    list[gtx_common.DimensionClass], list[dace.symbolic.SymExpr], list[dace.symbolic.SymExpr]
 ]:
     """
     Parse the field operator domain and generate the shape of the result field.

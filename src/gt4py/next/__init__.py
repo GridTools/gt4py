@@ -27,6 +27,7 @@ from .common import (
     CartesianDimension,
     Connectivity,
     Dimension,
+    DimensionClass,
     DimensionKind,
     Dims,
     Domain,
@@ -122,6 +123,7 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all]
     "is_scalar_type",
     # from common
     "Dimension",
+    "DimensionClass",
     "Index",
     "AnyCartesianDimension",
     "CartesianDimension",

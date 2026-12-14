@@ -38,7 +38,7 @@ right_infinity_range = domain_utils.SymbolicRange(0, itir.InfinityLiteral.POSITI
 left_infinity_range = domain_utils.SymbolicRange(itir.InfinityLiteral.NEGATIVE, 0)
 
 
-def _make_domain(ranges: dict[type[common.Dimension], tuple[int, int]]):
+def _make_domain(ranges: dict[common.DimensionClass, tuple[int, int]]):
     return domain_utils.SymbolicDomain(
         grid_type=common.GridType.CARTESIAN,
         ranges={

@@ -399,7 +399,7 @@ class ProgramLowering(
         )
 
     def _construct_itir_initialized_domain_arg(
-        self, dim_i: int, dim: type[common.Dimension], node_domain: past.Dict
+        self, dim_i: int, dim: common.DimensionClass, node_domain: past.Dict
     ) -> list[itir.FunCall]:
         assert len(node_domain.values_[dim_i].elts) == 2
         keys_dims_types = cast(ts.DimensionType, node_domain.keys_[dim_i].type).dim

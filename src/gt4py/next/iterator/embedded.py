@@ -77,7 +77,7 @@ FieldIndex: TypeAlias = (
 FieldIndices: TypeAlias = tuple[FieldIndex, ...]
 FieldIndexOrIndices: TypeAlias = FieldIndex | FieldIndices
 
-FieldAxis: TypeAlias = type[common.Dimension]
+FieldAxis: TypeAlias = common.DimensionClass
 TupleAxis: TypeAlias = type[None]
 Axis: TypeAlias = Union[FieldAxis, TupleAxis]
 Scalar: TypeAlias = (
@@ -103,14 +103,14 @@ class SparseTag(Tag): ...
 # TODO(havogt): complete implementation and make available for fieldview embedded
 @dataclasses.dataclass(frozen=True)
 class StridedConnectivityField(common.Connectivity):
-    domain_dims: tuple[type[common.Dimension], type[common.Dimension]]
-    codomain_dim: type[common.Dimension]
+    domain_dims: tuple[common.DimensionClass, common.DimensionClass]
+    codomain_dim: common.DimensionClass
     _max_neighbors: int
 
     def __init__(
         self,
-        domain_dims: Sequence[type[common.Dimension]],
-        codomain_dim: type[common.Dimension],
+        domain_dims: Sequence[common.DimensionClass],
+        codomain_dim: common.DimensionClass,
         max_neighbors: int,
     ):
         object.__setattr__(self, "domain_dims", tuple(domain_dims))
@@ -138,7 +138,7 @@ class StridedConnectivityField(common.Connectivity):
         )
 
     @property
-    def codomain(self) -> type[common.Dimension]:
+    def codomain(self) -> common.DimensionClass:
         return self.codomain_dim
 
     @property
@@ -231,7 +231,7 @@ class LocatedField(Protocol):
 
     @property
     @abc.abstractmethod
-    def dims(self) -> tuple[type[common.Dimension], ...]: ...
+    def dims(self) -> tuple[common.DimensionClass, ...]: ...
 
     # TODO(havogt): define generic Protocol to provide a concrete return type
     @abc.abstractmethod
@@ -378,7 +378,7 @@ def lift(stencil):
     return impl
 
 
-TaggedRange: TypeAlias = tuple[Tag | type[common.Dimension], range]
+TaggedRange: TypeAlias = tuple[Tag | common.DimensionClass, range]
 
 
 @builtins.cartesian_domain.register(EMBEDDED)
@@ -392,12 +392,12 @@ def unstructured_domain(*args: TaggedRange) -> runtime.UnstructuredDomain:
 
 
 Domain: TypeAlias = (
-    runtime.CartesianDomain | runtime.UnstructuredDomain | dict[str | type[common.Dimension], range]
+    runtime.CartesianDomain | runtime.UnstructuredDomain | dict[str | common.DimensionClass, range]
 )
 
 
 @builtins.named_range.register(EMBEDDED)
-def named_range(tag: Tag | type[common.Dimension], start: int, end: int) -> TaggedRange:
+def named_range(tag: Tag | common.DimensionClass, start: int, end: int) -> TaggedRange:
     # TODO revisit this pattern after the discussion of 0d-field vs scalar
     if isinstance(start, ConstantField):
         start = start.value
@@ -653,7 +653,7 @@ def _get_axes(
     field_or_tuple: LocatedField | tuple,
     *,
     ignore_zero_dims=False,
-) -> Sequence[type[common.Dimension]]:  # arbitrary nesting of tuples of LocatedField
+) -> Sequence[common.DimensionClass]:  # arbitrary nesting of tuples of LocatedField
     """
     Get axes of a field or tuple of fields and check them to be equal.
 
@@ -844,7 +844,7 @@ class MDIterator:
         return _make_tuple(self.field, position, column_axis=self.column_axis)
 
 
-def _get_sparse_dimensions(axes: Sequence[type[common.Dimension]]) -> list[type[common.Dimension]]:
+def _get_sparse_dimensions(axes: Sequence[common.DimensionClass]) -> list[common.DimensionClass]:
     return [
         axis
         for axis in axes
@@ -861,7 +861,7 @@ def _wrap_field(field: common.Field | tuple) -> NDArrayLocatedFieldWrapper | tup
 
 
 def make_in_iterator(
-    inp_: common.Field, pos: Position, *, column_dimension: Optional[type[common.Dimension]]
+    inp_: common.Field, pos: Position, *, column_dimension: Optional[common.DimensionClass]
 ) -> ItIterator:
     inp = _wrap_field(inp_)
     axes = _get_axes(inp, ignore_zero_dims=True)
@@ -899,13 +899,13 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
     _ndarrayfield: common.Field
 
     @property
-    def dims(self) -> tuple[type[common.Dimension], ...]:
+    def dims(self) -> tuple[common.DimensionClass, ...]:
         return self._ndarrayfield.__gt_domain__.dims
 
     def _translate_named_indices(
         self, _named_indices: NamedFieldIndices
     ) -> common.CanonicalAbsoluteIndexSequence:
-        named_indices: Mapping[type[common.Dimension], FieldIndex | SparsePositionEntry] = {
+        named_indices: Mapping[common.DimensionClass, FieldIndex | SparsePositionEntry] = {
             d: _named_indices[d.tag] for d in self._ndarrayfield.__gt_domain__.dims
         }
         domain_slice: list[common.IndexRange | common.Index] = []
@@ -1032,7 +1032,7 @@ class IndexField(common.Field):
     TODO: Improve implementation (e.g. support slicing) and move out of this module.
     """
 
-    _dimension: type[common.Dimension]
+    _dimension: common.DimensionClass
     _cur_index: Optional[core_defs.IntegralScalar] = None
 
     @property
@@ -1170,7 +1170,7 @@ class IndexField(common.Field):
         raise NotImplementedError()
 
 
-def index_field(axis: type[common.Dimension]) -> common.Field:
+def index_field(axis: common.DimensionClass) -> common.Field:
     return IndexField(axis)
 
 
@@ -1566,7 +1566,7 @@ class _Scan:
     scan_pass: Callable
     is_forward: bool
     init: Any
-    axis: type[common.Dimension]
+    axis: common.DimensionClass
 
     def __call__(self, *iters: ItIterator) -> Column:
         column_range = _get_column_range().value
@@ -1581,7 +1581,7 @@ class _Scan:
 
 
 @builtins.scan.register(EMBEDDED)
-def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: type[common.Dimension]) -> _Scan:
+def scan(scan_pass: Callable, is_forward: bool, init: Any, axis: common.DimensionClass) -> _Scan:
     return _Scan(scan_pass, is_forward, init, axis)
 
 
@@ -1610,7 +1610,7 @@ def set_at(
 
 
 @runtime.get_domain_range.register(EMBEDDED)
-def get_domain_range(field: common.Field, dim: type[common.Dimension]) -> tuple[int, int]:
+def get_domain_range(field: common.Field, dim: common.DimensionClass) -> tuple[int, int]:
     return (field.domain[dim].value.start, field.domain[dim].value.stop)
 
 
@@ -1646,7 +1646,7 @@ def _compute_at_position(
     sten: Callable,
     ins: Sequence[common.Field],
     pos: ConcretePosition,
-    column_dimension: Optional[type[common.Dimension]],
+    column_dimension: Optional[common.DimensionClass],
 ) -> Scalar | tuple[Scalar | tuple, ...]:
     ins_iters = list(
         make_in_iterator(
@@ -1689,7 +1689,7 @@ def _get_output_type(
     domain = _dimension_to_tag(domain_)
     col_range = _extract_column_range(domain, fun)
 
-    col_dim: Optional[type[common.Dimension]] = None
+    col_dim: Optional[common.DimensionClass] = None
     if isinstance(col_range, common.IndexRange):
         col_dim = col_range.dim
         del domain[col_range.dim.tag]
@@ -1744,7 +1744,7 @@ def as_fieldop(fun: Callable, domain: runtime.CartesianDomain | runtime.Unstruct
 
 
 @builtins.index.register(EMBEDDED)
-def index(axis: type[common.Dimension]) -> common.Field:
+def index(axis: common.DimensionClass) -> common.Field:
     return IndexField(axis)
 
 

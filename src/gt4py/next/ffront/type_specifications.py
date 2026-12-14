@@ -20,5 +20,5 @@ class FieldOperatorType(ts.CallableType):
 
 
 class ScanOperatorType(ts.CallableType):
-    axis: type[common.Dimension] = ts.dimension_field()
+    axis: common.DimensionClass = ts.dimension_field()
     definition: ts.FunctionType

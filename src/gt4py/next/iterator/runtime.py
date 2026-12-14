@@ -122,7 +122,7 @@ def fendef(
 
 
 def _deduce_domain(
-    domain: dict[type[common.Dimension], range], offset_provider_type: common.OffsetProviderType
+    domain: dict[common.DimensionClass, range], offset_provider_type: common.OffsetProviderType
 ):
     if isinstance(domain, UnstructuredDomain):
         domain_builtin = builtins.unstructured_domain

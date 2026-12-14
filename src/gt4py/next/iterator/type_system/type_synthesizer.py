@@ -346,7 +346,7 @@ def lift(stencil: TypeSynthesizer) -> TypeSynthesizer:
         # we would need to look inside the stencil to find out where the resulting iterator
         # is defined, e.g. using trace shift, instead just use an empty list which means
         # everywhere
-        defined_dims: list[type[common.Dimension]] = []
+        defined_dims: list[common.DimensionClass] = []
         return it_ts.IteratorType(
             position_dims=position_dims, defined_dims=defined_dims, element_type=stencil_return_type
         )
@@ -354,7 +354,7 @@ def lift(stencil: TypeSynthesizer) -> TypeSynthesizer:
     return apply_lift
 
 
-def _collect_and_check_dimensions(input_: ts.TypeSpec) -> list[type[common.Dimension]]:
+def _collect_and_check_dimensions(input_: ts.TypeSpec) -> list[common.DimensionClass]:
     """
     Extracts dimensions from non-zero-dimensional field inputs and ensures they match.
     """
@@ -448,10 +448,10 @@ def _canonicalize_nb_fields(
 
 
 def _resolve_dimensions(
-    input_dims: list[type[common.Dimension]],
+    input_dims: list[common.DimensionClass],
     shift_tuple: tuple[itir.OffsetLiteral | itir.CartesianOffset, ...],
     offset_provider_type: common.OffsetProviderType,
-) -> list[type[common.Dimension]]:
+) -> list[common.DimensionClass]:
     """
     Resolves the final dimensions by applying shifts from the given shift tuple.
 
@@ -567,7 +567,7 @@ def as_fieldop(
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
         shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral, ...]]] | None,
-        scan_axis: type[common.Dimension] | None = None,
+        scan_axis: common.DimensionClass | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(
             isinstance(el, ts.DeferredType)
@@ -581,7 +581,7 @@ def as_fieldop(
 
         if not domain:
             deduced_domain = None
-            output_dims: list[type[common.Dimension]] = []
+            output_dims: list[common.DimensionClass] = []
             if offset_provider_type is not None and shift_sequences_per_param is not None:
                 for field, shift_sequences in zip(
                     new_fields, shift_sequences_per_param, strict=True
@@ -739,13 +739,13 @@ def shift(*offset_literals, offset_provider_type: common.OffsetProviderType) -> 
         assert isinstance(it, it_ts.IteratorType)
         if it.position_dims == "unknown":  # nothing to do here
             return it
-        new_position_dims: list[type[common.Dimension]] | str
+        new_position_dims: list[common.DimensionClass] | str
         if offset_provider_type:
             new_position_dims = [*it.position_dims]
             assert len(offset_literals) % 2 == 0
             for offset_axis, _ in zip(offset_literals[:-1:2], offset_literals[1::2], strict=True):
-                source_dim: type[common.Dimension]
-                target_dim: type[common.Dimension]
+                source_dim: common.DimensionClass
+                target_dim: common.DimensionClass
                 if isinstance(offset_axis, it_ts.CartesianOffsetType):
                     source_dim, target_dim = offset_axis.domain, offset_axis.codomain
                 else:

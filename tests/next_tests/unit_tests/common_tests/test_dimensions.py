@@ -226,7 +226,7 @@ def test_is_index_slice(obj, expected):
 
 
 def dimension_promotion_cases() -> list[
-    tuple[list[list[type[Dimension]]], list[type[Dimension]] | None, None | Pattern]
+    tuple[list[list[common.DimensionClass]], list[common.DimensionClass] | None, None | Pattern]
 ]:
     raw_list = [
         # list of list of dimensions, expected result, expected error message
@@ -265,8 +265,8 @@ def dimension_promotion_cases() -> list[
 
 @pytest.mark.parametrize("dim_list,expected_result,expected_error_msg", dimension_promotion_cases())
 def test_dimension_promotion(
-    dim_list: list[list[type[Dimension]]],
-    expected_result: Optional[list[type[Dimension]]],
+    dim_list: list[list[common.DimensionClass]],
+    expected_result: Optional[list[common.DimensionClass]],
     expected_error_msg: Optional[str],
 ):
     if expected_result:
@@ -594,7 +594,7 @@ class TestDimensionDeclaration:
 
 def _declare(
     source: str, name: str, module: str = __name__, **names: object
-) -> type[common.Dimension]:
+) -> common.DimensionClass:
     """Run `source`, a declaration of the class `{name}` in `module`, and return that class."""
     namespace = {
         **names,
@@ -612,7 +612,7 @@ def _declare(
 
 def _redeclare(
     source: str = "class Redeclared(CartesianDimension): ...", **names: object
-) -> type[common.Dimension]:
+) -> common.DimensionClass:
     """Run the declaration of `Redeclared` again, as a re-run notebook cell would."""
     return _declare(source, "Redeclared", **names)
 

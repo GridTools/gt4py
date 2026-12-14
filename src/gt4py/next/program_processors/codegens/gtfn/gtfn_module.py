@@ -55,7 +55,7 @@ class GTFNTranslationStep(
     # forgetting to pass it must fail instead of silently targeting the CPU.
     device_type: core_defs.DeviceType = dataclasses.field(kw_only=True)
     #: Keyed by dimension class or tag; keyed by tag once the step is created.
-    symbolic_domain_sizes: Mapping[str | type[common.Dimension], itir.Expr] | None = None
+    symbolic_domain_sizes: Mapping[str | common.DimensionClass, itir.Expr] | None = None
     use_max_domain_range_on_unstructured_shift: bool | None = None
 
     def __post_init__(self) -> None:

@@ -81,7 +81,7 @@ def _is_tuple_of_ref_or_literal(expr: itir.Expr) -> bool:
     return False
 
 
-def _dimension_tag(dim: type[common.Dimension], grid_type: common.GridType) -> TagDefinition:
+def _dimension_tag(dim: common.DimensionClass, grid_type: common.GridType) -> TagDefinition:
     alias = None
     if grid_type == common.GridType.UNSTRUCTURED:
         alias = {
@@ -101,7 +101,7 @@ def _collect_tag_definitions(
 
     A staggered dimension becomes an alias of its base dimension.
     """
-    dims: OrderedSet[type[common.Dimension]] = OrderedSet()
+    dims: OrderedSet[common.DimensionClass] = OrderedSet()
     for param in node.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):

@@ -190,7 +190,7 @@ jax.tree_util.register_pytree_node(
 
 class _ConnectivityAuxData(NamedTuple):
     domain: common.Domain
-    codomain: type[common.Dimension]
+    codomain: common.DimensionClass
     skip_value: Optional[core_defs.IntegralScalar]
     #: as `NdArrayConnectivityField._static_values`, with an array as NumPy compared by memory
     static_values: _StaticValuesByMemory | nd_array_field.StaticValues

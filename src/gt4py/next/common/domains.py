@@ -26,13 +26,13 @@ from gt4py.next.common import dimensions, ranges as ranges_
 class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
     """Describes the `Domain` of a `Field` as a `Sequence` of `IndexRange` s."""
 
-    dims: tuple[type[dimensions.Dimension], ...]
+    dims: tuple[dimensions.DimensionClass, ...]
     ranges: tuple[ranges_._Rng, ...]
 
     def __init__(
         self,
         *args: dimensions.IndexRange,
-        dims: Optional[Sequence[type[dimensions.Dimension]]] = None,
+        dims: Optional[Sequence[dimensions.DimensionClass]] = None,
         ranges: Optional[Sequence[ranges_._Rng]] = None,
     ) -> None:
         if dims is not None or ranges is not None:
@@ -46,7 +46,7 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
             assert dims is not None and ranges is not None  # for mypy
             if not all(isinstance(dim, dimensions.DimensionMeta) for dim in dims):
                 raise ValueError(
-                    f"'dims' argument needs to be a 'tuple[type[Dimension], ...]', got '{dims}'."
+                    f"'dims' argument needs to be a 'tuple[DimensionClass, ...]', got '{dims}'."
                 )
             if not all(isinstance(rng, ranges_.UnitRange) for rng in ranges):
                 raise ValueError(
@@ -104,10 +104,10 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
     def __getitem__(self, index: slice) -> Self: ...
 
     @overload
-    def __getitem__(self, index: type[dimensions.Dimension]) -> dimensions.IndexRange: ...
+    def __getitem__(self, index: dimensions.DimensionClass) -> dimensions.IndexRange: ...
 
     def __getitem__(
-        self, index: int | slice | type[dimensions.Dimension]
+        self, index: int | slice | dimensions.DimensionClass
     ) -> dimensions.IndexRange | Domain:
         if isinstance(index, dimensions.DimensionMeta):
             found = self.dim_index(index)
@@ -218,16 +218,16 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
 
     @overload
     def dim_index(
-        self, dim: type[dimensions.Dimension], *, allow_missing: Literal[False]
+        self, dim: dimensions.DimensionClass, *, allow_missing: Literal[False]
     ) -> int: ...
 
     @overload
     def dim_index(
-        self, dim: type[dimensions.Dimension], *, allow_missing: Literal[True] = True
+        self, dim: dimensions.DimensionClass, *, allow_missing: Literal[True] = True
     ) -> Optional[int]: ...
 
     def dim_index(
-        self, dim: type[dimensions.Dimension], *, allow_missing: bool = True
+        self, dim: dimensions.DimensionClass, *, allow_missing: bool = True
     ) -> Optional[int]:
         if dim in self.dims:
             return self.dims.index(dim)
@@ -236,11 +236,11 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
         else:
             raise ValueError(f"Dimension '{dim}' not found in Domain.")
 
-    def pop(self, index: int | type[dimensions.Dimension] = -1) -> Domain:
+    def pop(self, index: int | dimensions.DimensionClass = -1) -> Domain:
         return self.replace(index)
 
     def insert(
-        self, index: int | type[dimensions.Dimension], *index_ranges: dimensions.IndexRange
+        self, index: int | dimensions.DimensionClass, *index_ranges: dimensions.IndexRange
     ) -> Domain:
         if isinstance(index, int) and index == len(self.dims):
             new_dims, new_ranges = zip(*index_ranges)
@@ -249,7 +249,7 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
             return self.replace(index, *index_ranges)
 
     def replace(
-        self, index: int | type[dimensions.Dimension], *index_ranges: dimensions.IndexRange
+        self, index: int | dimensions.DimensionClass, *index_ranges: dimensions.IndexRange
     ) -> Domain:
         assert all(isinstance(nr, dimensions.IndexRange) for nr in index_ranges)
         if isinstance(index, dimensions.DimensionMeta):
@@ -281,8 +281,8 @@ FiniteDomain: TypeAlias = Domain[ranges_.FiniteUnitRange]
 
 
 DomainLike: TypeAlias = (
-    Sequence[tuple[type[dimensions.Dimension], ranges_.RangeLike]]
-    | Mapping[type[dimensions.Dimension], ranges_.RangeLike]
+    Sequence[tuple[dimensions.DimensionClass, ranges_.RangeLike]]
+    | Mapping[dimensions.DimensionClass, ranges_.RangeLike]
 )  # `Domain` is `Sequence[IndexRange]` and therefore a subset
 
 
@@ -325,8 +325,8 @@ def domain(domain_like: DomainLike) -> Domain:
 
 
 def _broadcast_ranges(
-    broadcast_dims: Sequence[type[dimensions.Dimension]],
-    dims: Sequence[type[dimensions.Dimension]],
+    broadcast_dims: Sequence[dimensions.DimensionClass],
+    dims: Sequence[dimensions.DimensionClass],
     ranges: Sequence[ranges_.UnitRange],
 ) -> tuple[ranges_.UnitRange, ...]:
     return tuple(

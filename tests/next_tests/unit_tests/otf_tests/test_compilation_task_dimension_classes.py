@@ -31,7 +31,7 @@ from gt4py.next.iterator import ir as itir
 from gt4py.next.otf import arguments, compilation_tasks, runners
 
 
-def _notebook_dim(name: str, base: type, **kwargs) -> type[gtx.Dimension]:
+def _notebook_dim(name: str, base: type, **kwargs) -> gtx.DimensionClass:
     # As if declared in a notebook cell: module `__main__`, which a spawn worker cannot import.
     return common.DimensionMeta(
         name, (base,), {"__module__": "__main__", "__qualname__": name}, **kwargs
@@ -101,7 +101,7 @@ def _names_loaded_from_main(obj: object) -> list[str]:
     return found
 
 
-def _ir_dimensions(program: itir.Program) -> set[type[gtx.Dimension]]:
+def _ir_dimensions(program: itir.Program) -> set[gtx.DimensionClass]:
     return program.walk_values().if_isinstance(itir.AxisLiteral).getattr("dim").to_set()
 
 

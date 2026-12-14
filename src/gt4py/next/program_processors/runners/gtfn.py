@@ -143,7 +143,7 @@ def make_gtfn_translation(
     /,
     *,
     enable_itir_transforms: bool = True,
-    symbolic_domain_sizes: Mapping[str | type[common.Dimension], itir.Expr] | None = None,
+    symbolic_domain_sizes: Mapping[str | common.DimensionClass, itir.Expr] | None = None,
     use_max_domain_range_on_unstructured_shift: bool | None = None,
 ) -> gtfn_module.GTFNTranslationStep:
     """

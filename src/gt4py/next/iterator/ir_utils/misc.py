@@ -281,14 +281,14 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
     return getattr(embedded, str(literal.type))(literal.value)
 
 
-def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
+def check_consistent_dimensions(dims: Iterable[common.DimensionClass]) -> None:
     """
     Reject two different dimensions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
     offset-provider keys). The base of a staggered dimension is checked as well.
     """
-    seen: dict[common.Tag, type[common.Dimension]] = {}
+    seen: dict[common.Tag, common.DimensionClass] = {}
     for dim in (d for top in dims for d in (top, common.as_non_staggered(top))):
         if (other := seen.setdefault(dim.tag, dim)) is not dim:
             raise ValueError(
@@ -298,7 +298,7 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
             )
 
 
-def _describe(dim: type[common.Dimension]) -> str:
+def _describe(dim: common.DimensionClass) -> str:
     axis = ", Cartesian axis" if common.is_cartesian_axis(dim) else ""
     return f"'{dim.__qualname__}' ({dim.kind}{axis})"
 
@@ -313,7 +313,7 @@ def check_program_dimensions(
     Collects the dimensions of the parameter types, the axis literals and the offset-provider
     types; see `check_consistent_dimensions`.
     """
-    dims: list[type[common.Dimension]] = [
+    dims: list[common.DimensionClass] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
     ]
     for param in program.params:

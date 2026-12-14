@@ -72,7 +72,7 @@ class _CompileTimeConnectivity(nd_array_field.NdArrayConnectivityField):
         path: str,
         digest: str,
         domain: common.Domain,
-        codomain: type[common.Dimension],
+        codomain: common.DimensionClass,
         skip_value: core_defs.IntegralScalar | None,
         shape: tuple[int, ...],
         dtype: str,

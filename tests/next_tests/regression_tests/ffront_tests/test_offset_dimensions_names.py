@@ -56,7 +56,7 @@ class Neigh(gtx.Dimension, kind=common.DimensionKind.LOCAL): ...
 OffB = gtx.FieldOffset("OffB", source=E, target=(V, Neigh))
 
 
-def _case(exec_alloc_descriptor, tag: str, local_dim: type[common.Dimension]) -> cases.Case:
+def _case(exec_alloc_descriptor, tag: str, local_dim: common.DimensionClass) -> cases.Case:
     """
     A `Case` whose offset provider holds exactly one connectivity, keyed on its tag.
 

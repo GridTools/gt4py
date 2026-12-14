@@ -269,7 +269,7 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         """  # noqa: RUF002  # TODO(egparedes): move docstring to the `premap` builtin function when it exists
 
         conn_fields: list[common.Connectivity] = []
-        codomains_counter: collections.Counter[type[common.Dimension]] = collections.Counter()
+        codomains_counter: collections.Counter[common.DimensionClass] = collections.Counter()
 
         for connectivity in connectivities:
             # For neighbor reductions, a FieldOffset is passed instead of an actual Connectivity
@@ -700,9 +700,9 @@ def _gather_premap(data: NdArrayField, *connectivities: common.GatherConnectivit
 
 def _lay_out(
     array: core_defs.NDArrayObject,
-    dims: Sequence[type[common.Dimension]],
+    dims: Sequence[common.DimensionClass],
     domain: common.Domain,
-    target_dims: Sequence[type[common.Dimension]],
+    target_dims: Sequence[common.DimensionClass],
     xp: ModuleType,
 ) -> core_defs.NDArrayObject:
     """`array` over `dims` laid out over `target_dims` of `domain`, with size-1 axes for the others."""
@@ -731,7 +731,7 @@ def _aligned_connectivity_table(
 
 def _identity_index_array(
     domain: common.Domain,
-    dim: type[common.Dimension],
+    dim: common.DimensionClass,
     ops: array_ops.ArrayOps,
     *,
     like: core_defs.NDArrayObject,
@@ -855,7 +855,7 @@ def _to_field(value: common.Field | core_defs.Scalar, like: NdArrayField) -> com
 
 def _intersect_fields(
     *fields: common.Field | core_defs.Scalar,
-    ignore_dims: Optional[type[common.Dimension] | tuple[type[common.Dimension], ...]] = None,
+    ignore_dims: Optional[common.DimensionClass | tuple[common.DimensionClass, ...]] = None,
 ) -> tuple[common.Field, ...]:
     # TODO(havogt): this function could be moved to common, but then requires a broadcast implementation for all field implementations;
     # currently blocked, because requiring the `_to_field` function, see comment there.
@@ -879,7 +879,7 @@ def _intersect_fields(
     )
 
 
-def _stack_domains(*domains: common.Domain, dim: type[common.Dimension]) -> common.Domain:
+def _stack_domains(*domains: common.Domain, dim: common.DimensionClass) -> common.Domain:
     if not domains:
         return common.Domain()
     dim_start = domains[0][dim].value.start
@@ -887,7 +887,7 @@ def _stack_domains(*domains: common.Domain, dim: type[common.Dimension]) -> comm
     return domains[0].replace(dim, common.IndexRange(dim, common.UnitRange(dim_start, dim_stop)))
 
 
-def _concat(*fields: common.Field, dim: type[common.Dimension]) -> common.Field:
+def _concat(*fields: common.Field, dim: common.DimensionClass) -> common.Field:
     # TODO(havogt): this function could be extended to a general concat
     # currently only concatenate along the given dimension
     sorted_fields = sorted(fields, key=lambda f: f.domain[dim].value.start)
@@ -935,7 +935,7 @@ def _invert_domain(domain: common.Domain) -> tuple[common.Domain, ...]:
 
 
 def _size0_field(
-    like: NdArrayField, dims: tuple[type[common.Dimension], ...], dtype: core_defs.DType
+    like: NdArrayField, dims: tuple[common.DimensionClass, ...], dtype: core_defs.DType
 ) -> NdArrayField:
     ops = array_ops.of(like._ndarray)
     return NdArrayField.from_array(
@@ -1015,7 +1015,7 @@ def _make_reduction(
     initial_value_op: Callable,
 ) -> Callable[..., NdArrayField[common.DimsT, core_defs.ScalarT]]:
     def _builtin_op(
-        field: NdArrayField[common.DimsT, core_defs.ScalarT], axis: type[common.Dimension]
+        field: NdArrayField[common.DimsT, core_defs.ScalarT], axis: common.DimensionClass
     ) -> NdArrayField[common.DimsT, core_defs.ScalarT]:
         ops = array_ops.of(field._ndarray)
 
@@ -1125,7 +1125,7 @@ def _field_from_array(
 def _connectivity_from_array(
     data: Any,
     /,
-    codomain: type[common.Dimension],
+    codomain: common.DimensionClass,
     *,
     domain: Optional[common.DomainLike] = None,
     dtype: Optional[core_defs.DType] = None,
@@ -1144,7 +1144,7 @@ common._connectivity.register(object, _connectivity_from_array)
 
 
 def _broadcast(
-    field: common.Field, new_dimensions: Sequence[type[common.Dimension]]
+    field: common.Field, new_dimensions: Sequence[common.DimensionClass]
 ) -> common.Field:
     if field.domain.dims == new_dimensions:
         return field
@@ -1161,7 +1161,7 @@ def _broadcast(
 
 
 def _builtins_broadcast(
-    field: common.Field | core_defs.Scalar, new_dimensions: tuple[type[common.Dimension], ...]
+    field: common.Field | core_defs.Scalar, new_dimensions: tuple[common.DimensionClass, ...]
 ) -> common.Field:  # separated for typing reasons
     if isinstance(field, common.Field):
         return _broadcast(field, new_dimensions)

@@ -199,7 +199,7 @@ def build_dace_sdfg(
 
 
 def apply_margin_on_field_domain(
-    node: gtir.Expr, dim: type[gtx_common.Dimension], margin: tuple[int, int]
+    node: gtir.Expr, dim: gtx_common.DimensionClass, margin: tuple[int, int]
 ) -> gtir.Expr:
     """Helper function to narrow the domain in one dimension.
 

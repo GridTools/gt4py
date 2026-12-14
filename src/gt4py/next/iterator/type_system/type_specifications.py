@@ -20,7 +20,7 @@ class ConstListDim(common.Dimension, kind=common.DimensionKind.LOCAL): ...
 
 
 class NamedRangeType(ts.TypeSpec):
-    dim: type[common.Dimension] = ts.dimension_field()
+    dim: common.DimensionClass = ts.dimension_field()
 
 
 class OffsetLiteralType(ts.TypeSpec):
@@ -28,16 +28,16 @@ class OffsetLiteralType(ts.TypeSpec):
 
 
 class CartesianOffsetType(ts.TypeSpec):
-    domain: type[common.Dimension] = ts.dimension_field()
-    codomain: type[common.Dimension] = ts.dimension_field()
+    domain: common.DimensionClass = ts.dimension_field()
+    codomain: common.DimensionClass = ts.dimension_field()
 
 
 class IteratorType(ts.DataType, ts.CallableType):
-    position_dims: list[type[common.Dimension]] | Literal["unknown"] = eve_datamodels.field(
+    position_dims: list[common.DimensionClass] | Literal["unknown"] = eve_datamodels.field(
         converter=lambda dims: dims if dims == "unknown" else list(dims),
         validator=ts.check_dimensions,
     )
-    defined_dims: list[type[common.Dimension]] = ts.dimension_list_field()
+    defined_dims: list[common.DimensionClass] = ts.dimension_list_field()
     element_type: ts.DataType
 
 

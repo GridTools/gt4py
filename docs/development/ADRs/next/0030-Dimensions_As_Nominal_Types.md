@@ -22,7 +22,7 @@ class K(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 class Cell(gtx.Dimension): ...  # a mesh location: not a Cartesian axis
 
 
-I  # the dimension         -- annotated `type[gtx.Dimension]`
+I  # the dimension         -- annotated `gtx.DimensionClass`, i.e. `type[gtx.Dimension]`
 I(0)  # an index on it        -- an `Index[I]`
 I[0:10]  # a range on it         -- an `IndexRange[I]`
 ```
@@ -99,7 +99,7 @@ User code, embedded execution, type specifications, the IR and the backends all 
 class itself and read its id from it (`tag`, `kind`, `common.is_cartesian_axis`,
 `common.as_non_staggered`). A field of a type specification or an IR node that holds a
 dimension rejects anything else, including `Dimension` and the other classes dimensions are
-declared from, which a `type[Dimension]` annotation accepts. The tag is only the spelling of a
+declared from, which a `DimensionClass` annotation accepts. The tag is only the spelling of a
 dimension in printed IR and generated code.
 
 Carrying a value of the id instead, and converting at the boundary, was rejected: every helper
@@ -127,7 +127,7 @@ comparisons, `tag` and display, and its subclass `CartesianDimensionMeta` adds `
 `.staggered` and `Staggered[I]` to `AnyCartesianDimension` and the classes below it.
 
 ```
-Dimension                                 # the root; every `type[Dimension]` keeps its meaning
+Dimension                                 # the root; every `DimensionClass` keeps its meaning
 ├── AnyCartesianDimension                 # either cell class of a Cartesian axis
 │   ├── CartesianDimension                # a declared cell class: what users subclass
 │   └── Staggered[D: CartesianDimension]  # its derived partner
@@ -135,7 +135,7 @@ Dimension                                 # the root; every `type[Dimension]` ke
 ```
 
 Both levels sit below `Dimension`, so that `Staggered[K]` stays a `Dimension` and no
-`type[Dimension]` annotation or `issubclass(..., Dimension)` guard widens. The bound is on the
+`DimensionClass` annotation or `issubclass(..., Dimension)` guard widens. The bound is on the
 *declared* level, and `Staggered[K]` is only an `AnyCartesianDimension`, so these are rejected:
 
 | Rejected                                           | Statically (mypy)                       | At runtime                                    |

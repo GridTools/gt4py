@@ -678,7 +678,7 @@ def field_operator(
 def scan_operator(
     definition: Callable,
     *,
-    axis: type[common.Dimension],
+    axis: common.DimensionClass,
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None,
@@ -689,14 +689,14 @@ def scan_operator(
 @typing.overload
 def scan_operator(
     *,
-    axis: type[common.Dimension],
+    axis: common.DimensionClass,
 ) -> Callable[[Callable], FieldOperator]: ...
 
 
 @typing.overload
 def scan_operator(
     *,
-    axis: type[common.Dimension],
+    axis: common.DimensionClass,
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
 ) -> Callable[[Callable], FieldOperator]: ...
@@ -705,7 +705,7 @@ def scan_operator(
 @typing.overload
 def scan_operator(
     *,
-    axis: type[common.Dimension],
+    axis: common.DimensionClass,
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None,
@@ -716,7 +716,7 @@ def scan_operator(
 def scan_operator(
     definition: Callable | None = None,
     *,
-    axis: type[common.Dimension],
+    axis: common.DimensionClass,
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None = eve.NOTHING,

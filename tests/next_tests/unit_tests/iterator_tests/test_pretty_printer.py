@@ -317,7 +317,7 @@ def _horizontal_dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
-) -> type[common.Dimension]:
+) -> common.DimensionClass:
     """A dimension with the given tag, by default a horizontal one that is not a Cartesian axis."""
     return common.DimensionId(
         f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
