@@ -43,7 +43,7 @@ def with_altered_scalar_kind(
     >>> print(with_altered_scalar_kind(scalar_t, ts.ScalarKind.BOOL))
     bool
 
-    >>> class I(common.CartesianIndex): ...
+    >>> class I(common.CartesianDimension): ...
     >>> field_t = ts.FieldType(dims=[I], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64))
     >>> print(with_altered_scalar_kind(field_t, ts.ScalarKind.FLOAT32))
     Field[[I], float32]
@@ -266,8 +266,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     >>> from gt4py.next import Field
     >>> from gt4py.next.ffront.source_utils import SourceDefinition, get_closure_vars_from_function
     >>> from gt4py.next.ffront.func_to_foast import FieldOperatorParser
-    >>> from gt4py.next.common import CartesianIndex, Index
-    >>> class IDim(CartesianIndex): ...
+    >>> from gt4py.next.common import CartesianDimension
+    >>> class IDim(CartesianDimension): ...
     >>> def example(a: "Field[[IDim], float]", b: "Field[[IDim], float]"):
     ...     return a + b
 
@@ -813,7 +813,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                     f"arithmetic and '{node.op}' cannot shift along it.",
                     hints=[
                         (
-                            "Declare a Cartesian axis as 'class IDim(gtx.CartesianIndex): ...';"
+                            "Declare a Cartesian axis as 'class IDim(gtx.CartesianDimension): ...';"
                             " shift along a mesh location with a connectivity instead."
                         )
                     ],
@@ -1166,7 +1166,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     def _deduce_where_return_type(
         self,
         func_name: str,
-        cond_dims: Sequence[common.Dimension],
+        cond_dims: Sequence[type[common.Dimension]],
         true_branch: ts.FieldType | ts.TupleType | ts.NamedCollectionType,
         false_branch: ts.FieldType | ts.TupleType | ts.NamedCollectionType,
         location: eve.SourceLocation,

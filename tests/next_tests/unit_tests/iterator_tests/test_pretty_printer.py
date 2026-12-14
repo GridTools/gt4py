@@ -260,19 +260,19 @@ def test_make_tuple():
     assert actual == expected
 
 
-class IDim(gtx.CartesianIndex): ...
+class IDim(gtx.CartesianDimension): ...
 
 
-class JDim(gtx.CartesianIndex): ...
+class JDim(gtx.CartesianDimension): ...
 
 
-class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 
 
-class Vertex(gtx.Index): ...
+class Vertex(gtx.Dimension): ...
 
 
-class LocalDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
+class LocalDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
 
 @pytest.mark.parametrize(
@@ -317,7 +317,7 @@ def _dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
-) -> common.Dimension:
+) -> type[common.Dimension]:
     return common.dimension_from_tag(
         f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
     )

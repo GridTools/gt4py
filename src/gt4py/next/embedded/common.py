@@ -123,7 +123,7 @@ def domain_intersection(*domains: common.Domain) -> common.Domain:
     Return the intersection of the given domains.
 
     Example:
-        >>> class I(common.CartesianIndex): ...
+        >>> class I(common.CartesianDimension): ...
         >>> print(domain_intersection(common.domain({I: (0, 5)}), common.domain({I: (1, 3)})))
         Domain(I=(1:3))
     """
@@ -138,14 +138,14 @@ def domain_intersection(*domains: common.Domain) -> common.Domain:
 
 def restrict_to_intersection(
     *domains: common.Domain,
-    ignore_dims: Optional[common.Dimension | tuple[common.Dimension, ...]] = None,
+    ignore_dims: Optional[type[common.Dimension] | tuple[type[common.Dimension], ...]] = None,
 ) -> tuple[common.Domain, ...]:
     """
     Return the with each other intersected domains, ignoring 'ignore_dims' dimensions for the intersection.
 
     Example:
-        >>> class I(common.CartesianIndex): ...
-        >>> class J(common.CartesianIndex): ...
+        >>> class I(common.CartesianDimension): ...
+        >>> class J(common.CartesianDimension): ...
         >>> res = restrict_to_intersection(
         ...     common.domain({I: (0, 5), J: (1, 2)}),
         ...     common.domain({I: (1, 3), J: (0, 3)}),
@@ -174,9 +174,9 @@ def restrict_to_intersection(
     )
 
 
-def iterate_domain(domain: common.Domain) -> Iterator[tuple[common.Index]]:
+def iterate_domain(domain: common.Domain) -> Iterator[tuple[common.Index, ...]]:
     for idx in itertools.product(*(list(r) for r in domain.ranges)):
-        yield tuple(d(i) for d, i in zip(domain.dims, idx))  # type: ignore[misc] # trust me, `idx` is `tuple[int, ...]`
+        yield tuple(d(i) for d, i in zip(domain.dims, idx))
 
 
 def _expand_ellipsis(
@@ -208,7 +208,7 @@ def _slice_range(input_range: common.UnitRange, slice_obj: slice) -> common.Unit
 
 
 def _find_index_of_dim(
-    dim: common.Dimension,
+    dim: type[common.Dimension],
     domain_slice: common.Domain | Sequence[common.IndexRange | common.Index | Any],
 ) -> Optional[int]:
     for i, elem in enumerate(domain_slice):
@@ -266,6 +266,4 @@ def _index_slice_to_range(idx: slice) -> common.IndexRange:
         )
     bound = start if start is not None else stop
     assert bound is not None  # `is_index_slice` requires at least one bound
-    return bound.dim.at(
-        None if start is None else start.value, None if stop is None else stop.value
-    )
+    return bound.dim[None if start is None else start.value : None if stop is None else stop.value]

@@ -13,29 +13,29 @@ import pytest
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
-from gt4py.next.common import CartesianIndex, Index, DimensionKind
+from gt4py.next.common import CartesianDimension, Dimension, DimensionKind
 from gt4py.next.ffront import fbuiltins
 
 
-class I(CartesianIndex): ...
+class I(CartesianDimension): ...
 
 
-class J(CartesianIndex): ...
+class J(CartesianDimension): ...
 
 
-class V(Index): ...
+class V(Dimension): ...
 
 
-class E(Index): ...
+class E(Dimension): ...
 
 
-class E2V(Index, kind=DimensionKind.LOCAL): ...
+class E2V(Dimension, kind=DimensionKind.LOCAL): ...
 
 
-class K(CartesianIndex): ...
+class K(CartesianDimension): ...
 
 
-class KV(CartesianIndex, kind=DimensionKind.VERTICAL): ...
+class KV(CartesianDimension, kind=DimensionKind.VERTICAL): ...
 
 
 _TORCH_DEVICES = [
@@ -137,7 +137,7 @@ def test_torch_scan_result_on_device_of_inputs(device):
         torch.ones(4, dtype=torch.float64, device=device), domain=common.domain({KV: 4})
     )
 
-    with embedded_context.update(column_ranges=(KV.at(0, 4),), offset_provider={}):
+    with embedded_context.update(column_ranges=(KV[0:4],), offset_provider={}):
         result = scan(x)
 
     assert result.ndarray.device.type == device

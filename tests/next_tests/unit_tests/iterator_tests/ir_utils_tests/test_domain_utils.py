@@ -16,16 +16,16 @@ from gt4py.next import common, constructors
 from next_tests.toy_connectivity import E2VDim, Edge, V2EDim, V2VDim, Vertex
 
 
-class I(common.CartesianIndex): ...
+class I(common.CartesianDimension): ...
 
 
 IHalf = common.flip_staggered(I)
 
 
-class J(common.CartesianIndex): ...
+class J(common.CartesianDimension): ...
 
 
-class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+class K(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
 
 
 a_range = domain_utils.SymbolicRange(0, 10)
@@ -38,7 +38,7 @@ right_infinity_range = domain_utils.SymbolicRange(0, itir.InfinityLiteral.POSITI
 left_infinity_range = domain_utils.SymbolicRange(itir.InfinityLiteral.NEGATIVE, 0)
 
 
-def _make_domain(ranges: dict[common.Dimension, tuple[int, int]]):
+def _make_domain(ranges: dict[type[common.Dimension], tuple[int, int]]):
     return domain_utils.SymbolicDomain(
         grid_type=common.GridType.CARTESIAN,
         ranges={

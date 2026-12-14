@@ -121,7 +121,7 @@ def unwrap_scan(
     identity function. This function allows treating a scan stencil like a regular stencil during
     a transformation avoiding the complexity introduced by the different IR format.
 
-    >>> class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+    >>> class K(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
     >>> scan = im.scan(
     ...     im.lambda_("state", "arg")(im.plus("state", im.deref("arg"))),
     ...     True,
@@ -235,7 +235,7 @@ def grid_type_from_domain(domain: itir.FunCall) -> common.GridType:
         return common.GridType.UNSTRUCTURED
 
 
-def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> common.Dimension:
+def dim_from_axis_literal(axis_literal: itir.AxisLiteral) -> type[common.Dimension]:
     return axis_literal.dim
 
 
@@ -285,14 +285,14 @@ def value_from_literal(literal: itir.Literal) -> core_defs.Scalar:
     return getattr(embedded, str(literal.type))(literal.value)
 
 
-def check_consistent_dimensions(dims: Iterable[common.Dimension]) -> None:
+def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
     """
     Reject two different dimensions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
     offset-provider keys). The base of a staggered dimension is checked as well.
     """
-    seen: dict[common.Tag, common.Dimension] = {}
+    seen: dict[common.Tag, type[common.Dimension]] = {}
     for dim in (d for top in dims for d in (top, common.as_non_staggered(top))):
         if (other := seen.setdefault(dim.tag, dim)) is not dim:
             raise ValueError(
@@ -302,7 +302,7 @@ def check_consistent_dimensions(dims: Iterable[common.Dimension]) -> None:
             )
 
 
-def _describe(dim: common.Dimension) -> str:
+def _describe(dim: type[common.Dimension]) -> str:
     axis = ", Cartesian axis" if common.is_cartesian_axis(dim) else ""
     return f"'{dim.__qualname__}' ({dim.kind}{axis})"
 
@@ -317,7 +317,7 @@ def check_program_dimensions(
     Collects the dimensions of the parameter types, the axis literals and the offset-provider
     types; see `check_consistent_dimensions`.
     """
-    dims: list[common.Dimension] = [
+    dims: list[type[common.Dimension]] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)
     ]
     for param in program.params:

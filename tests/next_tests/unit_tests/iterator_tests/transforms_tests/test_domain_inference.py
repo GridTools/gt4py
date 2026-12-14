@@ -64,7 +64,7 @@ def setup_test_as_fieldop(
     domain: itir.FunCall,
     *,
     expected_domains: Optional[
-        dict[str, itir.Expr | dict[Dimension, tuple[itir.Expr, itir.Expr]]]
+        dict[str, itir.Expr | dict[type[Dimension], tuple[itir.Expr, itir.Expr]]]
     ] = None,
     refs: Optional[Iterable[str | itir.SymRef | int]] = None,
 ) -> tuple[itir.FunCall, itir.FunCall]:
@@ -112,7 +112,7 @@ def run_test_expr(
     testee: itir.FunCall,
     expected: itir.FunCall,
     domain: itir.FunCall,
-    expected_domains: dict[str, itir.Expr | dict[Dimension, tuple[itir.Expr, itir.Expr]]],
+    expected_domains: dict[str, itir.Expr | dict[type[Dimension], tuple[itir.Expr, itir.Expr]]],
     offset_provider: common.OffsetProvider | None = None,
     symbolic_domain_sizes: Optional[dict[str, str]] = None,
     allow_uninferred: bool = False,

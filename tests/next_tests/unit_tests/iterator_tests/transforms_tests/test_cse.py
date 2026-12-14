@@ -20,7 +20,7 @@ from gt4py.next.iterator.transforms.cse import (
 )
 
 
-class I(common.CartesianIndex, kind=common.DimensionKind.HORIZONTAL): ...
+class I(common.CartesianDimension, kind=common.DimensionKind.HORIZONTAL): ...
 
 
 @pytest.fixture

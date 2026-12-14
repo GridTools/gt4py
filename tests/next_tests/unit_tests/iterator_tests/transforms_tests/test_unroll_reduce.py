@@ -15,22 +15,22 @@ from gt4py.next.iterator.transforms.unroll_reduce import UnrollReduce, _get_part
 from gt4py.next.type_system import type_specifications as ts
 
 
-class dummy_codomain(common.Index): ...
+class dummy_codomain(common.Dimension): ...
 
 
-class dummy_origin(common.Index): ...
+class dummy_origin(common.Dimension): ...
 
 
-class dummy_neighbor(common.Index): ...
+class dummy_neighbor(common.Dimension): ...
 
 
 #: The local dimensions of the neighbor lists under test. Each one's `tag` is also its IR offset
 #: string and its offset-provider key: `UnrollReduce` looks a connectivity up by the local
 #: dimension of the list it reduces, so those three names must be a single string (ADR 0030).
-class Dim(common.Index, kind=common.DimensionKind.LOCAL): ...
+class Dim(common.Dimension, kind=common.DimensionKind.LOCAL): ...
 
 
-class Dim2(common.Index, kind=common.DimensionKind.LOCAL): ...
+class Dim2(common.Dimension, kind=common.DimensionKind.LOCAL): ...
 
 
 def dummy_connectivity_type(max_neighbors: int, has_skip_values: bool):
@@ -43,11 +43,11 @@ def dummy_connectivity_type(max_neighbors: int, has_skip_values: bool):
     )
 
 
-def _list_type(dim: common.Dimension) -> ts.ListType:
+def _list_type(dim: type[common.Dimension]) -> ts.ListType:
     return ts.ListType(element_type=ts.DataType(), offset_type=dim)
 
 
-def typed_neighbors(dim: common.Dimension, arg: str | ir.Expr) -> ir.FunCall:
+def typed_neighbors(dim: type[common.Dimension], arg: str | ir.Expr) -> ir.FunCall:
     neighbors = im.neighbors(dim.tag, arg)
     neighbors.type = _list_type(dim)
     return neighbors

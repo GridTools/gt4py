@@ -19,7 +19,7 @@ from gt4py.next.ffront import fbuiltins
 from next_tests.unit_tests.conftest import asarray, strict_array_on_device1
 
 
-class D(common.Index): ...
+class D(common.Dimension): ...
 
 
 @pytest.fixture

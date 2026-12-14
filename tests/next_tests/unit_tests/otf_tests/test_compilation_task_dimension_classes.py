@@ -31,18 +31,18 @@ from gt4py.next.iterator import ir as itir
 from gt4py.next.otf import arguments, compilation_tasks, runners
 
 
-def _notebook_dim(name: str, base: type, **kwargs) -> gtx.Dimension:
+def _notebook_dim(name: str, base: type, **kwargs) -> type[gtx.Dimension]:
     # As if declared in a notebook cell: module `__main__`, which a spawn worker cannot import.
     return common.DimensionMeta(
-        name, (base,), {"__module__": "__main__", "__qualname__": name, "__slots__": ()}, **kwargs
+        name, (base,), {"__module__": "__main__", "__qualname__": name}, **kwargs
     )
 
 
-NbIDim = _notebook_dim("NbIDim", gtx.CartesianIndex)
-NbKDim = _notebook_dim("NbKDim", gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL)
-NbVertex = _notebook_dim("NbVertex", gtx.Index)
-NbEdge = _notebook_dim("NbEdge", gtx.Index)
-NbV2EDim = _notebook_dim("NbV2EDim", gtx.Index, kind=gtx.DimensionKind.LOCAL)
+NbIDim = _notebook_dim("NbIDim", gtx.CartesianDimension)
+NbKDim = _notebook_dim("NbKDim", gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL)
+NbVertex = _notebook_dim("NbVertex", gtx.Dimension)
+NbEdge = _notebook_dim("NbEdge", gtx.Dimension)
+NbV2EDim = _notebook_dim("NbV2EDim", gtx.Dimension, kind=gtx.DimensionKind.LOCAL)
 NbKHalfDim = common.Staggered[NbKDim]
 
 NbV2E = gtx.FieldOffset("NbV2E", source=NbEdge, target=(NbVertex, NbV2EDim))
@@ -101,7 +101,7 @@ def _names_loaded_from_main(obj: object) -> list[str]:
     return found
 
 
-def _ir_dimensions(program: itir.Program) -> set[gtx.Dimension]:
+def _ir_dimensions(program: itir.Program) -> set[type[gtx.Dimension]]:
     return program.walk_values().if_isinstance(itir.AxisLiteral).getattr("dim").to_set()
 
 
@@ -194,10 +194,10 @@ import gt4py.next as gtx
 from gt4py.next import common, fingerprinting
 
 
-class Vertex(gtx.Index): ...
-class Edge(gtx.Index): ...
-class E2VDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
-class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class Vertex(gtx.Dimension): ...
+class Edge(gtx.Dimension): ...
+class E2VDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
+class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 E2V = gtx.FieldOffset(E2VDim.tag, source=Vertex, target=(Edge, E2VDim))

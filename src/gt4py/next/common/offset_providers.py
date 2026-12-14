@@ -41,7 +41,7 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
     return all(isinstance(el, OffsetProviderTypeElem) for el in obj.values())
 
 
-def _dimension_tag_key(key: str | dimensions.Dimension) -> str:
+def _dimension_tag_key(key: str | type[dimensions.Dimension]) -> str:
     """
     Normalize a key of a string-keyed configuration mapping that may name a dimension.
 

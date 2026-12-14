@@ -14,14 +14,14 @@ class IndexOutOfBounds(gt4py_exceptions.GT4PyError):
     domain: common.Domain
     indices: common.AnyIndexSpec
     index: common.AnyIndexElement
-    dim: common.Dimension
+    dim: type[common.Dimension]
 
     def __init__(
         self,
         domain: common.Domain,
         indices: common.AnyIndexSpec,
         index: common.AnyIndexElement,
-        dim: common.Dimension,
+        dim: type[common.Dimension],
     ):
         # `str` of each element: the `repr` of a tuple would show qualified dimension tags
         indices_str = (

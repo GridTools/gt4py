@@ -45,7 +45,7 @@ def _with_altered_iterator_element_type(
 
 
 def _with_altered_iterator_position_dims(
-    type_: it_ts.IteratorType, new_position_dims: list[common.Dimension] | Literal["unknown"]
+    type_: it_ts.IteratorType, new_position_dims: list[type[common.Dimension]] | Literal["unknown"]
 ) -> it_ts.IteratorType:
     return it_ts.IteratorType(
         position_dims=new_position_dims,

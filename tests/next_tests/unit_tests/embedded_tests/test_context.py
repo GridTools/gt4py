@@ -14,7 +14,7 @@ from gt4py.next.errors import exceptions
 from next_tests.integration_tests.cases_utils import IDim
 
 
-class NewDim(common.CartesianIndex): ...
+class NewDim(common.CartesianDimension): ...
 
 
 def test_getters():

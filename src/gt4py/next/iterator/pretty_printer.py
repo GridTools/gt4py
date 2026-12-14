@@ -168,20 +168,20 @@ _CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
 DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 
-def format_full_axis_literal(dim: common.Dimension) -> str:
+def format_full_axis_literal(dim: type[common.Dimension]) -> str:
     """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
     axis_suffix = _CARTESIAN_AXIS_SUFFIX if common.is_cartesian_axis(dim) else ""
     return dim.tag + AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
 
 
-def _module_depth(dim: common.Dimension) -> int:
+def _module_depth(dim: type[common.Dimension]) -> int:
     # A staggered dimension is told apart by its base: its own module is always `common`.
     if common.is_staggered(dim):
         return _module_depth(common.as_non_staggered(dim))
     return dim.__module__.count(".") + 1
 
 
-def _short_name(dim: common.Dimension, depth: int) -> str:
+def _short_name(dim: type[common.Dimension], depth: int) -> str:
     """The qualname, prefixed by the last `depth` components of the module path."""
     if common.is_staggered(dim):
         owner = dim.__qualname__.partition("[")[0]
@@ -191,8 +191,8 @@ def _short_name(dim: common.Dimension, depth: int) -> str:
 
 
 def short_dimension_names(
-    dims: Iterable[common.Dimension],
-) -> dict[common.Dimension, str]:
+    dims: Iterable[type[common.Dimension]],
+) -> dict[type[common.Dimension], str]:
     """
     Assign each of `dims` a distinct short name for printing.
 
@@ -209,7 +209,7 @@ def short_dimension_names(
     )
     depths = dict.fromkeys(unique, 0)
     while True:
-        groups: dict[str, list[common.Dimension]] = {}
+        groups: dict[str, list[type[common.Dimension]]] = {}
         for dim in unique:
             groups.setdefault(_short_name(dim, depths[dim]), []).append(dim)
         deepened = False
@@ -233,7 +233,7 @@ class PrettyPrinter(NodeTranslator):
         self.indent: int = indent
         self.width: int = width
         #: Dimensions printed by short name; any other is printed in full in place.
-        self.short_names: Mapping[common.Dimension, str] = {}
+        self.short_names: Mapping[type[common.Dimension], str] = {}
 
     @staticmethod
     def _hmerge(*blocks: list[str]) -> list[str]:

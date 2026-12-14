@@ -21,7 +21,7 @@ def test_safe_replace_symbolic():
     ) == dace.symbolic.pystr_to_symbolic("y*y + x")
 
 
-class _IDim(gtx_common.CartesianIndex): ...
+class _IDim(gtx_common.CartesianDimension): ...
 
 
 def test_as_map_variable():

@@ -29,7 +29,7 @@ from gt4py.next.type_system import type_specifications as ts
 from next_tests.integration_tests.cases_utils import IDim, KDim
 
 
-class OtherK(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+class OtherK(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
 
 
 K = KDim

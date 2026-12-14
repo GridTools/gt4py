@@ -222,13 +222,6 @@ _COMMON_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
         *((member.name, member.value) for member in obj),
         state=b"enum_class\0" + eve_utils.get_fully_qualified_name(obj).encode(),
     ),
-    # `Staggered[K]` is a dimension like any other (its definition holds its base); the bare `Staggered`
-    # base is an ordinary class.
-    common.StaggeredMeta: lambda obj: (
-        _dimension_deconstruction(obj)
-        if "base" in obj.__dict__
-        else EmptyDeconstruction.from_reference(obj)
-    ),
     type(None): lambda obj: EmptyDeconstruction.from_typed_value(type(None)),
     bool: lambda obj: EmptyDeconstruction.from_typed_value(bool, b"1" if obj else b"0"),
     int: lambda obj: EmptyDeconstruction.from_typed_value(type(obj), str(int(obj)).encode()),
@@ -341,9 +334,9 @@ def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
     # there is index arithmetic, so a dimension redefined with other ones (a re-run notebook cell)
     # must not reuse cached stages or artifacts. See ADR 0030.
     if common.dimensions.is_declaration_base(obj):
-        # not a dimension (e.g. `AnyCartesianIndex` in an annotation): a class like any other
+        # not a dimension (e.g. `AnyCartesianDimension` in an annotation): a class like any other
         return EmptyDeconstruction.from_reference(obj)
-    dim = cast(common.Dimension, obj)
+    dim = cast(type[common.Dimension], obj)
     return Deconstruction.from_pieces(
         dim.tag, dim.kind.value, common.is_cartesian_axis(dim), state=b"dimension"
     )

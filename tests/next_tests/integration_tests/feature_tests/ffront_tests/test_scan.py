@@ -28,7 +28,7 @@ from next_tests.integration_tests.cases_utils import (
 )
 
 
-class LDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class LDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 
 
 @pytest.mark.uses_scan

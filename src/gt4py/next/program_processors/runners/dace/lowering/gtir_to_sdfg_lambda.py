@@ -59,7 +59,7 @@ from gt4py.next.type_system import (
 
 
 # Magic local dimension used for list of values with length known at compile-time.
-class _ConstListDim(gtx_common.Index, kind=gtx_common.DimensionKind.LOCAL): ...
+class _ConstListDim(gtx_common.Dimension, kind=gtx_common.DimensionKind.LOCAL): ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -143,8 +143,8 @@ class IteratorExpr:
 
     field: dace_nodes.AccessNode
     gt_dtype: ts.ListType | ts.ScalarType
-    field_domain: list[tuple[gtx_common.Dimension, dace.symbolic.SymbolicType]]
-    indices: dict[gtx_common.Dimension, DataExpr]
+    field_domain: list[tuple[type[gtx_common.Dimension], dace.symbolic.SymbolicType]]
+    indices: dict[type[gtx_common.Dimension], DataExpr]
 
     def __post_init__(self) -> None:
         gtx_common.check_dims([dim for dim, _ in self.field_domain])
@@ -166,7 +166,7 @@ class IteratorExpr:
         field_desc = self.field.desc(sdfg)
         if isinstance(self.gt_dtype, ts.ListType):
             assert len(field_desc.shape) == len(self.field_domain) + 1
-            local_dim: gtx_common.Dimension = self.gt_dtype.offset_type  # type: ignore[assignment]  # checked in __post_init__
+            local_dim: type[gtx_common.Dimension] = self.gt_dtype.offset_type  # type: ignore[assignment]  # checked in __post_init__
             # construct the full subset according to the canonical field domain
             sorted_dims = gtx_common.order_dimensions(
                 [dim for dim, _ in self.field_domain] + [local_dim]
@@ -1287,7 +1287,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         tasklet_expression = f"{output_connector} = {fun_python_code}"
 
         input_args = [self.visit(arg) for arg in node.args]
-        input_conn_types: dict[gtx_common.Dimension, gtx_common.NeighborConnectivityType] = {}
+        input_conn_types: dict[type[gtx_common.Dimension], gtx_common.NeighborConnectivityType] = {}
         for input_arg in input_args:
             assert isinstance(input_arg.gt_dtype, ts.ListType)
             assert input_arg.gt_dtype.offset_type is not None

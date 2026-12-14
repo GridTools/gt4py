@@ -682,7 +682,7 @@ def field_operator(
 def scan_operator(
     definition: Callable,
     *,
-    axis: common.Dimension,
+    axis: type[common.Dimension],
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None,
@@ -693,14 +693,14 @@ def scan_operator(
 @typing.overload
 def scan_operator(
     *,
-    axis: common.Dimension,
+    axis: type[common.Dimension],
 ) -> Callable[[Callable], FieldOperator]: ...
 
 
 @typing.overload
 def scan_operator(
     *,
-    axis: common.Dimension,
+    axis: type[common.Dimension],
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
 ) -> Callable[[Callable], FieldOperator]: ...
@@ -709,7 +709,7 @@ def scan_operator(
 @typing.overload
 def scan_operator(
     *,
-    axis: common.Dimension,
+    axis: type[common.Dimension],
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None,
@@ -720,7 +720,7 @@ def scan_operator(
 def scan_operator(
     definition: Callable | None = None,
     *,
-    axis: common.Dimension,
+    axis: type[common.Dimension],
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None = eve.NOTHING,
@@ -742,7 +742,7 @@ def scan_operator(
         >>> import gt4py.next as gtx
         >>> from gt4py.next.iterator import embedded
         >>> embedded._column_range = 1  # implementation detail
-        >>> class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+        >>> class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
         >>> inp = gtx.as_field([KDim], np.ones((10,)))
         >>> out = gtx.as_field([KDim], np.zeros((10,)))
         >>> @gtx.scan_operator(axis=KDim, forward=True, init=0.0)

@@ -20,7 +20,7 @@ from gt4py.next.type_system import type_info, type_specifications as ts
 from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
 
-class K(common.CartesianIndex, kind=common.DimensionKind.VERTICAL): ...
+class K(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
 
 
 float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
@@ -32,7 +32,7 @@ edge_field = ts.FieldType(dims=[Edge], dtype=float64)
 
 def _infer(
     testee: itir.Expr,
-    accessed_domain: dict[common.Dimension, tuple],
+    accessed_domain: dict[type[common.Dimension], tuple],
     offset_provider: common.OffsetProvider | None = None,
 ) -> itir.Expr:
     testee = canonicalize_domain_argument(testee)

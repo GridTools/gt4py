@@ -25,19 +25,19 @@ from gt4py.next.iterator.pretty_printer import pformat
 from gt4py.next.type_system import type_specifications as ts
 
 
-class I(gtx.CartesianIndex): ...
+class I(gtx.CartesianDimension): ...
 
 
-class J(gtx.CartesianIndex): ...
+class J(gtx.CartesianDimension): ...
 
 
-class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 
 
-class Vertex(gtx.Index): ...
+class Vertex(gtx.Dimension): ...
 
 
-class V2EDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
+class V2EDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
 
 _SET_AT = ir.SetAt(expr=im.ref("x"), domain=im.call("cartesian_domain")(), target=im.ref("y"))
@@ -48,13 +48,13 @@ def _dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.VERTICAL,
     is_cartesian_axis: bool = True,
-) -> common.Dimension:
+) -> type[common.Dimension]:
     return common.dimension_from_tag(
         f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
     )
 
 
-def _axes(*dims: common.Dimension) -> ir.FunCall:
+def _axes(*dims: type[common.Dimension]) -> ir.FunCall:
     return im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in dims))
 
 
