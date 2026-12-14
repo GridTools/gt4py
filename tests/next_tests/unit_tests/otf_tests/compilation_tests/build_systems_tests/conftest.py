@@ -13,7 +13,7 @@ import pytest
 import gt4py.next as gtx
 import gt4py.next.type_system.type_specifications as ts
 from gt4py.next import common
-from gt4py.next.otf import artifacts
+from gt4py.next.otf import artifacts, codegen_utils
 from gt4py.next.otf.binding import cpp_interface, interface, nanobind
 
 
@@ -54,7 +54,7 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
         returns=True,
     )
     # the generated bindings reference tag types named after the mangled dimension tags
-    i_t, j_t = (common.codegen_name(d.tag) for d in (I, J))
+    i_t, j_t = (codegen_utils.codegen_name(d.tag) for d in (I, J))
     func = cpp_interface.render_function_declaration(
         entry_point,
         f"""\

@@ -20,7 +20,7 @@ import pytest
 from gt4py import next as gtx
 from gt4py.eve import codegen, formatting
 from gt4py.next import common as gtx_common, int32, neighbor_sum
-from gt4py.next.otf import artifacts
+from gt4py.next.otf import artifacts, codegen_utils
 from gt4py.next.program_processors.runners import dace as dace_runner
 from gt4py.next.program_processors.runners.dace import (
     sdfg_args as gtx_dace_args,
@@ -163,8 +163,8 @@ def {_bind_func_name}(device, sdfg_argtypes, args, sdfg_call_args, offset_provid
 
 # The generated binding names each table variable after the *mangled* offset key -- it has to be
 # a valid identifier -- but looks the table up in the offset provider by the real, qualified tag.
-_E2V_TABLE = f"table_{gtx_common.codegen_name(E2VDim.tag)}"
-_V2E_TABLE = f"table_{gtx_common.codegen_name(V2EDim.tag)}"
+_E2V_TABLE = f"table_{codegen_utils.codegen_name(E2VDim.tag)}"
+_V2E_TABLE = f"table_{codegen_utils.codegen_name(V2EDim.tag)}"
 
 
 def _binding_source_unstructured(use_metrics: bool) -> str:

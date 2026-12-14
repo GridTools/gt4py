@@ -27,7 +27,7 @@ from gt4py.next import (
 )
 from gt4py.next.ffront import foast_to_gtir, foast_to_past, past_to_itir
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
-from gt4py.next.otf import artifacts, stages, workflow
+from gt4py.next.otf import artifacts, codegen_utils, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
 
 
@@ -65,14 +65,18 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
     # after the header bind.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
         # an integer offset literal is a shift amount, not a name
-        return common.codegen_name(node.value) if isinstance(node.value, str) else str(node.value)
+        return (
+            codegen_utils.codegen_name(node.value)
+            if isinstance(node.value, str)
+            else str(node.value)
+        )
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> str:
-        return common.codegen_name(node.value)
+        return codegen_utils.codegen_name(node.value)
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> str:
-        domain = common.codegen_name(node.domain.value)
-        codomain = common.codegen_name(node.codomain.value)
+        domain = codegen_utils.codegen_name(node.domain.value)
+        codomain = codegen_utils.codegen_name(node.codomain.value)
         return f"gtx.CartesianConnectivity({domain}, codomain={codomain})"
 
     FunCall = as_fmt("{fun}({','.join(args)})")
@@ -177,13 +181,13 @@ def _generate_source(
     )
 
     offset_literals_src = "\n".join(
-        f'{common.codegen_name(o)} = offset("{o}")' for o in offset_literals
+        f'{codegen_utils.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
     # NOTE: `DimensionId.to_dimension` returns the class the fields of the call are built on, without
     # importing the module that declared it.
     axis_literals_src = "\n".join(
         sorted(
-            f"{common.codegen_name(o.value)} = common.DimensionId("
+            f"{codegen_utils.codegen_name(o.value)} = common.DimensionId("
             f"{o.value!r}, common.DimensionKind({o.dim.kind.value!r}),"
             f" is_cartesian_axis={common.is_cartesian_axis(o.dim)}).to_dimension()"
             for o in axis_literals_set

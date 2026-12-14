@@ -172,7 +172,7 @@ their definition (consequence 3).
 
 5. **Generated identifiers need injective mangling.** A tag is not a valid C++,
    DaCe or Python identifier, so the backends and the bindings escape it
-   (`common.codegen_name`), without mapping two tags to one identifier.
+   (`gt4py.next.otf.codegen_utils.codegen_name`), without mapping two tags to one identifier.
 
 6. **Staggered dimensions become a real parametrized type.** ADR 0026's
    `_Staggered` *name prefix* cannot survive dimensions being types: `Dimension(f"_Staggered{name}")`

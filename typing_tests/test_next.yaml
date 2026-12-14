@@ -365,5 +365,5 @@
           C.staggered
           I.staggered.staggered
     out: |
-      main:12:5: error: Invalid self argument "type[C]" to attribute function "staggered" with type "Callable[[type[D]], type[Staggered[D]]]"  [misc]
+      main:12:5: error: "type[C]" has no attribute "staggered"  [attr-defined]
       main:13:5: error: Invalid self argument "type[Staggered[I]]" to attribute function "staggered" with type "Callable[[type[D]], type[Staggered[D]]]"  [misc]

@@ -18,6 +18,7 @@ from gt4py.eve.xtyping import NestedTuple
 from gt4py.next import common as gtx_common, utils as gtx_utils
 from gt4py.next.iterator import ir as gtir
 from gt4py.next.iterator.ir_utils import ir_makers as im
+from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.runners.dace.lowering import gtir_python_codegen
 from gt4py.next.type_system import type_specifications as ts
 
@@ -70,7 +71,7 @@ def get_map_variable(dim: type[gtx_common.Dimension]) -> str:
     # dimensions and decide whether two maps have the same iteration space.
     dim = gtx_common.as_non_staggered(dim)
     suffix = "dim" if dim.kind == gtx_common.DimensionKind.LOCAL else ""
-    return f"i_{gtx_common.codegen_name(dim.tag)}_gtx_{dim.kind}{suffix}"
+    return f"i_{codegen_utils.codegen_name(dim.tag)}_gtx_{dim.kind}{suffix}"
 
 
 def get_dimension_tag_from_map_variable(
@@ -87,7 +88,7 @@ def get_dimension_tag_from_map_variable(
         kind: The kind of the dimension, has to be horizontal or vertical.
     """
     assert kind != gtx_common.DimensionKind.LOCAL
-    return gtx_common.tag_from_codegen_name(
+    return codegen_utils.tag_from_codegen_name(
         map_variable.removeprefix("i_").removesuffix(f"_{kind}").removesuffix("_gtx")
     )
 

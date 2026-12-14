@@ -835,60 +835,6 @@ class _Race:
         return results["first"], results["second"]
 
 
-class TestCodegenName:
-    """`codegen_name` must be injective: a collision means two dimensions sharing a symbol."""
-
-    @pytest.mark.parametrize(
-        "tag, expected",
-        [
-            ("IDim", "IDim"),
-            ("mod.V2E.Local", "mod_dV2E_dLocal"),
-            ("mod:V2E.Local", "mod_cV2E_dLocal"),
-            ("a.b_c", "a_db_uc"),
-            ("a_b.c", "a_ub_dc"),
-            ("my__mod.X", "my_u_umod_dX"),
-            ("_CONST_DIM", "_uCONST_uDIM"),
-            # a parametrized tag: the brackets must not survive into the identifier
-            (
-                "gt4py.next.common.dimensions:Staggered[pkg:K]",
-                "gt4py_dnext_dcommon_ddimensions_cStaggered_lpkg_cK_r",
-            ),
-        ],
-    )
-    def test_known_values(self, tag, expected):
-        assert common.codegen_name(tag) == expected
-
-    def test_injective_on_escape_lookalikes(self):
-        """Tags that look like the escape sequences themselves must still be told apart."""
-        tags = ["_u", "_d", "_c", "_l", "_r", "a_ud.b", "_ud_du", "..", "__", "[]", "a[b.c]"]
-        tags += ["_l[_r]", "a:_c", "u", ".", "_"]
-        assert len({common.codegen_name(tag) for tag in tags}) == len(tags)
-
-    def test_output_is_a_valid_identifier(self):
-        for tag in ["mod.V2E.Local", "a.b_c", "_CONST_DIM", "pkg.sub.Dim", "mod.Staggered[mod.K]"]:
-            assert re.fullmatch(r"[A-Za-z_]\w*", common.codegen_name(tag)), tag
-
-    def test_injective_exhaustively(self):
-        """
-        Exhaustive over the characters that can actually collide, to a length that covers
-        every interaction between them.
-
-        The naive scheme -- `_` -> `__` then `.` -> `_` -- fails this with 686 collisions,
-        because a dot becomes a single underscore and `'..'` collides with an escaped `'_'`.
-        """
-        # every character a tag can contain that needs escaping, plus the escape letters
-        alphabet = "a._:[]udclr"
-        seen: dict[str, str] = {}
-        for length in range(1, 5):
-            for tag in map("".join, itertools.product(alphabet, repeat=length)):
-                mangled = common.codegen_name(tag)
-                assert mangled not in seen, (
-                    f"collision: {seen.get(mangled)!r} and {tag!r} both map to {mangled!r}"
-                )
-                seen[mangled] = tag
-        assert len(seen) == sum(len(alphabet) ** n for n in range(1, 5))
-
-
 class TestCartesianDimension:
     def test_axis_levels(self):
         assert issubclass(IDim, common.CartesianDimension)

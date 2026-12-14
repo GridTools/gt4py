@@ -17,7 +17,7 @@ from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.transforms import pass_manager
-from gt4py.next.otf import artifacts, stages, workflow
+from gt4py.next.otf import artifacts, codegen_utils, stages, workflow
 from gt4py.next.otf.binding import cpp_interface, interface
 from gt4py.next.program_processors.codegens.gtfn.codegen import GTFNCodegen
 from gt4py.next.program_processors.codegens.gtfn.itir_to_gtfn_ir import GTFN_lowering
@@ -96,7 +96,7 @@ class GTFNTranslationStep(
                         connectivity = common.get_offset_type(offset_provider_type, dim_name)
                         assert isinstance(connectivity, common.NeighborConnectivityType)
                         size = connectivity.max_neighbors
-                        arg = f"gridtools::sid::dimension_to_tuple_like<generated::{common.codegen_name(dim_name)}_t, {size}>({arg})"
+                        arg = f"gridtools::sid::dimension_to_tuple_like<generated::{codegen_utils.codegen_name(dim_name)}_t, {size}>({arg})"
             arg_exprs.append(arg)
         return parameters, arg_exprs
 
@@ -116,7 +116,7 @@ class GTFNTranslationStep(
                 # NOTE: `name` is the offset-provider key, a qualified tag, so every identifier
                 # derived from it is mangled -- and identically, since the parameter name is
                 # referenced below and the `generated::<name>_t` tag type is declared elsewhere.
-                cname = common.codegen_name(name)
+                cname = codegen_utils.codegen_name(name)
                 param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + cname
 
                 # parameter
@@ -133,8 +133,8 @@ class GTFNTranslationStep(
                 # connectivity argument expression
                 nbtbl = (
                     f"gridtools::fn::sid_neighbor_table::as_neighbor_table<"
-                    f"generated::{common.codegen_name(connectivity_type.domain[0].tag)}_t, "
-                    f"generated::{common.codegen_name(connectivity_type.domain[1].tag)}_t, "
+                    f"generated::{codegen_utils.codegen_name(connectivity_type.domain[0].tag)}_t, "
+                    f"generated::{codegen_utils.codegen_name(connectivity_type.domain[1].tag)}_t, "
                     f"{connectivity_type.max_neighbors}"
                     f">(std::forward<decltype({param_name})>({param_name}))"
                 )

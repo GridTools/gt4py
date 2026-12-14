@@ -41,6 +41,7 @@ from gt4py.next.iterator.ir_utils import (
     misc as itir_misc,
 )
 from gt4py.next.iterator.transforms import symbol_ref_utils
+from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.runners.dace import (
     library_nodes as gtx_library_nodes,
     sdfg_args as gtx_dace_args,
@@ -652,7 +653,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         assert len(field_desc.shape) == len(arg_expr.field_domain)
         field_indices = [(dim, arg_expr.indices[dim]) for dim, _ in arg_expr.field_domain]
         index_connectors = [
-            IndexConnectorFmt.format(dim=gtx_common.codegen_name(dim.tag))
+            IndexConnectorFmt.format(dim=codegen_utils.codegen_name(dim.tag))
             for dim, index in field_indices
             if not isinstance(index, SymbolExpr)
         ]
@@ -662,7 +663,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         index_internals = ",".join(
             str(index.value - offset)
             if isinstance(index := arg_expr.indices[dim], SymbolExpr)
-            else f"{IndexConnectorFmt.format(dim=gtx_common.codegen_name(dim.tag))} - {offset}"
+            else f"{IndexConnectorFmt.format(dim=codegen_utils.codegen_name(dim.tag))} - {offset}"
             for (dim, offset) in arg_expr.field_domain
         )
         deref_node, connector_mapping = self._add_tasklet(
@@ -681,7 +682,7 @@ class LambdaToDataflow(eve.NodeVisitor):
 
         # add termination points for the dynamic iterator indices
         for dim, index_expr in field_indices:
-            index_connector = IndexConnectorFmt.format(dim=gtx_common.codegen_name(dim.tag))
+            index_connector = IndexConnectorFmt.format(dim=codegen_utils.codegen_name(dim.tag))
             if isinstance(index_expr, MemletExpr):
                 self._add_input_data_edge(
                     index_expr.dc_node,
@@ -1162,7 +1163,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             )
 
         self._add_mapped_tasklet(
-            name=f"{gtx_common.codegen_name(offset)}_neighbors",
+            name=f"{codegen_utils.codegen_name(offset)}_neighbors",
             map_ranges={neighbor_idx: f"0:{conn_type.max_neighbors}"},
             code=tasklet_expression,
             inputs=input_memlets,

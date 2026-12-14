@@ -53,6 +53,7 @@ from gt4py.next.common.dimensions import (
     AnyIndexSpec as AnyIndexSpec,
     CanonicalAbsoluteIndexSequence as CanonicalAbsoluteIndexSequence,
     CartesianDimension as CartesianDimension,
+    CartesianDimensionMeta as CartesianDimensionMeta,
     Dimension as Dimension,
     DimensionId as DimensionId,
     DimensionKind as DimensionKind,
@@ -76,7 +77,6 @@ from gt4py.next.common.dimensions import (
     as_non_staggered as as_non_staggered,
     cartesian_shift as cartesian_shift,
     check_dims as check_dims,
-    codegen_name as codegen_name,
     dimension_order_key as dimension_order_key,
     flip_staggered as flip_staggered,
     index_range as index_range,
@@ -90,7 +90,6 @@ from gt4py.next.common.dimensions import (
     order_dimensions as order_dimensions,
     promote_dims as promote_dims,
     split_parametrized_tag as split_parametrized_tag,
-    tag_from_codegen_name as tag_from_codegen_name,
 )
 from gt4py.next.common.domains import (
     Domain as Domain,

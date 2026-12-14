@@ -8,7 +8,7 @@
 
 from typing import Sequence
 
-from gt4py.next.otf import cpp_utils
+from gt4py.next.otf import codegen_utils
 from gt4py.next.otf.binding import interface
 from gt4py.next.type_system import type_info as ti, type_specifications as ts
 
@@ -18,7 +18,7 @@ def render_function_declaration(function: interface.Function, body: str) -> str:
     rendered_params: list[str] = []
     for index, param in enumerate(function.parameters):
         if isinstance(param.type_, ts.ScalarType):
-            rendered_params.append(f"{cpp_utils.pytype_to_cpptype(param.type_)} {param.name}")
+            rendered_params.append(f"{codegen_utils.pytype_to_cpptype(param.type_)} {param.name}")
         elif ti.is_type_or_tuple_of_type(param.type_, (ts.FieldType, ts.ScalarType)):
             template_param = f"ArgT{index}"
             template_params.append(f"class {template_param}")

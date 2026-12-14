@@ -22,7 +22,7 @@ from gt4py.next.iterator.ir_utils import (
     misc as ir_utils_misc,
 )
 from gt4py.next.iterator.type_system import inference as itir_type_inference
-from gt4py.next.otf import cpp_utils
+from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.codegens.gtfn.gtfn_ir import (
     Backend,
     BinaryExpr,
@@ -88,7 +88,7 @@ def _dimension_tag(dim: type[common.Dimension], grid_type: common.GridType) -> T
             common.DimensionKind.HORIZONTAL: _horizontal_dimension,
             common.DimensionKind.VERTICAL: _vertical_dimension,
         }.get(dim.kind)
-    return TagDefinition(name=Sym(id=common.codegen_name(dim.tag)), alias=alias)
+    return TagDefinition(name=Sym(id=codegen_utils.codegen_name(dim.tag)), alias=alias)
 
 
 def _collect_tag_definitions(
@@ -123,7 +123,7 @@ def _collect_tag_definitions(
         if tag_def.alias is None and common.is_staggered(dim):
             # a staggered dimension is an alias of its base, which has to be defined as well
             base_tag = common.as_non_staggered(dim).tag
-            base_name = common.codegen_name(base_tag)
+            base_name = codegen_utils.codegen_name(base_tag)
             dimension_tags.setdefault(base_tag, TagDefinition(name=Sym(id=base_name)))
             staggered_aliases[dim.tag] = TagDefinition(
                 name=tag_def.name, alias=SymRef(id=base_name)
@@ -133,7 +133,7 @@ def _collect_tag_definitions(
     return {
         **dimension_tags,
         **{
-            name: TagDefinition(name=Sym(id=common.codegen_name(name)))
+            name: TagDefinition(name=Sym(id=codegen_utils.codegen_name(name)))
             for name in offset_provider_type
         },
         # last, after the tags they refer to
@@ -415,7 +415,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 ):
                     # `o` is an offset-provider key, i.e. a qualified tag: mangle it exactly as
                     # its `TagDefinition` was, or the reference names an undeclared tag type.
-                    connectivities.append(SymRef(id=common.codegen_name(o)))
+                    connectivities.append(SymRef(id=codegen_utils.codegen_name(o)))
         return UnstructuredDomain(
             tagged_sizes=sizes, tagged_offsets=domain_offsets, connectivities=connectivities
         )
@@ -604,7 +604,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
                 # the scan axis names its `generated::<name>_t` tag type: mangle as declared
-                axis=SymRef(id=common.codegen_name(axis.value)),
+                axis=SymRef(id=codegen_utils.codegen_name(axis.value)),
             )
         assert projector is None  # only scans have projectors
         return StencilExecution(
@@ -645,7 +645,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 assert all(isinstance(i, ts.ScalarType) for i in x.types)
                 return "::gridtools::tuple<" + ", ".join(dtype_to_cpp(i) for i in x.types) + ">"  # type: ignore[arg-type] # ensured by assert
             assert isinstance(x, ts.ScalarType)
-            res = cpp_utils.pytype_to_cpptype(x)
+            res = codegen_utils.pytype_to_cpptype(x)
             assert isinstance(res, str)
             return res
 
