@@ -29,7 +29,7 @@ def asnumpy(field: common.Field | np.ndarray) -> np.ndarray:
 
 
 def field_from_typespec(
-    type_: ts.CollectionTypeSpec | ts.ScalarType,
+    type_: ts.FixedLengthCollectionTypeSpec | ts.ScalarType,
     domain: common.Domain,
     *,
     like: core_defs.NDArrayObject | None = None,
@@ -41,7 +41,7 @@ def field_from_typespec(
     NumPy if `like` is not given.
 
     The tuple structure and dtype is taken from a type_specifications.DataType,
-    which is either ScalarType or a CollectionTypeSpec of ScalarType (possibly nested).
+    which is either ScalarType or a fixed-length collection of ScalarType (possibly nested).
 
     >>> field_from_typespec(
     ...     ts.ScalarType(kind=ts.ScalarKind.INT32), common.domain({common.Dimension("I"): 1})
@@ -61,7 +61,7 @@ def field_from_typespec(
     ops = array_ops.of(like) if like is not None else array_ops.default()
 
     def _constructor(
-        type_: ts.CollectionTypeSpec,
+        type_: ts.FixedLengthCollectionTypeSpec,
         elems: NestedTuple[common.MutableField],
     ) -> named_collections.NamedCollection:
         if isinstance(type_, ts.NamedCollectionType):

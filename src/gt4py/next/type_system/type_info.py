@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import functools
+import itertools
 import types
 from collections.abc import Callable, Collection, Iterable, Iterator
 from typing import Any, Final, Literal, Sequence, Type, TypeGuard, TypeVar, overload
@@ -83,6 +84,19 @@ def type_class(symbol_type: ts.TypeSpec) -> Type[ts.TypeSpec]:
     )
 
 
+class VarLenTupleElementKey:
+    """Path key of the representative element of a `VarLenTupleType` in type traversals."""
+
+    def __repr__(self) -> str:
+        return "VAR_LENGTH_TUPLE_ELEMENT"
+
+
+#: Type traversals (`tree_map_type`, `primitive_constituents`) visit a `VarLenTupleType` as
+#: a single representative element (its `element_type`), addressed by this sentinel
+#: instead of a position.
+VAR_LENGTH_TUPLE_ELEMENT: Final = VarLenTupleElementKey()
+
+
 @overload
 def primitive_constituents(
     symbol_type: ts.TypeSpec, with_path_arg: Literal[False] = False
@@ -92,14 +106,20 @@ def primitive_constituents(
 @overload
 def primitive_constituents(
     symbol_type: ts.TypeSpec, with_path_arg: Literal[True]
-) -> utils.XIterable[tuple[ts.TypeSpec, tuple[int, ...]]]: ...
+) -> utils.XIterable[tuple[ts.TypeSpec, tuple[int | VarLenTupleElementKey, ...]]]: ...
 
 
 def primitive_constituents(
     symbol_type: ts.TypeSpec, with_path_arg: bool = False
-) -> utils.XIterable[ts.TypeSpec] | utils.XIterable[tuple[ts.TypeSpec, tuple[int, ...]]]:
+) -> (
+    utils.XIterable[ts.TypeSpec]
+    | utils.XIterable[tuple[ts.TypeSpec, tuple[int | VarLenTupleElementKey, ...]]]
+):
     """
     Return the primitive types contained in a composite type.
+
+    A `VarLenTupleType` is traversed as its single representative element, addressed by
+    `VAR_LENGTH_TUPLE_ELEMENT` in paths.
 
     >>> from gt4py.next import common
     >>> I = common.Dimension(value="I")
@@ -116,9 +136,16 @@ def primitive_constituents(
     """
 
     def constituents_yielder(
-        symbol_type: ts.TypeSpec, path: tuple[int, ...]
-    ) -> Iterator[ts.TypeSpec] | Iterator[tuple[ts.TypeSpec, tuple[int, ...]]]:
-        if isinstance(symbol_type, ts.COLLECTION_TYPE_SPECS):
+        symbol_type: ts.TypeSpec, path: tuple[int | VarLenTupleElementKey, ...]
+    ) -> (
+        Iterator[ts.TypeSpec]
+        | Iterator[tuple[ts.TypeSpec, tuple[int | VarLenTupleElementKey, ...]]]
+    ):
+        if isinstance(symbol_type, ts.VarLenTupleType):
+            yield from constituents_yielder(
+                symbol_type.element_type, (*path, VAR_LENGTH_TUPLE_ELEMENT)
+            )
+        elif isinstance(symbol_type, ts.FIXED_LENGTH_COLLECTION_TYPE_SPECS):
             for i, el_type in enumerate(symbol_type.types):
                 yield from constituents_yielder(el_type, (*path, i))
         else:
@@ -134,10 +161,80 @@ _T = TypeVar("_T")
 _C = TypeVar("_C")
 
 
+def _tree_map_type_collection_elements(value: ts.TypeSpec) -> Iterable[ts.TypeSpec]:
+    if isinstance(value, ts.VarLenTupleType):
+        return (value.element_type,)
+    assert isinstance(value, ts.FIXED_LENGTH_COLLECTION_TYPE_SPECS)
+    return value.types
+
+
+def _tree_map_type_collection_keys(value: ts.TypeSpec) -> Iterable[Any]:
+    if isinstance(value, ts.VarLenTupleType):
+        return (VAR_LENGTH_TUPLE_ELEMENT,)
+    return itertools.count()
+
+
+def element_type_from_collection_by_path(
+    type_: ts.TypeSpec, path: Iterable[int | VarLenTupleElementKey]
+) -> ts.TypeSpec:
+    """
+    Get the element type of a (nested) collection type by following `path`.
+
+    Since the elements of a variable-length tuple all have the same type, any index into
+    one gives its element type, and conversely `VAR_LENGTH_TUPLE_ELEMENT` indexes into a
+    fixed-length collection of equal element types.
+
+    Args:
+        type_: The (possibly nested) collection type to index into.
+        path: The indices to follow, outermost first. Each is an integer position or
+            `VAR_LENGTH_TUPLE_ELEMENT`.
+
+    Returns:
+        The type found at `path`; `type_` itself for an empty path.
+
+    Raises:
+        IndexError: If `path` does not exist in `type_`: an index is out of range, a
+            non-collection type is indexed, or `VAR_LENGTH_TUPLE_ELEMENT` indexes a
+            fixed-length collection whose element types differ.
+
+    Examples:
+        >>> int_type = ts.ScalarType(kind=ts.ScalarKind.INT32)
+        >>> var_len_tuple = ts.VarLenTupleType(element_type=int_type)
+        >>> element_type_from_collection_by_path(
+        ...     ts.TupleType(types=[var_len_tuple, int_type]), (0, 3)
+        ... )
+        ScalarType(kind=<ScalarKind.INT32: 6>, shape=None)
+    """
+    for idx in path:
+        if isinstance(type_, ts.VarLenTupleType):
+            type_ = type_.element_type
+        elif isinstance(type_, ts.FIXED_LENGTH_COLLECTION_TYPE_SPECS):
+            if isinstance(idx, VarLenTupleElementKey):
+                if not all(el == type_.types[0] for el in type_.types):
+                    raise IndexError(
+                        f"All elements of '{type_}' must be equal to address its "
+                        "(representative) element."
+                    )
+                idx = 0
+            try:
+                type_ = type_.types[idx]
+            except IndexError:
+                raise IndexError(f"Index '{idx}' does not exist in '{type_}'.") from None
+        else:
+            raise IndexError(f"Can not index into '{type_}'.")
+    return type_
+
+
 def tree_map_type_constructor(
     value: ts.CollectionTypeSpecT,
     elems: Iterable[ts.DataType | ts.DimensionType | ts.DeferredType],
 ) -> ts.CollectionTypeSpecT:
+    if isinstance(value, ts.VarLenTupleType):
+        (element_type,) = elems
+        assert isinstance(element_type, (ts.DataType, ts.DeferredType))
+        # mypy checks the body against each `CollectionTypeSpecT` constraint separately and
+        # does not understand that this branch is only taken for the `VarLenTupleType` one
+        return ts.VarLenTupleType(element_type=element_type)  # type: ignore[return-value]
     return (
         ts.NamedCollectionType(
             keys=value.keys, original_python_type=value.original_python_type, types=list(elems)
@@ -195,7 +292,8 @@ def tree_map_type(
     return next_utils.tree_map(
         fun,
         collection_type=ts.COLLECTION_TYPE_SPECS,
-        collection_elements=lambda t: t.types,
+        collection_elements=_tree_map_type_collection_elements,
+        collection_keys=_tree_map_type_collection_keys,
         result_collection_constructor=result_collection_constructor,
         with_path_arg=with_path_arg,
         unpack=unpack,
@@ -574,7 +672,22 @@ def is_concretizable(symbol_type: ts.TypeSpec, to_type: ts.TypeSpec) -> bool:
         or issubclass(type_class(to_type), symbol_type.constraint)
     ):
         return True
-    elif is_concrete(symbol_type):
+    if isinstance(symbol_type, ts.VarLenTupleType) and isinstance(to_type, ts.VarLenTupleType):
+        return is_concretizable(symbol_type.element_type, to_type.element_type)
+    if isinstance(symbol_type, ts.VarLenTupleType) and isinstance(to_type, ts.TupleType):
+        # The empty tuple is a valid concretization of any variable-length tuple: there
+        # are no elements whose type could conflict with the element type.
+        return len(to_type.types) == 0 or (
+            all(type_ == to_type.types[0] for type_ in to_type.types)
+            and is_concretizable(symbol_type.element_type, to_type.types[0])
+        )
+    if isinstance(symbol_type, ts.TupleType) and isinstance(to_type, ts.TupleType):
+        # Recurse elementwise so that e.g. a variable-length tuple nested inside a
+        # fixed-length tuple can be concretized.
+        return len(symbol_type.types) == len(to_type.types) and all(
+            is_concretizable(el, to_el) for el, to_el in zip(symbol_type.types, to_type.types)
+        )
+    if is_concrete(symbol_type):
         return symbol_type == to_type
     return False
 
@@ -990,8 +1103,15 @@ def accepts_args(
 
 def needs_value_extraction(
     type_spec: ts.TypeSpec,
-) -> typing_extensions.TypeIs[ts.NamedCollectionType | ts.TupleType]:
-    return isinstance(type_spec, ts.NamedCollectionType) or (
-        isinstance(type_spec, ts.TupleType)
-        and any(needs_value_extraction(t) for t in type_spec.types)
+) -> typing_extensions.TypeIs[ts.NamedCollectionType | ts.TupleType | ts.VarLenTupleType]:
+    return (
+        isinstance(type_spec, ts.NamedCollectionType)
+        or (
+            isinstance(type_spec, ts.TupleType)
+            and any(needs_value_extraction(t) for t in type_spec.types)
+        )
+        or (
+            isinstance(type_spec, ts.VarLenTupleType)
+            and needs_value_extraction(type_spec.element_type)
+        )
     )

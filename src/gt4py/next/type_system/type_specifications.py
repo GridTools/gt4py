@@ -142,6 +142,21 @@ class TupleType(DataType):
         return f"tuple[{', '.join(map(str, self.types))}]"
 
 
+class VarLenTupleType(DataType):
+    """
+    A homogeneous tuple whose length is not part of the type.
+
+    The length is only known at the call, where the type is specialized to a concrete
+    `TupleType` (or stays variable-length in length-agnostic code paths).
+    """
+
+    # TODO(tehrengruber): `DeferredType` should be removed again, see `TupleType.types`.
+    element_type: DataType | DeferredType
+
+    def __str__(self) -> str:
+        return f"tuple[{self.element_type}, ...]"
+
+
 class AnyPythonType:
     """Marker type representing any Python type which cannot be used for instantiation.
 
@@ -185,8 +200,16 @@ class NamedCollectionType(DataType):
         return f"NamedTuple{{{', '.join(f'{k}: {v}' for k, v in zip(self.keys, self.types))}}}"
 
 
-CollectionTypeSpecT = TypeVar("CollectionTypeSpecT", TupleType, NamedCollectionType)
-CollectionTypeSpec = TupleType | NamedCollectionType
+#: Collection types whose number of elements is part of the type.
+FixedLengthCollectionTypeSpec = TupleType | NamedCollectionType
+FIXED_LENGTH_COLLECTION_TYPE_SPECS: Final[tuple[type[FixedLengthCollectionTypeSpec], ...]] = (
+    typing.get_args(FixedLengthCollectionTypeSpec)
+)
+
+CollectionTypeSpecT = TypeVar(
+    "CollectionTypeSpecT", TupleType, NamedCollectionType, VarLenTupleType
+)
+CollectionTypeSpec = TupleType | NamedCollectionType | VarLenTupleType
 COLLECTION_TYPE_SPECS: Final[tuple[type[CollectionTypeSpec], ...]] = typing.get_args(
     CollectionTypeSpec
 )

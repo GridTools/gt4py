@@ -5,7 +5,6 @@
 #
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
-import functools
 import inspect
 from collections.abc import Callable, Iterable
 from typing import Any, Iterator, Optional, Sequence, cast
@@ -16,6 +15,18 @@ from gt4py.eve import SourceLocation, datamodels
 from gt4py.next import common, errors, utils
 from gt4py.next.ffront.type_specifications import ProgramType
 from gt4py.next.type_system import type_info
+
+
+def _named_collection_to_tuple_type_constructor(
+    collection_type: ts.CollectionTypeSpec,
+    element_types: Iterable[ts.DataType | ts.DimensionType | ts.DeferredType],
+) -> ts.TupleType | ts.VarLenTupleType:
+    if isinstance(collection_type, ts.VarLenTupleType):
+        (element_type,) = element_types
+        assert isinstance(element_type, (ts.DataType, ts.DeferredType))
+        return ts.VarLenTupleType(element_type=element_type)
+    assert isinstance(collection_type, (ts.TupleType, ts.NamedCollectionType))
+    return ts.TupleType(types=list(element_types))
 
 
 def tuple_element_type(
@@ -49,10 +60,10 @@ def tuple_element_type(
 
 
 named_collections_to_tuple_types = cast(
-    Callable[..., ts.TupleType],
+    Callable[..., ts.TupleType | ts.VarLenTupleType],
     type_info.tree_map_type(
         lambda x: x,
-        result_collection_constructor=lambda _, elems: ts.TupleType(types=list(elems)),
+        result_collection_constructor=_named_collection_to_tuple_type_constructor,
     ),
 )
 
@@ -71,15 +82,16 @@ def promote_zero_dims(
     """
 
     def promote_arg(param: ts.TypeSpec, arg: ts.TypeSpec) -> ts.TypeSpec:
-        def _as_field(arg_el: ts.TypeSpec, path: tuple[int, ...]) -> ts.TypeSpec:
-            param_el = param
-            for idx in path:
-                if not isinstance(param_el, ts.COLLECTION_TYPE_SPECS):
-                    # The parameter has a different structure than the actual argument. Just return
-                    # the argument unpromoted and let the further error handling take care of printing
-                    # a meaningful error.
-                    return arg_el
-                param_el = param_el.types[idx]
+        def _as_field(
+            arg_el: ts.TypeSpec, path: tuple[int | type_info.VarLenTupleElementKey, ...]
+        ) -> ts.TypeSpec:
+            try:
+                param_el = type_info.element_type_from_collection_by_path(param, path)
+            except IndexError:
+                # The parameter has a different structure than the actual argument. Just
+                # return the argument unpromoted and let the further error handling take
+                # care of printing a meaningful error.
+                return arg_el
 
             if _is_zero_dim_field(param_el) and (
                 type_info.is_arithmetic_scalar(arg_el) or type_info.is_logical(arg_el)
@@ -194,7 +206,7 @@ def _tree_map_type_constructor_drop_python_type(
 
 def _scan_param_promotion(
     param: ts.TypeSpec, arg: ts.TypeSpec
-) -> ts.FieldType | ts.TupleType | ts.NamedCollectionType:
+) -> ts.FieldType | ts.TupleType | ts.NamedCollectionType | ts.VarLenTupleType:
     """
     Promote parameter of a scan pass to match dimensions of respective scan operator argument.
 
@@ -213,16 +225,14 @@ def _scan_param_promotion(
     FieldType(dims=[Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)], dtype=ScalarType(kind=<ScalarKind.INT64: 8>, shape=None))
     """
 
-    def _as_field(dtype: ts.TypeSpec, path: tuple[int, ...]) -> ts.FieldType:
+    def _as_field(
+        dtype: ts.TypeSpec, path: tuple[int | type_info.VarLenTupleElementKey, ...]
+    ) -> ts.FieldType:
         assert isinstance(dtype, ts.ScalarType)
         try:
-            el_type = functools.reduce(
-                lambda type_, idx: type_.types[idx],  # type: ignore[attr-defined]
-                path,
-                arg,
-            )
+            el_type = type_info.element_type_from_collection_by_path(arg, path)
             return ts.FieldType(dims=type_info.extract_dims(el_type), dtype=dtype)
-        except (IndexError, AttributeError):
+        except IndexError:
             # The structure of the scan passes argument and the requested
             # argument type differ. As such we can not extract the dimensions
             # and just return a generic field shown in the error later on.
@@ -238,7 +248,7 @@ def _scan_param_promotion(
         result_collection_constructor=_tree_map_type_constructor_drop_python_type,
         with_path_arg=True,
     )(param)
-    assert isinstance(res, (ts.FieldType, ts.TupleType, ts.NamedCollectionType))
+    assert isinstance(res, (ts.FieldType, ts.TupleType, ts.NamedCollectionType, ts.VarLenTupleType))
     return res
 
 

@@ -58,6 +58,21 @@ def _validate_domain_out(
                     f"Only 'Dimension' allowed in domain dictionary keys, got '{dim}' which is of type '{dim.type}'."
                 )
 
+        dict_dims = [cast(ts.DimensionType, dim.type).dim for dim in dom.keys_]
+
+        # the result is irrelevant, the mapped function only validates
+        @type_info.tree_map_type(result_collection_constructor=lambda _, elts: None)
+        def _validate_field_dims(type_: ts.TypeSpec) -> None:
+            # non-field leaves are invalid `out` types, but only rejected later, by the
+            # check of the `out` type against the operator return type
+            if isinstance(type_, ts.FieldType) and list(type_.dims) != dict_dims:
+                raise ValueError(
+                    f"Dimensions in out field and field domain are not equivalent: "
+                    f"expected '{type_.dims}', got '{dict_dims}'."
+                )
+
+        _validate_field_dims(out)
+
         for domain_values in dom.values_:
             if len(domain_values.elts) != 2:
                 raise ValueError(
@@ -69,11 +84,18 @@ def _validate_domain_out(
                 )
 
     elif isinstance(dom, past.TupleExpr):
-        if isinstance(out, ts.CollectionTypeSpec):
+        if isinstance(out, ts.VarLenTupleType):
+            # The fixed-length domain tuple would pin the length of the variable-length
+            # output, so any call with a different length would break the program.
+            raise ValueError(
+                f"Per-element domain tuples are not supported for the variable-length tuple "
+                f"output '{out}'; use a single domain that applies to every element."
+            )
+        if isinstance(out, ts.FixedLengthCollectionTypeSpec):
             # TODO(havogt): for NamedCollectionType, we assume the domain tuple is in element order
             out_elts = out.types
         else:
-            raise ValueError(f"Tuple domain requires tuple output, got {type(out)}.")
+            raise ValueError(f"Tuple domain requires tuple output, got '{out}'.")
 
         if len(dom.elts) != len(out_elts):
             raise ValueError("Mismatched tuple lengths between domain and output.")
@@ -151,6 +173,11 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
                 slice_.value if isinstance(slice_, past.Constant) else None,
                 location=node.location,
                 index_repr=str(node.slice_),
+            )
+        elif isinstance(value.type, ts.VarLenTupleType):
+            raise errors.DSLError(
+                node.location,
+                f"Subscripting a variable-length tuple is not supported, got '{value.type}'.",
             )
         elif isinstance(value.type, ts.NamedCollectionType):
             raise errors.DSLError(
@@ -263,7 +290,9 @@ class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
                 operator_return_type = type_info.return_type(
                     new_func.type, with_args=arg_types, with_kwargs=kwarg_types
                 )
-                if operator_return_type != new_kwargs["out"].type:
+                # Not equality: variadic comprehensions give a variable-length tuple return type,
+                # while 'out' is a concrete tuple.
+                if not type_info.is_compatible_type(operator_return_type, new_kwargs["out"].type):
                     raise ValueError(
                         "Expected keyword argument 'out' to be of "
                         f"type '{operator_return_type}', got "

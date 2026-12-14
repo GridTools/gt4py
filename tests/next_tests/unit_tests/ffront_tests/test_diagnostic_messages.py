@@ -359,6 +359,41 @@ def test_broken_type_alias_annotation_is_located():
     assert re.search(r"\| +\^{19}(?!\^)", str(err)), str(err)
 
 
+def test_bare_generator_expression_points_to_tuple_constructor():
+    def with_genexp(a: gtx.Field[[IDim], float64]) -> gtx.Field[[IDim], float64]:
+        b = (x for x in (a, a))  # noqa: F841 [unused-variable]
+        return a
+
+    err = parse_error(with_genexp)
+
+    assert isinstance(err, errors.UnsupportedPythonFeatureError)
+    assert err.message == "Unsupported Python syntax: generator expression."
+    assert any("'tuple(...)'" in hint for hint in err.hints)
+
+
+def test_nested_generator_expression_suggests_single_for_clause():
+    def with_nested_genexp(a: gtx.Field[[IDim], float64]) -> gtx.Field[[IDim], float64]:
+        b = tuple(x for x in (a, a) for y in (a, a))  # noqa: F841 [unused-variable]
+        return a
+
+    err = parse_error(with_nested_genexp)
+
+    assert err.message == "Nested generator expressions are not supported."
+    assert any("single 'for' clause" in hint for hint in err.hints)
+
+
+def test_conditional_in_generator_expression_explains_static_length():
+    def with_filtered_genexp(a: gtx.Field[[IDim], float64]) -> gtx.Field[[IDim], float64]:
+        b = tuple(x for x in (a, a) if True)  # noqa: F841 [unused-variable]
+        return a
+
+    err = parse_error(with_filtered_genexp)
+
+    assert err.message == "Conditionals are not supported in generator expressions."
+    assert any("known at compile time" in note for note in err.notes)
+    assert "if True" in str(err)
+
+
 def test_unindexed_cartesian_offset_names_the_offset_as_written():
     # The tag of 'IOff' is 'Ioff'; the message has to quote what the user wrote.
     def unindexed(a: gtx.Field[[IDim], float64]) -> gtx.Field[[IDim], float64]:
@@ -383,3 +418,19 @@ def test_indexed_dimension_shift_is_rejected_with_a_hint():
     assert err.hints == ["Write the displacement directly, e.g. 'IDim + 1'."]
     assert any("already contains its displacement" in note for note in err.notes)
     assert "return a((IDim + 1)[0])" in str(err)
+
+
+def test_variable_length_tuple_unpacking_suggests_tuple_comprehension():
+    def unpack(args: tuple[gtx.Field[[IDim], float64], ...]) -> gtx.Field[[IDim], float64]:
+        a, _b = args
+        return a
+
+    err = parse_error(unpack)
+
+    assert err.message == "Cannot unpack a variable-length tuple."
+    assert err.label == "this has type 'tuple[Field[[IDim], float64], ...]'"
+    assert any("not known" in note for note in err.notes)
+    assert any("'tuple(f(x) for x in args)'" in hint for hint in err.hints)
+    rendered = str(err)
+    assert "a, _b = args" in rendered
+    assert re.search(r"\| +\^{4}(?!\^) this has type", rendered), rendered
