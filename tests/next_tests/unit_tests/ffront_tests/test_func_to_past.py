@@ -174,7 +174,7 @@ def test_var_len_tuple_subscript_out_exception(var_len_tuple_scale_op):
     ):
         scale(tracers, factor, out=out[0:2])
 
-    with pytest.raises(errors.DSLError, match="Subscripting a tuple"):
+    with pytest.raises(errors.DSLError, match="Subscripting a variable-length tuple"):
         ProgramParser.apply_to_function(var_len_tuple_slice_program)
 
 
@@ -188,7 +188,7 @@ def test_var_len_tuple_subscript_arg_exception(var_len_tuple_scale_op):
     ):
         scale(tracers[0:2], factor, out=out)
 
-    with pytest.raises(errors.DSLError, match="Subscripting a tuple"):
+    with pytest.raises(errors.DSLError, match="Subscripting a variable-length tuple"):
         ProgramParser.apply_to_function(var_len_tuple_slice_program)
 
 
@@ -205,7 +205,7 @@ def test_tuple_subscript_out_exception():
     ):
         pair(a, out=out[0:2])
 
-    with pytest.raises(errors.DSLError, match="Subscripting a tuple"):
+    with pytest.raises(errors.DSLError, match="Tuples need to be indexed with literal integers"):
         ProgramParser.apply_to_function(tuple_slice_program)
 
 
