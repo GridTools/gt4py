@@ -117,14 +117,13 @@ _KEY_ATTR: Final = "_gt_dimension_key_"
 _DIMENSIONS: Final[dict[_DimensionKey, type[Dimension]]] = {}
 
 
-_DECLARATION_BASE_NAMES: Final = frozenset(
-    {"Dimension", "AnyCartesianDimension", "CartesianDimension", "Staggered"}
-)
+#: Name of the attribute that the classes dimensions are declared from set in their own body.
+_DECLARATION_BASE_ATTR: Final = "_gt_declaration_base_"
 
 
 def is_declaration_base(dim: DimensionMeta) -> bool:
-    """Whether `dim` is one of the classes of this module that dimensions are declared from."""
-    return dim.__module__ == __name__ and dim.__qualname__ in _DECLARATION_BASE_NAMES
+    """Whether `dim` is one of the classes that dimensions are declared from, not a dimension."""
+    return _DECLARATION_BASE_ATTR in dim.__dict__
 
 
 def _dimension_key(dim: Any) -> _DimensionKey:
@@ -505,6 +504,8 @@ class Dimension(metaclass=DimensionMeta):
         True
     """
 
+    _gt_declaration_base_: ClassVar[bool] = True
+
     kind: ClassVar[DimensionKind] = DimensionKind.HORIZONTAL
 
     def __new__[D: Dimension](cls: type[D], value: int) -> Index[D]:  # type: ignore[misc]
@@ -560,6 +561,8 @@ class AnyCartesianDimension(Dimension):
     declare axes with `CartesianDimension`.
     """
 
+    _gt_declaration_base_: ClassVar[bool] = True
+
 
 class CartesianDimension(AnyCartesianDimension):
     """
@@ -585,6 +588,8 @@ class CartesianDimension(AnyCartesianDimension):
             ...
         TypeError: 'Cell' is not a declared Cartesian axis and cannot be staggered: ...
     """
+
+    _gt_declaration_base_: ClassVar[bool] = True
 
 
 _STAGGERED_TAG_RE: Final = re.compile(r"^(?P<owner>[^\[\]]+)\[(?P<base>.+)\]$")
@@ -723,6 +728,8 @@ class Staggered[D: CartesianDimension](AnyCartesianDimension):
     and the same object afterwards. Its bound rejects doubly staggered dimensions, mesh
     locations and local dimensions, statically and at runtime.
     """
+
+    _gt_declaration_base_: ClassVar[bool] = True
 
     #: Set on each staggered dimension, see `_new_staggered`. Its presence is what distinguishes a
     #: staggered dimension from the bare `Staggered` base.
