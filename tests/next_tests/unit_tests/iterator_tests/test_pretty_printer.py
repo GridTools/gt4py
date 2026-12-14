@@ -318,9 +318,9 @@ def _dimension(
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
 ) -> type[common.Dimension]:
-    return common.dimension_from_tag(
+    return common.DimensionId(
         f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
-    )
+    ).to_dimension()
 
 
 def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():

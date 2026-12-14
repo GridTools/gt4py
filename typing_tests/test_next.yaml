@@ -325,8 +325,8 @@
           open_right: common.IndexRange[I] = I[3:]
           everything: common.IndexRange[I] = I[:]
           from_np: common.IndexRange[I] = I[np.int32(3)]
-          any_point: common.IndexSelection[int] = I(3)
-          any_range: common.IndexSelection[common.UnitRange] = I[0:10]
+          any_point: common.IndexSelection[I] = I(3)
+          any_range: common.IndexSelection[I] = I[0:10]
           dim_slice: common.IndexSlice[I] = slice(I(0), I(10))
           open_slice: common.IndexSlice[I] = slice(I(0), None)
           wrong_dim: gtx.Index[J] = I(3)

@@ -392,9 +392,9 @@ class TestDimensionDeclaration:
     def test_from_tag_roundtrip(self):
         for dim in (IDim, common.Staggered[KDim], ECDim):
             assert (
-                common.dimension_from_tag(
+                common.DimensionId(
                     dim.tag, dim.kind, is_cartesian_axis=common.is_cartesian_axis(dim)
-                )
+                ).to_dimension()
                 is dim
             )
 
@@ -410,7 +410,7 @@ class TestDimensionDeclaration:
 
         assert _Globals(io.BytesIO(data)).load() is common.Staggered[KDim]
         # ...and only the loader is referenced by name: no class, and no nested reduction
-        assert found == [("gt4py.next.common.dimensions", "_load_dimension")]
+        assert found == [("gt4py.next.common.dimensions", "DimensionId.to_dimension")]
 
     def test_is_cartesian_axis(self):
         assert common.is_cartesian_axis(IDim)
@@ -617,29 +617,34 @@ class TestDimensionEquality:
 
     def test_from_tag_is_validated(self):
         # a string kind is coerced to the enum
-        assert common.dimension_from_tag(IDim.tag, "horizontal", is_cartesian_axis=True) is IDim
+        assert (
+            common.DimensionId(IDim.tag, "horizontal", is_cartesian_axis=True).to_dimension()
+            is IDim
+        )
         with pytest.raises(ValueError, match="not a valid DimensionKind"):
-            common.dimension_from_tag(IDim.tag, "sideways", is_cartesian_axis=True)
+            common.DimensionId(IDim.tag, "sideways", is_cartesian_axis=True).to_dimension()
         with pytest.raises(TypeError, match="cannot have kind 'local'"):
-            common.dimension_from_tag(_fresh_tag(), "local", is_cartesian_axis=True)
+            common.DimensionId(_fresh_tag(), "local", is_cartesian_axis=True).to_dimension()
         with pytest.raises(TypeError, match="must be a 'bool'"):
-            common.dimension_from_tag(IDim.tag, "horizontal", is_cartesian_axis="cartesian_axis")
+            common.DimensionId(
+                IDim.tag, "horizontal", is_cartesian_axis="cartesian_axis"
+            ).to_dimension()
         with pytest.raises(TypeError, match="must be a 'str'"):
-            common.dimension_from_tag(None, "horizontal")
+            common.DimensionId(None, "horizontal").to_dimension()
         with pytest.raises(ValueError, match="is not a dimension tag"):
-            common.dimension_from_tag("IDim", "horizontal")
+            common.DimensionId("IDim", "horizontal").to_dimension()
         with pytest.raises(TypeError, match="already staggered"):
-            common.dimension_from_tag(
+            common.DimensionId(
                 f"gt4py.next.common.dimensions:Staggered[{common.Staggered[KDim].tag}]", "vertical"
-            )
+            ).to_dimension()
 
     def test_from_tag_only_staggered_is_parametrized(self):
         with pytest.raises(ValueError, match="only 'Staggered' is parametrized"):
-            common.dimension_from_tag(
+            common.DimensionId(
                 f"pkg:Other[{KDim.tag}]",
                 common.DimensionKind.VERTICAL,
                 is_cartesian_axis=True,
-            )
+            ).to_dimension()
 
 
 class TestDimensionRegistry:
@@ -677,13 +682,13 @@ class TestDimensionRegistry:
         second = _declare("class {name}(CartesianDimension): ...", name)
         assert common.Staggered[second] is staggered
         assert staggered.base is first and common.flip_staggered(staggered) is second
-        assert common.dimension_from_tag(staggered.tag, staggered.kind) is staggered
+        assert common.DimensionId(staggered.tag, staggered.kind).to_dimension() is staggered
 
     def test_synthesized_then_declared(self):
         name = _fresh_name()
         tag, kind = f"{__name__}:{name}", common.DimensionKind.VERTICAL
-        synthesized = common.dimension_from_tag(tag, kind, is_cartesian_axis=True)
-        assert common.dimension_from_tag(tag, kind, is_cartesian_axis=True) is synthesized
+        synthesized = common.DimensionId(tag, kind, is_cartesian_axis=True).to_dimension()
+        assert common.DimensionId(tag, kind, is_cartesian_axis=True).to_dimension() is synthesized
         assert synthesized.__doc__ is None
         declared = _declare(
             "class {name}(CartesianDimension, kind=DimensionKind.VERTICAL):\n    'Declared.'", name
@@ -692,9 +697,9 @@ class TestDimensionRegistry:
 
     def test_staggered_synthesized_then_declared(self):
         name = _fresh_name()
-        staggered = common.dimension_from_tag(
+        staggered = common.DimensionId(
             f"gt4py.next.common.dimensions:Staggered[{__name__}:{name}]", "horizontal"
-        )
+        ).to_dimension()
         declared = _declare("class {name}(CartesianDimension): ...", name)
         assert staggered.base is declared and common.Staggered[declared] is staggered
 
@@ -707,9 +712,9 @@ class TestDimensionRegistry:
         if first == "declared":
             dim = _declare("class {name}(CartesianDimension): ...", name, module="__main__")
         else:
-            dim = common.dimension_from_tag(
+            dim = common.DimensionId(
                 f"__main__:{name}", "horizontal", is_cartesian_axis=True
-            )
+            ).to_dimension()
         assert _declare("class {name}(CartesianDimension): ...", name, module="__mp_main__") is dim
         assert dim.__module__ == "__main__"
 
@@ -740,20 +745,20 @@ class TestDimensionRegistry:
         # second one is registered: the first one must return the registered class
         name = _fresh_name()
         race = _Race()
-        dimension_key = common.dimensions._dimension_key
+        dimension_key = common.DimensionId.from_dimension
 
         def paused_dimension_key(dim):
             key = dimension_key(dim)
             race.pause()
             return key
 
-        monkeypatch.setattr(common.dimensions, "_dimension_key", paused_dimension_key)
+        monkeypatch.setattr(common.DimensionId, "from_dimension", paused_dimension_key)
         first, second = race.run(
             lambda: _declare("class {name}(CartesianDimension): ...", name),
             lambda: _declare("class {name}(CartesianDimension): ...", name),
         )
         assert second is first
-        assert common.dimensions._DIMENSIONS[dimension_key(first)] is first
+        assert common.DimensionMeta._registry[dimension_key(first)] is first
 
     def test_racing_synthesis_keeps_the_docstring_of_a_declaration(self, monkeypatch):
         # the synthesis stops after its lookup missed, and before it makes the class, while the
@@ -771,9 +776,9 @@ class TestDimensionRegistry:
         paused_types.new_class = paused_new_class
         monkeypatch.setattr(common.dimensions, "types", paused_types)
         synthesized, declared = race.run(
-            lambda: common.dimension_from_tag(
+            lambda: common.DimensionId(
                 f"{__name__}:{name}", "horizontal", is_cartesian_axis=True
-            ),
+            ).to_dimension(),
             lambda: _declare("class {name}(CartesianDimension):\n    'Declared.'", name),
         )
         assert declared is synthesized

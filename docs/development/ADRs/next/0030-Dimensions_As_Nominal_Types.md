@@ -149,7 +149,7 @@ their definition (consequence 3).
 ### Consequences of the tag being a qualified name
 
 1. **Nothing is imported from a tag.** Where the toolchain needs a class for a definition
-   spelled out as text, e.g. in the printed IR, `common.dimension_from_tag` takes the
+   spelled out as text, e.g. in the printed IR, `common.DimensionId.to_dimension` takes the
    registered class with that definition, and synthesizes one if the process has none; a later
    declaration of the dimension returns that synthesized class. The roundtrip backend does so
    to run the generated program embedded. Fingerprints use only the

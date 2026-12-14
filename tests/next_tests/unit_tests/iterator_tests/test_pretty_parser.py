@@ -273,9 +273,9 @@ def test_axis_literal_spec_from_suffixes_without_import():
         fun=ir.SymRef(id="named_range"),
         args=[
             ir.AxisLiteral(
-                dim=common.dimension_from_tag(
+                dim=common.DimensionId(
                     "not.imported:Outer.Local", common.DimensionKind.LOCAL
-                )
+                ).to_dimension()
             ),
             ir.SymRef(id="x"),
             ir.SymRef(id="y"),
@@ -291,13 +291,17 @@ def test_axis_literal_spec_from_suffixes_without_import():
         (
             "maillage.géo:Δxₕ",
             ir.AxisLiteral(
-                dim=common.dimension_from_tag("maillage.géo:Δx", common.DimensionKind.HORIZONTAL)
+                dim=common.DimensionId(
+                    "maillage.géo:Δx", common.DimensionKind.HORIZONTAL
+                ).to_dimension()
             ),
         ),
         (
             "maillage.géo:_Ñ1ₗ",
             ir.AxisLiteral(
-                dim=common.dimension_from_tag("maillage.géo:_Ñ1", common.DimensionKind.LOCAL)
+                dim=common.DimensionId(
+                    "maillage.géo:_Ñ1", common.DimensionKind.LOCAL
+                ).to_dimension()
             ),
         ),
         ("Ωzₒ", ir.OffsetLiteral(value="Ωz")),

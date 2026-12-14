@@ -128,9 +128,9 @@ class JDim(gtx.CartesianDimension): ...
 
 
 def test_check_consistent_dimensions_rejects_a_shared_tag():
-    redefined = common.dimension_from_tag(
+    redefined = common.DimensionId(
         IDim.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
-    )
+    ).to_dimension()
     misc.check_consistent_dimensions([IDim, IDim, JDim])
     with pytest.raises(ValueError, match="share the tag"):
         misc.check_consistent_dimensions([IDim, redefined])

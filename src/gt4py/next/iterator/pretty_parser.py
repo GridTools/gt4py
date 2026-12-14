@@ -144,7 +144,7 @@ def _full_dimension(text: str) -> type[common.Dimension]:
     # NOTE: the tag and the suffixes give the dimension class without importing the declaring
     # module.
     tag, kind, is_cartesian_axis = _split_axis_literal(text)
-    return common.dimension_from_tag(tag, kind, is_cartesian_axis=is_cartesian_axis)
+    return common.DimensionId(tag, kind, is_cartesian_axis=is_cartesian_axis).to_dimension()
 
 
 def _bare_literal(value: str) -> ir.Literal:

@@ -179,13 +179,13 @@ def _generate_source(
     offset_literals_src = "\n".join(
         f'{common.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
-    # NOTE: `dimension_from_tag` returns the class the fields of the call are built on, without
+    # NOTE: `DimensionId.to_dimension` returns the class the fields of the call are built on, without
     # importing the module that declared it.
     axis_literals_src = "\n".join(
         sorted(
-            f"{common.codegen_name(o.value)} = common.dimension_from_tag("
+            f"{common.codegen_name(o.value)} = common.DimensionId("
             f"{o.value!r}, common.DimensionKind({o.dim.kind.value!r}),"
-            f" is_cartesian_axis={common.is_cartesian_axis(o.dim)})"
+            f" is_cartesian_axis={common.is_cartesian_axis(o.dim)}).to_dimension()"
             for o in axis_literals_set
         )
     )

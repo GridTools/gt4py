@@ -49,9 +49,9 @@ def _dimension(
     kind: common.DimensionKind = common.DimensionKind.VERTICAL,
     is_cartesian_axis: bool = True,
 ) -> type[common.Dimension]:
-    return common.dimension_from_tag(
+    return common.DimensionId(
         f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
-    )
+    ).to_dimension()
 
 
 def _axes(*dims: type[common.Dimension]) -> ir.FunCall:
@@ -109,7 +109,9 @@ ROUNDTRIP_CASES = [
     pytest.param(ir.AxisLiteral(dim=common.Staggered[KDim]), id="axis_literal_staggered"),
     pytest.param(
         ir.AxisLiteral(
-            dim=common.dimension_from_tag("not.imported:Outer.Local", common.DimensionKind.LOCAL)
+            dim=common.DimensionId(
+                "not.imported:Outer.Local", common.DimensionKind.LOCAL
+            ).to_dimension()
         ),
         id="axis_literal_not_importable",
     ),

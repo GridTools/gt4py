@@ -14,7 +14,7 @@ Dimensions are printed by a short name followed by their kind suffix (`ₕ` hori
 vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
 dimension's full spelling: its tag `module:qualname`, kind suffix and, for a
 Cartesian axis, `ᵃ`. `pretty_parser` gets the exact dimension classes from it, without importing
-anything (see `common.dimension_from_tag`):
+anything (see `common.DimensionId.to_dimension`):
 
     dim IDim = my.model.dims:IDimₕᵃ;
     dim Staggered[KDim] = gt4py.next.common.dimensions:Staggered[my.model.dims:KDim]ᵥᵃ;
@@ -160,8 +160,8 @@ AXIS_KIND_SUFFIX: Final = {
     ir.DimensionKind.VERTICAL: "ᵥ",
     ir.DimensionKind.LOCAL: "ₗ",
 }
-#: Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
-#: enough to get the dimension class without importing anything.
+# Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
+# enough to get the dimension class without importing anything.
 _CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
 
 #: Keyword of a dimension header entry: `dim <short name> = <full axis literal>;`.
