@@ -370,7 +370,7 @@ def test_jax_jit_retraces_per_connectivity_buffer():
 
 
 @pytest.mark.requires_jax
-def test_jax_jit_premap_non_contiguous_inverse_image_has_holes():
+def test_jax_jit_premap_interior_out_of_range_entry():
     import jax
 
     V = Dimension("V")

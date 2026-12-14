@@ -285,7 +285,7 @@ def _chain(error: BaseException) -> str:
     return "\n".join(messages)
 
 
-def test_torch_compile_premap_non_contiguous_inverse_image_has_holes(device):
+def test_torch_compile_premap_interior_out_of_range_entry(device):
     conn = _connectivity(
         np.asarray([0, 5, 1], dtype=np.int32), device, domain=common.domain({E: (0, 3)})
     )

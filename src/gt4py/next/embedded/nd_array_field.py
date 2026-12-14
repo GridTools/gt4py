@@ -549,9 +549,9 @@ class NdArrayConnectivityField(
                     else self._ndarray
                 )
                 xp = array_ops.of(values).xp
-                if (box := _inverse_image_box(values, image_range, xp)) is None:
+                if (box := _inverse_image_box(values, image_range, xp, self.skip_value)) is None:
                     raise ValueError("Restriction generates an empty domain.")
-                # a narrowed local dimension would silently drop neighbours from reductions
+                # a narrowed local dimension fails the neighbor coverage check of reductions
                 slices = tuple(
                     slice(None) if dim.kind is common.DimensionKind.LOCAL else s
                     for dim, s in zip(self.domain.dims, box)
@@ -755,27 +755,31 @@ def _identity_index_array(
 
 
 def _inverse_image_box(
-    index_array: core_defs.NDArrayObject, image_range: common.UnitRange, xp: ModuleType
+    index_array: core_defs.NDArrayObject,
+    image_range: common.UnitRange,
+    xp: ModuleType,
+    skip_value: Optional[core_defs.IntegralScalar] = None,
 ) -> Optional[tuple[slice, ...]]:
     """
-    Return the smallest hypercube slice containing all indices in `index_array` that are within `image_range`.
+    Return the smallest hypercube slice containing all entries of `index_array` that are within `image_range` or equal to `skip_value`.
 
-    Returns `None` if no index is within `image_range`. The hypercube may contain entries outside
-    `image_range` (holes, or skip values); a gather reads an unspecified element there.
+    Returns `None` if no entry is within `image_range`. The hypercube may contain other
+    out-of-range entries; a gather reads an unspecified element there.
 
     Example:
         index_array =  0  1 -1
                        3  4 -1
                       -1 -1 -1
 
-        with `image_range` [0, 5) selects the 2x2 range [0,2], [0,2], with [1, 4) the same
-        range, where (0, 0) and (1, 1) are holes.
+        with `image_range` [0, 5) selects the 2x2 range [0,2], [0,2], or the whole 3x3 range with
+        `skip_value` -1. With [1, 4) and no `skip_value` it selects the same 2x2 range, where (0, 0)
+        and (1, 1) are out of range.
     """
-    select_mask = (index_array >= image_range.start) & (index_array < image_range.stop)
-
-    if not xp.any(select_mask):
+    in_range = (index_array >= image_range.start) & (index_array < image_range.stop)
+    if not xp.any(in_range):
         return None
 
+    select_mask = in_range if skip_value is None else in_range | (index_array == skip_value)
     nnz: tuple[core_defs.NDArrayObject, ...] = xp.nonzero(select_mask)
 
     return tuple(

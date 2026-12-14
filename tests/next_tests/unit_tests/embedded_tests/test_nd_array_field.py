@@ -953,8 +953,8 @@ def test_premap_chained_connectivities_raises():
         f.premap(c1, c2)
 
 
-def test_premap_non_contiguous_inverse_image_has_holes():
-    # An out-of-range index in the interior is a hole: the domain covers it, its value is unspecified.
+def test_premap_interior_out_of_range_entry():
+    # The domain covers an out-of-range entry in the interior; its value is unspecified.
     V = Dimension("V")
     E = Dimension("E")
 
@@ -995,10 +995,10 @@ _E = Dimension("E")
 _C2E = Dimension("C2E", kind=DimensionKind.LOCAL)
 
 
-def _c2e(table, skip_value=None):
+def _c2e(table, skip_value=None, xp=np):
     table = np.asarray(table, dtype=np.int32)
     return common._connectivity(
-        table,
+        asarray(xp, table),
         domain=common.Domain(
             dims=(_C, _C2E), ranges=(UnitRange(0, table.shape[0]), UnitRange(0, table.shape[1]))
         ),
@@ -1007,25 +1007,26 @@ def _c2e(table, skip_value=None):
     )
 
 
-def test_premap_2d_has_holes():
-    # Cells 0, 1 each read one edge outside the field's edge range: holes, with unspecified values.
+def test_premap_2d_out_of_range_entries(nd_array_implementation):
+    # Cells 0, 1 each read one edge outside the field's edge range, with an unspecified value.
     # The local dimension is not narrowed and the other points are exact.
     f = common._field(
-        np.arange(2, 8).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(2, 8),))
+        asarray(nd_array_implementation, np.arange(2, 8).astype(float)),
+        domain=common.Domain(dims=(_E,), ranges=(UnitRange(2, 8),)),
     )
     table = np.asarray([[0, 2, 3], [1, 4, 5], [2, 5, 6], [3, 4, 7]])
 
-    result = f.premap(_c2e(table))
+    result = f.premap(_c2e(table, xp=nd_array_implementation))
 
     assert result.domain == common.Domain(
         dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
     )
-    hole = table < 2
-    assert np.array_equal(result.ndarray[~hole], table[~hole].astype(float))
+    in_range = table >= 2
+    assert np.array_equal(result.asnumpy()[in_range], table[in_range].astype(float))
 
 
 def test_premap_local_dimension_not_narrowed():
-    # Only neighbour 2 of every cell is in range: neighbours 0, 1 are holes.
+    # Only neighbor 2 of every cell is in range.
     f = common._field(
         np.arange(4).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(4, 8),))
     )
@@ -1221,6 +1222,27 @@ def test_gather_premap_skip_values_on_offset_domain(
     if with_second_connectivity:
         expected = expected[..., k_table]
     assert np.array_equal(result.asnumpy()[is_neighbor], expected[is_neighbor])
+
+
+def test_gather_premap_out_of_range_entries_merged_axes(nd_array_implementation):
+    # The table also reads GK, so GV and GK are gathered as one linear axis: out-of-range entries
+    # select an unspecified element of it.
+    NV, NK, start = 4, 3, 2
+    table = np.asarray([[2, 3, 4], [5, 99, 2], [-5, 3, 2**31 - 1], [4, 5, 3]], dtype=np.int32)
+    field, conn, data = _gather_case(
+        nd_array_implementation,
+        [(_GV, UnitRange(start, start + NV)), (_GK, UnitRange(0, NK))],
+        [(_GE, UnitRange(0, 4)), (_GK, UnitRange(0, NK))],
+        _GV,
+        table,
+    )
+
+    result = field.premap(conn)
+
+    assert result.domain == conn.domain
+    in_range = (table >= start) & (table < start + NV)
+    expected = data[np.clip(table - start, 0, NV - 1), np.arange(NK)]
+    assert np.array_equal(result.asnumpy()[in_range], expected[in_range])
 
 
 def _gather_reference(data, field_domain, connectivities, out_domain):
@@ -1742,8 +1764,8 @@ def test_as_offset_boundary_narrows_domain():
     assert np.all(result.ndarray == f.ndarray[0:9])  # out[i] == f[i - 1]
 
 
-def test_as_offset_scattered_oob_has_holes():
-    # An out-of-bounds shift in the interior is a hole, with an unspecified value.
+def test_as_offset_scattered_oob():
+    # An out-of-bounds shift in the interior has an unspecified value.
     I = Dimension("I")
     Ioff = fbuiltins.FieldOffset("Ioff", source=I, target=(I,))
 
@@ -1757,9 +1779,9 @@ def test_as_offset_scattered_oob_has_holes():
 
     result = f.premap(as_offset(Ioff, off))
 
-    not_hole = np.arange(10) != 3
+    in_bounds = np.arange(10) != 3
     assert result.domain == f.domain
-    assert np.array_equal(result.ndarray[not_hole], f.ndarray[not_hole])
+    assert np.array_equal(result.ndarray[in_bounds], f.ndarray[in_bounds])
 
 
 def test_as_offset_introduces_dimension():
@@ -2527,7 +2549,7 @@ def test_connectivity_field_inverse_image_2d_domain():
     assert result[0] == (C, UnitRange(1, 2))
     assert result[1] == (C2V, UnitRange(0, 2))
 
-    # the smallest hypercube, with holes
+    # the smallest hypercube, with out-of-range entries inside
     result = c2v_conn._inverse_image(UnitRange(1, 3))
     assert result == c2v_conn.domain
 
@@ -2551,7 +2573,7 @@ def test_connectivity_field_inverse_image_non_contiguous():
     result = e2v_conn._inverse_image(UnitRange(V_START, 5))
     assert result[0] == (E, UnitRange(V_START, 5))
 
-    # the smallest hypercube, with holes
+    # the smallest hypercube, with out-of-range entries inside
     result = e2v_conn._inverse_image(UnitRange(V_START, 6))
     assert result[0] == (E, UnitRange(V_START, 8))
 
@@ -2587,56 +2609,38 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
     #  | [ 2  2 -1 -1]
     #  | [-1  2 -1 -1]]
 
-    image_range = UnitRange(V_START, V_STOP)
-    result = c2v_conn._inverse_image(image_range)
-
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(C_START, C_STOP))
-    assert result[1] == (C2V, UnitRange(C2V_START, C2V_STOP))
-
-    result = c2v_conn._inverse_image(UnitRange(0, 2))
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(0, 2))
-    assert result[1] == (C2V, UnitRange(0, 2))
-
-    result = c2v_conn._inverse_image(UnitRange(0, 1))
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(0, 1))
-    assert result[1] == (C2V, UnitRange(1, 2))
-
-    result = c2v_conn._inverse_image(UnitRange(1, 2))
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(1, 2))
-    assert result[1] == (C2V, UnitRange(0, 2))
-
-    # the smallest hypercube, with holes
-    result = c2v_conn._inverse_image(UnitRange(1, 3))
-    assert result == c2v_conn.domain
-
-    result = c2v_conn._inverse_image(UnitRange(2, 3))
-    assert result == c2v_conn.domain
+    # skip values are part of the image: every row and column contains one
+    for image_range in [
+        UnitRange(V_START, V_STOP),
+        *(UnitRange(*r) for r in [(0, 2), (0, 1), (1, 2), (1, 3), (2, 3)]),
+    ]:
+        assert c2v_conn._inverse_image(image_range) == c2v_conn.domain
 
 
 @pytest.mark.parametrize(
-    "index_array, expected",
+    "index_array, skip_value, expected",
     [
-        ([0, 0, 1], [(0, 2)]),
-        ([0, 1, 0], [(0, 3)]),
-        ([0, -1, 0], [(0, 3)]),
-        ([[1, 1, 1], [1, 0, 0]], [(1, 2), (1, 3)]),
-        ([[1, 0, -1], [1, 0, 0]], [(0, 2), (1, 3)]),
-        ([[0, 1, 0], [1, 0, 0]], [(0, 2), (0, 3)]),
-        ([1, 2, 3], None),
+        ([0, 0, 1], None, [(0, 2)]),
+        ([0, 1, 0], None, [(0, 3)]),
+        ([0, -1, 0], None, [(0, 3)]),
+        ([-1, 0, 1], None, [(1, 2)]),
+        ([-1, 0, 1], -1, [(0, 2)]),
+        ([[1, 1, 1], [1, 0, 0]], None, [(1, 2), (1, 3)]),
+        ([[1, 0, -1], [1, 0, 0]], None, [(0, 2), (1, 3)]),
+        ([[1, 0, -1], [-1, -1, -1]], -1, [(0, 2), (0, 3)]),
+        ([[0, 1, 0], [1, 0, 0]], None, [(0, 2), (0, 3)]),
+        ([1, 2, 3], None, None),
+        ([-1, -1, 1], -1, None),
     ],
 )
-def test_inverse_image_box(index_array, expected):
+def test_inverse_image_box(index_array, skip_value, expected):
     index_array = np.asarray(index_array)
     image_range = common.UnitRange(0, 1)
 
     if expected is not None:
         expected = tuple(slice(*e) for e in expected)
 
-    result = nd_array_field._inverse_image_box(index_array, image_range, np)
+    result = nd_array_field._inverse_image_box(index_array, image_range, np, skip_value)
 
     assert result == expected
 
