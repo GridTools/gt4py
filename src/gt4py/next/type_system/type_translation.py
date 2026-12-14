@@ -353,6 +353,9 @@ def from_value(value: Any, *, allow_deferred: bool = False) -> ts.TypeSpec:
         return candidate_type
     elif isinstance(value, common.DimensionMeta):
         symbol_type = ts.DimensionType(dim=cast(type[common.Dimension], value))
+    elif isinstance(value, (common.Index, common.IndexRange)):
+        # not a tuple of values, although both are named tuples
+        raise ValueError(f"Type '{type(value).__name__}' of value '{value}' is not supported.")
     elif isinstance(value, common.Field):
         dims = list(value.domain.dims)
         dtype = from_type_hint(value.dtype.scalar_type)
