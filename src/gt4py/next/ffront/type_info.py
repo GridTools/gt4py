@@ -8,7 +8,7 @@
 import functools
 import inspect
 from collections.abc import Callable, Iterable
-from typing import Any, Final, Iterator, Optional, Sequence, cast
+from typing import Any, Iterator, Optional, Sequence, cast
 
 import gt4py.next.ffront.type_specifications as ts_ffront
 import gt4py.next.type_system.type_specifications as ts
@@ -201,11 +201,8 @@ class _UnknownDim(common.Dimension):
     or resolved, so the unimportable qualname this gives its `tag` is harmless.
     """
 
-    # NOTE: in the body, since a dimension's definition is taken when it is declared
+    # NOTE: in the body: the metaclass reads `__qualname__` when the class is declared.
     __qualname__ = "..."
-
-
-_UNKNOWN_DIM: Final = _UnknownDim
 
 
 def _scan_param_promotion(
@@ -242,7 +239,7 @@ def _scan_param_promotion(
             # argument type differ. As such we can not extract the dimensions
             # and just return a generic field shown in the error later on.
             # TODO: we want some generic field type here, but our type system does not support it yet.
-            return ts.FieldType(dims=[_UNKNOWN_DIM], dtype=dtype)
+            return ts.FieldType(dims=[_UnknownDim], dtype=dtype)
 
     # Note: In the promotion of the scalar type to field type we drop the information about
     # the original python type in NamedCollections as we want to be able to express compatibility

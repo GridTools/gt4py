@@ -52,6 +52,7 @@ class CastExpr(Expr):
 
 
 class Literal(Expr):
+    #: For the type `"axis_literal"`, an identifier: the lowering has already mangled the tag.
     value: str
     type: str
 
@@ -61,6 +62,7 @@ class IntegralConstant(Expr):
 
 
 class OffsetLiteral(Expr):
+    #: A string is an identifier: the lowering has already mangled the offset tag.
     value: Union[int, str]
 
 

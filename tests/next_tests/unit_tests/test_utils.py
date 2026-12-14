@@ -429,10 +429,8 @@ class TestStrictFingerprinter:
         assert isinstance(fingerprinting.strict_fingerprinter(nested_dicts), str)
 
     def test_dicts_with_unorderable_keys_are_order_independent(self):
-        from gt4py.next import common
-
-        # `Dimension`s (and other dataclasses without `__lt__`) occur as dict keys
-        # e.g. in user closure variables.
+        # dimension classes (which have no ordering) occur as dict keys, e.g. in user closure
+        # variables.
         i, j = I, J
         assert fingerprinting.strict_fingerprinter(
             {i: 1, j: 2}
@@ -621,6 +619,45 @@ class TestLenientFingerprinter:
         # that keys persistent, cross-process caches) keeps raising.
         with pytest.raises(TypeError, match="not importable"):
             fingerprinting.strict_fingerprinter(lambda: None)
+
+
+@pytest.mark.parametrize(
+    "fingerprinter",
+    [fingerprinting.strict_fingerprinter, fingerprinting.lenient_fingerprinter],
+    ids=["strict", "lenient"],
+)
+class TestDimensionFingerprints:
+    """The fingerprint of a dimension has its tag, kind and Cartesian axis flag."""
+
+    def test_same_tag_with_another_kind_or_axis_flag_differs(self, fingerprinter):
+        # what a re-run notebook cell declares after changing the kind or the base class
+        vertical = common.DimensionId(
+            I.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
+        ).to_dimension()
+        not_an_axis = common.DimensionId(
+            I.tag, common.DimensionKind.HORIZONTAL, is_cartesian_axis=False
+        ).to_dimension()
+        fingerprints = {fingerprinter(dim) for dim in (I, vertical, not_an_axis)}
+        assert len(fingerprints) == 3
+
+    def test_different_tags_differ(self, fingerprinter):
+        assert fingerprinter(I) != fingerprinter(J)
+
+    def test_a_dimension_has_the_same_fingerprint_as_the_one_made_from_its_key(self, fingerprinter):
+        made = common.DimensionId.from_dimension(I).to_dimension()
+        assert made is I
+        assert fingerprinter(made) == fingerprinter(I)
+
+    def test_a_staggered_dimension_follows_its_base(self, fingerprinter):
+        vertical = common.DimensionId(
+            I.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
+        ).to_dimension()
+        assert fingerprinter(common.Staggered[I]) != fingerprinter(common.Staggered[J])
+        assert fingerprinter(common.Staggered[I]) != fingerprinter(common.Staggered[vertical])
+        assert fingerprinter(common.Staggered[I]) != fingerprinter(I)
+
+    def test_declaration_bases_are_not_dimensions(self, fingerprinter):
+        assert fingerprinter(common.Dimension) != fingerprinter(common.CartesianDimension)
 
 
 def test_tree_map_default():

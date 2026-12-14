@@ -152,8 +152,18 @@ def _default_dim(i: int) -> type[Dimension]:
         return _DEFAULT_DIMS[i]
     name = f"D{i}"
     if name not in globals():
-        globals()[name] = type(name, (common.Dimension,), {"__module__": __name__})
+        # a dimension class is made by its metaclass, with the name it will have in this module
+        globals()[name] = common.DimensionMeta(
+            name, (common.Dimension,), {"__module__": __name__, "__qualname__": name}
+        )
     return globals()[name]
+
+
+def test_default_dimensions_beyond_the_declared_ones():
+    dim = _default_dim(len(_DEFAULT_DIMS))
+    assert dim.tag == f"{__name__}:D{len(_DEFAULT_DIMS)}"
+    assert _default_dim(len(_DEFAULT_DIMS)) is dim  # stable across calls
+    assert _make_default_domain((2,) * (len(_DEFAULT_DIMS) + 1)).dims[-1] is dim
 
 
 def _make_default_domain(shape: tuple[int, ...]) -> Domain:
@@ -1911,7 +1921,7 @@ def test_absolute_indexing_wrong_dim_sliced():
     ],
 )
 def test_absolute_indexing_open_bound(index, expected):
-    # an open bound extends to the field's own bound, whether spelled as a slice or with `at`
+    # an open bound extends to the field's own bound, whether spelled as a slice or as an `IndexRange`
     domain = common.Domain(dims=(I, J), ranges=(UnitRange(5, 10), UnitRange(5, 15)))
     field = common._field(np.arange(50).reshape((5, 10)), domain=domain)
 

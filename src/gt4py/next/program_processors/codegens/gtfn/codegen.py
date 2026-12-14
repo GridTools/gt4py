@@ -114,9 +114,6 @@ class GTFNCodegen(codegen.TemplatedGenerator):
                 return cpp_value
             case "bool":
                 return node.value.lower()
-            case "axis_literal":
-                # a qualified tag names a `generated::<name>_t` tag type: mangle it as declared
-                return codegen_utils.codegen_name(node.value)
             case _:
                 # TODO(tehrengruber): we should probably shouldn't just allow anything here. Revisit.
                 return node.value
@@ -144,13 +141,7 @@ class GTFNCodegen(codegen.TemplatedGenerator):
     )
 
     def visit_OffsetLiteral(self, node: gtfn_ir.OffsetLiteral, **kwargs: Any) -> str:
-        # NOTE: a string offset literal names a tag type declared as `generated::<name>_t`, so
-        # it must be mangled exactly as the declaration was (see `codegen_utils.codegen_name`).
-        return (
-            codegen_utils.codegen_name(node.value)
-            if isinstance(node.value, str)
-            else f"{node.value}_c"
-        )
+        return node.value if isinstance(node.value, str) else f"{node.value}_c"
 
     SidComposite = as_mako(
         "::gridtools::sid::composite::keys<${','.join(f'::gridtools::integral_constant<int,{i}>' for i in range(len(values)))}>::make_values(${','.join(values)})"

@@ -9,10 +9,10 @@
 """
 Regression tests for the four independently authored names of one connectivity.
 
-Using a single connectivity requires four strings to agree, none of which is
-checked against the others at declaration time:
+Using a single connectivity requires four independently authored names to agree, none of
+which is checked against the others at declaration time:
 
-    N1  the `FieldOffset` tag              `FieldOffset("V2E", ...)`
+    N1  the `FieldOffset` tag               `FieldOffset("V2E", ...)`
     N2  the Python variable it is bound to  `V2E = FieldOffset(...)`
     N3  the local dimension's name          `class V2E(Dimension, kind=LOCAL)`
     N4  the offset-provider key             `offset_provider={"V2E": ...}`

@@ -29,11 +29,13 @@ import gt4py.next as gtx
 
 A dimension is an axis of a grid. Cartesian axes subclass
 `gtx.CartesianDimension`, which supports index arithmetic such as `I + 1` and
-staggering; the optional `kind` argument tells horizontal (the default),
-vertical and local dimensions apart. A dimension is identified by its qualified
-name (module and class name) and its kind, so re-running the cell that declares
-`I` gives back the same `I` class, and a class named `I` in another module is a
-*different* one. Dimensions are declared with a `class` statement at module level,
+staggering; the optional `kind` argument tells horizontal (the default) and
+vertical axes apart. Local dimensions, which number the neighbors of a mesh
+location, subclass `gtx.Dimension` directly (see
+[Unstructured meshes](#unstructured-meshes)). A dimension is identified by its
+qualified name (module and class name), its kind, and whether it is a Cartesian
+axis, so re-running the cell that declares `I` gives back the same `I` class, and
+a class named `I` in another module is a *different* one. Dimensions are declared with a `class` statement at module level,
 with an empty body.
 
 ```{code-cell} ipython3

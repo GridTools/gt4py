@@ -468,8 +468,8 @@ def domain(
         domain = ranges_or_domain
         ranges = {d: (r.start, r.stop) for d, r in zip(domain.dims, domain.ranges)}
     else:
-        assert isinstance(ranges_or_domain, dict)
-        ranges = ranges_or_domain
+        assert isinstance(ranges_or_domain, Mapping)
+        ranges = dict(ranges_or_domain)
 
     if isinstance(grid_type, common.GridType):
         grid_type = f"{grid_type!s}_domain"

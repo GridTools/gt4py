@@ -327,11 +327,9 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
 
 
 def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
-    # NOTE: by its properties -- the tag (the qualified name, which holds the base of a staggered
-    # one), `kind` and whether it is a Cartesian axis -- without resolving the name: in a compile
-    # worker the class may have been synthesized from them (`common.DimensionId.to_dimension`). `kind` and
-    # the axis flag decide a field's layout order (`order_dimensions`), the scan axis and whether
-    # there is index arithmetic, so a dimension redefined with other ones (a re-run notebook cell)
+    # NOTE: by tag, kind and axis flag, without resolving the name: in a compile worker the class
+    # may have been synthesized from them. They decide a field's layout order, the scan axis and
+    # the index arithmetic, so a dimension redeclared with another kind (a re-run notebook cell)
     # must not reuse cached stages or artifacts. See ADR 0030.
     if common.dimensions.is_declaration_base(obj):
         # not a dimension (e.g. `AnyCartesianDimension` in an annotation): a class like any other

@@ -43,17 +43,19 @@ class TestCodegenName:
         tags += ["_l[_r]", "a:_c", "u", ".", "_"]
         assert len({codegen_utils.codegen_name(tag) for tag in tags}) == len(tags)
 
-    def test_output_is_a_valid_identifier(self):
-        for tag in ["mod.V2E.Local", "a.b_c", "_CONST_DIM", "pkg.sub.Dim", "mod.Staggered[mod.K]"]:
+    def test_output_is_an_identifier_for_the_tag_of_a_dimension(self):
+        for tag in ["mod:V2E.Local", "a.b_c", "_CONST_DIM", "pkg:sub.Dim", "mod:Staggered[mod:K]"]:
             assert re.fullmatch(r"[A-Za-z_]\w*", codegen_utils.codegen_name(tag)), tag
+
+    @pytest.mark.parametrize("name", ["class", "A-B", "1x", "a b"])
+    def test_other_characters_are_kept(self, name):
+        # the name of an offset is not validated: it only has to avoid the escaped characters
+        assert codegen_utils.codegen_name(name) == name
 
     def test_injective_exhaustively(self):
         """
         Exhaustive over the characters that can actually collide, to a length that covers
         every interaction between them.
-
-        The naive scheme -- `_` -> `__` then `.` -> `_` -- fails this with 686 collisions,
-        because a dot becomes a single underscore and `'..'` collides with an escaped `'_'`.
         """
         # every character a tag can contain that needs escaping, plus the escape letters
         alphabet = "a._:[]udclr"

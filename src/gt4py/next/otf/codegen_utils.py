@@ -36,10 +36,10 @@ def pytype_to_cpptype(t: ts.ScalarType | str) -> str:
         raise TypeError(f"Unsupported type '{t}'.") from None
 
 
-# The characters a tag may have that are not valid in an identifier, by the letter that follows
-# the underscore in their escape. The table must cover every such character a dimension or offset
-# tag can contain (`.`, `:`, `[`, `]`, and `_` itself); the tag grammar is defined in
-# `gt4py.next.common.dimensions`.
+# The characters that `codegen_name` escapes, by the letter that follows the underscore in their
+# escape: the characters of a dimension tag that are not valid in an identifier (`.`, `:`, `[`
+# and `]`, see the tag grammar in `gt4py.next.common.dimensions`), and the underscore itself, which
+# starts every escape. The table must cover each of them.
 _CODEGEN_NAME_ESCAPER: Final = eve_utils.strings.CharEscaper(
     {"u": "_", "d": ".", "c": ":", "l": "[", "r": "]"}
 )
@@ -47,16 +47,19 @@ _CODEGEN_NAME_ESCAPER: Final = eve_utils.strings.CharEscaper(
 
 def codegen_name(tag: common.Tag) -> str:
     """
-    Mangle a dimension or offset tag into a valid generated identifier.
+    Mangle a dimension or offset tag into a name for generated code.
 
-    Dots, colons and brackets are escaped, and so is the underscore: every `_` in the result
-    starts a two-character escape, which keeps the mapping injective.
+    Dots, colons, brackets and underscores are escaped, as `_` and a letter: every `_` in the
+    result starts a two-character escape, which keeps the mapping injective. Every other
+    character is kept. The result is therefore an identifier if the tag is made of identifier
+    characters apart from those, which holds for the tag of a dimension (`module:Qualified.name`).
+    Nothing else is checked: an offset name such as `class`, `A-B` or `1x` is kept as it is.
 
     Args:
-        tag: A dimension or offset tag, i.e. a qualified Python name.
+        tag: A dimension or offset tag.
 
     Returns:
-        A valid identifier, unique for each distinct `tag`.
+        A name without `.`, `:`, `[` and `]`, different for each distinct `tag`.
 
     Examples:
         >>> codegen_name("mod:V2E.Local")

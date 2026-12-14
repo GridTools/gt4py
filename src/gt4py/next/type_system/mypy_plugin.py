@@ -30,10 +30,7 @@ The documentation for how to write tests in that format is at https://github.com
 
 The documentation on mypy plugins is at https://mypy.readthedocs.io/en/latest/extending_mypy.html
 
-Dimensions need no plugin support: a concrete dimension is a class
-('class IDim(gtx.CartesianDimension): ...'), which is a valid annotation for any type checker. See ADR
-0030. The plugin only provides the mixed-precision hooks below; it is scheduled for removal once
-dtype-generic fields land.
+The plugin only provides the mixed-precision hooks below.
 """
 
 from __future__ import annotations
@@ -79,9 +76,6 @@ try:
             elif fullname in INT_TYPES:
                 return blur_int_precision
             return None
-
-    #: Deprecated alias: downstream configs may still name the old symbol.
-    TreatDimensionsAsTypes = BlurScalarPrecision
 
     def plugin(version: str) -> type[mplugin.Plugin]:
         """

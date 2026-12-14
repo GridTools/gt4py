@@ -47,6 +47,7 @@ from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 TDim = cnc.TDim
 
 
+# Dimensions used by these tests only.
 class X(CartesianDimension): ...
 
 
@@ -68,7 +69,6 @@ class BDim(CartesianDimension): ...
 class CDim(Dimension): ...
 
 
-# Meaningless dimensions, used for tests.
 class SDim(CartesianDimension): ...
 
 
@@ -355,7 +355,6 @@ def test_mismatched_literals():
 
 
 def test_broadcast_multi_dim():
-
     def simple_broadcast(a: Field[[ADim], float64]):
         return broadcast(a, (ADim, BDim, CDim))
 
@@ -367,7 +366,6 @@ def test_broadcast_multi_dim():
 
 
 def test_broadcast_disjoint():
-
     def disjoint_broadcast(a: Field[[ADim], float64]):
         return broadcast(a, (BDim, CDim))
 
@@ -388,7 +386,6 @@ def test_broadcast_badtype():
 
 
 def test_where_dim():
-
     def simple_where(a: Field[[ADim], bool], b: Field[[ADim, BDim], float64]):
         return where(a, b, 9.0)
 
@@ -400,7 +397,6 @@ def test_where_dim():
 
 
 def test_where_broadcast_dim():
-
     def simple_where(a: Field[[ADim], bool]):
         return where(a, 5.0, 9.0)
 
@@ -412,7 +408,6 @@ def test_where_broadcast_dim():
 
 
 def test_where_tuple_dim():
-
     def tuple_where(a: Field[[ADim], bool], b: Field[[ADim], float64]):
         return where(a, ((5.0, 9.0), (b, 6.0)), ((8.0, b), (5.0, 9.0)))
 
@@ -437,7 +432,6 @@ def test_where_tuple_dim():
 
 
 def test_where_bad_dim():
-
     def bad_dim_where(a: Field[[ADim], bool], b: Field[[ADim], float64]):
         return where(a, ((5.0, 9.0), (b, 6.0)), b)
 
@@ -449,7 +443,6 @@ def test_where_bad_dim():
 
 
 def test_where_mixed_dims():
-
     def tuple_where_mix_dims(
         a: Field[[ADim], bool], b: Field[[ADim], float64], c: Field[[ADim, BDim], float64]
     ):

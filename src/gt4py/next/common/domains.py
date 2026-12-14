@@ -218,29 +218,20 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
 
     @overload
     def dim_index(
-        self,
-        dim: type[dimensions.Dimension],
-        *,
-        allow_missing: Literal[False],
+        self, dim: type[dimensions.Dimension], *, allow_missing: Literal[False]
     ) -> int: ...
 
     @overload
     def dim_index(
-        self,
-        dim: type[dimensions.Dimension],
-        *,
-        allow_missing: Literal[True] = True,
+        self, dim: type[dimensions.Dimension], *, allow_missing: Literal[True] = True
     ) -> Optional[int]: ...
 
     def dim_index(
-        self,
-        dim: type[dimensions.Dimension],
-        *,
-        allow_missing: bool = True,
+        self, dim: type[dimensions.Dimension], *, allow_missing: bool = True
     ) -> Optional[int]:
         if dim in self.dims:
             return self.dims.index(dim)
-        if allow_missing:
+        elif allow_missing:
             return None
         else:
             raise ValueError(f"Dimension '{dim}' not found in Domain.")

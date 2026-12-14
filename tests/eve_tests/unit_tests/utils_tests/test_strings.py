@@ -62,6 +62,13 @@ class TestCharEscaper:
         with pytest.raises(ValueError, match="must be escaped"):
             strings.CharEscaper({"d": ".", "c": ":"})
 
+    @pytest.mark.parametrize(
+        "escapes", [{"u": "_", "d": ".", "p": "d"}, {"u": "_", "d": "d"}, {"_": "_", "d": "."}]
+    )
+    def test_escape_letter_is_an_escaped_character(self, escapes):
+        with pytest.raises(ValueError, match="letters cannot be escaped characters"):
+            strings.CharEscaper(escapes)
+
     @pytest.mark.parametrize("text", ["a_xb", "a_", "_", "a__b", "a_\nb"])
     def test_unescape_invalid(self, escaper, text):
         with pytest.raises(ValueError, match="Invalid escape"):

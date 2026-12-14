@@ -160,9 +160,9 @@ AXIS_KIND_SUFFIX: Final = {
     ir.DimensionKind.VERTICAL: "ᵥ",
     ir.DimensionKind.LOCAL: "ₗ",
 }
-# Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
-# enough to get the dimension class without importing anything.
-_CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
+#: Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
+#: enough to get the dimension class without importing anything.
+CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
 
 #: Keyword of a dimension header entry: `dim <short name> = <full axis literal>;`.
 DIMENSION_HEADER_KEYWORD: Final = "dim"
@@ -170,7 +170,7 @@ DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 def format_full_axis_literal(dim: type[common.Dimension]) -> str:
     """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
-    axis_suffix = _CARTESIAN_AXIS_SUFFIX if common.is_cartesian_axis(dim) else ""
+    axis_suffix = CARTESIAN_AXIS_SUFFIX if common.is_cartesian_axis(dim) else ""
     return dim.tag + AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
 
 

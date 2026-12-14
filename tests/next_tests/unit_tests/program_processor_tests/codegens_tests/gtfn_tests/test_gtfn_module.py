@@ -7,6 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import copy
+import dataclasses
 
 from gt4py._core import definitions as gtx_definitions, filecache
 import numpy as np
@@ -210,3 +211,20 @@ def test_connectivity_parameters_differing_in_case_are_distinct():
     parameters, _ = translation._process_connectivity_args(offset_provider_type)
 
     assert len({parameter.name for parameter in parameters}) == 2
+
+
+def test_symbolic_domain_sizes_are_keyed_by_tag():
+    step = gtfn_module.GTFNTranslationStep(
+        device_type=gtx_definitions.DeviceType.CPU,
+        symbolic_domain_sizes={Edge: "n_edges", Vertex.tag: "n_vertices"},
+    )
+    assert step.symbolic_domain_sizes == {Edge.tag: "n_edges", Vertex.tag: "n_vertices"}
+    # a step made from another one keeps them
+    assert dataclasses.replace(step).symbolic_domain_sizes == step.symbolic_domain_sizes
+
+
+def test_symbolic_domain_sizes_with_a_key_that_never_matches_are_rejected():
+    with pytest.raises(ValueError, match="never match"):
+        gtfn_module.GTFNTranslationStep(
+            device_type=gtx_definitions.DeviceType.CPU, symbolic_domain_sizes={"Cell": "n_cells"}
+        )

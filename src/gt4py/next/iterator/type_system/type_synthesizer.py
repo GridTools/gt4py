@@ -17,7 +17,6 @@ from typing import Optional, TypeVar, Union, cast, overload
 from gt4py.eve import utils as eve_utils
 from gt4py.next import common, utils
 from gt4py.next.iterator import builtins, ir as itir
-from gt4py.next.iterator.ir_utils import misc as ir_misc
 from gt4py.next.iterator.type_system import type_specifications as it_ts
 from gt4py.next.type_system import type_info, type_specifications as ts
 
@@ -537,8 +536,8 @@ def _resolve_dimensions(
             # shift_tuple. Shifts are applied in reverse order: the last shift in the tuple is
             # applied first.
             if isinstance(off_literal, itir.CartesianOffset):
-                if resolved_dim == ir_misc.dim_from_axis_literal(off_literal.codomain):
-                    resolved_dim = ir_misc.dim_from_axis_literal(off_literal.domain)
+                if resolved_dim == off_literal.codomain.dim:
+                    resolved_dim = off_literal.domain.dim
             else:
                 assert isinstance(off_literal, itir.OffsetLiteral) and isinstance(
                     off_literal.value, str

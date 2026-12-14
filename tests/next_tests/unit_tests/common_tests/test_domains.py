@@ -8,6 +8,7 @@
 
 import pytest
 
+from gt4py.next import common
 from gt4py.next.common import CartesianDimension, Dimension, Domain, IndexRange, UnitRange, domain
 
 from next_tests.unit_tests.common_tests.dims import ECDim, IDim, JDim, KDim
@@ -23,15 +24,6 @@ class Z(CartesianDimension): ...
 
 
 class Foo(Dimension): ...
-
-
-class I(CartesianDimension): ...
-
-
-class J(CartesianDimension): ...
-
-
-class K(CartesianDimension): ...
 
 
 @pytest.fixture
@@ -254,60 +246,60 @@ def test_domain_pop():
             0,
             [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
             Domain(
                 IndexRange(X, UnitRange(100, 110)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
         ),
         (
             1,
             [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
                 IndexRange(X, UnitRange(100, 110)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
         ),
         (
             -1,
             [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
                 IndexRange(X, UnitRange(100, 110)),
             ),
         ),
         (
-            J,
+            JDim,
             [
                 IndexRange(X, UnitRange(100, 110)),
                 IndexRange(Z, UnitRange(100, 110)),
             ],
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
                 IndexRange(X, UnitRange(100, 110)),
                 IndexRange(Z, UnitRange(100, 110)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
         ),
         # Invalid indices
@@ -315,9 +307,9 @@ def test_domain_pop():
             3,
             [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
             IndexError,
         ),
@@ -325,9 +317,9 @@ def test_domain_pop():
             -4,
             [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
             IndexError,
         ),
@@ -335,9 +327,9 @@ def test_domain_pop():
             Foo,
             [IndexRange(X, UnitRange(100, 110))],
             Domain(
-                IndexRange(I, UnitRange(0, 10)),
-                IndexRange(J, UnitRange(0, 10)),
-                IndexRange(K, UnitRange(0, 10)),
+                IndexRange(IDim, UnitRange(0, 10)),
+                IndexRange(JDim, UnitRange(0, 10)),
+                IndexRange(KDim, UnitRange(0, 10)),
             ),
             ValueError,
         ),
@@ -396,3 +388,11 @@ class TestDomainOrOperator:
         d2 = Domain(dims=(JDim,), ranges=(UnitRange(3, 10),))
         with pytest.raises(NotImplementedError, match="different dimensions"):
             d1 | d2
+
+
+@pytest.mark.parametrize(
+    "base", [Dimension, common.AnyCartesianDimension, CartesianDimension, common.Staggered]
+)
+def test_domain_rejects_declaration_bases(base):
+    with pytest.raises(ValueError, match="not their base classes"):
+        Domain(dims=(base,), ranges=(UnitRange(0, 3),))

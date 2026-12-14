@@ -64,11 +64,7 @@ def program_call_context(
     enable_jit: bool,
     kwargs: dict[str, Any],
 ) -> contextlib.AbstractContextManager:
-    """
-    Hook called at the beginning and end of a program call.
-
-    `offset_provider` is passed as the user gave it.
-    """
+    """Hook called at the beginning and end of a program call."""
     return ProgramCallMetricsCollector()
 
 

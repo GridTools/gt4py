@@ -55,15 +55,13 @@ def check_dimensions(_instance: typing.Any, _attribute: typing.Any, value: typin
 
     A `type[common.Dimension]` annotation also accepts the base classes dimensions are declared
     from (`common.Dimension`, `common.CartesianDimension`, ...), which are not dimensions, and the
-    annotations are not checked when Python runs optimized (`-O`). `None`, `...` (`FieldType.dims`) and
-    `"unknown"` (`IteratorType.position_dims`) pass.
+    annotations are not checked when Python runs optimized (`-O`). `None` (`ListType.offset_type`)
+    and `"unknown"` (`IteratorType.position_dims`) pass.
     """
     if isinstance(value, (list, tuple)):
         for dim in value:
             common.dimensions.check_dimension(dim)
-    elif not (
-        value is None or value is Ellipsis or (isinstance(value, str) and value == "unknown")
-    ):
+    elif not (value is None or (isinstance(value, str) and value == "unknown")):
         common.dimensions.check_dimension(value)
 
 
@@ -74,12 +72,7 @@ def dimension_field() -> typing.Any:
 
 def dimension_list_field() -> typing.Any:
     """A datamodel field holding a list of dimensions; any iterable becomes a list."""
-    return eve_datamodels.field(converter=_dims_list, validator=check_dimensions)
-
-
-def _dims_list(dims: typing.Any) -> typing.Any:
-    # NOTE: `FieldType.dims` may be `...` (see `FieldType.__str__`), which passes through.
-    return dims if dims is Ellipsis else list(dims)
+    return eve_datamodels.field(converter=list, validator=check_dimensions)
 
 
 class DimensionType(TypeSpec):
@@ -157,12 +150,8 @@ class FieldType(DataType, CallableType):
     dtype: ScalarType | ListType
 
     def __str__(self) -> str:
-        dims = (
-            "..."
-            if self.dims is Ellipsis
-            else f"[{', '.join(dim.__qualname__ for dim in self.dims)}]"
-        )
-        return f"Field[{dims}, {self.dtype}]"
+        dims = ", ".join(dim.__qualname__ for dim in self.dims)
+        return f"Field[[{dims}], {self.dtype}]"
 
     @eve_datamodels.validator("dims")
     def _dims_validator(

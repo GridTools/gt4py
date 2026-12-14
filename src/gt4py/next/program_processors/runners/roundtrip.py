@@ -203,9 +203,9 @@ def _generate_source(
 
 
 def _load_module(source_code: str, debug: bool) -> types.ModuleType:
-    key = (source_code, debug)
-    if (cached := _MODULE_CACHE.get(key)) is not None:
-        return cached
+    cache_key = (source_code, debug)
+    if cache_key in _MODULE_CACHE:
+        return _MODULE_CACHE[cache_key]
 
     if debug:
         # Write to a real .py so debuggers/tracebacks have file/line info.
@@ -222,7 +222,8 @@ def _load_module(source_code: str, debug: bool) -> types.ModuleType:
         mod = types.ModuleType("roundtrip_module")
         exec(compile(source_code, "<roundtrip>", "exec"), mod.__dict__)
 
-    return _MODULE_CACHE.setdefault(key, mod)
+    _MODULE_CACHE[cache_key] = mod
+    return mod
 
 
 @dataclasses.dataclass(frozen=True)
@@ -240,6 +241,10 @@ class RoundtripArtifact:
     debug: bool
 
     def load(self) -> artifacts.ExecutableProgram:
+        mod = _load_module(self.source_code, self.debug)
+        fencil = getattr(mod, self.entry_point_name)
+        dispatch_backend = self.dispatch_backend
+
         def decorated_fencil(
             *args: Any,
             offset_provider: dict[str, common.Connectivity | type[common.Dimension]],
@@ -248,11 +253,10 @@ class RoundtripArtifact:
         ) -> None:
             if out is not None:
                 args = (*args, out)
-            mod = _load_module(self.source_code, self.debug)
-            getattr(mod, self.entry_point_name)(
+            fencil(
                 *args,
                 offset_provider=offset_provider,
-                backend=self.dispatch_backend,
+                backend=dispatch_backend,
                 **kwargs,
             )
 

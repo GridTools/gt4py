@@ -41,6 +41,14 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
     return all(isinstance(el, OffsetProviderTypeElem) for el in obj.values())
 
 
+def _is_dimension_tag(tag: str) -> bool:
+    """Tell whether `tag` has the shape of a dimension tag: `module:qualname`, or `Owner[base tag]`."""
+    if (parts := dimensions.split_parametrized_tag(tag)) is not None:
+        return all(_is_dimension_tag(part) for part in parts)
+    module, sep, qualname = tag.partition(":")
+    return bool(sep and module and qualname and ":" not in qualname and not set("[]") & set(tag))
+
+
 def _dimension_tag_key(key: str | type[dimensions.Dimension]) -> str:
     """
     Normalize a key of a string-keyed configuration mapping that may name a dimension.
@@ -58,20 +66,31 @@ _V = TypeVar("_V")
 
 
 def normalize_symbolic_domain_sizes(
-    sizes: Optional[Mapping[Any, _V]],
+    sizes: Optional[Mapping[str | type[dimensions.Dimension], _V]],
 ) -> Optional[dict[str, _V]]:
     """
-    Key `symbolic_domain_sizes` by dimension tag; dimension classes and definitions are accepted.
+    Key `symbolic_domain_sizes` by dimension tag; a dimension class is accepted in place of its tag.
 
     Every key must name a dimension, so a string that is not a tag (`module:qualname`, e.g. a bare
-    name like `"Cell"`) could never match and is rejected rather than silently ignored.
+    name like `"Cell"`, or one with an empty part or a second colon) could never match and is
+    rejected rather than silently ignored.
+
+    Args:
+        sizes: The sizes, keyed by dimension class or tag, or `None`.
+
+    Returns:
+        The sizes keyed by tag, or `None` if `sizes` is `None`.
+
+    Raises:
+        TypeError: If a key is neither a string nor a dimension class.
+        ValueError: If a key is a string that is not a dimension tag.
     """
     if sizes is None:
         return None
     result: dict[str, _V] = {}
     for key, value in sizes.items():
         tag = _dimension_tag_key(key)
-        if ":" not in tag:
+        if not _is_dimension_tag(tag):
             raise ValueError(
                 f"'symbolic_domain_sizes' key '{tag}' is not a dimension tag ('module:qualname')"
                 " and would never match; use the dimension class as the key."

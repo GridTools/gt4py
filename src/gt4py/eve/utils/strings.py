@@ -24,8 +24,9 @@ class CharEscaper:
     """
     Reversible escaping of single characters as `<escape_char><letter>`.
 
-    The escape character must be one of the escaped characters, which makes the mapping
-    injective: every occurrence of it in the escaped text starts an escape.
+    The escape character must be one of the escaped characters, and no letter may be an escaped
+    character. Then every occurrence of the escape character in the escaped text starts an escape,
+    and the escaping is reversible.
 
     Args:
         escapes: The escaped characters by the letter that follows the escape character in
@@ -34,7 +35,8 @@ class CharEscaper:
 
     Raises:
         ValueError: If `escape_char`, a letter or an escaped character is not a single
-            character, if a character is escaped twice, or if `escape_char` is not escaped.
+            character, if a character is escaped twice, if `escape_char` is not escaped, or if a
+            letter is also an escaped character.
 
     Examples:
         >>> escaper = CharEscaper({"u": "_", "d": "."})
@@ -62,6 +64,12 @@ class CharEscaper:
             raise ValueError(
                 f"The escape character '{escape_char}' must be escaped too, "
                 f"or the escaping is not reversible: {escapes}."
+            )
+        # `escape` replaces one character after the other, which would escape such a letter again
+        if clashes := sorted(set(escapes) & set(chars)):
+            raise ValueError(
+                f"Escape letters cannot be escaped characters, or the escaping is not "
+                f"reversible: {clashes} in {dict(escapes)}."
             )
 
         self._unescapes = dict(escapes)

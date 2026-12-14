@@ -308,6 +308,9 @@ IHalf = I.staggered  # the same class as `gtx.Staggered[I]`
 IHalfField = gtx.Field[gtx.Dims[gtx.Staggered[I]], gtx.float64]
 ```
 
+`IHalf` and `gtx.Staggered[I]` are the same class. Annotations spell it
+`gtx.Staggered[I]`, because static type checkers do not accept a variable as a type.
+
 The point `i` of `IHalf` is located half a cell _before_ the point `i` of `I`,
 that is, between the cells `i - 1` and `i`. Offsets of half a point move from
 one dimension to the other. The dimension written in the offset is the one of

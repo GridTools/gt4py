@@ -12,7 +12,6 @@ import pytest
 
 import gt4py.next as gtx
 import gt4py.next.type_system.type_specifications as ts
-from gt4py.next import common
 from gt4py.next.otf import artifacts, codegen_utils
 from gt4py.next.otf.binding import cpp_interface, interface, nanobind
 

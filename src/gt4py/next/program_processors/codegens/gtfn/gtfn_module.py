@@ -9,7 +9,8 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Final, Optional
+from collections.abc import Mapping
+from typing import Any, Final, Optional, cast
 
 import numpy as np
 
@@ -25,6 +26,11 @@ from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
 GENERATED_CONNECTIVITY_PARAM_PREFIX = "gt_conn_"
+
+
+def _tag_type(tag: str) -> str:
+    """The C++ name of the type declared for a dimension or offset tag."""
+    return f"generated::{codegen_utils.codegen_name(tag)}_t"
 
 
 def get_param_description(name: str, type_: Any) -> interface.Parameter:
@@ -48,8 +54,8 @@ class GTFNTranslationStep(
     # No default: the device must agree with the other steps of the pipeline, so
     # forgetting to pass it must fail instead of silently targeting the CPU.
     device_type: core_defs.DeviceType = dataclasses.field(kw_only=True)
-    #: Keyed by dimension (class, definition or tag); normalized to tags.
-    symbolic_domain_sizes: dict[str, itir.Expr] | None = None
+    #: Keyed by dimension class or tag; keyed by tag once the step is created.
+    symbolic_domain_sizes: Mapping[str | type[common.Dimension], itir.Expr] | None = None
     use_max_domain_range_on_unstructured_shift: bool | None = None
 
     def __post_init__(self) -> None:
@@ -90,13 +96,11 @@ class GTFNTranslationStep(
                 for dim in parameter.type_.dims:
                     if dim.kind is common.DimensionKind.LOCAL:
                         # translate sparse dimensions to tuple dtype
-                        # NOTE: the tag is the offset-provider key, and its mangled form names the
-                        # `generated::<name>_t` tag type.
-                        dim_name = dim.tag
-                        connectivity = common.get_offset_type(offset_provider_type, dim_name)
+                        # NOTE: the tag is the offset-provider key
+                        connectivity = common.get_offset_type(offset_provider_type, dim.tag)
                         assert isinstance(connectivity, common.NeighborConnectivityType)
                         size = connectivity.max_neighbors
-                        arg = f"gridtools::sid::dimension_to_tuple_like<generated::{codegen_utils.codegen_name(dim_name)}_t, {size}>({arg})"
+                        arg = f"gridtools::sid::dimension_to_tuple_like<{_tag_type(dim.tag)}, {size}>({arg})"
             arg_exprs.append(arg)
         return parameters, arg_exprs
 
@@ -113,11 +117,8 @@ class GTFNTranslationStep(
                         "Neighbor table indices must be of type 'np.int32' or 'np.int64'."
                     )
 
-                # NOTE: `name` is the offset-provider key, a qualified tag, so every identifier
-                # derived from it is mangled -- and identically, since the parameter name is
-                # referenced below and the `generated::<name>_t` tag type is declared elsewhere.
-                cname = codegen_utils.codegen_name(name)
-                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + cname
+                # NOTE: `name` is the offset-provider key, a qualified tag
+                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + codegen_utils.codegen_name(name)
 
                 # parameter
                 parameters.append(
@@ -133,14 +134,12 @@ class GTFNTranslationStep(
                 # connectivity argument expression
                 nbtbl = (
                     f"gridtools::fn::sid_neighbor_table::as_neighbor_table<"
-                    f"generated::{codegen_utils.codegen_name(connectivity_type.domain[0].tag)}_t, "
-                    f"generated::{codegen_utils.codegen_name(connectivity_type.domain[1].tag)}_t, "
+                    f"{_tag_type(connectivity_type.domain[0].tag)}, "
+                    f"{_tag_type(connectivity_type.domain[1].tag)}, "
                     f"{connectivity_type.max_neighbors}"
                     f">(std::forward<decltype({param_name})>({param_name}))"
                 )
-                arg_exprs.append(
-                    f"gridtools::hymap::keys<generated::{cname}_t>::make_values({nbtbl})"
-                )
+                arg_exprs.append(f"gridtools::hymap::keys<{_tag_type(name)}>::make_values({nbtbl})")
             else:
                 raise AssertionError(
                     f"Expected offset provider type '{name}' to be a 'NeighborConnectivityType', "
@@ -159,7 +158,8 @@ class GTFNTranslationStep(
             extract_temporaries=True,
             unroll_reduce=True,
             offset_provider=offset_provider,
-            symbolic_domain_sizes=self.symbolic_domain_sizes,
+            # normalized to tags in `__post_init__`
+            symbolic_domain_sizes=cast("dict[str, itir.Expr] | None", self.symbolic_domain_sizes),
             use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
         )
 

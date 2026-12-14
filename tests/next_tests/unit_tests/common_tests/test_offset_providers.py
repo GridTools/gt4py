@@ -22,20 +22,31 @@ class TestDimensionKeyedConfiguration:
         )
         assert sizes == {ECDim.tag: "n_cells", IDim.tag: "n_i", KDim.tag: "n_k"}
 
-    @pytest.mark.parametrize("key", ["Cell", "pkg.mod.Cell"])  # bare names never match a tag
+    def test_symbolic_domain_sizes_may_be_absent(self):
+        assert common.normalize_symbolic_domain_sizes(None) is None
+
+    def test_symbolic_domain_sizes_accept_staggered_tags(self):
+        staggered = common.flip_staggered(IDim)
+        sizes = common.normalize_symbolic_domain_sizes({staggered: "n", staggered.tag: "m"})
+        assert sizes == {staggered.tag: "m"}
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "Cell",  # a bare name
+            "pkg.mod.Cell",
+            ":Cell",  # an empty module
+            "pkg:",  # an empty qualified name
+            "a:b:c",  # a second colon
+            "pkg:Staggered[Cell]",  # a base that is not a tag
+            "pkg:Staggered[]",
+        ],
+    )
     def test_symbolic_domain_sizes_reject_keys_that_never_match(self, key):
         with pytest.raises(ValueError, match="symbolic_domain_sizes"):
             common.normalize_symbolic_domain_sizes({key: "n"})
 
-    def test_gtfn_symbolic_domain_sizes_are_normalized(self):
-        from gt4py._core import definitions as core_defs
-        from gt4py.next.program_processors.codegens.gtfn import gtfn_module
-
-        step = gtfn_module.GTFNTranslationStep(
-            device_type=core_defs.DeviceType.CPU, symbolic_domain_sizes={ECDim: "n_cells"}
-        )
-        assert step.symbolic_domain_sizes == {ECDim.tag: "n_cells"}
-        with pytest.raises(ValueError, match="never match"):
-            gtfn_module.GTFNTranslationStep(
-                device_type=core_defs.DeviceType.CPU, symbolic_domain_sizes={"Cell": "n_cells"}
-            )
+    @pytest.mark.parametrize("key", [3, None, ("a", "b")])
+    def test_symbolic_domain_sizes_reject_keys_that_are_not_names(self, key):
+        with pytest.raises(TypeError, match="string or a dimension"):
+            common.normalize_symbolic_domain_sizes({key: "n"})

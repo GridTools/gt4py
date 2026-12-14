@@ -110,7 +110,7 @@ def _collect_tag_definitions(
     dims.update(
         node.pre_walk_values()
         .if_isinstance(itir.AxisLiteral)
-        .map(ir_utils_misc.dim_from_axis_literal)
+        .map(lambda axis_literal: axis_literal.dim)
         .to_list()
     )
     for connectivity_type in offset_provider_type.values():
@@ -163,16 +163,11 @@ class _CannonicalizeUnstructuredDomain(eve.NodeTranslator):
             assert isinstance(node.args[0], itir.FunCall)
             first_axis_literal = node.args[0].args[0]
             assert isinstance(first_axis_literal, itir.AxisLiteral)
-            if ir_utils_misc.dim_from_axis_literal(first_axis_literal).kind == (
-                itir.DimensionKind.VERTICAL
-            ):
+            if first_axis_literal.kind == itir.DimensionKind.VERTICAL:
                 assert len(node.args) == 2
                 assert isinstance(node.args[1], itir.FunCall)
                 assert isinstance(node.args[1].args[0], itir.AxisLiteral)
-                assert (
-                    ir_utils_misc.dim_from_axis_literal(node.args[1].args[0]).kind
-                    == itir.DimensionKind.HORIZONTAL
-                )
+                assert node.args[1].args[0].kind == itir.DimensionKind.HORIZONTAL
                 return itir.FunCall(fun=node.fun, args=[node.args[1], node.args[0]])
         return node
 
@@ -321,14 +316,18 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return Literal(value=node.value, type=node.type.kind.name.lower())
 
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> OffsetLiteral:
-        return OffsetLiteral(value=node.value)
+        return OffsetLiteral(
+            value=codegen_utils.codegen_name(node.value)
+            if isinstance(node.value, str)
+            else node.value
+        )
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> Literal:
         return self.visit(node.codomain, **kwargs)
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> Literal:
         assert isinstance(node.type, ts.DimensionType)
-        return Literal(value=node.type.dim.tag, type="axis_literal")
+        return Literal(value=codegen_utils.codegen_name(node.type.dim.tag), type="axis_literal")
 
     def _make_domain(self, node: itir.FunCall) -> tuple[TaggedValues, TaggedValues]:
         tags = []
@@ -413,8 +412,6 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                     common.get_offset_type(self.offset_provider_type, o),
                     common.NeighborConnectivityType,
                 ):
-                    # `o` is an offset-provider key, i.e. a qualified tag: mangle it exactly as
-                    # its `TagDefinition` was, or the reference names an undeclared tag type.
                     connectivities.append(SymRef(id=codegen_utils.codegen_name(o)))
         return UnstructuredDomain(
             tagged_sizes=sizes, tagged_offsets=domain_offsets, connectivities=connectivities
@@ -603,7 +600,6 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 backend=backend,
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
-                # the scan axis names its `generated::<name>_t` tag type: mangle as declared
                 axis=SymRef(id=codegen_utils.codegen_name(axis.value)),
             )
         assert projector is None  # only scans have projectors

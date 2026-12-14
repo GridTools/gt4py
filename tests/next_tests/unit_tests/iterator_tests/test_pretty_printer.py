@@ -17,6 +17,21 @@ from gt4py.next.iterator.pretty_printer import PrettyPrinter, pformat
 from gt4py.next.type_system import type_specifications as ts
 
 
+class IDim(gtx.CartesianDimension): ...
+
+
+class JDim(gtx.CartesianDimension): ...
+
+
+class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class Vertex(gtx.Dimension): ...
+
+
+class LocalDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
+
+
 def test_hmerge():
     a = ["This is", "block ‘a’. "]
     b = ["This is", "block ‘b’. "]
@@ -260,21 +275,6 @@ def test_make_tuple():
     assert actual == expected
 
 
-class IDim(gtx.CartesianDimension): ...
-
-
-class JDim(gtx.CartesianDimension): ...
-
-
-class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
-
-
-class Vertex(gtx.Dimension): ...
-
-
-class LocalDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
-
-
 @pytest.mark.parametrize(
     "dim, suffix", [(IDim, "ₕᵃ"), (KDim, "ᵥᵃ"), (Vertex, "ₕ"), (LocalDim, "ₗ")]
 )
@@ -312,12 +312,13 @@ def test_dimension_header_is_printed_once_at_the_root():
     assert pformat(testee) == expected
 
 
-def _dimension(
+def _horizontal_dimension(
     module: str,
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
 ) -> type[common.Dimension]:
+    """A dimension with the given tag, by default a horizontal one that is not a Cartesian axis."""
     return common.DimensionId(
         f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
     ).to_dimension()
@@ -325,15 +326,15 @@ def _dimension(
 
 def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
     dims = [
-        _dimension("pkg.x.dims", "Vertex"),
-        _dimension("pkg.y.dims", "Vertex"),
-        _dimension("dims", "Vertex"),
+        _horizontal_dimension("pkg.x.dims", "Vertex"),
+        _horizontal_dimension("pkg.y.dims", "Vertex"),
+        _horizontal_dimension("dims", "Vertex"),
     ]
     names = pretty_printer.short_dimension_names(dims)
     assert names == {
-        _dimension("dims", "Vertex"): "dims.Vertex",
-        _dimension("pkg.x.dims", "Vertex"): "x.dims.Vertex",
-        _dimension("pkg.y.dims", "Vertex"): "y.dims.Vertex",
+        _horizontal_dimension("dims", "Vertex"): "dims.Vertex",
+        _horizontal_dimension("pkg.x.dims", "Vertex"): "x.dims.Vertex",
+        _horizontal_dimension("pkg.y.dims", "Vertex"): "y.dims.Vertex",
     }
     # deterministic: independent of the order the dimensions are met in
     assert pretty_printer.short_dimension_names(reversed(dims)) == names
@@ -342,7 +343,7 @@ def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
 def test_colliding_staggered_short_names_are_told_apart_by_their_base():
     vertical = common.DimensionKind.VERTICAL
     k1, k2 = (
-        _dimension(module, "K", vertical, is_cartesian_axis=True)
+        _horizontal_dimension(module, "K", vertical, is_cartesian_axis=True)
         for module in ("pkg.one", "pkg.two")
     )
     k1_half, k2_half = (common.flip_staggered(k) for k in (k1, k2))
@@ -354,8 +355,8 @@ def test_colliding_staggered_short_names_are_told_apart_by_their_base():
 
 def test_colliding_short_names_in_the_header():
     testee = im.make_tuple(
-        ir.AxisLiteral(dim=_dimension("pkg.dims", "I")),
-        ir.AxisLiteral(dim=_dimension("other.dims", "I")),
+        ir.AxisLiteral(dim=_horizontal_dimension("pkg.dims", "I")),
+        ir.AxisLiteral(dim=_horizontal_dimension("other.dims", "I")),
     )
     assert pformat(testee) == (
         "dim other.dims.I = other.dims:Iₕ;\ndim pkg.dims.I = pkg.dims:Iₕ;\n"
@@ -366,8 +367,8 @@ def test_colliding_short_names_in_the_header():
 
 def test_dimensions_sharing_their_tag_are_printed_in_full():
     # equal tags, different kinds: no short name tells them apart
-    horizontal = _dimension("pkg", "X")
-    vertical = _dimension("pkg", "X", common.DimensionKind.VERTICAL)
+    horizontal = _horizontal_dimension("pkg", "X")
+    vertical = _horizontal_dimension("pkg", "X", common.DimensionKind.VERTICAL)
     testee = im.make_tuple(ir.AxisLiteral(dim=horizontal), ir.AxisLiteral(dim=vertical))
     assert pformat(testee) == "{pkg:Xₕ, pkg:Xᵥ}"
 
@@ -438,7 +439,7 @@ def test_lambda_call():
     assert actual == expected
 
 
-def test_function_dimension():
+def test_function_definition():
     testee = ir.FunctionDefinition(id="f", params=[ir.Sym(id="x")], expr=ir.SymRef(id="x"))
     expected = "f = λ(x) → x;"
     actual = pformat(testee)

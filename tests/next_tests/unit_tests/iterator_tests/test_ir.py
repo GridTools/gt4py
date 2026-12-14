@@ -8,8 +8,9 @@
 
 import pytest
 
-from gt4py.next.iterator import ir
 from gt4py import eve
+from gt4py.next import common
+from gt4py.next.iterator import ir
 
 
 def test_noninstantiable():
@@ -50,3 +51,26 @@ def test_fingerprint_nested():
     node3 = node_maker("f3", "loc1")
     assert ir.lenient_ir_fingerprinter(node1) == ir.lenient_ir_fingerprinter(node2)
     assert ir.lenient_ir_fingerprinter(node1) != ir.lenient_ir_fingerprinter(node3)
+
+
+class IDim(common.CartesianDimension): ...
+
+
+class KDim(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
+
+
+def test_axis_literal_holds_a_dimension():
+    axis = ir.AxisLiteral(dim=KDim)
+    assert axis.dim is KDim
+    assert axis.value == KDim.tag
+    assert axis.kind is common.DimensionKind.VERTICAL
+
+
+@pytest.mark.parametrize(
+    "value",
+    [common.Dimension, common.CartesianDimension, IDim.tag, IDim(3), 3, None],
+    ids=["declaration_base", "cartesian_declaration_base", "tag", "index", "int", "none"],
+)
+def test_axis_literal_rejects_what_is_not_a_dimension(value):
+    with pytest.raises(TypeError):
+        ir.AxisLiteral(dim=value)

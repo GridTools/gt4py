@@ -102,12 +102,13 @@ class DimensionId(NamedTuple):
         """
         Return the dimension class with this key, without importing its module.
 
-        That is the class declared (or made here) before with it. If there is none, a new class
-        is made, and a later declaration of the dimension returns it (see
+        That is the class declared for this key, or made here earlier. If there is none, a new
+        class is made, and a later declaration of the dimension returns it (see
         `DimensionMeta.__new__`). The tag of a staggered dimension is
-        `<staggered tag>[<base tag>]`, and it is always a Cartesian axis, whatever the flag.
+        `gt4py.next.common.dimensions:Staggered[<base tag>]`, and it is always a Cartesian axis,
+        whatever the flag.
 
-        The values are validated, since a key can come from a pickle built by hand (see
+        The values are validated, since a key can come from IR text or from a pickle (see
         `_reduce_dimension`); `kind` may be the value of a `DimensionKind`.
 
         Examples:
@@ -138,7 +139,7 @@ class DimensionId(NamedTuple):
             # not `flip_staggered`, which would unstagger a staggered base
             return cast(type[CartesianDimension], base).staggered
         module, sep, qualname = tag.partition(":")
-        if not sep or not module or not qualname or ":" in qualname:
+        if not sep or not module or ":" in qualname or "" in qualname.split("."):
             raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
         if (
             dim := DimensionMeta._registry.get(DimensionId(tag, kind, is_cartesian_axis))
@@ -184,15 +185,14 @@ _DECLARATION_BASE_ATTR: Final = "_gt_declaration_base_"
 def is_declaration_base(dim: DimensionMeta) -> bool:
     """Whether `dim` is one of the classes that dimensions are declared from, not a dimension."""
     # NOTE: every class has its own value, see `DimensionMeta.__new__`. Not looked up in
-    # `dim.__dict__`, which `torch.compile` cannot build for a class it has no source of.
+    # `dim.__dict__`: `Domain.__init__` calls this, and `torch.compile` traces it when it unflattens
+    # a field, but cannot build the `__dict__` of a class it has no source of.
     return dim._gt_declaration_base_
 
 
 # The names a dimension declaration may have in its class body, besides those Python sets.
-# Not `__classcell__`: Python adds it only for a body that refers to `__class__` or calls
-# `super()`, and the cell must hold the class the declaration returns, which fails for a
-# redeclaration. `__classdictcell__` is never in an empty body either, but harmless, and Python
-# 3.14 adds it for a method, which would hide the specific error for one named `tag`.
+# `__classcell__` is not one: CPython requires the cell to hold the class the statement builds,
+# which fails when the declaration returns an existing class instead.
 _DECLARATION_NAMES: Final = frozenset(
     {
         "kind",
@@ -215,7 +215,8 @@ class DimensionMeta(type):
     A dimension is identified by its tag, kind and whether it is a Cartesian axis, and has one
     class (ADR 0030): declaring a dimension that already has a class, e.g. in a re-run notebook
     cell, returns that class. Dimension classes therefore compare by identity, like other classes.
-    With an integer, `==` and `!=` build a `Domain`, like the ordering operators.
+    With an integer, the ordering operators and `==` build a `Domain`, and `!=` raises
+    `NotImplementedError`.
     """
 
     kind: DimensionKind
@@ -234,8 +235,8 @@ class DimensionMeta(type):
     # registered (see `CartesianDimensionMeta.staggered`).
     _registry: Final[dict[DimensionId, type[Dimension]]] = {}
 
-    # NOTE: `__getitem__` takes integers, which would make a dimension iterable through the old
-    # sequence protocol: `list(I)` would never end.
+    # NOTE: `__getitem__` takes integers, which would make a dimension iterable through the
+    # sequence protocol (indices 0, 1, 2, ...): `list(I)` would never end.
     __iter__: ClassVar[None] = None
 
     def __new__(
@@ -258,17 +259,15 @@ class DimensionMeta(type):
                 f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
                 " tag is its qualified name, which has to name one declaration."
             )
+        # `False` unless the body sets it. `type.__new__` calls the `__new__` of a more derived
+        # metaclass of the bases again with this namespace, so the flag may already be there.
+        namespace = {_DECLARATION_BASE_ATTR: False, **namespace}
         # NOTE: a dimension is what its tag, kind and axis flag hold, and a class rebuilt from them
         # (after pickling, or by the toolchain) has nothing else. `tag` has its own error.
-        # NOTE: `type.__new__` calls the `__new__` of a more derived metaclass of the bases again,
-        # with the namespace extended here: the flag set to `False` is therefore let through.
-        namespace = {_DECLARATION_BASE_ATTR: False, **namespace}
-        if namespace.get("__module__") != __name__ and (
-            extra := namespace.keys()
-            - _DECLARATION_NAMES
-            - {"tag"}
-            - ({_DECLARATION_BASE_ATTR} if namespace[_DECLARATION_BASE_ATTR] is False else set())
-        ):
+        extra = namespace.keys() - _DECLARATION_NAMES - {"tag"}
+        if namespace[_DECLARATION_BASE_ATTR] is False:
+            extra.discard(_DECLARATION_BASE_ATTR)
+        if namespace.get("__module__") != __name__ and extra:
             hint = (
                 " ('__classcell__' comes from a use of '__class__' or 'super()')"
                 if "__classcell__" in extra
@@ -291,9 +290,12 @@ class DimensionMeta(type):
         return dim
 
     def _check_not_in_key(cls, name: str) -> None:
-        if name == "kind":
+        if name in ("kind", "base"):
+            # `base` is the staggered base, which is part of the staggered tag; setting it on any
+            # other dimension would make it look staggered, see `is_staggered`
             raise AttributeError(
-                f"The kind of dimension '{cls.__qualname__}' cannot be changed after its declaration."
+                f"The {name} of dimension '{cls.__qualname__}' cannot be changed after its"
+                " declaration."
             )
         if name in ("__module__", "__qualname__", "__name__"):
             # the registry key, and with it the tag, keeps the names of the declaration
@@ -372,21 +374,23 @@ class DimensionMeta(type):
             raise TypeError(
                 f"'{cls.__qualname__}' is a base class for declaring dimensions, not a dimension."
             )
-        dim = cls
         if isinstance(key, slice):
             start, stop = key.start, key.stop
             if key.step is None and all(
                 b is None or _is_strict_int_index(b) for b in (start, stop)
             ):
+                # `UnitRange` turns the bounds into `int`s
                 return IndexRange(
-                    dim,
+                    cls,
                     ranges.UnitRange(
                         ranges.Infinity.NEGATIVE if start is None else start,
                         ranges.Infinity.POSITIVE if stop is None else stop,
                     ),
                 )
         elif _is_strict_int_index(key):
-            return IndexRange(dim, ranges.UnitRange(key, key + 1))
+            # an `int`, so that `key + 1` cannot overflow a NumPy integer
+            key = int(key)
+            return IndexRange(cls, ranges.UnitRange(key, key + 1))
         raise TypeError(
             f"'{cls.__qualname__}[...]' takes an integer ('{cls.__qualname__}[3]') or a slice"
             f" of integers without a step ('{cls.__qualname__}[0:10]', '{cls.__qualname__}[5:]'),"
@@ -620,6 +624,13 @@ class Dimension(metaclass=DimensionMeta):
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
             # fingerprint must be the same as in the parent process.
             type.__setattr__(cls, "__module__", "__main__")
+        if not is_declaration_base(cls) and isinstance(cls, CartesianDimensionMeta) != issubclass(
+            cls, AnyCartesianDimension
+        ):
+            raise TypeError(
+                f"'{cls.__qualname__}' has the metaclass of the dimensions on a Cartesian axis but"
+                " does not derive from 'CartesianDimension': declare it with 'CartesianDimension'."
+            )
         if not (is_declaration_base(cls) or "base" in cls.__dict__) and not (
             len(cls.__bases__) == 1
             and (cls.__bases__[0] is Dimension or cls.__bases__[0] is CartesianDimension)
@@ -629,6 +640,10 @@ class Dimension(metaclass=DimensionMeta):
                 f"'{cls.__qualname__}' must subclass exactly one of 'Dimension' and"
                 " 'CartesianDimension': a dimension cannot derive from another dimension or"
                 " from other classes."
+            )
+        if kind is not None and "kind" in cls.__dict__:
+            raise TypeError(
+                f"'{cls.__qualname__}' gives its kind twice, as a class keyword and in its body."
             )
         type.__setattr__(cls, "kind", DimensionKind(cls.kind if kind is None else kind))
         if cls.kind is DimensionKind.LOCAL and issubclass(cls, AnyCartesianDimension):
@@ -703,15 +718,16 @@ class Index(NamedTuple, Generic[DimT_co]):
 
     A tuple `(dim, value)`, like its range counterpart `IndexRange`: both are an
     `IndexSelection`, and both compare and hash by value.
+
+    `value` is an `int`. Creating an index is a hot path, so `I(3)` keeps what it is given, without
+    checking or converting it, and the type of `I(...)` is `int`. A range, `I[3]` or `I[3:5]`,
+    converts NumPy integers to `int`.
     """
 
     dim: type[DimT_co]
     value: int
 
     def __repr__(self) -> str:
-        return f"{self.dim.__qualname__}={self.value}"
-
-    def __str__(self) -> str:
         return f"{self.dim.__qualname__}={self.value}"
 
 
@@ -726,7 +742,7 @@ class IndexRange(NamedTuple, Generic[DimT_co]):
     dim: type[DimT_co]
     value: ranges.UnitRange
 
-    def __str__(self) -> str:
+    def __repr__(self) -> str:
         # the same short form as a point (`I=3`)
         return f"{self.dim.__qualname__}={self.value}"
 

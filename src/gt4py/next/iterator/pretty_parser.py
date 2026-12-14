@@ -25,14 +25,20 @@ from gt4py.next.type_system import type_specifications as ts
 _AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer.AXIS_KIND_SUFFIX.items()}
 
 
+# A Python identifier, Unicode included: a letter or `_`, then word characters.
+_IDENTIFIER = r"[^\W\d]\w*"
+_QUALNAME = rf"{_IDENTIFIER}(?:\.{_IDENTIFIER})*"
+# A dimension tag `module:qualname` (ADR 0030), or a short dimension name or an offset tag, which
+# is the same without the module part.
+_SIMPLE_TAG = rf"{_QUALNAME}(?::{_QUALNAME})?"
+# A tag, or a parametrized one such as `Staggered[pkg:K]`, with one bracketed tag.
+_TAG = rf"{_SIMPLE_TAG}(?:\[{_SIMPLE_TAG}\])?"
+
 # `dim_decl` is a header entry giving a short dimension name its full spelling (see
-# `pretty_printer`). `TAG`, the name in an axis or offset literal, is a dimension tag
-# `module:qualname` (ADR 0030), and -- for a parametrized dimension such as `Staggered[pkg:K]` --
-# with one bracketed tag. A short dimension name and an offset tag are the same without the
-# module part. Its parts are Python identifiers, Unicode included (a letter or `_`, then word
-# characters). Unambiguous here: a tag starts with a letter (a float does not). The suffixes are
-# word characters too, but each literal is a single terminal, so its regular expression backtracks
-# and leaves the last character to the suffix.
+# `pretty_printer`). `TAG` is the name in an axis or offset literal. It cannot be mistaken for a
+# number: a tag starts with a letter. The suffixes of a literal are word characters too, but each
+# literal is a single terminal, so its regular expression backtracks and leaves the last character
+# to the suffix.
 GRAMMAR = r"""
     start: dim_decl* _root
     _root: fencil_definition
@@ -51,7 +57,7 @@ GRAMMAR = r"""
     TYPE_LITERAL: CNAME
     INT_LITERAL: SIGNED_INT
     FLOAT_LITERAL: SIGNED_FLOAT
-    TAG: /[^\W\d]\w*(?:\.[^\W\d]\w*)*(?::[^\W\d]\w*(?:\.[^\W\d]\w*)*)?(?:\[[^\W\d]\w*(?:\.[^\W\d]\w*)*(?::[^\W\d]\w*(?:\.[^\W\d]\w*)*)?\])?/
+    TAG: /__TAG__/
     OFFSET_LITERAL: ( INT_LITERAL | TAG ) "ₒ"
     AXIS_LITERAL: TAG ("ᵥ" | "ₕ" | "ₗ") "ᵃ"?
     INFINITY_LITERAL: "∞" | "-∞"
@@ -126,12 +132,12 @@ GRAMMAR = r"""
 
     %import common (CNAME, SIGNED_FLOAT, SIGNED_INT, WS)
     %ignore WS
-"""  # noqa: RUF001 [ambiguous-unicode-character-string]
+""".replace("__TAG__", _TAG)  # noqa: RUF001 [ambiguous-unicode-character-string]
 
 
 def _split_axis_literal(text: str) -> tuple[str, common.DimensionKind, bool]:
     """Split an axis literal into its name, kind and whether it is spelled as a Cartesian axis."""
-    name = text.removesuffix(pretty_printer._CARTESIAN_AXIS_SUFFIX)
+    name = text.removesuffix(pretty_printer.CARTESIAN_AXIS_SUFFIX)
     return name[:-1], _AXIS_KIND_FROM_SUFFIX[name[-1]], name != text
 
 

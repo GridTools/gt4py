@@ -14,7 +14,6 @@ import multiprocessing
 import os
 import pickle
 import sys
-import types
 import unittest.mock as mock
 
 import numpy as np

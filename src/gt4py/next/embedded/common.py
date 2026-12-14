@@ -266,4 +266,6 @@ def _index_slice_to_range(idx: slice) -> common.IndexRange:
         )
     bound = start if start is not None else stop
     assert bound is not None  # `is_index_slice` requires at least one bound
-    return bound.dim[None if start is None else start.value : None if stop is None else stop.value]
+    lower = None if start is None else start.value
+    upper = None if stop is None else stop.value
+    return bound.dim[lower:upper]

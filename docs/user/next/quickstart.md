@@ -38,9 +38,9 @@ Cartesian axes, such as `I` and `J` below, subclass `gtx.CartesianDimension`,
 which also supports index arithmetic such as `I + 1` and staggering. A dimension
 is declared once, and it is then used to declare fields, to move between grid
 points, and to select the region where a computation runs. A dimension is
-identified by its module and class name, so re-running the cell below gives the
-same `I` again, while a class named `I` in another module is a *different*
-dimension.
+identified by its qualified name (module and class name), its `kind`, and whether
+it is a Cartesian axis. Re-running the cell below therefore gives the same `I`
+again, while a class named `I` in another module is a *different* dimension.
 
 ```{code-cell} ipython3
 import numpy as np
@@ -71,7 +71,7 @@ lap_phi = gtx.zeros(domain)
 print(phi.domain)
 ```
 
-The output lists, for each dimension, its kind and its range of indices
+The output lists each dimension and its range of indices
 (`start:stop`, with `stop` excluded). Here `domain` covers all the points of
 the grid.
 

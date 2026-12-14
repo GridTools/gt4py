@@ -460,8 +460,8 @@ def infer_expr(
     Keyword Arguments:
     - symbolic_domain_sizes: A dictionary mapping dimension tags (`module:qualname`, e.g.
       `IDim.tag`) to a symbol name or expression that evaluates to the length of that axis.
-      Not normalized here: callers pass tags (`infer_program` and the pass manager accept
-      dimension classes too, see `common.normalize_symbolic_domain_sizes`).
+      Only tags are accepted here; `common.normalize_symbolic_domain_sizes` converts dimension
+      classes to tags.
     - allow_uninferred: Allow `as_fieldop` expressions whose domain is either unknown (e.g.
       because of a dynamic shift) or never accessed.
     - keep_existing_domains: If `True`, keep existing domains in `as_fieldop` expressions and
@@ -500,7 +500,7 @@ def infer_expr(
     if cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan"):
         axis_literal = expr.fun.args[0].args[3]
         assert isinstance(axis_literal, itir.AxisLiteral)
-        axis = ir_misc.dim_from_axis_literal(axis_literal)
+        axis = axis_literal.dim
         additional_dims = gtx_utils.tree_map(
             lambda d: (
                 _extract_scan_axis(d, axis) if isinstance(d, domain_utils.SymbolicDomain) else {}
@@ -588,8 +588,6 @@ def infer_program(
     assert not program.function_definitions, (
         "Domain propagation does not support function definitions."
     )
-    symbolic_domain_sizes = common.normalize_symbolic_domain_sizes(symbolic_domain_sizes)
-
     program = itir_type_inference.infer(
         program, offset_provider_type=common.offset_provider_to_type(offset_provider)
     )

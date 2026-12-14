@@ -36,7 +36,6 @@ from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     domain_utils,
     ir_makers as im,
-    misc as ir_misc,
 )
 from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.program_processors.runners.dace import sdfg_args as gtx_dace_args
@@ -481,7 +480,7 @@ def translate_scan_fieldop(
 
     # params[3]: the scan dimension
     assert isinstance(scan_expr.args[3], gtir.AxisLiteral)
-    scan_dim = ir_misc.dim_from_axis_literal(scan_expr.args[3])
+    scan_dim = scan_expr.args[3].dim
 
     # define the symbols passed as parameter to the lambda expression, which consists
     # of the carry argument and all lambda function arguments

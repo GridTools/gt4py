@@ -6,7 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Dimension-valued options of the DaCe transformations accept classes, definitions and map variables."""
+"""Dimension-valued options of the DaCe transformations accept dimension classes and map variables."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def test_loop_blocking_parameter(param):
     ids=["class", "map_variable"],
 )
 def test_map_iteration_order_parameter(param):
-    # a single dimension used not to be wrapped in a list
+    # a single dimension is accepted without a list
     assert gtx_transformations.MapIterationOrder(unit_strides_dims=param).unit_strides_dims == [
         _K_VAR
     ]

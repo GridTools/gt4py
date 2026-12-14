@@ -145,7 +145,14 @@ def test_unstructured_task_looks_up_no_dimension_by_name(interactive_main):
 
 
 def test_cartesian_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
-    """The real thing: a spawn worker, which cannot import `__main__`, unpickles and compiles."""
+    """
+    The real thing: a spawn worker, which cannot import `__main__`, unpickles and compiles.
+
+    The worker makes the dimension classes from their tag, kind and axis flag. Compiling the
+    Cartesian program needs all three: the axis flag and the kinds for the index arithmetic and
+    the staggered dimension, and the tags for the generated names. The unstructured task is not
+    compiled here, but in a script below, and its pickles are checked above.
+    """
     a = gtx.zeros({NbIDim: 4, NbKDim: 3})
     task = compilation_tasks.make_compilation_task(
         gtx.gtfn_cpu,
@@ -161,25 +168,6 @@ def test_cartesian_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
     finally:
         runner.shutdown(wait=True)
     assert artifact is not None
-    assert callable(gtx.gtfn_cpu.load_artifact(artifact))
-
-
-def test_unstructured_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
-    """A task with a connectivity over notebook dimensions is compiled in the worker."""
-    args, offset_provider = _unstructured_args()
-    task = compilation_tasks.make_compilation_task(
-        gtx.gtfn_cpu,
-        unstructured_program.definition_stage,
-        arguments.CompileTimeArgs.from_concrete(*args, offset_provider=offset_provider),
-    )
-    runner = runners.ProcessRunner(max_workers=1, shared_session_cache_dir=str(tmp_path))
-    try:
-        with warnings.catch_warnings():
-            warnings.filterwarnings("error", message=".*in the calling thread.*")
-            future = runner.submit(task)  # no fallback to the calling thread
-        artifact = future.result(timeout=600)
-    finally:
-        runner.shutdown(wait=True)
     assert callable(gtx.gtfn_cpu.load_artifact(artifact))
 
 

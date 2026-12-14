@@ -6,10 +6,11 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-
+import numpy as np
 import pytest
 
 from gt4py import next as gtx
+from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im, misc
@@ -137,3 +138,83 @@ def test_check_consistent_dimensions_rejects_a_shared_tag():
     # a staggered dimension refers to its base, also where the base itself is absent
     with pytest.raises(ValueError, match=f"share the tag '{IDim.tag}'"):
         misc.check_consistent_dimensions([common.flip_staggered(IDim), redefined])
+
+
+class Vertex(gtx.Dimension): ...
+
+
+class Edge(gtx.Dimension): ...
+
+
+class E2VDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
+
+
+def _vertical(dim: type[common.Dimension]) -> type[common.Dimension]:
+    """The dimension with the tag of `dim`, but another kind."""
+    return common.DimensionId(dim.tag, common.DimensionKind.VERTICAL, True).to_dimension()
+
+
+def _program(
+    param_dims: list[list[type[common.Dimension]]],
+    axis_literals: list[type[common.Dimension]],
+) -> itir.Program:
+    float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    return itir.Program(
+        id="testee",
+        function_definitions=[],
+        params=[
+            im.sym(f"f{i}", ts.FieldType(dims=dims, dtype=float_type))
+            for i, dims in enumerate(param_dims)
+        ],
+        declarations=[],
+        body=[
+            itir.SetAt(
+                expr=im.ref("f0"),
+                domain=im.call("cartesian_domain")(
+                    *(im.named_range(itir.AxisLiteral(dim=dim), 0, 1) for dim in axis_literals)
+                ),
+                target=im.ref("f0"),
+            )
+        ],
+    )
+
+
+def _connectivity_type(local_dim: type[common.Dimension]) -> common.NeighborConnectivityType:
+    return common.NeighborConnectivityType(
+        domain=(Edge, local_dim),
+        codomain=Vertex,
+        skip_value=None,
+        dtype=core_defs.dtype(np.int32),
+        max_neighbors=2,
+    )
+
+
+def test_check_program_dimensions_accepts_consistent_dimensions():
+    program = _program(param_dims=[[IDim, JDim], [IDim]], axis_literals=[IDim, JDim])
+    misc.check_program_dimensions(program, {E2VDim.tag: _connectivity_type(E2VDim)})
+    misc.check_program_dimensions(program, {})
+
+
+def test_check_program_dimensions_collects_the_axis_literals():
+    program = _program(param_dims=[[IDim]], axis_literals=[IDim, _vertical(IDim)])
+    with pytest.raises(ValueError, match=f"share the tag '{IDim.tag}'"):
+        misc.check_program_dimensions(program, {})
+
+
+def test_check_program_dimensions_collects_the_parameter_types():
+    program = _program(param_dims=[[IDim], [_vertical(IDim)]], axis_literals=[IDim])
+    with pytest.raises(ValueError, match=f"share the tag '{IDim.tag}'"):
+        misc.check_program_dimensions(program, {})
+
+
+def test_check_program_dimensions_collects_the_offset_provider_types():
+    program = _program(param_dims=[[Edge]], axis_literals=[Edge])
+    clashing_type = common.NeighborConnectivityType(
+        domain=(_vertical(Edge), E2VDim),
+        codomain=Vertex,
+        skip_value=None,
+        dtype=core_defs.dtype(np.int32),
+        max_neighbors=2,
+    )
+    with pytest.raises(ValueError, match=f"share the tag '{Edge.tag}'"):
+        misc.check_program_dimensions(program, {E2VDim.tag: clashing_type})

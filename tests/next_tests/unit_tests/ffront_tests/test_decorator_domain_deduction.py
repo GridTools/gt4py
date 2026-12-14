@@ -36,9 +36,15 @@ def test_domain_deduction_cartesian():
 def test_domain_deduction_unstructured():
     assert _deduce_grid_type(None, {UnstructuredOffset}) == gtx.GridType.UNSTRUCTURED
     assert _deduce_grid_type(None, {LocalDim}) == gtx.GridType.UNSTRUCTURED
-    # source and target share `.value` but differ in `.kind` -> not Cartesian
+    # source and target are different dimensions -> not Cartesian
     CrossKindOffset = gtx.FieldOffset("CrossKind", source=HDim, target=(VDim,))
     assert _deduce_grid_type(None, {CrossKindOffset}) == gtx.GridType.UNSTRUCTURED
+    # source and target share the tag but differ in kind: different dimensions
+    SameTagVDim = gtx.common.DimensionId(
+        HDim.tag, gtx.DimensionKind.VERTICAL, is_cartesian_axis=True
+    ).to_dimension()
+    SameTagOffset = gtx.FieldOffset("SameTag", source=HDim, target=(SameTagVDim,))
+    assert _deduce_grid_type(None, {SameTagOffset}) == gtx.GridType.UNSTRUCTURED
     # LOCAL self-loop is unstructured
     LocalSelfOffset = gtx.FieldOffset("LocalSelf", source=LocalDim, target=(LocalDim,))
     assert _deduce_grid_type(None, {LocalSelfOffset}) == gtx.GridType.UNSTRUCTURED

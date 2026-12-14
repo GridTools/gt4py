@@ -42,6 +42,25 @@ class B(Dimension): ...
 class KV(CartesianDimension, kind=DimensionKind.VERTICAL): ...
 
 
+def _all_subclasses(cls: type) -> set[type]:
+    # `type.__subclasses__(cls)`: `cls` is a metaclass, which has no bound method of its own
+    return {
+        sub for direct in type.__subclasses__(cls) for sub in (direct, *_all_subclasses(direct))
+    }
+
+
+@pytest.mark.requires_jax
+def test_dimension_classes_are_static_pytree_nodes():
+    import jax
+
+    from gt4py.next.embedded.array_libraries import jax_ops  # noqa: F401 # registers the nodes
+
+    # a dimension is a class, so jax sees its metaclass: each of them has to be registered
+    assert _all_subclasses(common.DimensionMeta) == {common.CartesianDimensionMeta}
+    for dim in (I, V, E2V, common.Staggered[I]):
+        assert jax.tree_util.tree_leaves(dim) == []
+
+
 @pytest.mark.requires_jax
 def test_jax_jit_field_arguments():
     import jax

@@ -378,3 +378,16 @@ def test_oob_error():
         match=r"out-of-bounds",
     ):
         domain.translate(shift_chain, offset_provider).as_expr()
+
+
+@pytest.mark.parametrize(
+    "not_a_dimension",
+    [common.Dimension, common.CartesianDimension, I.tag, I(3), 3],
+    ids=["declaration_base", "cartesian_declaration_base", "tag", "index", "int"],
+)
+def test_symbolic_domain_rejects_ranges_keyed_by_what_is_not_a_dimension(not_a_dimension):
+    with pytest.raises(TypeError):
+        domain_utils.SymbolicDomain(
+            grid_type=common.GridType.CARTESIAN,
+            ranges={I: a_range, not_a_dimension: another_range},
+        )
