@@ -142,6 +142,7 @@ def _collect_tag_definitions(
 
 
 def _literal_as_integral_constant(node: itir.Literal) -> IntegralConstant:
+    assert isinstance(node, itir.Literal)
     assert type_info.is_integral_scalar(node.type)
     return IntegralConstant(value=int(node.value))
 
@@ -316,11 +317,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return Literal(value=node.value, type=node.type.kind.name.lower())
 
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> OffsetLiteral:
-        return OffsetLiteral(
-            value=codegen_utils.codegen_name(node.value)
-            if isinstance(node.value, str)
-            else node.value
-        )
+        return OffsetLiteral(value=codegen_utils.codegen_name(node.value))
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> Literal:
         return self.visit(node.codomain, **kwargs)
@@ -356,13 +353,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             tree = [tree]
         result: OrderedSet[str] = OrderedSet()
         for n in tree:
-            result.update(
-                n.pre_walk_values()
-                .if_isinstance(node_type)
-                .getattr("value")
-                .if_isinstance(str)
-                .to_list()
-            )
+            result.update(n.pre_walk_values().if_isinstance(node_type).getattr("value").to_list())
         return result
 
     def _visit_if_(self, node: itir.FunCall, **kwargs: Any) -> Node:
@@ -392,9 +383,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         tuple_idx = (
             _literal_as_integral_constant(node.args[0])
             if isinstance(node.args[0], itir.Literal)
-            else self.visit(
-                node.args[0]
-            )  # from unroll_reduce we get a `SymRef` which is refering to an `OffsetLiteral` which is lowered to integral_constant
+            else self.visit(node.args[0])
         )
         return FunCall(fun=SymRef(id="tuple_get"), args=[tuple_idx, self.visit(node.args[1])])
 
@@ -449,9 +438,16 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         if isinstance(node.fun, itir.FunCall):
             if node.fun.fun == itir.SymRef(id="shift"):
                 assert len(node.args) == 1
+                # unstructured shifts require the neighbor index as compile-time constant
+                offsets = [
+                    _literal_as_integral_constant(arg)
+                    if isinstance(arg, itir.Literal)
+                    else self.visit(arg, **kwargs)
+                    for arg in node.fun.args
+                ]
                 return FunCall(
                     fun=self.visit(node.fun.fun, **kwargs),
-                    args=self.visit(node.args, **kwargs) + self.visit(node.fun.args, **kwargs),
+                    args=self.visit(node.args, **kwargs) + offsets,
                 )
         return FunCall(fun=self.visit(node.fun, **kwargs), args=self.visit(node.args, **kwargs))
 

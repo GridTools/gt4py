@@ -25,14 +25,6 @@ from gt4py.next.type_system import type_info, type_specifications as ts
 from gt4py.next.type_system.type_info import primitive_constituents
 
 
-def _is_representable_as_int(s: int | str) -> bool:
-    try:
-        int(s)
-        return True
-    except ValueError:
-        return False
-
-
 def _set_node_type(node: itir.Node, type_: ts.TypeSpec) -> None:
     if node.type and not isinstance(type_, ts.DeferredType):
         assert type_info.is_compatible_type(node.type, type_), (
@@ -467,15 +459,7 @@ class ITIRTypeInference(eve.NodeTranslator):
     # TODO: revisit what we want to do with OffsetLiterals as we already have an Offset type in
     #  the frontend.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs) -> it_ts.OffsetLiteralType:
-        if _is_representable_as_int(node.value):
-            return it_ts.OffsetLiteralType(
-                value=ts.ScalarType(
-                    kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper())
-                )
-            )
-        else:
-            assert isinstance(node.value, str)
-            return it_ts.OffsetLiteralType(value=node.value)
+        return it_ts.OffsetLiteralType(value=node.value)
 
     def visit_CartesianOffset(
         self, node: itir.CartesianOffset, *, ctx

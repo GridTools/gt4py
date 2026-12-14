@@ -227,10 +227,7 @@ def make_const_list(scalar: ts.ScalarType) -> ts.ListType:
 
 
 @_register_builtin_type_synthesizer
-def list_get(index: ts.ScalarType | it_ts.OffsetLiteralType, list_: ts.ListType) -> ts.DataType:
-    if isinstance(index, it_ts.OffsetLiteralType):
-        assert isinstance(index.value, ts.ScalarType)
-        index = index.value
+def list_get(index: ts.ScalarType, list_: ts.ListType) -> ts.DataType:
     assert isinstance(index, ts.ScalarType) and type_info.is_integral(index)
     assert isinstance(list_, ts.ListType)
     return list_.element_type
@@ -314,9 +311,7 @@ def neighbors(
     it: it_ts.IteratorType,
     offset_provider_type: common.OffsetProviderType,
 ) -> ts.ListType:
-    assert isinstance(offset_literal, it_ts.OffsetLiteralType) and isinstance(
-        offset_literal.value, str
-    )
+    assert isinstance(offset_literal, it_ts.OffsetLiteralType)
     assert isinstance(it, it_ts.IteratorType)
     conn_type = common.get_offset_type(offset_provider_type, offset_literal.value)
     assert isinstance(conn_type, common.NeighborConnectivityType)
@@ -449,7 +444,7 @@ def _canonicalize_nb_fields(
 
 def _resolve_dimensions(
     input_dims: list[common.DimensionClass],
-    shift_tuple: tuple[itir.OffsetLiteral | itir.CartesianOffset, ...],
+    shift_tuple: tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...],
     offset_provider_type: common.OffsetProviderType,
 ) -> list[common.DimensionClass]:
     """
@@ -466,11 +461,11 @@ def _resolve_dimensions(
     Examples:
         Consider the following expression
         ```
-        (⇑(λ(it) → ·⟪V2Eₒ, 0ₒ⟫(it)))(inp)
+        (⇑(λ(it) → ·⟪V2Eₒ, 0⟫(it)))(inp)
         ```
         where `inp` is a field defined on [Edge, K] that is given to an `as_fieldop` then
         ```
-        _resolve_dimensions([Edge, K], (V2Eₒ, 0ₒ), ...)
+        _resolve_dimensions([Edge, K], (V2Eₒ, 0), ...)
         ```
         tells you the dimensions of the field returned by the `as_fieldop`, in this case
         `[Vertex, K]`.
@@ -481,12 +476,13 @@ def _resolve_dimensions(
         >>> class K(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
         >>> class V2E(common.Dimension): ...
         >>> class C2V(common.Dimension): ...
+        >>> from gt4py.next.iterator.ir_utils import ir_makers as im
         >>> input_dims = [Edge, K]
         >>> shift_tuple = (
         ...     itir.OffsetLiteral(value="C2V"),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ...     itir.OffsetLiteral(value="V2E"),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ... )
         >>> offset_provider_type = {
         ...     "C2V": common.NeighborConnectivityType(
@@ -506,7 +502,6 @@ def _resolve_dimensions(
         ... }
         >>> _resolve_dimensions(input_dims, shift_tuple, offset_provider_type)
         [gt4py.next.iterator.type_system.type_synthesizer:Cell[horizontal], gt4py.next.iterator.type_system.type_synthesizer:K[vertical]]
-        >>> from gt4py.next.iterator.ir_utils import ir_makers as im
         >>> class IDim(common.CartesianDimension): ...
         >>> IHalfDim = common.flip_staggered(IDim)
         >>> class JDim(common.CartesianDimension): ...
@@ -516,13 +511,13 @@ def _resolve_dimensions(
         ...     itir.CartesianOffset(
         ...         domain=im.axis_literal(IDim), codomain=im.axis_literal(IHalfDim)
         ...     ),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ...     itir.CartesianOffset(domain=im.axis_literal(JDim), codomain=im.axis_literal(IDim)),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ...     itir.CartesianOffset(
         ...         domain=im.axis_literal(IHalfDim), codomain=im.axis_literal(JDim)
         ...     ),
-        ...     itir.OffsetLiteral(value=0),
+        ...     im.literal_from_value(0),
         ... )
         >>> _resolve_dimensions(input_dims, shift_tuple, offset_provider_type)
         [gt4py.next.iterator.type_system.type_synthesizer:JDim[horizontal], gt4py.next.iterator.type_system.type_synthesizer:IDim[horizontal]]
@@ -539,9 +534,7 @@ def _resolve_dimensions(
                 if resolved_dim == off_literal.codomain.dim:
                     resolved_dim = off_literal.domain.dim
             else:
-                assert isinstance(off_literal, itir.OffsetLiteral) and isinstance(
-                    off_literal.value, str
-                )
+                assert isinstance(off_literal, itir.OffsetLiteral)
                 offset_type = common.get_offset_type(offset_provider_type, off_literal.value)
                 if isinstance(offset_type, common.NeighborConnectivityType):
                     if resolved_dim == offset_type.codomain:  # Check if input fits to offset
@@ -566,7 +559,10 @@ def as_fieldop(
         *fields: ts.TupleType,
         # For each stencil parameter all locations it is `deref`ed on
         #  see :func:`gt4py.next.iterator.transforms.trace_stencil`.
-        shift_sequences_per_param: list[set[tuple[itir.OffsetLiteral, ...]]] | None,
+        shift_sequences_per_param: list[
+            set[tuple[itir.OffsetLiteral | itir.Literal | itir.CartesianOffset, ...]]
+        ]
+        | None,
         scan_axis: common.DimensionClass | None = None,
     ) -> ts.FieldType | ts.TupleType | ts.DeferredType:
         if any(
@@ -750,7 +746,6 @@ def shift(*offset_literals, offset_provider_type: common.OffsetProviderType) -> 
                     source_dim, target_dim = offset_axis.domain, offset_axis.codomain
                 else:
                     assert isinstance(offset_axis, it_ts.OffsetLiteralType)
-                    assert isinstance(offset_axis.value, str)
                     type_ = common.get_offset_type(offset_provider_type, offset_axis.value)
                     assert isinstance(type_, common.NeighborConnectivityType)
                     source_dim, target_dim = type_.domain[0], type_.codomain

@@ -62,8 +62,8 @@ class IntegralConstant(Expr):
 
 
 class OffsetLiteral(Expr):
-    #: A string is an identifier: the lowering has already mangled the offset tag.
-    value: Union[int, str]
+    #: An identifier: the lowering has already mangled the offset tag.
+    value: str
 
 
 class SymRef(Expr):

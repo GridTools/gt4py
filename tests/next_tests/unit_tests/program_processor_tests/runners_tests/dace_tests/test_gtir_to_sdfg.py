@@ -1080,9 +1080,9 @@ def test_gtir_connectivity_shift():
                 im.call(
                     im.call("shift")(
                         im.ensure_offset(E2VDim.tag),
-                        im.ensure_offset(E2V_neighbor_idx),
+                        im.ensure_offset_index(E2V_neighbor_idx),
                         im.ensure_offset(C2EDim.tag),
-                        im.ensure_offset(C2E_neighbor_idx),
+                        im.ensure_offset_index(C2E_neighbor_idx),
                     )
                 )("it")
             )

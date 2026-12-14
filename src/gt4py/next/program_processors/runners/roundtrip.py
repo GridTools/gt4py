@@ -64,12 +64,7 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
     # emitted program refers to each axis and offset through its mangled name, which the lines
     # after the header bind.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
-        # an integer offset literal is a shift amount, not a name
-        return (
-            codegen_utils.codegen_name(node.value)
-            if isinstance(node.value, str)
-            else str(node.value)
-        )
+        return codegen_utils.codegen_name(node.value)
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> str:
         return codegen_utils.codegen_name(node.value)
@@ -155,11 +150,7 @@ def _generate_source(
     program = EmbeddedDSL.apply(ir)
 
     offset_literals: Iterable[str] = (
-        ir.pre_walk_values()
-        .if_isinstance(itir.OffsetLiteral)
-        .getattr("value")
-        .if_isinstance(str)
-        .to_set()
+        ir.pre_walk_values().if_isinstance(itir.OffsetLiteral).getattr("value").to_set()
     )
     axis_literals_set: Iterable[itir.AxisLiteral] = (
         ir.pre_walk_values().if_isinstance(itir.AxisLiteral).to_set()
