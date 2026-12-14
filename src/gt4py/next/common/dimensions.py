@@ -458,6 +458,12 @@ def _is_strict_int_index(value: Any) -> TypeGuard[IntIndex]:
 _new_tuple: Final = tuple.__new__
 
 
+def _new_index[D: Dimension](dim: type[D], value: int) -> Index[D]:
+    """Make `dim(value)`: the index, not an instance of the dimension class."""
+    # NOTE: built directly, since `NamedTuple.__new__` is a Python function
+    return _new_tuple(Index, (dim, value))
+
+
 class Dimension(metaclass=DimensionMeta):
     """
     The base of all dimensions. A concrete dimension is a *subclass*, which is never instantiated.
@@ -502,12 +508,17 @@ class Dimension(metaclass=DimensionMeta):
     kind: ClassVar[DimensionKind] = DimensionKind.HORIZONTAL
 
     def __new__[D: Dimension](cls: type[D], value: int) -> Index[D]:  # type: ignore[misc]
-        # NOTE: the index, not an instance of the dimension class; built directly, since this is
-        # a hot path (`NamedTuple.__new__` is a Python function).
-        return _new_tuple(Index, (cls, value))
+        # NOTE: this is the signature of `I(3)` for type checkers, and what runs for the classes
+        # dimensions are declared from: each dimension gets `_new_index`, see `__init_subclass__`.
+        raise TypeError(
+            f"'{cls.__qualname__}' is a base class for declaring dimensions, not a dimension."
+        )
 
     def __init_subclass__(cls, /, kind: Optional[DimensionKind] = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        if not is_declaration_base(cls):
+            # set here and not checked in `__new__`, since creating an index is a hot path
+            type.__setattr__(cls, "__new__", staticmethod(_new_index))
         if "tag" in cls.__dict__:
             raise TypeError(
                 f"'{cls.__qualname__}' sets 'tag' in its class body, which has no effect:"

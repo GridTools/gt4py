@@ -930,3 +930,12 @@ def test_a_dimension_fingerprint_includes_its_kind_and_axis_flag():
     assert fingerprint(horizontal) != fingerprint(vertical)
     assert fingerprint(horizontal) != fingerprint(declare("class Redefined(common.Dimension): ..."))
     assert fingerprint(common.Staggered[horizontal]) != fingerprint(common.Staggered[vertical])
+
+
+@pytest.mark.parametrize(
+    "base",
+    [common.Dimension, common.CartesianDimension, common.AnyCartesianDimension, common.Staggered],
+)
+def test_declaration_base_makes_no_index(base):
+    with pytest.raises(TypeError, match="is a base class for declaring dimensions"):
+        base(3)
