@@ -807,9 +807,6 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             if not isinstance(right, foast.Constant):
                 # e.g. `IDim+m`: for a float `m`, whether the shift goes to the staggered dimension
                 # would depend on its value, so only the index type is allowed, as in `IDim > m`.
-                # TODO(havogt): require full-integer offsets to be `int` and every float offset to
-                #  be a half-integer; then a float type always means the staggered dimension and
-                #  `IDim+h` with a static float `h` can be allowed.
                 index_type = ts.ScalarType(
                     kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper())
                 )
