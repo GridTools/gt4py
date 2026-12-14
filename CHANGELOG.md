@@ -2,6 +2,100 @@
 
 Notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.2.7] - 2026-12-10
+
+### General
+
+- Require gridtools-cpp>=2.4.0, nanobind>=2.0 and filelock\<3.30.
+- Add a `lazy_import_module` utility to `eve` for lazily importing modules and subpackages.
+
+### Next
+
+#### Frontend
+
+- Accept named collections as program arguments.
+- Allow open bounds in named slices.
+- Add readable infinite ranges, a printed-IR round trip and a `cartesian_shift` helper.
+- Rename `NamedIndex` to `Index` and `NamedRange` to `IndexRange`.
+
+#### Backend
+
+- Import `gt4py.next` and compile DaCe CPU programs without creating a GPU device context.
+- Keep float32 literals in the field's precision in DaCe programs.
+- Fix unit-stride handling for tuple arguments in DaCe programs.
+- Default to persistent memory for temporary fields in the DaCe CPU backend.
+- Reduce indirect indexing for operators that share an output field.
+- Infer static unit strides from the backend allocator layout.
+- Include dimensions of unused field parameters in GTFN code generation.
+- Avoid name clashes between program parameters and generated wrapper identifiers.
+
+#### Embedded
+
+- Speed up the JAX JIT call path by avoiding runtime-checkable protocol checks.
+
+#### Other
+
+- Ship a shallow-water model example under `examples/next`, executed.
+
+## [1.2.6] - 2026-11-24
+
+### General
+
+- Publish a unified user documentation site covering both `gt4py.cartesian` and `gt4py.next`.
+
+### Next
+
+- Add experimental Jax and PyTorch backends to embedded execution.
+
+## [1.2.5] - 2026-11-17
+
+### General
+
+- Update DaCe to 2.0.0b2.
+
+### Cartesian
+
+- Fix stencil extension modules being built with debug info under setuptools 84+, which inflated the build cache size.
+- Reduce compiler memory and time when building stencils with many arguments on C++ backends.
+
+### Next
+
+See commit history.
+
+## [1.2.4] - 2026-11-04
+
+### General
+
+- Update DaCe to 2.0.0b1.
+
+### Cartesian
+
+- Extend the `dtypes` remapping to plain scalar type hints (e.g. `Float`, `Int`) for stencil temporaries.
+
+### Next
+
+See commit history.
+
+## [1.2.3] - 2026-10-05
+
+### General
+
+- Update DaCe to 2.0.0a10.
+- Replace `gt4py.eve.extended_typing` with `gt4py.eve.xtyping`, importing typing symbols
+  from `typing`, `typing_extensions`, or `collections.abc` directly.
+- Speed up `eve` with cheaper `isinstance` checks for nodes and avoid deep copies
+  of immutable leaf values.
+- Run development scripts in a scripts-only environment, reducing startup from ~6 s to well under a second.
+- Remove the Gitpod and devcontainer development setups.
+
+### Cartesian
+
+- Fix the performance regression in the `dace:gpu` backend for stencils with parallel vertical loops.
+
+### Next
+
+See commit history.
+
 ## [1.2.2] - 2026-08-31
 
 ### General

@@ -13,16 +13,12 @@ from gt4py.next.ffront import fbuiltins
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import domain_utils, ir_makers as im
 from gt4py.next import common, constructors
+from next_tests.toy_connectivity import E2VDim, Edge, V2EDim, V2VDim, Vertex
 
 I = common.Dimension("I")
 IHalf = common.flip_staggered(I)
 J = common.Dimension("J")
 K = common.Dimension("J", kind=common.DimensionKind.VERTICAL)
-Vertex = common.Dimension("Vertex")
-Edge = common.Dimension("Edge")
-V2EDim = common.Dimension("V2E", kind=common.DimensionKind.LOCAL)
-E2VDim = common.Dimension("E2V", kind=common.DimensionKind.LOCAL)
-V2VDim = common.Dimension("V2V", kind=common.DimensionKind.LOCAL)
 
 a_range = domain_utils.SymbolicRange(0, 10)
 another_range = domain_utils.SymbolicRange(5, 15)
@@ -41,6 +37,12 @@ def _make_domain(ranges: dict[common.Dimension, tuple[int, int]]):
             dim: domain_utils.SymbolicRange(start, stop) for dim, (start, stop) in ranges.items()
         },
     )
+
+
+def _shift_chain(*offsets: str | int) -> list[itir.Expr]:
+    return [
+        im.ensure_offset(o) if isinstance(o, str) else im.ensure_offset_index(o) for o in offsets
+    ]
 
 
 def test_domain_op_preconditions():
@@ -113,7 +115,7 @@ def test_unstructured_translate_empty_range():
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (2, 2)})  # empty
     )
     translated = domain.translate(
-        [itir.OffsetLiteral(value="V2E"), itir.OffsetLiteral(value=0)], offset_provider
+        [itir.OffsetLiteral(value="V2E"), im.literal_from_value(0)], offset_provider
     )
     assert translated.empty()
     assert set(translated.ranges.keys()) == {Edge}
@@ -283,7 +285,7 @@ def test_unstructured_translate(shift_chain, expected_end_domain):
             ).reshape((4, 1)),
         ),
     }
-    shift_chain = [im.ensure_offset(o) for o in shift_chain]
+    shift_chain = _shift_chain(*shift_chain)
     expected_end_domain = im.domain(common.GridType.UNSTRUCTURED, expected_end_domain)
 
     init_domain = domain_utils.SymbolicDomain.from_expr(
@@ -312,7 +314,7 @@ def test_unstructured_translate_with_symbolic_domain_sizes(as_type):
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 4)})
     )
     translated = domain.translate(
-        [itir.OffsetLiteral(value="V2E"), itir.OffsetLiteral(value=0)],
+        [itir.OffsetLiteral(value="V2E"), im.literal_from_value(0)],
         offset_provider,
         symbolic_domain_sizes={"Edge": im.ref("num_edges")},
     )
@@ -322,7 +324,7 @@ def test_unstructured_translate_with_symbolic_domain_sizes(as_type):
 
 
 def test_translate_staggered_cartesian_offset():
-    shift = (im.cartesian_offset(I, IHalf), im.ensure_offset(1))
+    shift = (im.cartesian_offset(I, IHalf), im.ensure_offset_index(1))
 
     domain = domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.CARTESIAN, {I: (0, 10)})
@@ -344,8 +346,7 @@ def test_non_contiguous_domain_warning(monkeypatch):
             data=np.asarray([0] + [99] * 99, dtype=fbuiltins.IndexType).reshape((100, 1)),
         )
     }
-    shift_chain = ("V2V", 0)
-    shift_chain = [im.ensure_offset(o) for o in shift_chain]
+    shift_chain = _shift_chain("V2V", 0)
     domain = domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 2)})
     )
@@ -364,8 +365,7 @@ def test_oob_error():
             data=np.asarray([0, -1, 1], dtype=fbuiltins.IndexType).reshape((3, 1)),
         )
     }
-    shift_chain = ("V2V", 0)
-    shift_chain = [im.ensure_offset(o) for o in shift_chain]
+    shift_chain = _shift_chain("V2V", 0)
     domain = domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 3)})
     )

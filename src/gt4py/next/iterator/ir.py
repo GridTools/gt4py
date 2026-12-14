@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import typing
-from typing import TYPE_CHECKING, ClassVar, List, Optional, Union
+from typing import TYPE_CHECKING, ClassVar, List, Optional
 
 import gt4py.eve as eve
 from gt4py.eve import Coerced, SymbolName, SymbolRef, concepts, utils as eve_utils
@@ -84,9 +84,9 @@ InfinityLiteral.NEGATIVE = InfinityLiteral(name="NEGATIVE")
 InfinityLiteral.POSITIVE = InfinityLiteral(name="POSITIVE")
 
 
-# TODO(tehrengruber): allow int only and create OffsetRef for str instead
+# TODO(tehrengruber): rename to OffsetRef
 class OffsetLiteral(Expr):
-    value: Union[int, str]
+    value: str
 
 
 class AxisLiteral(Expr):
