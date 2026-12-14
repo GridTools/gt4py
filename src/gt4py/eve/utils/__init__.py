@@ -82,4 +82,8 @@ from .lazy_imports import (
     lazy_import_module as lazy_import_module,
     resolve_lazy_module as resolve_lazy_module,
 )
-from .strings import AnyWordsIterable as AnyWordsIterable, CaseStyleConverter as CaseStyleConverter
+from .strings import (
+    AnyWordsIterable as AnyWordsIterable,
+    CaseStyleConverter as CaseStyleConverter,
+    CharEscaper as CharEscaper,
+)

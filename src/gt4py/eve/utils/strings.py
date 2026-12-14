@@ -13,11 +13,87 @@ from __future__ import annotations
 import collections.abc
 import enum
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Union
 
 
 AnyWordsIterable = Union[str, Iterable[str]]
+
+
+class CharEscaper:
+    """
+    Reversible escaping of single characters as `<escape_char><letter>`.
+
+    The escape character must be one of the escaped characters, which makes the mapping
+    injective: every occurrence of it in the escaped text starts an escape.
+
+    Args:
+        escapes: The escaped characters by the letter that follows the escape character in
+            their escape, e.g. `{"d": "."}` escapes `.` as `_d`.
+        escape_char: The character that starts every escape.
+
+    Raises:
+        ValueError: If `escape_char`, a letter or an escaped character is not a single
+            character, if a character is escaped twice, or if `escape_char` is not escaped.
+
+    Examples:
+        >>> escaper = CharEscaper({"u": "_", "d": "."})
+        >>> escaper.escape("a_b.c")
+        'a_ub_dc'
+        >>> escaper.unescape("a_ub_dc")
+        'a_b.c'
+    """
+
+    __slots__ = ("_pairs", "_pattern", "_unescapes")
+
+    def __init__(self, escapes: Mapping[str, str], *, escape_char: str = "_") -> None:
+        if len(escape_char) != 1:
+            raise ValueError(f"The escape character must be a single character: '{escape_char}'.")
+        for letter, char in escapes.items():
+            if len(letter) != 1 or len(char) != 1:
+                raise ValueError(
+                    f"Escape letters and escaped characters must be single characters: "
+                    f"'{letter}' -> '{char}'."
+                )
+        chars = list(escapes.values())
+        if len(set(chars)) != len(chars):
+            raise ValueError(f"A character is escaped more than once: {escapes}.")
+        if escape_char not in chars:
+            raise ValueError(
+                f"The escape character '{escape_char}' must be escaped too, "
+                f"or the escaping is not reversible: {escapes}."
+            )
+
+        self._unescapes = dict(escapes)
+        # The escape character first, so the ones introduced by the other escapes are not escaped.
+        self._pairs = tuple(
+            (char, f"{escape_char}{letter}")
+            for letter, char in sorted(escapes.items(), key=lambda item: item[1] != escape_char)
+        )
+        self._pattern = re.compile(f"{re.escape(escape_char)}(.?)", re.DOTALL)
+
+    def escape(self, text: str) -> str:
+        """Escape the characters of `text` that are in the table."""
+        for char, escape in self._pairs:
+            text = text.replace(char, escape)
+        return text
+
+    def unescape(self, text: str) -> str:
+        """
+        Revert `escape`.
+
+        Raises:
+            ValueError: If `text` has an escape character that does not start an escape of the
+                table, e.g. a trailing one.
+        """
+
+        def replace(match: re.Match[str]) -> str:
+            try:
+                return self._unescapes[match[1]]
+            except KeyError:
+                raise ValueError(f"Invalid escape '{match[0]}' in '{text}'.") from None
+
+        return self._pattern.sub(replace, text)
 
 
 class CaseStyleConverter:
