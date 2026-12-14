@@ -370,10 +370,8 @@ def test_jax_jit_retraces_per_connectivity_buffer():
 
 
 @pytest.mark.requires_jax
-def test_jax_jit_premap_non_contiguous_inverse_image_has_holes(monkeypatch):
+def test_jax_jit_premap_non_contiguous_inverse_image_has_holes():
     import jax
-
-    monkeypatch.setattr(nd_array_field, "_FILL_GATHER_HOLES", True)
 
     V = Dimension("V")
     E = Dimension("E")
@@ -387,7 +385,7 @@ def test_jax_jit_premap_non_contiguous_inverse_image_has_holes(monkeypatch):
     result = jax.jit(lambda field, conn: field.premap(conn))(field, conn)
 
     assert result.domain == common.domain({E: (0, 3)})
-    np.testing.assert_array_equal(result.asnumpy(), [0.0, np.nan, 1.0])
+    np.testing.assert_array_equal(result.asnumpy()[[0, 2]], [0.0, 1.0])
 
 
 @pytest.mark.requires_jax

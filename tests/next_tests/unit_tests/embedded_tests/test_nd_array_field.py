@@ -953,11 +953,8 @@ def test_premap_chained_connectivities_raises():
         f.premap(c1, c2)
 
 
-@pytest.mark.parametrize("fill_holes", [True, False])
-def test_premap_non_contiguous_inverse_image_has_holes(monkeypatch, fill_holes):
-    # An out-of-range index in the interior is a hole: the domain covers it, its value is NaN in
-    # debug mode and unspecified otherwise.
-    monkeypatch.setattr(nd_array_field, "_FILL_GATHER_HOLES", fill_holes)
+def test_premap_non_contiguous_inverse_image_has_holes():
+    # An out-of-range index in the interior is a hole: the domain covers it, its value is unspecified.
     V = Dimension("V")
     E = Dimension("E")
 
@@ -974,8 +971,6 @@ def test_premap_non_contiguous_inverse_image_has_holes(monkeypatch, fill_holes):
 
     assert result.domain == common.Domain(dims=(E,), ranges=(UnitRange(0, 5),))
     assert np.array_equal(result.ndarray[[0, 1, 3, 4]], [0.0, 1.0, 3.0, 4.0])
-    if fill_holes:
-        assert np.isnan(result.ndarray[2])
 
 
 def test_premap_disjoint_inverse_image_raises():
@@ -1012,14 +1007,11 @@ def _c2e(table, skip_value=None):
     )
 
 
-@pytest.mark.parametrize("fill_holes", [True, False])
-@pytest.mark.parametrize("dtype", [float, np.int32])
-def test_premap_holes_outside_read_points(monkeypatch, fill_holes, dtype):
-    # Cells 0, 1 each read one edge outside the field's edge range: holes. The other points are exact;
-    # the holes are NaN for floats in debug mode and unspecified otherwise.
-    monkeypatch.setattr(nd_array_field, "_FILL_GATHER_HOLES", fill_holes)
+def test_premap_2d_has_holes():
+    # Cells 0, 1 each read one edge outside the field's edge range: holes, with unspecified values.
+    # The local dimension is not narrowed and the other points are exact.
     f = common._field(
-        np.arange(2, 8).astype(dtype), domain=common.Domain(dims=(_E,), ranges=(UnitRange(2, 8),))
+        np.arange(2, 8).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(2, 8),))
     )
     table = np.asarray([[0, 2, 3], [1, 4, 5], [2, 5, 6], [3, 4, 7]])
 
@@ -1029,9 +1021,7 @@ def test_premap_holes_outside_read_points(monkeypatch, fill_holes, dtype):
         dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
     )
     hole = table < 2
-    assert np.array_equal(result.ndarray[~hole], table[~hole].astype(dtype))
-    if fill_holes and dtype is float:
-        assert np.all(np.isnan(result.ndarray[hole]))
+    assert np.array_equal(result.ndarray[~hole], table[~hole].astype(float))
 
 
 def test_premap_partial_local_dimension_raises():
@@ -1757,10 +1747,8 @@ def test_as_offset_boundary_narrows_domain():
     assert np.all(result.ndarray == f.ndarray[0:9])  # out[i] == f[i - 1]
 
 
-@pytest.mark.parametrize("fill_holes", [True, False])
-def test_as_offset_scattered_oob_has_holes(monkeypatch, fill_holes):
-    # An out-of-bounds shift in the interior is a hole: NaN in debug mode, unspecified otherwise.
-    monkeypatch.setattr(nd_array_field, "_FILL_GATHER_HOLES", fill_holes)
+def test_as_offset_scattered_oob_has_holes():
+    # An out-of-bounds shift in the interior is a hole, with an unspecified value.
     I = Dimension("I")
     Ioff = fbuiltins.FieldOffset("Ioff", source=I, target=(I,))
 
@@ -1777,8 +1765,6 @@ def test_as_offset_scattered_oob_has_holes(monkeypatch, fill_holes):
     not_hole = np.arange(10) != 3
     assert result.domain == f.domain
     assert np.array_equal(result.ndarray[not_hole], f.ndarray[not_hole])
-    if fill_holes:
-        assert np.isnan(result.ndarray[3])
 
 
 def test_as_offset_introduces_dimension():
@@ -2639,24 +2625,23 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
 @pytest.mark.parametrize(
     "index_array, expected",
     [
-        ([0, 0, 1], ([(0, 2)], False)),
-        ([0, 1, 0], ([(0, 3)], True)),
-        ([0, -1, 0], ([(0, 3)], False)),
-        ([[1, 1, 1], [1, 0, 0]], ([(1, 2), (1, 3)], False)),
-        ([[1, 0, -1], [1, 0, 0]], ([(0, 2), (1, 3)], False)),
-        ([[0, 1, 0], [1, 0, 0]], ([(0, 2), (0, 3)], True)),
+        ([0, 0, 1], [(0, 2)]),
+        ([0, 1, 0], [(0, 3)]),
+        ([0, -1, 0], [(0, 3)]),
+        ([[1, 1, 1], [1, 0, 0]], [(1, 2), (1, 3)]),
+        ([[1, 0, -1], [1, 0, 0]], [(0, 2), (1, 3)]),
+        ([[0, 1, 0], [1, 0, 0]], [(0, 2), (0, 3)]),
         ([1, 2, 3], None),
     ],
 )
 def test_inverse_image_box(index_array, expected):
     index_array = np.asarray(index_array)
     image_range = common.UnitRange(0, 1)
-    skip_value = -1
 
     if expected is not None:
-        expected = (tuple(slice(*e) for e in expected[0]), expected[1])
+        expected = tuple(slice(*e) for e in expected)
 
-    result = nd_array_field._inverse_image_box(index_array, image_range, np, skip_value)
+    result = nd_array_field._inverse_image_box(index_array, image_range, np)
 
     assert result == expected
 
