@@ -7,8 +7,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import numpy as np
-import pytest
-
 import gt4py.next as gtx
 from gt4py.next import common, neighbor_sum
 
@@ -17,10 +15,8 @@ Cell = gtx.Dimension("Cell")
 Edge = gtx.Dimension("Edge")
 E2CDim = gtx.Dimension("E2C", kind=gtx.DimensionKind.LOCAL)
 C2EDim = gtx.Dimension("C2E", kind=gtx.DimensionKind.LOCAL)
-C2E2CDim = gtx.Dimension("C2E2C", kind=gtx.DimensionKind.LOCAL)
 E2C = gtx.FieldOffset("E2C", source=Cell, target=(Edge, E2CDim))
 C2E = gtx.FieldOffset("C2E", source=Edge, target=(Cell, C2EDim))
-C2E2C = gtx.FieldOffset("C2E2C", source=Cell, target=(Cell, C2E2CDim))
 
 # edges 0, 1 are boundary edges (one skip neighbour); cells 0, 1 each own one of them
 E2C_TABLE = np.asarray(
@@ -105,38 +101,18 @@ def sum_c2e(z: gtx.Field[gtx.Dims[Edge], float], out: gtx.Field[gtx.Dims[Cell], 
     _sum_c2e(z, out=out)
 
 
-@gtx.field_operator
-def _sum_c2e2c(y: gtx.Field[gtx.Dims[Cell], float]) -> gtx.Field[gtx.Dims[Cell], float]:
-    return neighbor_sum(y(C2E2C), axis=C2E2CDim)
-
-
-@gtx.program(grid_type=gtx.GridType.UNSTRUCTURED)
-def sum_c2e2c(y: gtx.Field[gtx.Dims[Cell], float], out: gtx.Field[gtx.Dims[Cell], float]):
-    _sum_c2e2c(y, out=out, domain={Cell: (2, 4)})
-
-
-def test_partial_local_dimension_raises():
-    # neighbours 0, 1 of every cell are outside the edge field, neighbour 2 inside
+def test_local_dimension_of_skip_values_kept():
+    # neighbours 0, 1 of every cell are skip values; the reduction masks them
     z = gtx.as_field(common.domain({Edge: (4, 8)}), np.asarray([1.0, 10.0, 100.0, 1000.0]))
-    table = np.asarray([[0, 1, 4], [1, 2, 5], [2, 3, 6], [3, 0, 7]], dtype=np.int32)
+    table = np.asarray([[-1, -1, 4], [-1, -1, 5], [-1, -1, 6], [-1, -1, 7]], dtype=np.int32)
     out = gtx.as_field([Cell], np.full(4, -1.0))
 
-    with pytest.raises(ValueError, match="partial local dimension"):
-        sum_c2e(
-            z,
-            out,
-            offset_provider={"C2E": gtx.as_connectivity([Cell, C2EDim], Edge, data=table)},
-        )
+    sum_c2e(
+        z,
+        out,
+        offset_provider={
+            "C2E": gtx.as_connectivity([Cell, C2EDim], Edge, data=table, skip_value=-1)
+        },
+    )
 
-
-def test_partial_local_dimension_same_codomain_raises():
-    y = gtx.as_field(common.domain({Cell: (2, 4)}), np.asarray([10.0, 100.0]))
-    table = np.asarray([[0, 1, 2], [0, 1, 3], [0, 1, 3], [0, 1, 2]], dtype=np.int32)
-    out = gtx.as_field([Cell], np.full(4, -1.0))
-
-    with pytest.raises(ValueError, match="partial local dimension"):
-        sum_c2e2c(
-            y,
-            out,
-            offset_provider={"C2E2C": gtx.as_connectivity([Cell, C2E2CDim], Cell, data=table)},
-        )
+    assert np.array_equal(out.asnumpy(), [1.0, 10.0, 100.0, 1000.0])

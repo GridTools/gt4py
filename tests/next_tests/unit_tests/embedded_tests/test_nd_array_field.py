@@ -1024,38 +1024,33 @@ def test_premap_2d_has_holes():
     assert np.array_equal(result.ndarray[~hole], table[~hole].astype(float))
 
 
-def test_premap_partial_local_dimension_raises():
-    # Only neighbour 2 of every cell is in range: narrowing the local dimension would drop neighbours.
+def test_premap_local_dimension_not_narrowed():
+    # Only neighbour 2 of every cell is in range: neighbours 0, 1 are holes.
     f = common._field(
         np.arange(4).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(4, 8),))
     )
     conn = _c2e([[0, 1, 4], [1, 2, 5], [2, 3, 6], [3, 0, 7]])
-
-    with pytest.raises(ValueError, match="partial local dimension"):
-        f.premap(conn)
-
-
-def test_premap_partial_local_dimension_of_skip_values():
-    f = common._field(
-        np.arange(4).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(0, 4),))
-    )
-    conn = _c2e([[-1, -1, 0], [-1, -1, 1], [-1, 2, -1], [3, -1, -1]], skip_value=-1)
 
     result = f.premap(conn)
 
     assert result.domain == common.Domain(
         dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
     )
-    assert np.array_equal(result.ndarray[:2, 2], [0.0, 1.0])
+    assert np.array_equal(result.ndarray[:, 2], [0.0, 1.0, 2.0, 3.0])
 
+
+def test_premap_local_dimension_of_skip_values_not_narrowed():
+    f = common._field(
+        np.arange(4).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(0, 4),))
+    )
     conn = _c2e([[-1, -1, 0], [-1, -1, 1], [-1, -1, 2], [-1, -1, 3]], skip_value=-1)
 
     result = f.premap(conn)
 
     assert result.domain == common.Domain(
-        dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(2, 3))
+        dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
     )
-    assert np.array_equal(result.ndarray[:, 0], [0.0, 1.0, 2.0, 3.0])
+    assert np.array_equal(result.ndarray[:, 2], [0.0, 1.0, 2.0, 3.0])
 
 
 _GV = Dimension("GV")

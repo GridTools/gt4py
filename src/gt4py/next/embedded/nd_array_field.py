@@ -551,13 +551,11 @@ class NdArrayConnectivityField(
                 xp = array_ops.of(values).xp
                 if (box := _inverse_image_box(values, image_range, xp)) is None:
                     raise ValueError("Restriction generates an empty domain.")
-                slices = box
-                # a partially kept local dimension would silently drop neighbours from reductions
-                if not _local_dims_whole(values, self.domain, slices, xp, self.skip_value):
-                    raise ValueError(
-                        "Restriction generates a partial local dimension: entries outside the image "
-                        "range that are not skip values would be dropped."
-                    )
+                # a narrowed local dimension would silently drop neighbours from reductions
+                slices = tuple(
+                    slice(None) if dim.kind is common.DimensionKind.LOCAL else s
+                    for dim, s in zip(self.domain.dims, box)
+                )
 
             new_domain = self.domain.slice_at[slices]
             self._inverse_image_cache[image_range] = new_domain
@@ -784,29 +782,6 @@ def _inverse_image_box(
         slice(int(xp.min(dim_nnz_indices)), int(xp.max(dim_nnz_indices)) + 1)
         for dim_nnz_indices in nnz
     )
-
-
-def _local_dims_whole(
-    index_array: core_defs.NDArrayObject,
-    domain: common.Domain,
-    slices: tuple[slice, ...],
-    xp: ModuleType,
-    skip_value: Optional[core_defs.IntegralScalar],
-) -> bool:
-    widened = tuple(
-        slice(0, index_array.shape[i]) if dim.kind is common.DimensionKind.LOCAL else s
-        for i, (dim, s) in enumerate(zip(domain.dims, slices))
-    )
-    for i, (dim, s) in enumerate(zip(domain.dims, slices)):
-        if dim.kind is not common.DimensionKind.LOCAL:
-            continue
-        for dropped in (slice(0, s.start), slice(s.stop, index_array.shape[i])):
-            if dropped.start == dropped.stop:
-                continue
-            slab = index_array[(*widened[:i], dropped, *widened[i + 1 :])]
-            if skip_value is None or not xp.all(slab == skip_value):
-                return False
-    return True
 
 
 # -- Specialized implementations for builtin operations on array fields --
