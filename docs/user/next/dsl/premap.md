@@ -46,7 +46,7 @@ import gt4py.next as gtx
 `i + 1`:
 
 ```{code-cell} ipython3
-class I(gtx.CartesianIndex): ...
+class I(gtx.CartesianDimension): ...
 IField = gtx.Field[gtx.Dims[I], gtx.float64]
 
 a = gtx.as_field({I: 6}, np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0]))
@@ -172,10 +172,10 @@ dimensions, the offsets `E2C` (the cells of every edge) and `C2E` (the edges of
 every cell), and the connectivity tables behind them.
 
 ```{code-cell} ipython3
-class Cell(gtx.Index): ...
-class Edge(gtx.Index): ...
-class E2CDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
-class C2EDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
+class Cell(gtx.Dimension): ...
+class Edge(gtx.Dimension): ...
+class E2CDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
+class C2EDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
 E2C = gtx.FieldOffset(E2CDim.tag, source=Cell, target=(Edge, E2CDim))
 C2E = gtx.FieldOffset(C2EDim.tag, source=Edge, target=(Cell, C2EDim))
@@ -303,9 +303,9 @@ the cells and others, like fluxes, at the interfaces between them. Such
 interfaces are described by the **staggered** counterpart of a dimension:
 
 ```{code-cell} ipython3
-IHalf = gtx.flip_staggered(I)
+IHalf = I.staggered  # the same class as `gtx.Staggered[I]`
 
-IHalfField = gtx.Field[gtx.Dims[IHalf], gtx.float64]
+IHalfField = gtx.Field[gtx.Dims[gtx.Staggered[I]], gtx.float64]
 ```
 
 The point `i` of `IHalf` is located half a cell _before_ the point `i` of `I`,

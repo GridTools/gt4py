@@ -11,7 +11,7 @@ import numpy as np
 import gt4py.next as gtx
 from gt4py.next.iterator.embedded import MutableLocatedField
 from gt4py.next import neighbor_sum, where, Dims
-from gt4py.next import CartesianIndex, Dimension, Index, DimensionKind, FieldOffset
+from gt4py.next import CartesianDimension, Dimension, DimensionKind, FieldOffset
 from gt4py.next.program_processors.runners import roundtrip
 from gt4py.next.program_processors.runners.gtfn import (
     run_gtfn as gtfn_cpu,
@@ -377,43 +377,43 @@ c2e2c_table = np.asarray(
 )
 
 
-class C(Index): ...
+class C(Dimension): ...
 
 
-class V(Index): ...
+class V(Dimension): ...
 
 
-class E(Index): ...
+class E(Dimension): ...
 
 
-class K(CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class K(CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 
 
-class C2EDim(Index, kind=DimensionKind.LOCAL): ...
+class C2EDim(Dimension, kind=DimensionKind.LOCAL): ...
 
 
 C2E = FieldOffset(C2EDim.tag, source=E, target=(C, C2EDim))
 
 
-class V2EDim(Index, kind=DimensionKind.LOCAL): ...
+class V2EDim(Dimension, kind=DimensionKind.LOCAL): ...
 
 
 V2E = FieldOffset(V2EDim.tag, source=E, target=(V, V2EDim))
 
 
-class E2VDim(Index, kind=DimensionKind.LOCAL): ...
+class E2VDim(Dimension, kind=DimensionKind.LOCAL): ...
 
 
 E2V = FieldOffset(E2VDim.tag, source=V, target=(E, E2VDim))
 
 
-class E2CDim(Index, kind=DimensionKind.LOCAL): ...
+class E2CDim(Dimension, kind=DimensionKind.LOCAL): ...
 
 
 E2C = FieldOffset(E2CDim.tag, source=C, target=(E, E2CDim))
 
 
-class E2C2VDim(Index, kind=DimensionKind.LOCAL): ...
+class E2C2VDim(Dimension, kind=DimensionKind.LOCAL): ...
 
 
 E2C2V = FieldOffset(E2C2VDim.tag, source=V, target=(E, E2C2VDim))

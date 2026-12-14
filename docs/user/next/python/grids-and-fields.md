@@ -28,7 +28,7 @@ import gt4py.next as gtx
 ## Dimensions
 
 A dimension is an axis of a grid. Cartesian axes subclass
-`gtx.CartesianIndex`, which supports index arithmetic such as `I + 1` and
+`gtx.CartesianDimension`, which supports index arithmetic such as `I + 1` and
 staggering; the optional `kind` argument tells horizontal (the default),
 vertical and local dimensions apart. A dimension is identified by its qualified
 name (module and class name) and its kind, so re-running the cell that declares
@@ -37,9 +37,9 @@ name (module and class name) and its kind, so re-running the cell that declares
 with an empty body.
 
 ```{code-cell} ipython3
-class I(gtx.CartesianIndex): ...
-class J(gtx.CartesianIndex): ...
-class K(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class I(gtx.CartesianDimension): ...
+class J(gtx.CartesianDimension): ...
+class K(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 ```
 
 ```{tip}
@@ -201,13 +201,14 @@ print(field.asnumpy())
 Indexing a field gives another field, a view of a part of the original one.
 Plain integers and slices are **relative** indices: they count positions from
 the start of the field, as in NumPy. **Absolute** indices, written
-`D(index)`, where `D` is a dimension, refer to the indices of the domain. The domain of `field`
-starts at 2 in the `J` direction, so these two expressions select the same
-column:
+`D(index)`, where `D` is a dimension, refer to the indices of the domain, and so
+do absolute ranges, written `D[start:stop]`. The domain of `field` starts at 2
+in the `J` direction, so these two expressions select the same column:
 
 ```{code-cell} ipython3
 print(field[:, 0].domain, field[:, 0].asnumpy())
 print(field[J(2)].domain, field[J(2)].asnumpy())
+print(field[J[2:4]].domain)
 ```
 
 ## Unstructured meshes
@@ -225,11 +226,11 @@ A mesh with 6 cells and 12 edges
 ```
 
 Every type of location is a dimension too. Mesh locations are not Cartesian
-axes, so they subclass `gtx.Index`. Fields are allocated as usual:
+axes, so they subclass `gtx.Dimension`. Fields are allocated as usual:
 
 ```{code-cell} ipython3
-class Cell(gtx.Index): ...
-class Edge(gtx.Index): ...
+class Cell(gtx.Dimension): ...
+class Edge(gtx.Dimension): ...
 
 
 cell_values = gtx.as_field([Cell], np.array([1.0, 1.0, 2.0, 3.0, 5.0, 8.0]))
@@ -272,7 +273,7 @@ Three objects describe this relation in GT4Py:
 
 ```{code-cell} ipython3
 # 1. A local dimension, which numbers the neighbors of each edge (0 and 1)
-class E2CDim(gtx.Index, kind=gtx.DimensionKind.LOCAL): ...
+class E2CDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
 # 2. An offset, used inside operators to go from the edges to their cells.
 #    It is named by the tag of the local dimension.

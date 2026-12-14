@@ -7,24 +7,24 @@ tags: []
 - **Status**: accepted
 - **Authors**: Enrique González Paredes (@egparedes)
 - **Created**: 2026-09-18
-- **Updated**: 2026-12-11
+- **Updated**: 2026-12-14
 
-A concrete dimension becomes a **class**, and an index along it an **instance** of
-that class — the shape `enum.Enum` uses, where the class is the collection and
-the instances are its members:
+A concrete dimension becomes a **class**, which is never instantiated. Calling it makes
+an index on it, and subscripting it a range on it:
 
 ```python
-class IDim(gtx.CartesianIndex): ...
+class IDim(gtx.CartesianDimension): ...
 
 
-class KDim(gtx.CartesianIndex, kind=gtx.DimensionKind.VERTICAL): ...
+class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
 
 
-class Cell(gtx.Index): ...  # a mesh location: not a Cartesian axis
+class Cell(gtx.Dimension): ...  # a mesh location: not a Cartesian axis
 
 
-IDim  # the dimension    -- annotated `gtx.Dimension`
-IDim(0)  # an index into it -- annotated `IDim`
+IDim  # the dimension         -- annotated `type[gtx.Dimension]`
+IDim(0)  # an index on it        -- an `Index[IDim]`
+IDim[0:10]  # a range on it         -- an `IndexRange[IDim]`
 ```
 
 so `gtx.Field[gtx.Dims[IDim], gtx.float64]` is valid for any PEP 484 checker, with
@@ -46,9 +46,9 @@ A dimension is identified by its **qualified Python name**, the `tag`
 tag), together with its `kind` and whether it is a Cartesian axis. The tag is also the
 string that crosses into the IR and the generated code. Below the frontend a dimension is
 still its class (see *One level* below). Declared dimensions on a
-Cartesian axis, with index arithmetic and a staggered partner, subclass `CartesianIndex`; mesh
-locations subclass `Index` directly. `AnyCartesianIndex` is the common base of a
-`CartesianIndex` and its staggered partner.
+Cartesian axis, with index arithmetic and a staggered partner, subclass `CartesianDimension`; mesh
+locations subclass `Dimension` directly. `AnyCartesianDimension` is the common base of a
+`CartesianDimension` and its staggered partner.
 
 ## Context
 
@@ -104,7 +104,7 @@ The body of a dimension class is empty, apart from a docstring and `kind`: metho
 attributes and annotations are rejected. A dimension is what its definition holds, and a class
 rebuilt from the definition has nothing else. For the same reason, anything a later keyword of the
 class statement adds to a dimension has to go into the definition, a dimension subclasses
-exactly one of `Index` and `CartesianIndex` (which are not dimensions
+exactly one of `Dimension` and `CartesianDimension` (which are not dimensions
 themselves), and its `kind` cannot be changed after the declaration.
 
 Three alternatives were considered and rejected:
@@ -139,7 +139,7 @@ User code, embedded execution and program calls work on classes, and so do type
 specifications, the IR and the backends: they carry the class itself and read its definition
 from it (`tag`, `kind`, `common.is_cartesian_axis`, `common.as_non_staggered`). A field of a
 type specification or an IR node that holds a dimension rejects anything else, including the
-classes dimensions are declared from, which a `type[Index]` annotation accepts.
+classes dimensions are declared from, which a `type[Dimension]` annotation accepts.
 
 Below the frontend, two dimensions are therefore equal if they are the same class, which holds
 exactly for equal definitions. The IR is still self-contained: nothing below the frontend
@@ -179,39 +179,43 @@ their definition (consequence 3).
    names no importable type, and the prefix cannot recover the base dimension's
    module. `Staggered[D]` replaces it and supersedes that part of ADR 0026.
 
-   `Staggered[KDim]` is a **real class**, built and registered on the first `Staggered[KDim]`
-   and kept on `KDim` (a PEP 695 generic would give a `typing` alias, not a class). It is a *different*
-   dimension, so it does not subclass `KDim` and only inherits its `kind`. It keeps its
-   base, and its tag is `<owner tag>[<base tag>]`, so its definition is rebuilt from the tag
-   and the kind without importing anything.
+   `Staggered[KDim]`, the same class as `KDim.staggered`, is a **real class**, built and
+   registered on first use and kept on `KDim`. `Staggered` is a plain generic class, seen alike
+   by type checkers and at runtime, whose bound is checked statically; at runtime the
+   subscription of the one dimension metaclass takes precedence over the `typing` one, so it
+   gives the class, not a `typing` alias. It is a *different* dimension, so it does not
+   subclass `KDim` and only inherits its `kind`. It keeps its base, and its tag is
+   `<owner tag>[<base tag>]`, so its definition is rebuilt from the tag and the kind without
+   importing anything. Partners cannot be declared by users (`class IEdge(Staggered[I])` is
+   rejected).
 
 ### Cartesian axes are a level of the hierarchy
 
 A **Cartesian axis** is an oriented integer line, i.e. a two-way infinite path graph: a
 0-cell at each integer and a 1-cell between consecutive ones. Integer shifts (`D + n`)
 preserve these two *cell classes* and half-integer shifts swap them (ADR 0026); a
-`CartesianIndex` names one class and `Staggered[...]` the other. A `Domain` selects a
+`CartesianDimension` names one class and `Staggered[...]` the other. A `Domain` selects a
 range of it; periodic grids are not modelled. Mesh locations have no such translation:
 their neighbours come from connectivity tables. Loosely, a declared dimension is itself
 called "a Cartesian axis". Two levels below the root encode this:
 
 ```
-Index                                 # the root; every `type[Index]` keeps its meaning
-├── AnyCartesianIndex                 # either cell class of a Cartesian axis
-│   ├── CartesianIndex                # a declared cell class: what users subclass
-│   └── Staggered[D: CartesianIndex]  # its derived partner
-└── (direct subclasses)               # mesh locations, and index spaces without geometry
+Dimension                                 # the root; every `type[Dimension]` keeps its meaning
+├── AnyCartesianDimension                 # either cell class of a Cartesian axis
+│   ├── CartesianDimension                # a declared cell class: what users subclass
+│   └── Staggered[D: CartesianDimension]  # its derived partner
+└── (direct subclasses)                   # mesh locations, and index spaces without geometry
 ```
 
-Both levels sit *below* `Index`, so `Staggered[K]` stays an `Index`
+Both levels sit *below* `Dimension`, so `Staggered[K]` stays a `Dimension`
 and no annotation or `issubclass` guard in the tree widens. The bound is on the
-*declared* level, and `Staggered[K]` is only an `AnyCartesianIndex`, so:
+*declared* level, and `Staggered[K]` is only an `AnyCartesianDimension`, so:
 
-| Rejected                                        | Statically (mypy, pyright) | At runtime                                    |
-| ----------------------------------------------- | -------------------------- | --------------------------------------------- |
-| `Staggered[Staggered[K]]`                       | `[type-var]`               | `TypeError`                                   |
-| `Staggered[Cell]`, staggering a local dimension | `[type-var]`               | `TypeError`                                   |
-| `Cell + 1`, `Cell - 1`                          | `[operator]`               | `TypeError`; a `DSLError` in a field operator |
+| Rejected                                                          | Statically (mypy, pyright)              | At runtime                                    |
+| ----------------------------------------------------------------- | --------------------------------------- | --------------------------------------------- |
+| `Staggered[Staggered[K]]`, `K.staggered.staggered`                | `[type-var]`; `[misc]` for `.staggered` | `TypeError`                                   |
+| `Staggered[Cell]`, `Cell.staggered`, staggering a local dimension | `[type-var]`; `[misc]` for `.staggered` | `TypeError`                                   |
+| `Cell + 1`, `Cell - 1`                                            | `[operator]`                            | `TypeError`; a `DSLError` in a field operator |
 
 **Open question:** The hierarchy says what a dimension is, not how dimensions relate to
 each other: the Cartesian axes `I` and `J` are
@@ -220,14 +224,23 @@ mesh locations `Cell`, `Edge` and `Vertex` of a typical model are different enti
 sets on *one* shared horizontal space. Expressing that relation belongs with a future
 entity level (e.g. a `LocationIndex`) and is left to a later ADR.
 
-### `Dimension` is annotation-only
+### Indices and ranges are values on a dimension
 
-`common.Dimension` becomes an alias for `type[Index]`.
+`Dimension` is the base class of the dimensions, and a dimension is annotated
+`type[Dimension]`. A dimension class is never instantiated: calling it gives an `Index` and
+subscripting it an `IndexRange`, two generic tuples `(dim, value)`, immutable, compared and
+hashed by value, and pickled with the dimension's definition:
+
+- `I(3)` is the point `Index[I]` with `value` 3.
+- `I[3]` is the `IndexRange[I]` `[3, 4)` and `I[3:5]` is `[3, 5)`, in absolute coordinates.
+  A missing bound is open (`I[3:]`, `I[:5]`, `I[:]`): indexing a field extends it to the
+  field's own bound. A step, a bound that is not an integer, and `bool` are rejected.
+- `I.staggered(3)` and `I.staggered[3:5]` are the same on the partner.
 
 ### Naming
 
-A dimension's name is `.tag` (typed `common.Tag`) and `.value` keeps its meaning as the
-index position, on the *instance*.
+A dimension's name is `.tag` (typed `common.Tag`); `.value` is the position of an `Index` or the
+range of an `IndexRange`, and a dimension class has none.
 
 ### Display uses the unqualified name
 
@@ -239,7 +252,8 @@ reads like `Field[[IDim], float64]`, while `repr(IDim)` has the full tag.
 
 `I == J` is `I is J`, which holds exactly for equal definitions (see Decision). With an
 integer, `I == 5` builds a `Domain` instead, for `concat_where`; `I != 5` would be two
-disjoint domains and raises `NotImplementedError`.
+disjoint domains and raises `NotImplementedError`. The index-range notation (`I[5]`, `I[1:]`)
+describes the same ranges and may replace these operators.
 
 ## Alternatives considered
 
@@ -252,6 +266,12 @@ disjoint domains and raises `NotImplementedError`.
   describing it are never equal, so a missed conversion makes a lookup fail. The class
   already is one object per definition and is pickled by its definition, so the toolchain
   carries it directly.
+- **An index as an instance of its dimension class** (`I(3)` an `I`, as members of an
+  `enum.Enum`). The dimension class then holds per-index state and instance methods, and `I`
+  annotates both a dimension (`type[I]`) and an index on it; a separate `Index[I]` keeps the
+  class a pure definition and is faster to hash and compare.
+- **`I.at(...)` for points and ranges.** A second spelling next to `I(3)`, whose overloads
+  mix points and ranges; `I[a:b]` is Python's own range syntax and is typed `IndexRange[I]`.
 
 ## References
 
