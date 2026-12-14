@@ -9,6 +9,12 @@ on:
       - main
   workflow_dispatch:
 
+# On pull requests, a new push cancels the running checks of the commit it replaces.
+# Other events get a group per run, so they are never cancelled and never wait for another run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # First job to read Python versions from .python-versions file
   get-python-versions:
@@ -19,6 +25,9 @@ jobs:
       - uses: actions/checkout@v7
       - id: get-versions
         uses: ./.github/actions/get-python-versions
+        with:
+          # Pull requests test the default Python only; other events test the lowest and highest.
+          which: ${{ github.event_name == 'pull_request' && 'default' || 'bounds' }}
 
   # Job to exclude unnecessary test sessions based on the changed files
   define-test-sessions-exclusions:
@@ -73,6 +82,8 @@ jobs:
             args: "(internal, cpu)"
           - name: test_cartesian
             args: "(dace, cpu)"
+          - name: test_core
+            args: "(cpu)"
           - name: test_eve
             args: ""
           - name: test_next

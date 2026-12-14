@@ -9,6 +9,7 @@
 import copy
 import dataclasses
 import hashlib
+import pickle
 import string
 from typing import Any
 
@@ -493,6 +494,102 @@ def test_shash(unique_data_items, hash_algorithm):
     # Test hash specificity
     hashes = set(content_hash(item, hash_algorithm=hash_algorithm) for item in unique_data_items)
     assert len(hashes) == len(unique_data_items)
+
+
+@dataclasses.dataclass(frozen=True)
+class FrozenDataClass:
+    data: Any
+
+
+class CustomPickler(pickle.Pickler):
+    pass
+
+
+def _runtime_str(value: str) -> str:
+    # Built at runtime so that each call returns a new (non-interned) object.
+    return "".join(list(value))
+
+
+# Each factory returns a new object, equal to but distinct from the previous ones.
+_CONTENT_FACTORIES = {
+    "str": lambda: _runtime_str("content"),
+    "tuple": lambda: tuple([1, 2.0, _runtime_str("content")]),
+    "dataclass": lambda: FrozenDataClass(data=_runtime_str("content")),
+    "datamodel": lambda: ModelClass(data=[1, _runtime_str("content")]),
+    "nested": lambda: FrozenDataClass(
+        data=(
+            FrozenDataClass(data=_runtime_str("inner")),
+            [{_runtime_str("key"): ModelClass(data=(1, 2))}],
+        )
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "pickler_type",
+    # `pickle._Pickler` is the pure-Python implementation.
+    [pickle.Pickler, CustomPickler, pickle._Pickler],
+)
+@pytest.mark.parametrize("factory", _CONTENT_FACTORIES.values(), ids=_CONTENT_FACTORIES.keys())
+def test_content_hash_ignores_object_identity(factory, pickler_type):
+    from gt4py.eve.utils import content_hash
+
+    first, second = factory(), factory()
+    assert first == second
+    assert first is not second
+
+    shared = content_hash([first, first], pickler_type=pickler_type, ignore_identity=True)
+    assert content_hash([first, second], pickler_type=pickler_type, ignore_identity=True) == shared
+    assert content_hash(
+        first, first, pickler_type=pickler_type, ignore_identity=True
+    ) == content_hash(first, second, pickler_type=pickler_type, ignore_identity=True)
+    assert content_hash(
+        FrozenDataClass(data=(first, first)), pickler_type=pickler_type, ignore_identity=True
+    ) == (
+        content_hash(
+            FrozenDataClass(data=(first, second)), pickler_type=pickler_type, ignore_identity=True
+        )
+    )
+
+
+@pytest.mark.parametrize("factory", _CONTENT_FACTORIES.values(), ids=_CONTENT_FACTORIES.keys())
+def test_content_hash_depends_on_content(factory):
+    from gt4py.eve.utils import content_hash
+
+    value = factory()
+    other = FrozenDataClass(data=_runtime_str("other"))
+    assert content_hash([value, value], ignore_identity=True) != content_hash(
+        [value, other], ignore_identity=True
+    )
+    assert content_hash([value, other], ignore_identity=True) != content_hash(
+        [other, value], ignore_identity=True
+    )
+
+
+def test_content_hash_depends_on_identity_by_default():
+    # Not a desired property: it pins the default mode, whose hashes are used as
+    # persistent cache keys, to the plain (memoizing) pickle stream.
+    from gt4py.eve.utils import content_hash
+
+    first, second = _runtime_str("content"), _runtime_str("content")
+    assert first is not second
+    assert content_hash([first, first]) != content_hash([first, second])
+
+
+def test_content_hash_cycles():
+    from gt4py.eve.utils import content_hash
+
+    self_list: list[Any] = []
+    self_list.append(self_list)
+    assert content_hash(self_list) == content_hash(copy.deepcopy(self_list))
+    with pytest.raises(ValueError):
+        content_hash(self_list, ignore_identity=True)
+
+    self_ref = DataClass(data=None)
+    self_ref.data = self_ref
+    assert content_hash(self_ref) == content_hash(copy.deepcopy(self_ref))
+    with pytest.raises(ValueError):
+        content_hash(self_ref, ignore_identity=True)
 
 
 # -- CaseStyleConverter --

@@ -23,15 +23,15 @@ from gt4py.next.common import dimensions, ranges as ranges_
 
 
 @dataclasses.dataclass(frozen=True, init=False)
-class Domain(Sequence[dimensions.NamedRange[ranges_._Rng]], Generic[ranges_._Rng]):
-    """Describes the `Domain` of a `Field` as a `Sequence` of `NamedRange` s."""
+class Domain(Sequence[dimensions.IndexRange[ranges_._Rng]], Generic[ranges_._Rng]):
+    """Describes the `Domain` of a `Field` as a `Sequence` of `IndexRange` s."""
 
     dims: tuple[dimensions.Dimension, ...]
     ranges: tuple[ranges_._Rng, ...]
 
     def __init__(
         self,
-        *args: dimensions.NamedRange[ranges_._Rng],
+        *args: dimensions.IndexRange[ranges_._Rng],
         dims: Optional[Sequence[dimensions.Dimension]] = None,
         ranges: Optional[Sequence[ranges_._Rng]] = None,
     ) -> None:
@@ -60,9 +60,9 @@ class Domain(Sequence[dimensions.NamedRange[ranges_._Rng]], Generic[ranges_._Rng
             object.__setattr__(self, "dims", tuple(dims))
             object.__setattr__(self, "ranges", tuple(ranges))
         else:
-            if not all(isinstance(arg, dimensions.NamedRange) for arg in args):
+            if not all(isinstance(arg, dimensions.IndexRange) for arg in args):
                 raise ValueError(
-                    f"Elements of 'Domain' need to be instances of 'NamedRange', got '{args}'."
+                    f"Elements of 'Domain' need to be instances of 'IndexRange', got '{args}'."
                 )
             dims, ranges = zip(*args) if args else ((), ())
             object.__setattr__(self, "dims", tuple(dims))
@@ -94,24 +94,24 @@ class Domain(Sequence[dimensions.NamedRange[ranges_._Rng]], Generic[ranges_._Rng
         return f"Domain({', '.join(f'{e}' for e in self)})"
 
     @overload
-    def __getitem__(self, index: int) -> dimensions.NamedRange: ...
+    def __getitem__(self, index: int) -> dimensions.IndexRange: ...
 
     @overload
     def __getitem__(self, index: slice) -> Self: ...
 
     @overload
-    def __getitem__(self, index: dimensions.Dimension) -> dimensions.NamedRange: ...
+    def __getitem__(self, index: dimensions.Dimension) -> dimensions.IndexRange: ...
 
     def __getitem__(
         self, index: int | slice | dimensions.Dimension
-    ) -> dimensions.NamedRange | Domain:
+    ) -> dimensions.IndexRange | Domain:
         if isinstance(index, dimensions.Dimension):
             try:
                 index = self.dims.index(index)
             except ValueError as ex:
                 raise KeyError(f"No Dimension of type '{index}' is present in the Domain.") from ex
         if isinstance(index, int):
-            return dimensions.NamedRange(dim=self.dims[index], unit_range=self.ranges[index])
+            return dimensions.IndexRange(dim=self.dims[index], value=self.ranges[index])
         if isinstance(index, slice):
             dims_slice = self.dims[index]
             ranges_slice = self.ranges[index]
@@ -124,15 +124,15 @@ class Domain(Sequence[dimensions.NamedRange[ranges_._Rng]], Generic[ranges_._Rng
         Intersect `Domain`s, missing `Dimension`s are considered infinite.
 
         Examples:
-            >>> from gt4py.next.common import Dimension, NamedRange, UnitRange
+            >>> from gt4py.next.common import Dimension, IndexRange, UnitRange
             >>> I = Dimension("I")
             >>> J = Dimension("J")
 
-            >>> Domain(NamedRange(I, UnitRange(-1, 3))) & Domain(NamedRange(I, UnitRange(1, 6)))
+            >>> Domain(IndexRange(I, UnitRange(-1, 3))) & Domain(IndexRange(I, UnitRange(1, 6)))
             Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>),), ranges=(UnitRange(1, 3),))
 
-            >>> Domain(NamedRange(I, UnitRange(-1, 3)), NamedRange(J, UnitRange(2, 4))) & Domain(
-            ...     NamedRange(I, UnitRange(1, 6))
+            >>> Domain(IndexRange(I, UnitRange(-1, 3)), IndexRange(J, UnitRange(2, 4))) & Domain(
+            ...     IndexRange(I, UnitRange(1, 6))
             ... )
             Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(1, 3), UnitRange(2, 4)))
         """
@@ -182,9 +182,9 @@ class Domain(Sequence[dimensions.NamedRange[ranges_._Rng]], Generic[ranges_._Rng
         Create a new domain by slicing the domain ranges at the provided relative slices.
 
         Examples:
-            >>> from gt4py.next.common import Dimension, NamedRange, UnitRange
+            >>> from gt4py.next.common import Dimension, IndexRange, UnitRange
             >>> I, J = Dimension("I"), Dimension("J")
-            >>> domain = Domain(NamedRange(I, UnitRange(0, 10)), NamedRange(J, UnitRange(5, 15)))
+            >>> domain = Domain(IndexRange(I, UnitRange(0, 10)), IndexRange(J, UnitRange(5, 15)))
             >>> domain.slice_at[2:3, 2:5]
             Domain(dims=(Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='J', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)), ranges=(UnitRange(2, 3), UnitRange(7, 10)))
         """
@@ -228,18 +228,18 @@ class Domain(Sequence[dimensions.NamedRange[ranges_._Rng]], Generic[ranges_._Rng
         return self.replace(index)
 
     def insert(
-        self, index: int | dimensions.Dimension, *named_ranges: dimensions.NamedRange
+        self, index: int | dimensions.Dimension, *index_ranges: dimensions.IndexRange
     ) -> Domain:
         if isinstance(index, int) and index == len(self.dims):
-            new_dims, new_ranges = zip(*named_ranges)
+            new_dims, new_ranges = zip(*index_ranges)
             return Domain(dims=self.dims + new_dims, ranges=self.ranges + new_ranges)
         else:
-            return self.replace(index, *named_ranges)
+            return self.replace(index, *index_ranges)
 
     def replace(
-        self, index: int | dimensions.Dimension, *named_ranges: dimensions.NamedRange
+        self, index: int | dimensions.Dimension, *index_ranges: dimensions.IndexRange
     ) -> Domain:
-        assert all(isinstance(nr, dimensions.NamedRange) for nr in named_ranges)
+        assert all(isinstance(nr, dimensions.IndexRange) for nr in index_ranges)
         if isinstance(index, dimensions.Dimension):
             dim_index = self.dim_index(index)
             if dim_index is None:
@@ -251,8 +251,8 @@ class Domain(Sequence[dimensions.NamedRange[ranges_._Rng]], Generic[ranges_._Rng
             )
         if index < 0:
             index += len(self.dims)
-        new_dims = (arg.dim for arg in named_ranges) if len(named_ranges) > 0 else ()
-        new_ranges = (arg.unit_range for arg in named_ranges) if len(named_ranges) > 0 else ()
+        new_dims = (arg.dim for arg in index_ranges) if len(index_ranges) > 0 else ()
+        new_ranges = (arg.value for arg in index_ranges) if len(index_ranges) > 0 else ()
         dims = self.dims[:index] + tuple(new_dims) + self.dims[index + 1 :]
         ranges = self.ranges[:index] + tuple(new_ranges) + self.ranges[index + 1 :]
 
@@ -271,7 +271,7 @@ FiniteDomain: TypeAlias = Domain[ranges_.FiniteUnitRange]
 DomainLike: TypeAlias = (
     Sequence[tuple[dimensions.Dimension, ranges_.RangeLike]]
     | Mapping[dimensions.Dimension, ranges_.RangeLike]
-)  # `Domain` is `Sequence[NamedRange]` and therefore a subset
+)  # `Domain` is `Sequence[IndexRange]` and therefore a subset
 
 
 def domain(domain_like: DomainLike) -> Domain:
@@ -298,7 +298,7 @@ def domain(domain_like: DomainLike) -> Domain:
     if isinstance(domain_like, Domain):
         return domain_like
     if isinstance(domain_like, Sequence):
-        return Domain(*tuple(dimensions.named_range(d) for d in domain_like))
+        return Domain(*tuple(dimensions.index_range(d) for d in domain_like))
     if isinstance(domain_like, Mapping):
         if all(isinstance(elem, core_defs.INTEGRAL_TYPES) for elem in domain_like.values()):
             return Domain(

@@ -45,7 +45,8 @@ def test_simple_if(condition, cartesian_case):
 
 # TODO(tehrengruber): test with fields on different domains
 @pytest.mark.uses_scalar_in_control_flow
-@pytest.mark.parametrize("condition1, condition2", [[True, False], [True, False]])
+@pytest.mark.parametrize("condition1", [True, False])
+@pytest.mark.parametrize("condition2", [True, False])
 @pytest.mark.uses_if_stmts
 def test_simple_if_conditional(condition1, condition2, cartesian_case):
     @field_operator
@@ -207,7 +208,8 @@ def test_if_stmt_both_branches_return(cartesian_case, condition):
 
 
 @pytest.mark.uses_scalar_in_control_flow
-@pytest.mark.parametrize("condition1, condition2", [[True, False], [True, False]])
+@pytest.mark.parametrize("condition1", [True, False])
+@pytest.mark.parametrize("condition2", [True, False])
 @pytest.mark.uses_if_stmts
 def test_nested_if_stmt_conditional(cartesian_case, condition1, condition2):
     @field_operator
@@ -281,7 +283,8 @@ def test_nested_if(cartesian_case, condition):
 
 
 @pytest.mark.uses_scalar_in_control_flow
-@pytest.mark.parametrize("condition1, condition2", [[True, False], [True, False]])
+@pytest.mark.parametrize("condition1", [True, False])
+@pytest.mark.parametrize("condition2", [True, False])
 @pytest.mark.uses_if_stmts
 def test_if_without_else(cartesian_case, condition1, condition2):
     @field_operator

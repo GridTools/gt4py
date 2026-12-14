@@ -154,7 +154,7 @@ def past_to_gtir_factory(
 
 
 def _compute_field_slice(node: past.Subscript) -> list[past.Slice]:
-    out_field_name: past.Name = node.value
+    out_field_name = node.value
     out_field_slice_: list[past.Slice]
     if isinstance(node.slice_, past.TupleExpr) and all(
         isinstance(el, past.Slice) for el in node.slice_.elts
@@ -413,6 +413,7 @@ class ProgramLowering(
         self, field: past.Name | past.Subscript
     ) -> tuple[past.Name, list[past.Slice] | None]:
         if isinstance(field, past.Subscript):
+            assert isinstance(field.value, past.Name)
             return field.value, _compute_field_slice(field)
         else:
             assert isinstance(field, past.Name)
@@ -477,6 +478,22 @@ class ProgramLowering(
         else:
             new_symbol_type = node.type
         return itir.Sym(id=node.id, type=new_symbol_type)
+
+    def visit_Attribute(self, node: past.Attribute, **kwargs: Any) -> itir.FunCall:
+        named_tup_type = node.value.type
+        if not isinstance(named_tup_type, ts.NamedCollectionType):
+            raise errors.DSLError(
+                node.location,
+                "Only attributes of named collections are supported in compiled programs.",
+            )
+        return im.tuple_get(named_tup_type.keys.index(node.attr), self.visit(node.value, **kwargs))
+
+    def visit_Subscript(self, node: past.Subscript, **kwargs: Any) -> itir.FunCall:
+        assert isinstance(node.value.type, ts.TupleType)
+        assert isinstance(node.slice_, past.Constant)
+        # `tuple_get` takes the non-negative position, the index is in bounds after type deduction
+        index = node.slice_.value % len(node.value.type.types)
+        return im.tuple_get(index, self.visit(node.value, **kwargs))
 
     def visit_BinOp(self, node: past.BinOp, **kwargs: Any) -> itir.FunCall:
         return itir.FunCall(

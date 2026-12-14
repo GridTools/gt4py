@@ -22,10 +22,9 @@ from gt4py.next.iterator.transforms import (
     collapse_tuple as ct,
 )
 from gt4py.next.type_system import type_specifications as ts
+from next_tests.integration_tests.cases_utils import IDim, JDim
 
 
-IDim = common.Dimension("IDim")
-JDim = common.Dimension("JDim")
 field_type = ts.FieldType(dims=[IDim], dtype=ts.ScalarType(kind=ts.ScalarKind.INT32))
 IOff = im.cartesian_offset(IDim, IDim)
 

@@ -16,7 +16,7 @@ and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
 2. `dimensions`: `Dimension` and its kinds, ordering and promotion of dimensions,
-   staggered dimensions, named ranges and indices.
+   staggered dimensions, index ranges and indices.
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
 5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.
@@ -57,27 +57,28 @@ from gt4py.next.common.dimensions import (
     DimT as DimT,
     DimT_co as DimT_co,
     DomainDimT as DomainDimT,
-    FiniteNamedRange as FiniteNamedRange,
+    FiniteIndexRange as FiniteIndexRange,
+    Index as Index,
+    IndexRange as IndexRange,
+    IndexSlice as IndexSlice,
     IntIndex as IntIndex,
-    NamedIndex as NamedIndex,
-    NamedRange as NamedRange,
-    NamedSlice as NamedSlice,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
     Tag as Tag,
     as_any_index_sequence as as_any_index_sequence,
     as_non_staggered as as_non_staggered,
+    cartesian_shift as cartesian_shift,
     check_dims as check_dims,
     flip_staggered as flip_staggered,
+    index_range as index_range,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
-    is_finite_named_range as is_finite_named_range,
+    is_finite_index_range as is_finite_index_range,
+    is_index_slice as is_index_slice,
     is_int_index as is_int_index,
-    is_named_slice as is_named_slice,
     is_relative_index_sequence as is_relative_index_sequence,
     is_staggered as is_staggered,
-    named_range as named_range,
     order_dimensions as order_dimensions,
     promote_dims as promote_dims,
 )
