@@ -21,7 +21,9 @@ Look through the [GitHub issues](https://github.com/gridtools/gt4py/issues) for 
 
 ### Implement Features
 
-Look through the [GitHub issues](https://github.com/gridtools/gt4py/issues) for features. Anything tagged with `enhancement` and `help wanted` is open to whomever wants to implement it.
+Look through the [GitHub issues](https://github.com/gridtools/gt4py/issues) for features.
+If you are a first-time contributor, please add yourself to the [AUTHORS.md](AUTHORS.md) file and explain briefly your interest in GT4Py on your first PR.
+
 Note: We don't accept AI contributions from accounts that don't show a clear interest in the project.
 
 ### Write Documentation
