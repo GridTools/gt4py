@@ -132,7 +132,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         else:
             self.blocking_parameters = None
         if blocking_size is not None:
-            if self.blocking_size <= 0 and not self._is_full_blocking():
+            if blocking_size <= 0 and blocking_size != self.FULL_BLOCKING:
                 raise ValueError(
                     f"Invalid blocking size {self.blocking_size}, expected a positive"
                     f" non-zero integer or {self.FULL_BLOCKING} (`FULL_BLOCKING`)."
