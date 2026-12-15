@@ -17,7 +17,6 @@ from .auto_optimize import (
     GT4PyAutoOptHook,
     GT4PyAutoOptHookFun,
     GT4PyAutoOptHookStage,
-    LoopCursorsMode,
     TransientMemoryMode,
     gt_auto_optimize,
 )
@@ -37,7 +36,7 @@ from .gpu_utils import (
 from .inline_fuser import inline_dataflow_into_map
 from .local_double_buffering import gt_create_local_double_buffering
 from .loop_blocking import LoopBlocking
-from .loop_cursors import gt_assign_loop_cursors, gt_split_vertical_maps
+from .loop_cursors import gt_assign_loop_cursors
 from .map_fusion import (
     HorizontalMapFusionCallback,
     MapFusionHorizontal,
@@ -107,7 +106,6 @@ __all__ = [
     "HorizontalMapFusionCallback",
     "HorizontalMapSplitCallback",
     "LoopBlocking",
-    "LoopCursorsMode",
     "MapFusionHorizontal",
     "MapFusionVertical",
     "MapIterationOrder",
@@ -156,7 +154,6 @@ __all__ = [
     "gt_set_iteration_order",
     "gt_simplify",
     "gt_split_access_nodes",
-    "gt_split_vertical_maps",
     "gt_substitute_compiletime_symbols",
     "gt_vertical_map_split_fusion",
     "inline_dataflow_into_map",

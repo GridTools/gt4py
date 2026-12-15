@@ -8,7 +8,6 @@
 
 import dace
 import numpy as np
-import pytest
 from dace.sdfg import nodes as dace_nodes
 from dace.sdfg.memlet_access_policies import LoopCursor
 from dace.sdfg.state import LoopRegion
@@ -95,69 +94,3 @@ def test_loop_cursors_ignore_parallel_map():
     assert assigned == 0
     assert sum(isinstance(node, dace_nodes.MapEntry) for node, _ in sdfg.all_nodes_recursive()) == 2
     assert all(p.is_default for ps in _policies(sdfg).values() for p in ps)
-
-
-_I = "i_IDim_gtx_horizontal"
-_K = "i_KDim_gtx_vertical"
-
-
-def _make_vertical_sdfg(params: list[str]) -> dace.SDFG:
-    """`B = A + 1` with a single Map over `params`, one per dimension of `A` and `B`."""
-    sdfg = dace.SDFG("vertical_split")
-    shape = tuple(10 if p == _I else 20 for p in params)
-    for name in "AB":
-        sdfg.add_array(name, shape, dace.float64)
-    state = sdfg.add_state()
-    index = ", ".join(params)
-    state.add_mapped_tasklet(
-        "compute",
-        map_ranges={p: f"0:{s}" for p, s in zip(params, shape)},
-        inputs={"_a": dace.Memlet(f"A[{index}]")},
-        code="_b = _a + 1.0",
-        outputs={"_b": dace.Memlet(f"B[{index}]")},
-        external_edges=True,
-    )
-    sdfg.validate()
-    return sdfg
-
-
-def _maps(sdfg: dace.SDFG) -> list[dace_nodes.Map]:
-    return [
-        node.map for node, _ in sdfg.all_nodes_recursive() if isinstance(node, dace_nodes.MapEntry)
-    ]
-
-
-@pytest.mark.parametrize("params", [[_I, _K], [_K, _I]])
-def test_split_vertical_maps(params: list[str]):
-    sdfg = _make_vertical_sdfg(params)
-
-    assert gtx_transformations.gt_split_vertical_maps(sdfg, validate_all=True) == 1
-    sdfg.validate()
-
-    (state,) = sdfg.states()
-    scope_dict = state.scope_dict()
-    outer, inner = sorted(
-        (node for node in state.nodes() if isinstance(node, dace_nodes.MapEntry)),
-        key=lambda node: scope_dict[node] is not None,
-    )
-    assert scope_dict[inner] is outer
-    assert outer.map.params == [_I]
-    assert outer.map.schedule == dace.ScheduleType.Default
-    assert inner.map.params == [_K]
-    assert inner.map.schedule == dace.ScheduleType.Sequential
-
-    # The vertical Map is then turned into a loop with cursors.
-    assert gtx_transformations.gt_assign_loop_cursors(sdfg, gpu=False, validate_all=True) == 2
-    assert [m.params for m in _maps(sdfg)] == [[_I]]
-
-    ref = np.random.rand(*(10 if p == _I else 20 for p in params))
-    res = np.zeros_like(ref)
-    sdfg(A=ref, B=res)
-    assert np.allclose(res, ref + 1.0)
-
-
-def test_split_vertical_maps_ignores_vertical_only_map():
-    sdfg = _make_vertical_sdfg([_K])
-
-    assert gtx_transformations.gt_split_vertical_maps(sdfg) == 0
-    assert [(m.params, m.schedule) for m in _maps(sdfg)] == [([_K], dace.ScheduleType.Default)]

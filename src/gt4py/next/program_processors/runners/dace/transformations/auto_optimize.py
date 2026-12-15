@@ -143,25 +143,6 @@ class TransientMemoryMode(str, enum.Enum):
     EXTERNAL = "EXTERNAL"
 
 
-class LoopCursorsMode(str, enum.Enum):
-    """Where pointer incrementation (loop cursors) is used.
-
-    Supported modes are:
-    - `DISABLED`: No loop cursors. This is the default.
-    - `LOOPS`: Loop cursors in the loops that already exist, i.e. the scan loops
-        and the sequential Maps, for example the ones created by `LoopBlocking`.
-        These Maps are turned into loops. See `gt_assign_loop_cursors()`.
-    - `VERTICAL`: Like `LOOPS`, but before that the vertical dimension of every
-        top-level Map is turned into a sequential inner Map, so that every
-        iteration space with a vertical dimension gets a vertical loop. See
-        `gt_split_vertical_maps()`.
-    """
-
-    DISABLED = "DISABLED"
-    LOOPS = "LOOPS"
-    VERTICAL = "VERTICAL"
-
-
 def gt_auto_optimize(
     sdfg: dace.SDFG,
     gpu: bool,
@@ -179,7 +160,7 @@ def gt_auto_optimize(
     blocking_independent_node_threshold: Optional[int] = None,
     scan_loop_unrolling: bool = False,
     scan_loop_unrolling_factor: int = 0,
-    loop_cursors: LoopCursorsMode = LoopCursorsMode.DISABLED,
+    loop_cursors: bool = False,
     disable_splitting: bool = False,
     split_maps_with_nested_sdfg: bool = True,
     reuse_transients: bool = False,
@@ -244,8 +225,9 @@ def gt_auto_optimize(
             `require_independent_nodes` option of the `LoopBlocking` transformation.
         scan_loop_unrolling: Whether to unroll scan loops.
         scan_loop_unrolling_factor: The unroll factor to use when unrolling scan loops.
-        loop_cursors: Where to use pointer incrementation for global-memory accesses,
-            see `LoopCursorsMode` for more.
+        loop_cursors: Enable pointer incrementation for global-memory accesses inside
+            loops, i.e. the scan loops and the sequential Maps, which are turned into
+            loops. See `gt_assign_loop_cursors()` for more.
         disable_splitting: Disable the splitting transformations.
         split_maps_with_nested_sdfg: If `False` the Map range splitting
             transformations (used by `gt_vertical_map_split_fusion()` and
@@ -458,12 +440,6 @@ def gt_auto_optimize(
                 node.expand(state)
                 if validate_all:
                     sdfg.validate()
-
-        # NOTE: This has to happen before the GPU transformation, such that the GPU
-        #   block size is selected for the dimensions that remain in the kernel.
-        loop_cursors = LoopCursorsMode(loop_cursors)
-        if loop_cursors is LoopCursorsMode.VERTICAL:
-            gtx_transformations.gt_split_vertical_maps(sdfg, validate_all=validate_all)
 
         sdfg = _gt_auto_configure_maps_and_strides(
             sdfg=sdfg,
@@ -1048,7 +1024,7 @@ def _gt_auto_post_processing(
     gpu: bool,
     transient_memory_mode: TransientMemoryMode,
     reuse_transients: bool,
-    loop_cursors: LoopCursorsMode,
+    loop_cursors: bool,
     validate_all: bool,
 ) -> dace.SDFG:
     """Perform post processing on the SDFG.
@@ -1102,7 +1078,7 @@ def _gt_auto_post_processing(
     # NOTE: This must run after the strides and the storage of the transients are
     #   final, because the cursor steps are the strides and only global memory is
     #   considered.
-    if loop_cursors is not LoopCursorsMode.DISABLED:
+    if loop_cursors:
         gtx_transformations.gt_assign_loop_cursors(sdfg, gpu=gpu, validate_all=validate_all)
 
     if validate_all:

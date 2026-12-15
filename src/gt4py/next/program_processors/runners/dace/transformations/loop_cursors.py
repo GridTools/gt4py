@@ -8,8 +8,7 @@
 
 """Pointer incrementation (loop cursors) for loops in the SDFG.
 
-See `LoopCursorsMode` in `auto_optimize.py`, `gt_split_vertical_maps()` and
-`gt_assign_loop_cursors()` for more.
+See `gt_assign_loop_cursors()` for more.
 """
 
 import itertools
@@ -22,12 +21,7 @@ from dace.sdfg.memlet_access_policies import CopyOnAccess
 from dace.transformation import dataflow as dace_dataflow
 from dace.transformation.passes.memlet_access_policies import AssignLoopCursors
 
-from gt4py.next import common as gtx_common
 from gt4py.next.program_processors.runners.dace.lowering import gtir_to_sdfg_types
-
-
-_VERTICAL_MAP_VARIABLE_SUFFIX: Final[str] = f"_gtx_{gtx_common.DimensionKind.VERTICAL}"
-"""Suffix of the Map variables of vertical dimensions, see `get_map_variable()`."""
 
 
 _GLOBAL_MEMORY_STORAGES: Final[frozenset[dace.StorageType]] = frozenset(
@@ -93,72 +87,6 @@ def gt_assign_loop_cursors(
                 else:
                     memlet.access_policy = CopyOnAccess()
     return assigned
-
-
-def gt_split_vertical_maps(sdfg: dace.SDFG, validate_all: bool = False) -> int:
-    """Moves the vertical dimension of the top-level Maps into a sequential inner Map.
-
-    Every Map in the states of `sdfg`, that is not nested inside another Map or
-    inside a nested SDFG, and that iterates over a vertical dimension and at
-    least one other dimension, is split into an outer Map over the other
-    dimensions, with the original schedule, and an inner sequential Map over the
-    vertical dimension. Maps that only iterate over the vertical dimension are
-    not modified, because on GPU they would no longer run in a kernel.
-
-    The function has to run before the GPU transformation, such that the GPU
-    block size is selected for the remaining dimensions.
-
-    Args:
-        sdfg: The SDFG to process in place.
-        validate_all: Validate the SDFG after every split.
-
-    Returns:
-        The number of Maps that were split.
-    """
-    nb_split = 0
-    for state in sdfg.states():
-        scope_dict = state.scope_dict()
-        for map_entry in [
-            node
-            for node in state.nodes()
-            if isinstance(node, dace_nodes.MapEntry) and scope_dict[node] is None
-        ]:
-            params = map_entry.map.params
-            vertical_params = [p for p in params if p.endswith(_VERTICAL_MAP_VARIABLE_SUFFIX)]
-            if len(vertical_params) != 1 or len(params) < 2:
-                continue
-            vertical_param = vertical_params[0]
-            schedule = map_entry.map.schedule
-
-            # Move the vertical dimension first and split it off into an outer Map,
-            #  then swap the two Maps, such that the vertical Map is the inner one.
-            dace_dataflow.MapDimShuffle.apply_to(
-                sdfg=sdfg,
-                options={
-                    "parameters": [vertical_param, *(p for p in params if p != vertical_param)]
-                },
-                map_entry=map_entry,
-            )
-            dace_dataflow.MapExpansion.apply_to(
-                sdfg=sdfg,
-                options={"expansion_limit": 1, "inner_schedule": schedule},
-                map_entry=map_entry,
-            )
-            inner_map_entry = next(iter(state.out_edges(map_entry))).dst
-            assert isinstance(inner_map_entry, dace_nodes.MapEntry)
-            dace_dataflow.MapInterchange.apply_to(
-                sdfg=sdfg,
-                outer_map_entry=map_entry,
-                inner_map_entry=inner_map_entry,
-            )
-            # `MapInterchange` swaps the positions of the two Maps.
-            assert map_entry.map.params == [vertical_param]
-            map_entry.map.schedule = dace.ScheduleType.Sequential
-            inner_map_entry.map.schedule = schedule
-            nb_split += 1
-            if validate_all:
-                sdfg.validate()
-    return nb_split
 
 
 def _gt_sequential_maps_to_loops(sdfg: dace.SDFG, validate_all: bool) -> None:
