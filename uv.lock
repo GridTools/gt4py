@@ -1012,7 +1012,7 @@ wheels = [
 [[package]]
 name = "dace"
 version = "2.0.0b2"
-source = { git = "https://github.com/edopao/dace?branch=fix-staging#4e9d57abbf35efb06846e183c840ad247dc42bb7" }
+source = { git = "https://github.com/edopao/dace?branch=fix-staging#c2bc807a991a75cfd19870014c528918c1dd646a" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
