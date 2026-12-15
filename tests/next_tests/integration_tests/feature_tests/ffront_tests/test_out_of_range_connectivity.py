@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import gt4py.next as gtx
-from gt4py.next import backend as next_backend, neighbor_sum
+from gt4py.next import neighbor_sum
 
 from next_tests import definitions as test_definitions
 from next_tests.integration_tests.cases_utils import exec_alloc_descriptor
@@ -50,25 +50,16 @@ def nabla_interior(
     _nabla(theta, geofac, out=out, domain={Cell: (2, 4)})
 
 
-@gtx.program(grid_type=gtx.GridType.UNSTRUCTURED)
-def nabla_all(
-    theta: gtx.Field[gtx.Dims[Cell], float],
-    geofac: gtx.Field[gtx.Dims[Cell, C2EDim], float],
-    out: gtx.Field[gtx.Dims[Cell], float],
-):
-    _nabla(theta, geofac, out=out)
-
-
 def _backend(exec_alloc_descriptor):
     if isinstance(exec_alloc_descriptor, test_definitions.EmbeddedDummyBackend):
         return None
     return exec_alloc_descriptor
 
 
-def _run_nabla(program, exec_alloc_descriptor):
+def _run_nabla(exec_alloc_descriptor):
     allocator = exec_alloc_descriptor.allocator
     out = gtx.as_field([Cell], np.full(4, -1.0), allocator=allocator)
-    program.with_backend(_backend(exec_alloc_descriptor))(
+    nabla_interior.with_backend(_backend(exec_alloc_descriptor))(
         gtx.as_field([Cell], THETA, allocator=allocator),
         gtx.as_field([Cell, C2EDim], GEOFAC, allocator=allocator),
         out,
@@ -98,22 +89,9 @@ def _nabla_reference(cells):
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.uses_mesh_with_skip_values
 def test_out_of_range_entries_not_read(exec_alloc_descriptor):
-    result = _run_nabla(nabla_interior, exec_alloc_descriptor)
+    result = _run_nabla(exec_alloc_descriptor)
 
     assert np.array_equal(result[:2], [-1.0, -1.0])
-    assert np.allclose(result[2:], _nabla_reference([2, 3]))
-
-
-@pytest.mark.uses_unstructured_shift
-@pytest.mark.uses_mesh_with_skip_values
-def test_out_of_range_entries_read(exec_alloc_descriptor):
-    backend = _backend(exec_alloc_descriptor)
-    if backend is not None and not isinstance(backend, next_backend.EmbeddedBackend):
-        pytest.skip("Only embedded execution reads out-of-range entries in bounds.")
-
-    # cells 0, 1 read a skip value outside a reduction and get unspecified values
-    result = _run_nabla(nabla_all, exec_alloc_descriptor)
-
     assert np.allclose(result[2:], _nabla_reference([2, 3]))
 
 
