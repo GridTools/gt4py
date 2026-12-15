@@ -618,14 +618,8 @@ def _gather_output_domain(
     domain = field_domain
     for conn in connectivities:
         cod = conn.codomain
-        # the connectivity's domain, restricted to where it maps into the codomain's range; a
-        # neighbor dimension is kept whole, as reductions need every neighbor of the table
-        narrowed = {
-            nr.dim: conn.domain[nr.dim].value
-            if nr.dim.kind is common.DimensionKind.LOCAL
-            else nr.value
-            for nr in conn._inverse_image(field_domain[cod].value)
-        }
+        # the connectivity's domain, restricted to where it maps into the codomain's range
+        narrowed = {nr.dim: nr.value for nr in conn._inverse_image(field_domain[cod].value)}
         # dimensions the connectivity adds that are not in the field yet
         introduced = [
             common.IndexRange(dim, rng) for dim, rng in narrowed.items() if dim not in domain.dims

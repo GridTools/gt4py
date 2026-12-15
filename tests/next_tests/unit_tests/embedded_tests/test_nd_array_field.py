@@ -995,7 +995,7 @@ _E = Dimension("E")
 _C2E = Dimension("C2E", kind=DimensionKind.LOCAL)
 
 
-def _c2e(table, skip_value=None, xp=np):
+def _c2e(table, xp):
     table = np.asarray(table, dtype=np.int32)
     return common._connectivity(
         asarray(xp, table),
@@ -1003,55 +1003,24 @@ def _c2e(table, skip_value=None, xp=np):
             dims=(_C, _C2E), ranges=(UnitRange(0, table.shape[0]), UnitRange(0, table.shape[1]))
         ),
         codomain=_E,
-        skip_value=skip_value,
     )
 
 
 def test_premap_2d_out_of_range_entries(nd_array_implementation):
     # Cells 0, 1 each read one edge outside the field's edge range, with an unspecified value.
-    # The local dimension is not narrowed and the other points are exact.
     f = common._field(
         asarray(nd_array_implementation, np.arange(2, 8).astype(float)),
         domain=common.Domain(dims=(_E,), ranges=(UnitRange(2, 8),)),
     )
     table = np.asarray([[0, 2, 3], [1, 4, 5], [2, 5, 6], [3, 4, 7]])
 
-    result = f.premap(_c2e(table, xp=nd_array_implementation))
+    result = f.premap(_c2e(table, nd_array_implementation))
 
     assert result.domain == common.Domain(
         dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
     )
     in_range = table >= 2
     assert np.array_equal(result.asnumpy()[in_range], table[in_range].astype(float))
-
-
-def test_premap_local_dimension_not_narrowed():
-    # Only neighbor 2 of every cell is in range.
-    f = common._field(
-        np.arange(4).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(4, 8),))
-    )
-    conn = _c2e([[0, 1, 4], [1, 2, 5], [2, 3, 6], [3, 0, 7]])
-
-    result = f.premap(conn)
-
-    assert result.domain == common.Domain(
-        dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
-    )
-    assert np.array_equal(result.ndarray[:, 2], [0.0, 1.0, 2.0, 3.0])
-
-
-def test_premap_local_dimension_of_skip_values_not_narrowed():
-    f = common._field(
-        np.arange(4).astype(float), domain=common.Domain(dims=(_E,), ranges=(UnitRange(0, 4),))
-    )
-    conn = _c2e([[-1, -1, 0], [-1, -1, 1], [-1, -1, 2], [-1, -1, 3]], skip_value=-1)
-
-    result = f.premap(conn)
-
-    assert result.domain == common.Domain(
-        dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
-    )
-    assert np.array_equal(result.ndarray[:, 2], [0.0, 1.0, 2.0, 3.0])
 
 
 _GV = Dimension("GV")
