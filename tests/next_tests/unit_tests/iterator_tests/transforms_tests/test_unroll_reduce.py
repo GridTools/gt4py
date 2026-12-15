@@ -43,11 +43,11 @@ def dummy_connectivity_type(max_neighbors: int, has_skip_values: bool):
     )
 
 
-def _list_type(dim: common.DimensionClass) -> ts.ListType:
+def _list_type(dim: type[common.Dimension]) -> ts.ListType:
     return ts.ListType(element_type=ts.DataType(), offset_type=dim)
 
 
-def typed_neighbors(dim: common.DimensionClass, arg: str | ir.Expr) -> ir.FunCall:
+def typed_neighbors(dim: type[common.Dimension], arg: str | ir.Expr) -> ir.FunCall:
     neighbors = im.neighbors(dim.tag, arg)
     neighbors.type = _list_type(dim)
     return neighbors

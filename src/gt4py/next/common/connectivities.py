@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class ConnectivityType:  # TODO(havogt): would better live in type_specifications but would have to solve a circular import
-    domain: tuple[dimensions.DimensionClass, ...]
-    codomain: dimensions.DimensionClass
+    domain: tuple[type[dimensions.Dimension], ...]
+    codomain: type[dimensions.Dimension]
     skip_value: Optional[core_defs.IntegralScalar]
     dtype: core_defs.DType
 
@@ -48,11 +48,11 @@ class NeighborConnectivityType(ConnectivityType):
     max_neighbors: int
 
     @property
-    def source_dim(self) -> dimensions.DimensionClass:
+    def source_dim(self) -> type[dimensions.Dimension]:
         return self.domain[0]
 
     @property
-    def neighbor_dim(self) -> dimensions.DimensionClass:
+    def neighbor_dim(self) -> type[dimensions.Dimension]:
         return self.domain[1]
 
 
@@ -209,7 +209,7 @@ def _field(
 def _connectivity(
     definition: Any,
     /,
-    codomain: dimensions.DimensionClass,
+    codomain: type[dimensions.Dimension],
     *,
     domain: Optional[domains.DomainLike] = None,
     dtype: Optional[core_defs.DType] = None,
@@ -337,7 +337,7 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
 
 
 def connectivity_for_cartesian_shift(
-    dim: dimensions.DimensionClass, offset: int | float
+    dim: type[dimensions.Dimension], offset: int | float
 ) -> CartesianConnectivity:
     """
     Build the connectivity that shifts `dim` by `offset`.

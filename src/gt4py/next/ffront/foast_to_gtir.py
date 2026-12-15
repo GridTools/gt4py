@@ -70,7 +70,7 @@ def _lower_scan(
     param_names: list[str],
     forward: itir.Expr,
     init: itir.Expr,
-    axis: common.DimensionClass,
+    axis: type[common.Dimension],
     args: list[itir.Expr],
 ) -> itir.Expr:
     """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""

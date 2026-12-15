@@ -77,7 +77,7 @@ def test_load_module_caches_by_debug_flag(debug_order, monkeypatch):
         os.remove(modules[True].__file__)
 
 
-def _declare(module: str) -> common.DimensionClass:
+def _declare(module: str) -> type[common.Dimension]:
     """Declare a dimension `K` whose module does not need to exist."""
     namespace = {"__name__": module, "gtx": gtx}
     exec("class K(gtx.CartesianDimension): ...", namespace)

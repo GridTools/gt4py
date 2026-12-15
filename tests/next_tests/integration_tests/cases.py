@@ -99,7 +99,7 @@ FieldViewInout: TypeAlias = FieldValue | tuple["FieldViewInout", ...]
 ReferenceValue: TypeAlias = (
     gtx.Field | np.typing.NDArray[ScalarValue] | tuple["ReferenceValue", ...]
 )
-OffsetProvider: TypeAlias = dict[str, common.Connectivity | gtx.DimensionClass]
+OffsetProvider: TypeAlias = dict[str, common.Connectivity | type[gtx.Dimension]]
 
 
 #: To allocate the return value of a field operator, we must pass
@@ -342,11 +342,11 @@ def allocate(
     fieldview_prog: decorator.FieldOperator | decorator.Program,
     name: str,
     *,
-    sizes: Optional[dict[gtx.DimensionClass, int]] = None,
-    domain: Optional[dict[gtx.DimensionClass, tuple[int, int]] | gtx.Domain] = None,
+    sizes: Optional[dict[type[gtx.Dimension], int]] = None,
+    domain: Optional[dict[type[gtx.Dimension], tuple[int, int]] | gtx.Domain] = None,
     strategy: Optional[DataInitializer] = None,
     dtype: Optional[np.typing.DTypeLike] = None,
-    extend: Optional[dict[gtx.DimensionClass, tuple[int, int]]] = None,
+    extend: Optional[dict[type[gtx.Dimension], tuple[int, int]]] = None,
 ) -> FieldViewArg:
     """
     Allocate a parameter or return value from a fieldview code object.
@@ -446,7 +446,7 @@ def verify(
     fieldview_prog: decorator.FieldOperator | decorator.Program,
     *args: FieldViewArg,
     ref: ReferenceValue,
-    domain: Optional[dict[common.DimensionClass, tuple[int, int]]] = None,
+    domain: Optional[dict[type[common.Dimension], tuple[int, int]]] = None,
     out: Optional[FieldViewInout] = None,
     inout: Optional[FieldViewInout] = None,
     offset_provider: Optional[OffsetProvider] = None,
@@ -655,7 +655,7 @@ def get_param_types(
     }
 
 
-def get_param_size(param_type: ts.TypeSpec, sizes: dict[gtx.DimensionClass, int]) -> int:
+def get_param_size(param_type: ts.TypeSpec, sizes: dict[type[gtx.Dimension], int]) -> int:
     match param_type:
         case ts.FieldType(dims=dims):
             return int(np.prod([sizes[dim] for dim in sizes if dim in dims]))
@@ -670,8 +670,8 @@ def get_param_size(param_type: ts.TypeSpec, sizes: dict[gtx.DimensionClass, int]
 
 
 def extend_domain(
-    domain: gtx.Domain, extend: Optional[dict[gtx.DimensionClass, tuple[int, int]]] = None
-) -> dict[gtx.DimensionClass, int]:
+    domain: gtx.Domain, extend: Optional[dict[type[gtx.Dimension], tuple[int, int]]] = None
+) -> dict[type[gtx.Dimension], int]:
     """Calculate the sizes per dimension given a set of extensions."""
     if extend:
         domain = copy.deepcopy(domain)
@@ -718,8 +718,8 @@ class Case:
     """Parametrizable components for single feature integration tests."""
 
     backend: Optional[next_backend.Backend]
-    offset_provider: dict[str, common.Connectivity | gtx.DimensionClass]
-    default_sizes: dict[gtx.DimensionClass, int]
+    offset_provider: dict[str, common.Connectivity | type[gtx.Dimension]]
+    default_sizes: dict[type[gtx.Dimension], int]
     grid_type: common.GridType
     allocator: next_allocators.FieldBufferAllocatorFactoryProtocol
 

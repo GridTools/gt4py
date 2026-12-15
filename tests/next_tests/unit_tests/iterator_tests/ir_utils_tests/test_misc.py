@@ -149,14 +149,14 @@ class Edge(gtx.Dimension): ...
 class E2VDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
 
-def _vertical(dim: common.DimensionClass) -> common.DimensionClass:
+def _vertical(dim: type[common.Dimension]) -> type[common.Dimension]:
     """The dimension with the tag of `dim`, but another kind."""
     return common.DimensionId(dim.tag, common.DimensionKind.VERTICAL, True).to_dimension()
 
 
 def _program(
-    param_dims: list[list[common.DimensionClass]],
-    axis_literals: list[common.DimensionClass],
+    param_dims: list[list[type[common.Dimension]]],
+    axis_literals: list[type[common.Dimension]],
 ) -> itir.Program:
     float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
     return itir.Program(
@@ -179,7 +179,7 @@ def _program(
     )
 
 
-def _connectivity_type(local_dim: common.DimensionClass) -> common.NeighborConnectivityType:
+def _connectivity_type(local_dim: type[common.Dimension]) -> common.NeighborConnectivityType:
     return common.NeighborConnectivityType(
         domain=(Edge, local_dim),
         codomain=Vertex,

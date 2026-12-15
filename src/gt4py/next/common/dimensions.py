@@ -97,7 +97,26 @@ class DimensionId(NamedTuple):
     #: `Staggered[...]`. Not derivable from `kind`: `IDim` and `Cell` are both `HORIZONTAL`.
     is_cartesian_axis: bool = False
 
-    def to_dimension(self) -> DimensionClass:
+    @classmethod
+    def from_dimension(cls, dim: Any) -> DimensionId:
+        """Return the key of the dimension class `dim`, rejecting anything that is not one."""
+        if not isinstance(dim, DimensionMeta):
+            raise TypeError(f"Expected a dimension, got '{dim!r}'.")
+        if (key := dim.__dict__.get(_KEY_ATTR)) is None:
+            if is_declaration_base(dim):
+                raise TypeError(
+                    f"'{dim.__qualname__}' is a base class for declaring dimensions,"
+                    " not a dimension."
+                )
+            if is_staggered(cast("type[Dimension]", dim)):
+                tag = f"{Staggered.__module__}:Staggered[{dim.base.tag}]"  # type: ignore[attr-defined] # staggered
+            else:
+                tag = f"{dim.__module__}:{dim.__qualname__}"
+            key = cls(tag, dim.kind, issubclass(dim, AnyCartesianDimension))
+            type.__setattr__(dim, _KEY_ATTR, key)
+        return key
+
+    def to_dimension(self) -> type[Dimension]:
         """
         Return the dimension class with this key, without importing its module.
 
@@ -151,25 +170,6 @@ class DimensionId(NamedTuple):
             {"kind": kind, "_synthesized": True},
             lambda ns: ns.update(__module__=module, __qualname__=qualname),
         )
-
-    @classmethod
-    def from_dimension(cls, dim: Any) -> DimensionId:
-        """Return the key of the dimension class `dim`, rejecting anything that is not one."""
-        if not isinstance(dim, DimensionMeta):
-            raise TypeError(f"Expected a dimension, got '{dim!r}'.")
-        if (key := dim.__dict__.get(_KEY_ATTR)) is None:
-            if is_declaration_base(dim):
-                raise TypeError(
-                    f"'{dim.__qualname__}' is a base class for declaring dimensions,"
-                    " not a dimension."
-                )
-            if is_staggered(cast(DimensionClass, dim)):
-                tag = f"{Staggered.__module__}:Staggered[{dim.base.tag}]"  # type: ignore[attr-defined] # staggered
-            else:
-                tag = f"{dim.__module__}:{dim.__qualname__}"
-            key = cls(tag, dim.kind, issubclass(dim, AnyCartesianDimension))
-            type.__setattr__(dim, _KEY_ATTR, key)
-        return key
 
 
 # Name of the class attribute holding a dimension class's `DimensionId`.
@@ -232,7 +232,7 @@ class DimensionMeta(type):
     # which in CPython inserts the key or returns the existing value in one step, so threads
     # racing for a key all get the same class. Nothing is ever built from a class before it is
     # registered (see `CartesianDimensionMeta.staggered`).
-    _registry: Final[dict[DimensionId, DimensionClass]] = {}
+    _registry: Final[dict[DimensionId, type[Dimension]]] = {}
 
     # NOTE: `__getitem__` takes integers, which would make a dimension iterable through the
     # sequence protocol (indices 0, 1, 2, ...): `list(I)` would never end.
@@ -280,7 +280,9 @@ class DimensionMeta(type):
         if is_declaration_base(cls):
             return cls
         # after `__init_subclass__`, which validated the declaration and normalized its module
-        dim = mcs._registry.setdefault(DimensionId.from_dimension(cls), cast(DimensionClass, cls))
+        dim = mcs._registry.setdefault(
+            DimensionId.from_dimension(cls), cast("type[Dimension]", cls)
+        )
         if dim is not cls and not _synthesized:
             # A redeclaration: the new class is dropped and the existing one returned, with the
             # new docstring. `type.__call__` then runs `type.__init__` on it, which does nothing.
@@ -399,22 +401,22 @@ class DimensionMeta(type):
     # TODO(egparedes): the comparison operators that build a `Domain` from an integer (`>`, `>=`,
     #   `<`, `<=` and `==` below) might disappear in the future in favour of the direct
     #   index-range notation, e.g. `I[1:]` and `I[:5]`.
-    def __gt__(cls: DimensionClass, value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
+    def __gt__(cls: type[Dimension], value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
         return domains.Domain(
             dims=(cls,), ranges=(ranges.UnitRange(value + 1, ranges.Infinity.POSITIVE),)
         )
 
-    def __ge__(cls: DimensionClass, value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
+    def __ge__(cls: type[Dimension], value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
         return domains.Domain(
             dims=(cls,), ranges=(ranges.UnitRange(value, ranges.Infinity.POSITIVE),)
         )
 
-    def __lt__(cls: DimensionClass, value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
+    def __lt__(cls: type[Dimension], value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
         return domains.Domain(
             dims=(cls,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value),)
         )
 
-    def __le__(cls: DimensionClass, value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
+    def __le__(cls: type[Dimension], value: core_defs.IntegralScalar) -> domains.Domain:  # type: ignore[misc]
         return domains.Domain(
             dims=(cls,), ranges=(ranges.UnitRange(ranges.Infinity.NEGATIVE, value + 1),)
         )
@@ -428,7 +430,7 @@ class DimensionMeta(type):
     @overload
     def __eq__(cls, value: core_defs.IntegralScalar) -> domains.Domain: ...
     def __eq__(  # type: ignore[misc]
-        cls: DimensionClass, value: DimensionMeta | core_defs.IntegralScalar
+        cls: type[Dimension], value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
         if isinstance(value, DimensionMeta):
             # a dimension has one class, see `__new__`
@@ -442,7 +444,7 @@ class DimensionMeta(type):
     @overload
     def __ne__(cls, value: core_defs.IntegralScalar) -> domains.Domain: ...
     def __ne__(  # type: ignore[misc]
-        cls: DimensionClass, value: DimensionMeta | core_defs.IntegralScalar
+        cls: type[Dimension], value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             raise NotImplementedError(
@@ -556,7 +558,7 @@ class Dimension(metaclass=DimensionMeta):
 
     `tag`, its qualified Python name, is how a dimension is spelled in the IR. Calling a dimension
     makes an `Index` on it and subscripting it an `IndexRange`. Annotate a dimension as
-    `DimensionClass`.
+    `type[Dimension]`.
 
     Examples:
         >>> class I(CartesianDimension): ...
@@ -649,10 +651,6 @@ class Dimension(metaclass=DimensionMeta):
             raise TypeError(
                 f"'{cls.__qualname__}' is a Cartesian axis and cannot have kind 'local'."
             )
-
-
-#: A dimension as a value, i.e. the class itself: the annotation for a dimension of any kind.
-type DimensionClass = type[Dimension]
 
 
 class AnyCartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
@@ -825,7 +823,7 @@ copyreg.pickle(DimensionMeta, _reduce_dimension)
 copyreg.pickle(CartesianDimensionMeta, _reduce_dimension)
 
 
-def is_staggered(dim: DimensionClass) -> bool:
+def is_staggered(dim: type[Dimension]) -> bool:
     """
     Return whether `dim` is a staggered dimension.
 
@@ -834,26 +832,26 @@ def is_staggered(dim: DimensionClass) -> bool:
     return "base" in dim.__dict__
 
 
-def flip_staggered(dim: DimensionClass) -> DimensionClass:
+def flip_staggered(dim: type[Dimension]) -> type[Dimension]:
     """Return the staggered counterpart of `dim`."""
     if is_staggered(dim):
         return cast(type[Staggered], dim).base
     return cast(type[CartesianDimension], dim).staggered
 
 
-def as_non_staggered(dim: DimensionClass) -> DimensionClass:
+def as_non_staggered(dim: type[Dimension]) -> type[Dimension]:
     """Return the non-staggered base dimension of `dim` (`dim` itself if already non-staggered)."""
     if is_staggered(dim):
         return flip_staggered(dim)
     return dim
 
 
-def is_cartesian_axis(dim: DimensionClass) -> bool:
+def is_cartesian_axis(dim: type[Dimension]) -> bool:
     """Return whether `dim` is either cell class of a Cartesian axis."""
     return DimensionId.from_dimension(dim).is_cartesian_axis
 
 
-def cartesian_shift(dim: DimensionClass, offset: int | float) -> tuple[int, DimensionClass]:
+def cartesian_shift(dim: type[Dimension], offset: int | float) -> tuple[int, type[Dimension]]:
     """
     Return the integral index offset and the codomain of shifting `dim` by `offset`.
 
@@ -900,11 +898,11 @@ def dimension_order_key(tag: Tag, kind: DimensionKind) -> tuple[int, str, str]:
     return (_DIM_KIND_ORDER[kind], tag.partition(":")[2], tag)
 
 
-def _dimension_order_key(dim: DimensionClass) -> tuple[int, str, str]:
+def _dimension_order_key(dim: type[Dimension]) -> tuple[int, str, str]:
     return dimension_order_key(dim.tag, dim.kind)
 
 
-def order_dimensions(dims: Iterable[DimensionClass]) -> list[DimensionClass]:
+def order_dimensions(dims: Iterable[type[Dimension]]) -> list[type[Dimension]]:
     """Find the canonical ordering of the dimensions in `dims`."""
     if sum(1 for dim in dims if dim.kind == DimensionKind.LOCAL) > 1:
         raise ValueError("There are more than one dimension with DimensionKind 'LOCAL'.")
@@ -916,21 +914,21 @@ def check_dimension(obj: object) -> None:
     Raise `TypeError` if `obj` is not a dimension.
 
     A dimension is a dimension class, but not one of the base classes dimensions are declared from
-    (`Dimension`, `CartesianDimension`, ...): a `DimensionClass` annotation accepts those too.
+    (`Dimension`, `CartesianDimension`, ...): a `type[Dimension]` annotation accepts those too.
     """
     DimensionId.from_dimension(obj)
 
 
-def check_dims(dims: Sequence[DimensionClass]) -> None:
+def check_dims(dims: Sequence[type[Dimension]]) -> None:
     _check_dims(tuple(dims))
 
 
 @functools.cache
-def _check_dims(dims: tuple[DimensionClass, ...]) -> None:
+def _check_dims(dims: tuple[type[Dimension], ...]) -> None:
     # A dimension and its staggered counterpart (i.e. sharing the same non-staggered base dimension)
     # denote different grid locations and must not appear together in the same field/domain: mixing
     # them is ambiguous (it makes `order_dimensions` non-total and produces duplicate backend tags).
-    seen: dict[DimensionClass, DimensionClass] = {}
+    seen: dict[type[Dimension], type[Dimension]] = {}
     for dim in dims:
         base = as_non_staggered(dim)
         if base in seen:
@@ -945,7 +943,7 @@ def _check_dims(dims: tuple[DimensionClass, ...]) -> None:
         )
 
 
-def promote_dims(*dims_list: Sequence[DimensionClass]) -> list[DimensionClass]:
+def promote_dims(*dims_list: Sequence[type[Dimension]]) -> list[type[Dimension]]:
     """
     Find an ordering of multiple lists of dimensions.
 
@@ -977,8 +975,8 @@ def promote_dims(*dims_list: Sequence[DimensionClass]) -> list[DimensionClass]:
 
 @functools.cache
 def _promote_dims(
-    dims_list: tuple[tuple[DimensionClass, ...], ...],
-) -> tuple[DimensionClass, ...]:
+    dims_list: tuple[tuple[type[Dimension], ...], ...],
+) -> tuple[type[Dimension], ...]:
     for dims in dims_list:
         check_dims(dims)
     unique_dims = {dim for dims in dims_list for dim in dims}
@@ -1072,7 +1070,7 @@ def as_any_index_sequence(index: AnyIndexSpec) -> AnyIndexSequence:
     return cast(AnyIndexSequence, (index,) if is_any_index_element(index) else index)
 
 
-def index_range(v: tuple[DimensionClass, ranges.RangeLike]) -> IndexRange:
+def index_range(v: tuple[type[Dimension], ranges.RangeLike]) -> IndexRange:
     if isinstance(v, IndexRange):
         return v
     return IndexRange(v[0], ranges.unit_range(v[1]))

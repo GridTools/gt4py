@@ -47,7 +47,7 @@ def _filter_closure_vars_by_type(closure_vars: dict[str, Any], *types: type) -> 
 
 def _deduce_grid_type(
     requested_grid_type: Optional[common.GridType],
-    offsets_and_dimensions: Iterable[fbuiltins.FieldOffset | common.DimensionClass],
+    offsets_and_dimensions: Iterable[fbuiltins.FieldOffset | type[common.Dimension]],
 ) -> common.GridType:
     """
     Derive grid type from actually occurring dimensions and check against optional user request.

@@ -48,14 +48,14 @@ def _cartesian_vertical_dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.VERTICAL,
     is_cartesian_axis: bool = True,
-) -> common.DimensionClass:
+) -> type[common.Dimension]:
     """A dimension with the given tag, by default a vertical Cartesian axis."""
     return common.DimensionId(
         f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
     ).to_dimension()
 
 
-def _axes(*dims: common.DimensionClass) -> ir.FunCall:
+def _axes(*dims: type[common.Dimension]) -> ir.FunCall:
     return im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in dims))
 
 

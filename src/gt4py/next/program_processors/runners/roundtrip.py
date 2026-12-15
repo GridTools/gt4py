@@ -238,7 +238,7 @@ class RoundtripArtifact:
 
         def decorated_fencil(
             *args: Any,
-            offset_provider: dict[str, common.Connectivity | common.DimensionClass],
+            offset_provider: dict[str, common.Connectivity | type[common.Dimension]],
             out: Any = None,
             **kwargs: Any,
         ) -> None:

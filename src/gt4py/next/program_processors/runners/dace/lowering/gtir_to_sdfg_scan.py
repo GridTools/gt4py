@@ -74,7 +74,7 @@ def _lower_lambda_to_nested_sdfg(
     lambda_params: Sequence[gtir.Sym],
     scan_forward: bool,
     scan_carry_symbol: gtir.Sym,
-    scan_dim: gtx_common.DimensionClass,
+    scan_dim: type[gtx_common.Dimension],
 ) -> tuple[gtir_to_sdfg.SubgraphContext, gtir_to_sdfg_types.FieldopResult]:
     """
     Helper method to lower the lambda node representing the scan stencil dataflow
@@ -328,7 +328,7 @@ def _handle_dataflow_result_of_nested_sdfg(
     outer_ctx: gtir_to_sdfg.SubgraphContext,
     inner_data: gtir_to_sdfg_types.FieldopData,
     output_domain: infer_domain.NonTupleDomainAccess,
-    scan_dim: gtx_common.DimensionClass,
+    scan_dim: type[gtx_common.Dimension],
 ) -> gtir_to_sdfg_lambda.DataflowOutputEdge | None:
     assert isinstance(inner_data.gt_type, ts.FieldType)
     inner_dataname = inner_data.dc_node.data

@@ -210,7 +210,7 @@ def from_type_hint(
         case common.Field:
             if (n_args := len(args)) != 2:
                 raise ValueError(f"Field type requires two arguments, got {n_args}: '{type_hint}'.")
-            dims: list[common.DimensionClass] = []
+            dims: list[type[common.Dimension]] = []
             dim_arg, dtype_arg = args
             dim_arg = (
                 list(typing.get_args(dim_arg))
@@ -221,7 +221,7 @@ def from_type_hint(
                 for d in dim_arg:
                     if not isinstance(d, common.DimensionMeta):
                         raise ValueError(f"Invalid field dimension definition '{d}'.")
-                    dims.append(cast(common.DimensionClass, d))
+                    dims.append(cast(type[common.Dimension], d))
             else:
                 raise ValueError(f"Invalid field dimensions '{dim_arg}'.")
 
@@ -352,7 +352,7 @@ def from_value(value: Any, *, allow_deferred: bool = False) -> ts.TypeSpec:
             )
         return candidate_type
     elif isinstance(value, common.DimensionMeta):
-        symbol_type = ts.DimensionType(dim=cast(common.DimensionClass, value))
+        symbol_type = ts.DimensionType(dim=cast(type[common.Dimension], value))
     elif isinstance(value, (common.Index, common.IndexRange)):
         # not a tuple of values, although both are named tuples
         raise ValueError(f"Type '{type(value).__name__}' of value '{value}' is not supported.")

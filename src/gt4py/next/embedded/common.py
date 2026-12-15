@@ -138,7 +138,7 @@ def domain_intersection(*domains: common.Domain) -> common.Domain:
 
 def restrict_to_intersection(
     *domains: common.Domain,
-    ignore_dims: Optional[common.DimensionClass | tuple[common.DimensionClass, ...]] = None,
+    ignore_dims: Optional[type[common.Dimension] | tuple[type[common.Dimension], ...]] = None,
 ) -> tuple[common.Domain, ...]:
     """
     Return the with each other intersected domains, ignoring 'ignore_dims' dimensions for the intersection.
@@ -208,7 +208,7 @@ def _slice_range(input_range: common.UnitRange, slice_obj: slice) -> common.Unit
 
 
 def _find_index_of_dim(
-    dim: common.DimensionClass,
+    dim: type[common.Dimension],
     domain_slice: common.Domain | Sequence[common.IndexRange | common.Index | Any],
 ) -> Optional[int]:
     for i, elem in enumerate(domain_slice):

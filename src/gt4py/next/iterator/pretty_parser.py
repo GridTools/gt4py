@@ -146,7 +146,7 @@ def _is_full_tag(name: str) -> bool:
     return ":" in name
 
 
-def _full_dimension(text: str) -> common.DimensionClass:
+def _full_dimension(text: str) -> type[common.Dimension]:
     # NOTE: the tag and the suffixes give the dimension class without importing the declaring
     # module.
     tag, kind, is_cartesian_axis = _split_axis_literal(text)
@@ -160,7 +160,7 @@ def _bare_literal(value: str) -> ir.Literal:
 
 @lark_visitors.v_args(inline=True)
 class ToIrTransformer(lark_visitors.Transformer):
-    def __init__(self, dimensions: Mapping[str, common.DimensionClass]) -> None:
+    def __init__(self, dimensions: Mapping[str, type[common.Dimension]]) -> None:
         """
         Args:
             dimensions: The short dimension names the header declares.
@@ -387,8 +387,8 @@ class ToIrTransformer(lark_visitors.Transformer):
         return root
 
 
-def _dimension_header(tree: lark_tree.Tree) -> dict[str, common.DimensionClass]:
-    dimensions: dict[str, common.DimensionClass] = {}
+def _dimension_header(tree: lark_tree.Tree) -> dict[str, type[common.Dimension]]:
+    dimensions: dict[str, type[common.Dimension]] = {}
     for decl in tree.children:
         if not (isinstance(decl, lark_tree.Tree) and decl.data == "dim_decl"):
             continue

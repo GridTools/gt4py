@@ -19,7 +19,7 @@ from gt4py.next.program_processors.runners.dace import lowering as gtx_dace_lowe
 def gt_set_iteration_order(
     sdfg: dace.SDFG,
     unit_strides_dim: Optional[
-        Union[str, gtx_common.DimensionClass, list[Union[str, gtx_common.DimensionClass]]]
+        Union[str, type[gtx_common.Dimension], list[Union[str, type[gtx_common.Dimension]]]]
     ] = None,
     unit_strides_kind: Optional[gtx_common.DimensionKind] = None,
     validate: bool = True,
@@ -118,7 +118,7 @@ class MapIterationOrder(dace_transformation.SingleStateTransformation):
     def __init__(
         self,
         unit_strides_dims: Optional[
-            Union[str, gtx_common.DimensionClass, list[Union[str, gtx_common.DimensionClass]]]
+            Union[str, type[gtx_common.Dimension], list[Union[str, type[gtx_common.Dimension]]]]
         ] = None,
         unit_strides_kind: Optional[gtx_common.DimensionKind] = None,
         *args: Any,

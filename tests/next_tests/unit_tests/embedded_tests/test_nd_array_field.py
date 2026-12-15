@@ -140,7 +140,7 @@ def unary_logical_op(request):
     yield request.param
 
 
-def _default_dim(i: int) -> common.DimensionClass:
+def _default_dim(i: int) -> type[common.Dimension]:
     """
     Return the `i`-th default dimension: `I`, `J`, `K`, then `D3`, `D4`, ... created on first use.
 

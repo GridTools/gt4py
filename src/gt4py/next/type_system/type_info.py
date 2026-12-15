@@ -382,7 +382,7 @@ def is_tuple_of_type(type_: ts.TypeSpec, expected_type: type | tuple) -> TypeGua
     return isinstance(type_, ts.TupleType) and is_type_or_tuple_of_type(type_, expected_type)
 
 
-def extract_dims(symbol_type: ts.TypeSpec) -> list[common.DimensionClass]:
+def extract_dims(symbol_type: ts.TypeSpec) -> list[type[common.Dimension]]:
     """
     Try to extract field dimensions if possible.
 

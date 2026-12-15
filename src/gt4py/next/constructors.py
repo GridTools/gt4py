@@ -167,17 +167,17 @@ class FieldConstructor:
 
     def as_field(
         self,
-        domain: common.DomainLike | Sequence[common.DimensionClass],
+        domain: common.DomainLike | Sequence[type[common.Dimension]],
         data: core_defs.NDArrayObject,
         *,
         dtype: core_defs.DTypeLike | None = None,
-        origin: Mapping[common.DimensionClass, int] | None = None,
+        origin: Mapping[type[common.Dimension], int] | None = None,
     ) -> nd_array_field.NdArrayField:
         """Create a `Field` from an array-like object. See :func:`as_field` for details."""
         if isinstance(domain, Sequence) and all(
             isinstance(dim, common.DimensionMeta) for dim in domain
         ):
-            domain = cast(Sequence[common.DimensionClass], domain)
+            domain = cast(Sequence[type[common.Dimension]], domain)
             if len(domain) != data.ndim:
                 raise ValueError(
                     f"Cannot construct 'Field' from array of shape '{data.shape}' and domain '{domain}'."
@@ -540,11 +540,11 @@ def full(
 
 @eve.utils.with_fluid_partial
 def as_field(
-    domain: common.DomainLike | Sequence[common.DimensionClass],
+    domain: common.DomainLike | Sequence[type[common.Dimension]],
     data: core_defs.NDArrayObject,
     dtype: core_defs.DTypeLike | None = None,
     *,
-    origin: Mapping[common.DimensionClass, int] | None = None,
+    origin: Mapping[type[common.Dimension], int] | None = None,
     aligned_index: Sequence[common.Index] | None = None,
     allocator: Allocator | None = None,
     device: core_defs.Device | None = None,
@@ -606,12 +606,12 @@ def as_field(
 
 @eve.utils.with_fluid_partial
 def as_connectivity(
-    domain: common.DomainLike | Sequence[common.DimensionClass],
-    codomain: common.DimensionClass,
+    domain: common.DomainLike | Sequence[type[common.Dimension]],
+    codomain: type[common.Dimension],
     data: core_defs.NDArrayObject,
     dtype: core_defs.DTypeLike | None = None,
     *,
-    origin: Mapping[common.DimensionClass, int] | None = None,
+    origin: Mapping[type[common.Dimension], int] | None = None,
     aligned_index: Sequence[common.Index] | None = None,
     allocator: Allocator | None = None,
     device: core_defs.Device | None = None,

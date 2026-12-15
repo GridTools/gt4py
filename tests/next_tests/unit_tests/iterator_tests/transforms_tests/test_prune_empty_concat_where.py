@@ -32,7 +32,7 @@ edge_field = ts.FieldType(dims=[Edge], dtype=float64)
 
 def _infer(
     testee: itir.Expr,
-    accessed_domain: dict[common.DimensionClass, tuple],
+    accessed_domain: dict[type[common.Dimension], tuple],
     offset_provider: common.OffsetProvider | None = None,
 ) -> itir.Expr:
     testee = canonicalize_domain_argument(testee)

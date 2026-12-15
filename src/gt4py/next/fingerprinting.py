@@ -334,7 +334,7 @@ def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
     if common.dimensions.is_declaration_base(obj):
         # not a dimension (e.g. `AnyCartesianDimension` in an annotation): a class like any other
         return EmptyDeconstruction.from_reference(obj)
-    dim = cast(common.DimensionClass, obj)
+    dim = cast(type[common.Dimension], obj)
     return Deconstruction.from_pieces(
         dim.tag, dim.kind.value, common.is_cartesian_axis(dim), state=b"dimension"
     )

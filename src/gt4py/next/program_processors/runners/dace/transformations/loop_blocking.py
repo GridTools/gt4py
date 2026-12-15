@@ -105,7 +105,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         self,
         blocking_size: Optional[int] = None,
         blocking_parameters: Optional[
-            Union[gtx_common.DimensionClass, str, Sequence[Union[gtx_common.DimensionClass, str]]]
+            Union[type[gtx_common.Dimension], str, Sequence[Union[type[gtx_common.Dimension], str]]]
         ] = None,
         require_independent_nodes: Optional[bool] = None,
         promote_independent_memlets: Optional[bool] = None,

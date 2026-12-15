@@ -55,7 +55,6 @@ from gt4py.next.common.dimensions import (
     CartesianDimension as CartesianDimension,
     CartesianDimensionMeta as CartesianDimensionMeta,
     Dimension as Dimension,
-    DimensionClass as DimensionClass,
     DimensionId as DimensionId,
     DimensionKind as DimensionKind,
     DimensionMeta as DimensionMeta,

@@ -91,7 +91,7 @@ class OffsetLiteral(Expr):
 
 
 class AxisLiteral(Expr):
-    dim: common.DimensionClass = eve.field(validator=ts.check_dimensions, kw_only=True)
+    dim: type[common.Dimension] = eve.field(validator=ts.check_dimensions, kw_only=True)
 
     # TODO(havogt): Remove `value` and `kind` once callers read `dim` directly.
     @property
