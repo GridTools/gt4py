@@ -236,7 +236,23 @@ def test_cartesian(
 
     install_session_venv(session, extras=extras, groups=groups)
 
-    markers = " and ".join(codegen_settings["markers"] + device_settings["markers"])
+    # CI splits this session in two jobs by setting `GT4PY_TEST_CARTESIAN_SHARD`:
+    # 'code-generation' runs only the tests marked as `cartesian_code_generation`
+    # and 'other' runs everything else (including the doctests).
+    shard = os.environ.get("GT4PY_TEST_CARTESIAN_SHARD") or None
+    shard_markers = {
+        None: [],
+        "code-generation": ["cartesian_code_generation"],
+        "other": ["not cartesian_code_generation"],
+    }
+    if shard not in shard_markers:
+        session.error(
+            f"Invalid GT4PY_TEST_CARTESIAN_SHARD value '{shard}': use 'code-generation' or 'other'."
+        )
+
+    markers = " and ".join(
+        codegen_settings["markers"] + device_settings["markers"] + shard_markers[shard]
+    )
 
     session.run(
         *"pytest --cache-clear -sv -n auto --dist loadgroup".split(),
@@ -248,10 +264,11 @@ def test_cartesian(
         str(pathlib.Path("tests") / "cartesian_tests"),
         *session.posargs,
     )
-    session.run(
-        *"pytest --doctest-modules --doctest-ignore-import-errors -sv".split(),
-        str(pathlib.Path("src") / "gt4py" / "cartesian"),
-    )
+    if shard != "code-generation":
+        session.run(
+            *"pytest --doctest-modules --doctest-ignore-import-errors -sv".split(),
+            str(pathlib.Path("src") / "gt4py" / "cartesian"),
+        )
 
 
 @nox.session(python=PYTHON_VERSIONS, tags=["cartesian", "next"])

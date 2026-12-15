@@ -78,10 +78,20 @@ jobs:
         os: ["ubuntu-latest"]
         python-version: ${{ fromJSON(needs.get-python-versions.outputs.python-versions) }}
         nox-session:
+          # Each cartesian session is split in two jobs: the code generation tests
+          # ('test_code_generation.py') and all other tests (see 'noxfile.py').
           - name: test_cartesian
             args: "(internal, cpu)"
+            shard: code-generation
+          - name: test_cartesian
+            args: "(internal, cpu)"
+            shard: other
           - name: test_cartesian
             args: "(dace, cpu)"
+            shard: code-generation
+          - name: test_cartesian
+            args: "(dace, cpu)"
+            shard: other
           - name: test_core
             args: "(cpu)"
           - name: test_eve
@@ -111,5 +121,7 @@ jobs:
 
       - name: Run '${{ matrix.nox-session.name }}-${{ matrix.python-version }}(${{ matrix.nox-session.args }})' nox session
         shell: bash
+        env:
+          GT4PY_TEST_CARTESIAN_SHARD: ${{ matrix.nox-session.shard }}
         run: |
           ./noxfile.py -s '${{ matrix.nox-session.name }}-${{ matrix.python-version }}${{ matrix.nox-session.args }}'

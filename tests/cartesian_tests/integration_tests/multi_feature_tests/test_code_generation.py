@@ -46,6 +46,10 @@ from cartesian_tests.integration_tests.multi_feature_tests.stencil_definitions i
 )
 
 
+# These tests take about half of the time of the whole cartesian test suite,
+# so CI runs them in a separate job (see the `test_cartesian` session in 'noxfile.py').
+pytestmark = pytest.mark.cartesian_code_generation
+
 rng = np.random.default_rng(1337)
 
 
