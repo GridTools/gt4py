@@ -65,19 +65,10 @@ def _connectivity_offset(
     """The offset-provider key whose connectivity array is called `name`, if any."""
     if not name.startswith(CONNECTIVITY_INDENTIFIER_PREFIX):
         return None
-    try:
-        offset = codegen_utils.tag_from_codegen_name(
-            name.removeprefix(CONNECTIVITY_INDENTIFIER_PREFIX)
-        )
-    except ValueError:
-        return None
-    # `connectivity_identifier(offset) == name`: the inverse accepts only what the mangling produces
-    if (
-        gtx_common.has_offset(offset_provider_type, offset)
-        and connectivity_identifier(offset) == name
-    ):
-        return offset
-    return None
+    return next(
+        (offset for offset in offset_provider_type if connectivity_identifier(offset) == name),
+        None,
+    )
 
 
 def is_connectivity_identifier(

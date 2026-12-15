@@ -11,6 +11,7 @@ import pytest
 
 import gt4py.next as gtx
 from gt4py.next.embedded import context as embedded_context
+from gt4py.next.iterator import embedded
 from gt4py.next.iterator import runtime
 from gt4py.next.iterator.builtins import (
     as_fieldop,
@@ -21,7 +22,6 @@ from gt4py.next.iterator.builtins import (
     neighbors,
     plus,
 )
-from gt4py.next.iterator.type_system import type_specifications as it_ts
 
 
 class E(gtx.Dimension): ...
@@ -69,7 +69,7 @@ def test_write_const_list():
     ref = np.asarray([[42.0], [42.0]])
 
     assert result.domain.dims[0] == E
-    assert result.domain.dims[1] == it_ts.ConstListDim
+    assert result.domain.dims[1] == embedded._ConstListDim  # this is implementation detail
     assert result.shape[1] == 1  # this is implementation detail
     np.testing.assert_array_equal(result.asnumpy(), ref)
 
@@ -152,6 +152,6 @@ def test_write_map_const_list_and_const_list():
     ref = np.asarray([[43.0], [43.0]])
 
     assert result.domain.dims[0] == E
-    assert result.domain.dims[1] == it_ts.ConstListDim
+    assert result.domain.dims[1] == embedded._ConstListDim  # this is implementation detail
     assert result.shape[1] == 1  # this is implementation detail
     np.testing.assert_array_equal(result.asnumpy(), ref)

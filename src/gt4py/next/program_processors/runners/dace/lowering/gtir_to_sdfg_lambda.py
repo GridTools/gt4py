@@ -37,7 +37,6 @@ from gt4py.next import common as gtx_common, utils as gtx_utils
 from gt4py.next.iterator import ir as gtir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.transforms import symbol_ref_utils
-from gt4py.next.iterator.type_system import type_specifications as it_ts
 from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.runners.dace import (
     library_nodes as gtx_library_nodes,
@@ -54,6 +53,10 @@ from gt4py.next.type_system import (
     type_specifications as ts,
     type_translation as tt,
 )
+
+
+# Magic local dimension used for list of values with length known at compile-time.
+class _ConstListDim(gtx_common.Dimension, kind=gtx_common.DimensionKind.LOCAL): ...
 
 
 @dataclasses.dataclass(frozen=True)
@@ -586,7 +589,7 @@ class LambdaToDataflow(eve.NodeVisitor):
         return ValueExpr(
             dc_node=temp_node,
             gt_dtype=(
-                ts.ListType(element_type=data_type, offset_type=it_ts.ConstListDim)
+                ts.ListType(element_type=data_type, offset_type=_ConstListDim)
                 if use_array
                 else data_type
             ),
@@ -1111,7 +1114,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                     dims=[conn_type.domain[0]],
                     dtype=ts.ListType(
                         element_type=tt.from_dtype(conn_type.dtype),
-                        offset_type=it_ts.ConstListDim,
+                        offset_type=_ConstListDim,
                     ),
                 ),
                 subset=dace_subsets.Range.from_string(
@@ -1285,7 +1288,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             assert isinstance(input_arg.gt_dtype, ts.ListType)
             assert input_arg.gt_dtype.offset_type is not None
             offset_type = input_arg.gt_dtype.offset_type
-            if offset_type is it_ts.ConstListDim:
+            if offset_type is _ConstListDim:
                 # this input argument is the result of `make_const_list`
                 continue
             offset_provider_t = self.subgraph_builder.get_offset_provider_type(offset_type.tag)
@@ -1326,7 +1329,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                 raise ValueError(f"More than one local dimension in map expression {node}.")
             input_size = input_desc.shape[0]
             if input_size == 1:
-                assert input_arg.gt_dtype.offset_type is it_ts.ConstListDim
+                assert input_arg.gt_dtype.offset_type is _ConstListDim
                 input_memlets[conn] = dace.Memlet(data=input_node.data, subset="0")
             elif input_size == local_size:
                 input_memlets[conn] = dace.Memlet(data=input_node.data, subset=map_index)
@@ -1358,7 +1361,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                         dims=[conn_type.domain[0]],
                         dtype=ts.ListType(
                             element_type=tt.from_dtype(conn_type.dtype),
-                            offset_type=it_ts.ConstListDim,
+                            offset_type=_ConstListDim,
                         ),
                     ),
                     subset=dace_subsets.Range.from_string(
@@ -1685,7 +1688,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                     dims=[conn_type.source_dim],
                     dtype=ts.ListType(
                         element_type=tt.from_dtype(conn_type.dtype),
-                        offset_type=it_ts.ConstListDim,
+                        offset_type=_ConstListDim,
                     ),
                 ),
                 subset=dace_subsets.Range.from_string(
@@ -1889,7 +1892,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             and node.expr.type.offset_type is not None
             and isinstance(result, (MemletExpr, ValueExpr))
             and isinstance(result.gt_dtype, ts.ListType)
-            and result.gt_dtype.offset_type is it_ts.ConstListDim
+            and result.gt_dtype.offset_type is _ConstListDim
         ):
             result = self._broadcast_const_list(result, node.expr.type)
 

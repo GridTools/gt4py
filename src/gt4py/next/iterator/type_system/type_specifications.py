@@ -13,12 +13,6 @@ from gt4py.next import common
 from gt4py.next.type_system import type_specifications as ts
 
 
-# Magic local dimension for the result of a `make_const_list`.
-# A clean implementation will probably involve to tag the `make_const_list`
-# with the neighborhood it is meant to be used with.
-class ConstListDim(common.Dimension, kind=common.DimensionKind.LOCAL): ...
-
-
 class NamedRangeType(ts.TypeSpec):
     dim: common.DimensionClass = ts.dimension_field()
 

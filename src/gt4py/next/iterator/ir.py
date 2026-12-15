@@ -93,6 +93,7 @@ class OffsetLiteral(Expr):
 class AxisLiteral(Expr):
     dim: common.DimensionClass = eve.field(validator=ts.check_dimensions, kw_only=True)
 
+    # TODO(havogt): Remove `value` and `kind` once callers read `dim` directly.
     @property
     def value(self) -> common.Tag:
         """The dimension's tag, its IR spelling."""

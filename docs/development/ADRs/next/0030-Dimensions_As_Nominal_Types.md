@@ -68,7 +68,8 @@ program declared after it, in embedded and compiled execution alike.
 
 Dimension classes therefore compare by identity, like all Python classes: `==`, `is`, `hash`,
 `isinstance`, `issubclass`, `match`, dict and set lookups and the `typing` caches
-(`Field[Dims[I]]` after a re-run) agree. A declaration with the same tag but another id, e.g.
+(`Field[Dims[I]]` after a re-run) agree. Comparing by id value instead remains possible
+later, since the id fully determines the dimension. A declaration with the same tag but another id, e.g.
 another `kind`, makes a different class; both stay registered, and lowering a program that uses
 both fails, since they share a tag.
 
@@ -90,14 +91,15 @@ it is registered.
   have to become part of the id.
 - A dimension subclasses exactly one of `Dimension` and `CartesianDimension`, which are not
   dimensions themselves, and its `kind` cannot be changed after the declaration.
-- Only GT4Py makes the other classes: the staggered partner `Staggered[K]`, and the class
-  synthesized from an id where the process has none. `class IEdge(Staggered[I])` is rejected.
+- GT4Py itself creates two further kinds of dimension class: the staggered partner
+  `Staggered[K]`, and the class synthesized from an id where the process has none.
+  `class IEdge(Staggered[I])` is rejected.
 
 ### One level: classes from user code to the backends
 
-User code, embedded execution, type specifications, the IR and the backends all carry the
-class itself and read its id from it (`tag`, `kind`, `common.is_cartesian_axis`,
-`common.as_non_staggered`). A field of a type specification or an IR node that holds a
+A dimension is represented by its class everywhere: user code, embedded execution, type
+specifications, the IR and the backends. They read its id from the class (`tag`, `kind`,
+`common.is_cartesian_axis`, `common.as_non_staggered`). A field of a type specification or an IR node that holds a
 dimension rejects anything else, including `Dimension` and the other classes dimensions are
 declared from, which a `DimensionClass` annotation accepts. The tag is only the spelling of a
 dimension in printed IR and generated code.
@@ -165,7 +167,8 @@ value, and pickled with the dimension's id. `IndexSelection[D]` is the alias of
   and with Python's own range syntax. A
   missing bound is open (`I[3:]`, `I[:5]`, `I[:]`): indexing a field extends it to the field's
   own bound. A step, a bound that is not an integer, and `bool` are rejected.
-- `I.staggered(3)` and `I.staggered[3:5]` are the same on the partner.
+- `I.staggered(3)` and `I.staggered[3:5]` are the same on the partner; `Staggered[I](3)` also
+  works and yields the index `Staggered[I]=3`.
 
 Indexing a field with a point removes its dimension from the result, and indexing it with a
 range keeps it.

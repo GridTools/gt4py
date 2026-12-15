@@ -33,10 +33,9 @@ staggering; the optional `kind` argument tells horizontal (the default) and
 vertical axes apart. Local dimensions, which number the neighbors of a mesh
 location, subclass `gtx.Dimension` directly (see
 [Unstructured meshes](#unstructured-meshes)). A dimension is identified by its
-qualified name (module and class name), its kind, and whether it is a Cartesian
-axis, so re-running the cell that declares `I` gives back the same `I` class, and
-a class named `I` in another module is a *different* one. Dimensions are declared with a `class` statement at module level,
-with an empty body.
+qualified name (module and class name), its kind, and whether it is a Cartesian axis;
+a class named `I` in another module is a *different* one.
+Dimensions are declared with a `class` statement at module level, with an empty body.
 
 ```{code-cell} ipython3
 class I(gtx.CartesianDimension): ...
