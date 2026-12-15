@@ -194,7 +194,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             raise ValueError("No blocking parameters were specified.")
         elif not self.blocking_size:
             raise ValueError("The blocking size was not specified.")
-            
+
         outer_entry: dace_nodes.MapEntry = self.outer_entry
         map_params: list[str] = outer_entry.map.params
         map_range: dace_subsets.Range = outer_entry.map.range
@@ -305,7 +305,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
 
         # NOTE: When full blocking we never unroll
         if not self._is_full_blocking():
-            # TODO(iomaganaris): By default unroll the inner loop with the blocking size, 
+            # TODO(iomaganaris): By default unroll the inner loop with the blocking size,
             # but it might be interesting to have this as a separate parameter.
             inner_entry.map.unroll = True
             inner_entry.map.unroll_factor = self.blocking_size

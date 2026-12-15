@@ -1311,6 +1311,7 @@ def test_blocking_size_too_big():
     )
     assert count == 1
 
+
 def _get_outer_and_inner_maps(
     state: dace.SDFGState,
 ) -> tuple[dace_nodes.MapEntry, dace_nodes.MapEntry]:
@@ -1329,6 +1330,7 @@ def _get_outer_and_inner_maps(
     ]
     assert len(inner_maps) == 1
     return outer_maps[0], inner_maps[0]
+
 
 def _make_full_blocking_sdfg(
     k_range: str,
@@ -1366,8 +1368,8 @@ def _make_full_blocking_sdfg(
 @pytest.mark.parametrize(
     "k_start, k_stop",
     [
-        (0, "M"),    # Full symbolic range.
-        (1, 80),     # Concrete range not starting at zero.
+        (0, "M"),  # Full symbolic range.
+        (1, 80),  # Concrete range not starting at zero.
         ("B", "E"),  # Symbolic range with symbolic start.
     ],
 )
@@ -1419,6 +1421,7 @@ def test_full_blocking(k_start, k_stop):
 
     util.compile_and_run_sdfg(sdfg, a=a, b=b, c=c, **sym_values)
     assert np.allclose(ref, c)
+
 
 @pytest.mark.parametrize("blocking_size", [-2, -10])
 def test_invalid_negative_blocking_size(blocking_size):
