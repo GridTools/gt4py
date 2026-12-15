@@ -7,7 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import typing
-from typing import Any, Callable, Iterable, Mapping, Optional, TypeAlias, Union
+from typing import Any, Callable, Iterable, Mapping, Optional, Union
 
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
@@ -15,7 +15,7 @@ from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.type_system import type_info, type_specifications as ts, type_translation
 
 
-ExprLike: TypeAlias = Union[str, core_defs.Scalar, common.DimensionClass, itir.Expr]
+type ExprLike = Union[str, core_defs.Scalar, common.DimensionClass, itir.Expr]
 
 
 def sym(sym_or_name: Union[str, itir.Sym], type_: str | ts.TypeSpec | None = None) -> itir.Sym:

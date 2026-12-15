@@ -77,7 +77,7 @@ FieldIndex: TypeAlias = (
 FieldIndices: TypeAlias = tuple[FieldIndex, ...]
 FieldIndexOrIndices: TypeAlias = FieldIndex | FieldIndices
 
-FieldAxis: TypeAlias = common.DimensionClass
+type FieldAxis = common.DimensionClass
 TupleAxis: TypeAlias = type[None]
 Axis: TypeAlias = Union[FieldAxis, TupleAxis]
 Scalar: TypeAlias = (
@@ -97,7 +97,7 @@ Scalar: TypeAlias = (
 )
 
 
-class SparseTag(Tag): ...
+class SparseTag(str): ...
 
 
 # TODO(havogt): complete implementation and make available for fieldview embedded
@@ -378,7 +378,7 @@ def lift(stencil):
     return impl
 
 
-TaggedRange: TypeAlias = tuple[Tag | common.DimensionClass, range]
+type TaggedRange = tuple[Tag | common.DimensionClass, range]
 
 
 @builtins.cartesian_domain.register(EMBEDDED)
@@ -549,7 +549,7 @@ def _is_list_of_complete_offsets(
     complete_offsets: list[tuple[Any, Any]],
 ) -> TypeGuard[list[CompleteOffset]]:
     return all(
-        isinstance(tag, (Tag, common.CartesianConnectivity))
+        isinstance(tag, (str, common.CartesianConnectivity))
         and isinstance(offset, (int, np.integer))
         for tag, offset in complete_offsets
     )

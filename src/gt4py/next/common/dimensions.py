@@ -25,7 +25,6 @@ from typing import (
     NamedTuple,
     NoReturn,
     Optional,
-    TypeAlias,
     TypeGuard,
     TypeVar,
     TypeVarTuple,
@@ -71,7 +70,7 @@ DimsT = TypeVar("DimsT", bound=Dims, covariant=True)
 DomainDimT = TypeVar("DomainDimT", bound="Dimension")
 
 
-Tag: TypeAlias = str
+type Tag = str
 
 
 @enum.unique
@@ -653,7 +652,7 @@ class Dimension(metaclass=DimensionMeta):
 
 
 #: A dimension as a value, i.e. the class itself: the annotation for a dimension of any kind.
-DimensionClass: TypeAlias = type[Dimension]
+type DimensionClass = type[Dimension]
 
 
 class AnyCartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
@@ -989,10 +988,10 @@ def _promote_dims(
     return tuple(promoted_dims)
 
 
-IntIndex: TypeAlias = int | core_defs.IntegralScalar
+type IntIndex = int | core_defs.IntegralScalar
 
 
-RelativeIndexElement: TypeAlias = IntIndex | slice | types.EllipsisType
+type RelativeIndexElement = IntIndex | slice | types.EllipsisType
 
 
 #: Slice syntax for a range on a dimension, `field[I(5):I(10)]`; a missing bound is open, and
@@ -1004,28 +1003,28 @@ type IndexSlice[D: Dimension] = (
 )
 
 
-AbsoluteIndexElement: TypeAlias = IndexSelection | IndexSlice
+type AbsoluteIndexElement = IndexSelection | IndexSlice
 
 
-AnyIndexElement: TypeAlias = RelativeIndexElement | AbsoluteIndexElement
+type AnyIndexElement = RelativeIndexElement | AbsoluteIndexElement
 
 
-AbsoluteIndexSequence: TypeAlias = Sequence[IndexSelection | IndexSlice]
+type AbsoluteIndexSequence = Sequence[IndexSelection | IndexSlice]
 
 
 #: An absolute index after `embedded.common.canonicalize_any_index_sequence`: no slices.
-CanonicalAbsoluteIndexSequence: TypeAlias = Sequence[IndexSelection]
+type CanonicalAbsoluteIndexSequence = Sequence[IndexSelection]
 
 
-RelativeIndexSequence: TypeAlias = tuple[
+type RelativeIndexSequence = tuple[
     slice | IntIndex | types.EllipsisType, ...
 ]  # is a tuple but called Sequence for symmetry
 
 
-AnyIndexSequence: TypeAlias = RelativeIndexSequence | AbsoluteIndexSequence
+type AnyIndexSequence = RelativeIndexSequence | AbsoluteIndexSequence
 
 
-AnyIndexSpec: TypeAlias = AnyIndexElement | AnyIndexSequence
+type AnyIndexSpec = AnyIndexElement | AnyIndexSequence
 
 
 def is_int_index(p: Any) -> TypeIs[IntIndex]:
