@@ -220,7 +220,7 @@ def gt_auto_optimize(
         blocking_dims: On which dimensions blocking should be applied. Priority based on the order of the passed dimensions.
         blocking_size: How many elements each block should process. Passing
             `LoopBlocking.FULL_BLOCKING` will create a single block for each Map, whose size is the
-            size of the map's range (and is executed sequentially).
+            size of the map's range.
         blocking_only_if_independent_nodes: If `True`, the default, only apply loop
             blocking if there are independent nodes in the Map, see the
             `require_independent_nodes` option of the `LoopBlocking` transformation.

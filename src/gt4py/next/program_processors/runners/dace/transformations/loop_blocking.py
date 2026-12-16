@@ -132,7 +132,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         else:
             self.blocking_parameters = None
         if blocking_size is not None:
-            if blocking_size <= 0 and blocking_size != self.FULL_BLOCKING:
+            if not (blocking_size > 0 or blocking_size == self.FULL_BLOCKING):
                 raise ValueError(
                     f"Invalid blocking size {self.blocking_size}, expected a positive"
                     f" non-zero integer or {self.FULL_BLOCKING} (`FULL_BLOCKING`)."
@@ -368,7 +368,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             inner_range = {
                 matched_blocking_var: dace_subsets.Range.from_string(
                     f"(({rng_start}) + ({coarse_block_var}) * ({self.blocking_size})):"
-                    f"min(({rng_start}) + ({coarse_block_var} + 1) * ({self.blocking_size}), ({rng_stop}) + 1)"
+                    f"min(({rng_start}) + (({coarse_block_var}) + 1) * ({self.blocking_size}), ({rng_stop}) + 1)"
                 )
             }
         inner_entry, inner_exit = state.add_map(
