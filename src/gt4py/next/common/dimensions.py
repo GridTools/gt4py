@@ -103,19 +103,11 @@ class DimensionId(NamedTuple):
         """Return the key of the dimension class `dim`, rejecting anything that is not one."""
         if not isinstance(dim, DimensionMeta):
             raise TypeError(f"Expected a dimension, got '{dim!r}'.")
-        if (key := dim.__dict__.get(_KEY_ATTR)) is None:
-            if is_declaration_base(dim):
-                raise TypeError(
-                    f"'{dim.__qualname__}' is a base class for declaring dimensions,"
-                    " not a dimension."
-                )
-            if is_staggered(cast("type[Dimension]", dim)):
-                tag = f"{Staggered.__module__}:Staggered[{dim.base.tag}]"  # type: ignore[attr-defined] # staggered
-            else:
-                tag = f"{dim.__module__}:{dim.__qualname__}"
-            key = cls(tag, dim.kind, issubclass(dim, AnyCartesianDimension))
-            type.__setattr__(dim, _KEY_ATTR, key)
-        return key
+        if is_declaration_base(dim):
+            raise TypeError(
+                f"'{dim.__qualname__}' is a base class for declaring dimensions, not a dimension."
+            )
+        return dim._gt_dimension_key_
 
     def to_dimension(self) -> type[Dimension]:
         """
@@ -176,11 +168,10 @@ class DimensionId(NamedTuple):
         )
 
 
-# Name of the class attribute holding a dimension class's `DimensionId`.
+# Names of the class attributes holding each class's value and hash. Declaration bases have a
+# unique object as their value; concrete dimensions have a `DimensionId`. Every class has its own
+# values so that inherited identity data cannot leak from a declaration base.
 _KEY_ATTR: Final = "_gt_dimension_key_"
-
-
-# Name of the class attribute holding a dimension class's cached hash.
 _HASH_ATTR: Final = "_gt_dimension_hash_"
 
 
@@ -223,6 +214,8 @@ class DimensionMeta(type):
     """
 
     kind: DimensionKind
+    _gt_dimension_key_: Any
+    _gt_dimension_hash_: int
 
     # Whether this is one of the classes dimensions are declared from. `__new__` sets it on every
     # class, so that a dimension does not inherit it from the class it is declared from.
@@ -254,18 +247,29 @@ class DimensionMeta(type):
                 " body of a dimension class must be empty, apart from a docstring and 'kind'."
             )
         cls = super().__new__(mcs, name, bases, namespace, **kwargs)
-        if not is_declaration_base(cls):
-            # `typing.Generic` finishes setting its attributes before `type.__new__` returns.
-            DimensionId.from_dimension(cls)
+        if is_declaration_base(cls):
+            # A distinct value keeps declaration bases unequal without a comparison special case.
+            key = object()
+            hash_ = type.__hash__(cls)
+        else:
+            if is_staggered(cast("type[Dimension]", cls)):
+                tag = f"{Staggered.__module__}:Staggered[{cls.base.tag}]"  # type: ignore[attr-defined] # staggered
+            else:
+                tag = f"{cls.__module__}:{cls.__qualname__}"
+            key = DimensionId(tag, cls.kind, issubclass(cls, AnyCartesianDimension))
+            hash_ = hash(key)
+        # `typing.Generic` finishes setting its attributes before `type.__new__` returns.
+        type.__setattr__(cls, _KEY_ATTR, key)
+        type.__setattr__(cls, _HASH_ATTR, hash_)
         return cls
 
     def __setattr__(cls, name: str, value: Any) -> None:
-        if _KEY_ATTR in cls.__dict__:
+        if isinstance(cls.__dict__.get(_KEY_ATTR), DimensionId):
             raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__setattr__(name, value)
 
     def __delattr__(cls, name: str) -> None:
-        if _KEY_ATTR in cls.__dict__:
+        if isinstance(cls.__dict__.get(_KEY_ATTR), DimensionId):
             raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__delattr__(name)
 
@@ -391,9 +395,10 @@ class DimensionMeta(type):
         if cls is value:
             return True
         if isinstance(value, DimensionMeta):
-            if is_declaration_base(cls) or is_declaration_base(value):
-                return type.__eq__(cls, value)
-            return DimensionId.from_dimension(cls) == DimensionId.from_dimension(value)
+            return (
+                cls._gt_dimension_hash_ == value._gt_dimension_hash_
+                and cls._gt_dimension_key_ == value._gt_dimension_key_
+            )
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             return domains.Domain(dims=(cls,), ranges=(ranges.UnitRange(value, value + 1),))
         return NotImplemented
@@ -414,18 +419,14 @@ class DimensionMeta(type):
                 "concat_where(dim > value, ...)' to express the condition, see ADR 22."
             )
         if isinstance(value, DimensionMeta):
-            if is_declaration_base(cls) or is_declaration_base(value):
-                return type.__ne__(cls, value)
-            return DimensionId.from_dimension(cls) != DimensionId.from_dimension(value)
+            return (
+                cls._gt_dimension_hash_ != value._gt_dimension_hash_
+                or cls._gt_dimension_key_ != value._gt_dimension_key_
+            )
         return NotImplemented
 
     def __hash__(cls) -> int:
-        if is_declaration_base(cls):
-            return type.__hash__(cls)
-        if (hash_ := cls.__dict__.get(_HASH_ATTR)) is None:
-            hash_ = hash(DimensionId.from_dimension(cls))
-            type.__setattr__(cls, _HASH_ATTR, hash_)
-        return hash_
+        return cls._gt_dimension_hash_
 
 
 def _no_index_arithmetic_error(dim: DimensionMeta) -> TypeError:
@@ -557,6 +558,8 @@ class Dimension(metaclass=DimensionMeta):
     """
 
     _gt_declaration_base_: ClassVar[bool] = True
+    _gt_dimension_key_: ClassVar[Any]
+    _gt_dimension_hash_: ClassVar[int]
 
     kind: ClassVar[DimensionKind] = DimensionKind.HORIZONTAL
 
