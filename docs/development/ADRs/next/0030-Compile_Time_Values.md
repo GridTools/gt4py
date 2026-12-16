@@ -9,7 +9,7 @@ tags: [frontend, iterator, embedded, jax, torch]
 - **Created**: 2026-12-11
 - **Updated**: 2026-12-11
 
-Some values in a field operator determine a type or a domain. We decided that such a value may be any expression whose value is known at compile time: a literal, a supported closed-over constant, or an expression of the parameters in `static_params`. This allows grid-dependent operators without hardcoded values, e.g. `f(I + m)` for a periodic halo of size `m`. We accept one compilation per distinct value.
+Some values in a field operator determine a type or a domain. We decided that such a value may be any expression whose value is known at compile time: expressions containing only literals, supported closed-over constants, or parameters in `static_params`. This allows grid-dependent operators without hardcoded values, e.g. `f(I + m)` for a periodic halo of size `m`. We accept one compilation per distinct value.
 
 ## Context
 
@@ -38,7 +38,15 @@ Types and dimensions, e.g. the target of `astype`, the dimensions of `broadcast`
 ### Implementation
 
 - **Value-independent types.** When the type does not depend on the value, the frontend accepts the expression and the value is resolved after static substitution and constant folding. This is implemented for Cartesian shift distances; offset indices are to follow the same path.
-- **Value-dependent types.** When the type depends on the value, type deduction has to run after static binding, once per specialization rather than once per definition. This is a bigger change to the frontend; until then, these uses require a literal or a supported closed-over constant.
+### Implementation
+
+#### Value-independent types
+- **Strategy:** when the type does not depend on the value, the frontend accepts the expression and the value is resolved after static substitution and constant folding.
+- **Status:** currently implemented for Cartesian shift distances; offset indices are to follow the same path.
+
+#### Value-dependent types
+- **Strategy:** when the type depends on the value, type deduction has to run after static binding, once per specialization rather than once per definition.
+- **Status:** currently not implemented as this is a bigger change to the frontend. Until then, these uses require a literal or a supported closed-over constant.
 
 ## Consequences
 
