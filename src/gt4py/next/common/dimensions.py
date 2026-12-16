@@ -209,7 +209,7 @@ def cartesian_shift(dim: Dimension, offset: int | float) -> tuple[int, Dimension
         >>> cartesian_shift(flip_staggered(I), 0.5)
         (0, Dimension(value='I', kind=<DimensionKind.HORIZONTAL: 'horizontal'>))
     """
-    integral_offset, staggered_offset = divmod(offset, 1)
+    integral_offset, staggered_offset = offset // 1, offset % 1
     if staggered_offset == 0.5:
         if not is_staggered(dim):
             integral_offset += 1
