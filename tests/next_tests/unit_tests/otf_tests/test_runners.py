@@ -7,13 +7,17 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import concurrent.futures
+import contextlib
 import dataclasses
 import gc
 import hashlib
 import multiprocessing
 import os
 import pickle
+import signal
+import subprocess
 import sys
+import time
 import unittest.mock as mock
 
 import numpy as np
@@ -99,6 +103,78 @@ def test_process_runner_falls_back_on_non_offloadable_task(process_runner):
 
     assert future.done()
     assert callable(future.result().load())
+
+
+_ORPHANING_POOL = """
+import multiprocessing.resource_tracker as resource_tracker
+import os
+import sys
+import time
+
+from gt4py.next.otf import runners
+
+if __name__ == "__main__":
+    cache_dir, pids_file, arm = sys.argv[1:]
+    runner = runners.ProcessRunner(max_workers=2, shared_session_cache_dir=cache_dir)
+    task = runners.CompilationTask(name="noop", compilable=None, executor=str)
+    for future in [runner.submit(task) for _ in range(2)]:
+        future.result(timeout=60)
+    with open(pids_file + ".tmp", "w") as f:
+        print(*runner._pool._processes, resource_tracker._resource_tracker._pid, file=f)
+    os.replace(pids_file + ".tmp", pids_file)
+    if arm == "os_exit":
+        os._exit(0)
+    time.sleep(60)
+"""
+
+
+def _is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rpartition(")")[2].split()[0] != "Z"
+    except OSError:
+        return True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="relies on POSIX signals and /proc")
+@pytest.mark.parametrize("arm", ["os_exit", "sigkill"])
+def test_process_runner_workers_exit_with_parent(tmp_path, arm):
+    script = tmp_path / "orphaning_pool.py"
+    script.write_text(_ORPHANING_POOL)
+    pids_file = tmp_path / "pids"
+    pids: list[int] = []
+    with subprocess.Popen(
+        [sys.executable, str(script), str(tmp_path), str(pids_file), arm]
+    ) as parent:
+        try:
+            deadline = time.monotonic() + 60
+            while not pids_file.exists() and parent.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert pids_file.exists(), f"pool parent reported no pids (exit code {parent.poll()})"
+            pids = [int(pid) for pid in pids_file.read_text().split()]
+            assert len(pids) >= 2
+            if arm == "sigkill":
+                parent.kill()
+            parent.wait(timeout=60)
+
+            deadline = time.monotonic() + 30
+            while (
+                alive := [pid for pid in pids if _is_alive(pid)]
+            ) and time.monotonic() < deadline:
+                time.sleep(0.1)
+        finally:
+            parent.kill()
+            for pid in pids:
+                if _is_alive(pid):
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(pid, signal.SIGKILL)
+    assert not alive
 
 
 def test_make_compilation_task_decomposes_standard_backend():

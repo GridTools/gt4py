@@ -41,7 +41,10 @@ class ClosureVarTypeDeduction(NodeTranslator, traits.VisitorWithSymbolTableTrait
                 new_symbol: foast.Symbol = foast.Symbol(
                     id=sym.id,
                     location=sym.location,
-                    type=type_translation.from_value(self.closure_vars[sym.id]),
+                    namespace=sym.namespace,
+                    type=type_translation.from_value(
+                        self.closure_vars[sym.id], allow_deferred=True
+                    ),
                 )
                 new_closure_vars.append(new_symbol)
             else:

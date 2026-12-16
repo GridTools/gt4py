@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionKind, NamedIndex
+from gt4py.next.common import Dimension, DimensionKind, Index
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import experimental, fbuiltins
 
@@ -215,7 +215,7 @@ def test_torch_compile_premap_with_restricted_connectivity_argument(device):
     field_domain = common.domain({V: (0, 4)})
 
     def premap_first_neighbor(field, conn):
-        return field.premap(conn[NamedIndex(E2VDim, 0)])
+        return field.premap(conn[Index(E2VDim, 0)])
 
     field = _field(np.arange(4.0), field_domain, device)
     conn = _connectivity(table, device, skip_value=-1)
@@ -402,7 +402,7 @@ def test_torch_compile_as_scalar_of_traced_field(device):
     field = _field(np.arange(3.0), common.domain({D0: 3}), device)
 
     def element_times_field(f):
-        return f[NamedIndex(D0, 2)].as_scalar() * f
+        return f[Index(D0, 2)].as_scalar() * f
 
     compiled, _ = _compile(element_times_field)
 

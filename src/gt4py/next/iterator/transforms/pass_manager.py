@@ -34,10 +34,7 @@ from gt4py.next.iterator.transforms.fuse_maps import FuseMaps
 from gt4py.next.iterator.transforms.inline_lambdas import InlineLambdas
 from gt4py.next.iterator.transforms.inline_scalar import InlineScalar
 from gt4py.next.iterator.transforms.merge_let import MergeLet
-from gt4py.next.iterator.transforms.normalize_shifts import (
-    CanonicalizeShiftOffsets,
-    NormalizeShifts,
-)
+from gt4py.next.iterator.transforms.normalize_shifts import NormalizeShifts
 from gt4py.next.iterator.transforms.unroll_reduce import UnrollReduce
 from gt4py.next.iterator.type_system.inference import infer
 
@@ -163,9 +160,7 @@ def apply_common_transforms(
     uids = utils.IDGeneratorPool()
 
     ir = MergeLet().visit(ir)
-    ir = inline_fundefs.InlineFundefs().visit(ir)
-
-    ir = inline_fundefs.prune_unreferenced_fundefs(ir)
+    ir = inline_fundefs.inline_fundefs(ir)
     ir = NormalizeShifts().visit(ir)
 
     # TODO(tehrengruber): Many iterator test contain lifts that need to be inlined, e.g.
@@ -184,7 +179,6 @@ def apply_common_transforms(
     )  # domain inference does not support dynamic offsets yet
     ir = infer_domain_ops.InferDomainOps.apply(ir)
     ir = concat_where.canonicalize_domain_argument(ir)
-    ir = CanonicalizeShiftOffsets().visit(ir)
 
     ir = infer_domain.infer_program(
         ir,
@@ -288,8 +282,7 @@ def apply_fieldview_transforms(
         ir, offset_provider, None, use_max_domain_range_on_unstructured_shift
     )
 
-    ir = inline_fundefs.InlineFundefs().visit(ir)
-    ir = inline_fundefs.prune_unreferenced_fundefs(ir)
+    ir = inline_fundefs.inline_fundefs(ir)
     # required for dead-code-elimination and `prune_empty_concat_where` pass
     ir = concat_where.expand_tuple_args(ir, offset_provider_type=offset_provider_type)  # type: ignore[assignment]  # always an itir.Program
     ir = expand_tuple_maps.ExpandTupleMaps.apply(
@@ -306,7 +299,6 @@ def apply_fieldview_transforms(
     ir = infer_domain_ops.InferDomainOps.apply(ir)
     ir = concat_where.canonicalize_domain_argument(ir)
     ir = ConstantFolding.apply(ir)  # type: ignore[assignment]  # always an itir.Program
-    ir = CanonicalizeShiftOffsets().visit(ir)
 
     ir = infer_domain.infer_program(
         ir,

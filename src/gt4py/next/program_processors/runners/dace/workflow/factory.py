@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import pathlib
+import importlib.resources
 import warnings
 from collections.abc import Callable
 from typing import Any, ClassVar, Final, TypeAlias
 
-import gt4py
 from gt4py.next import backend as next_backend, config
 from gt4py.next.otf import artifacts, recipes, stages, workflow
 from gt4py.next.otf.compilation import cache
@@ -29,7 +28,7 @@ from gt4py.next.program_processors.runners.dace.workflow.translation import DaCe
 
 
 #: Warnings about the builder arguments point at the first caller outside GT4Py.
-_GT4PY_SOURCE_PREFIX: Final[str] = str(pathlib.Path(gt4py.__file__).parent)
+_GT4PY_SOURCE_PREFIX: Final[str] = str(importlib.resources.files("gt4py"))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -103,6 +102,22 @@ def make_dace_translator(
             raise ValueError(
                 "External memory workspace must be provided when 'transient_memory_mode' is 'EXTERNAL'."
             )
+        elif optimization_args.get("transient_memory_mode") is None:
+            # For the GPU backend, when no external workspace is provided, we default
+            # to POOL lifetime for temporary arrays, which allows to reuse memory across
+            # multiple program executions.
+            # For the CPU backend, we default to PERSISTENT lifetime for temporary arrays.
+            # This allows to avoid unnecessary allocations and deallocations of temporary
+            # arrays, each time the program is executed.
+            if cfg.gpu:
+                optimization_args["transient_memory_mode"] = (
+                    gtx_transformations.TransientMemoryMode.POOL
+                )
+            else:
+                optimization_args["transient_memory_mode"] = (
+                    gtx_transformations.TransientMemoryMode.PERSISTENT
+                )
+
     elif transient_memory_mode := optimization_args.get("transient_memory_mode"):
         if transient_memory_mode is not gtx_transformations.TransientMemoryMode.EXTERNAL:
             warnings.warn(
@@ -119,10 +134,10 @@ def make_dace_translator(
         auto_optimize=cfg.auto_optimize,
         auto_optimize_args=optimization_args,
         async_sdfg_call=async_sdfg_call and cfg.gpu,
-        unstructured_horizontal_has_unit_stride=cfg.unstructured_horizontal_has_unit_stride,
         use_metrics=use_metrics,
         disable_field_origin_on_program_arguments=disable_field_origin_on_program_arguments,
         use_max_domain_range_on_unstructured_shift=use_max_domain_range_on_unstructured_shift,
+        layout_mapper=cfg.layout_mapper,
     )
 
 

@@ -176,7 +176,7 @@ def make_gtfn_bindings(
     # `ExtensionGenerator` accepts only C++-like specs. Parameterizing the
     # pipeline is the real fix and belongs with the pipeline rework.
     return nanobind.ExtensionGenerator(  # type: ignore[return-value] # see comment above
-        unstructured_horizontal_has_unit_stride=cfg.unstructured_horizontal_has_unit_stride
+        layout_mapper=cfg.layout_mapper
     )
 
 
