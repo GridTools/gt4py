@@ -239,6 +239,8 @@ def test_cartesian(
     # CI splits this session in two jobs by setting `GT4PY_TEST_CARTESIAN_SHARD`:
     # 'code-generation' runs only the tests marked as `cartesian_code_generation`
     # and 'other' runs everything else (including the doctests).
+    # An environment variable instead of a session parameter keeps the session
+    # IDs unchanged (e.g. in CSCS-CI, which does not split this session).
     shard = os.environ.get("GT4PY_TEST_CARTESIAN_SHARD") or None
     shard_markers = {
         None: [],
