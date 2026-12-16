@@ -787,7 +787,9 @@ def test_scan_range_larger_than_output(cartesian_case):
 @pytest.mark.uses_scan_in_field_operator
 def test_scan_range_smaller_than_output(cartesian_case):
     if not cases.runs_embedded(cartesian_case):
-        pytest.skip("Compiled backends do not check reads outside of the scan range.")
+        pytest.skip(
+            "Compiled backends check reads outside of the scan range only for static domains."
+        )
 
     @gtx.field_operator
     def add(carry: float, inp: float) -> float:
