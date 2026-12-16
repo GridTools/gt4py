@@ -12,6 +12,7 @@ import pytest
 
 import gt4py.next as gtx
 from gt4py.next import common, errors, float64, int32, neighbor_sum, scan
+from gt4py.next.embedded import exceptions as embedded_exceptions
 from gt4py.next.experimental import concat_where
 from gt4py.next.ffront.decorator import program, scan_operator
 
@@ -780,6 +781,27 @@ def test_scan_range_larger_than_output(cartesian_case):
     ref[:, 2:5] = np.cumsum(inp.asnumpy(), axis=1)[:, 2:5]
 
     cases.verify(cartesian_case, prog, inp, out, inout=out, ref=ref)
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+def test_scan_range_smaller_than_output(cartesian_case):
+    if not cases.runs_embedded(cartesian_case):
+        pytest.skip("Compiled backends do not check reads outside of the scan range.")
+
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def testee(inp: cases.IKFloatField) -> cases.IKFloatField:
+        return scan(add, range=(KDim, 2, 5), forward=True, init=0.0)(inp)
+
+    inp = cases.allocate(cartesian_case, testee, "inp")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN)()
+
+    with pytest.raises(embedded_exceptions.IndexOutOfBounds):
+        cases.run(cartesian_case, testee, inp, out=out)
 
 
 @pytest.mark.uses_scan

@@ -317,7 +317,8 @@ def scan(
         scan_pass: Field operator `(carry, *args) -> carry` on scalars (or tuples thereof).
         range: `(dim, start, stop)`: the vertical dimension to scan along and the half-open
             interval of it the scan covers. The carry starts from `init` at `start` (forward)
-            or `stop - 1` (backward); the result is only defined on this interval.
+            or `stop - 1` (backward); the result is only defined on this interval, and reading
+            it outside of it, e.g. writing it to a larger output domain, is an error.
         forward: Scan direction.
         init: Initial value of the carry, a compile-time constant.
 
