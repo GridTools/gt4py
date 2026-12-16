@@ -30,7 +30,7 @@ from . import _redefinable_dims as dims
 _NAMES = ("IDim", "KDim", "Vertex", "V2EDim")
 first_classes = {name: getattr(dims, name) for name in _NAMES}
 first_i = gtx.as_field([first_classes["IDim"]], np.ones(4))
-first_i_half = common.Staggered[first_classes["IDim"]]
+first_i_half = first_classes["IDim"].dual
 
 # --- the re-run: the same dimensions; everything below is declared on its classes
 dims = importlib.reload(dims)
@@ -51,8 +51,8 @@ def test_reload_gives_equal_classes():
     for name, first_class in first_classes.items():
         assert getattr(dims, name) == first_class
         assert getattr(dims, name) is not first_class
-    assert common.Staggered[IDim] == first_i_half
-    assert common.Staggered[IDim] is not first_i_half
+    assert IDim.dual == first_i_half
+    assert IDim.dual is not first_i_half
     assert first_i.domain.dims == (IDim,)
 
 

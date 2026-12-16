@@ -184,22 +184,23 @@ DimsType = TypeVar("DimsType")
 DType = TypeVar("DType")
 
 
-class IDim(gtx.CartesianDimension): ...
+class IHalfDim(gtx.CartesianAxisEdge["IDim"]): ...
 
 
-IHalfDim = common.flip_staggered(IDim)
+class IDim(gtx.CartesianAxisPoint[IHalfDim]): ...
 
 
-class JDim(gtx.CartesianDimension): ...
+class JHalfDim(gtx.CartesianAxisEdge["JDim"]): ...
 
 
-JHalfDim = common.flip_staggered(JDim)
+class JDim(gtx.CartesianAxisPoint[JHalfDim]): ...
 
 
-class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
+class KHalfDim(gtx.CartesianAxisEdge["KDim"], kind=gtx.DimensionKind.VERTICAL): ...
 
 
-KHalfDim = common.flip_staggered(KDim)
+class KDim(gtx.CartesianAxisPoint[KHalfDim], kind=gtx.DimensionKind.VERTICAL): ...
+
 
 Ioff = gtx.FieldOffset("Ioff", source=IDim, target=(IDim,))
 Koff = gtx.FieldOffset("Koff", source=KDim, target=(KDim,))

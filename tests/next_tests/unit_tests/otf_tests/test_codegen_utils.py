@@ -29,8 +29,8 @@ class TestCodegenName:
             ("_CONST_DIM", "_uCONST_uDIM"),
             # a parametrized tag: the brackets must not survive into the identifier
             (
-                "gt4py.next.common.dimensions:Staggered[pkg:K]",
-                "gt4py_dnext_dcommon_ddimensions_cStaggered_lpkg_cK_r",
+                "gt4py.next.common.dimensions:Owner[pkg:K]",
+                "gt4py_dnext_dcommon_ddimensions_cOwner_lpkg_cK_r",
             ),
         ],
     )
@@ -44,7 +44,7 @@ class TestCodegenName:
         assert len({codegen_utils.codegen_name(tag) for tag in tags}) == len(tags)
 
     def test_output_is_an_identifier_for_the_tag_of_a_dimension(self):
-        for tag in ["mod:V2E.Local", "a.b_c", "_CONST_DIM", "pkg:sub.Dim", "mod:Staggered[mod:K]"]:
+        for tag in ["mod:V2E.Local", "a.b_c", "_CONST_DIM", "pkg:sub.Dim", "mod:Owner[mod:K]"]:
             assert re.fullmatch(r"[A-Za-z_]\w*", codegen_utils.codegen_name(tag)), tag
 
     @pytest.mark.parametrize("name", ["class", "A-B", "1x", "a b"])
@@ -69,7 +69,7 @@ class TestCodegenName:
                 seen[mangled] = tag
         assert len(seen) == sum(len(alphabet) ** n for n in range(1, 5))
 
-    @pytest.mark.parametrize("tag", ["IDim", "a_b.c", "mod:V2E.Local", "pkg:Staggered[pkg:K]", ""])
+    @pytest.mark.parametrize("tag", ["IDim", "a_b.c", "mod:V2E.Local", "pkg:Owner[pkg:K]", ""])
     def test_tag_round_trip(self, tag):
         assert codegen_utils.tag_from_codegen_name(codegen_utils.codegen_name(tag)) == tag
 

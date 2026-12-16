@@ -23,18 +23,20 @@ def test_bindings(program_source_example):
     assert module.library_deps[0].name == "nanobind"
 
 
-class IDim(common.CartesianDimension): ...
+class IHalfDim(common.CartesianAxisEdge["IDim"]): ...
+
+
+class IDim(common.CartesianAxisPoint[IHalfDim]): ...
 
 
 class _Namespace:
     class Nested(common.Dimension): ...  # a dot in the tag
 
 
-_STAGGERED_IDIM = common.flip_staggered(IDim)  # brackets and colons in the tag
 _FLOAT = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
 
 
-@pytest.mark.parametrize("dim", [IDim, _Namespace.Nested, _STAGGERED_IDIM])
+@pytest.mark.parametrize("dim", [IDim, _Namespace.Nested, IHalfDim])
 def test_make_argument_names_the_dimensions_by_their_mangled_tags(dim):
     argument = nanobind.make_argument("field", ts.FieldType(dims=[dim], dtype=_FLOAT), None)
 

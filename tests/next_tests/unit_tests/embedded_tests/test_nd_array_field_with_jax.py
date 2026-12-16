@@ -13,12 +13,21 @@ import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import CartesianDimension, Dimension, DimensionKind
+from gt4py.next.common import (
+    CartesianAxisEdge,
+    CartesianAxisPoint,
+    CartesianDimension,
+    Dimension,
+    DimensionKind,
+)
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import fbuiltins
 
 
-class I(CartesianDimension): ...
+class IHalf(CartesianAxisEdge["I"]): ...
+
+
+class I(CartesianAxisPoint[IHalf]): ...
 
 
 class J(CartesianDimension): ...
@@ -57,7 +66,7 @@ def test_dimension_classes_are_static_pytree_nodes():
 
     # a dimension is a class, so jax sees its metaclass: each of them has to be registered
     assert _all_subclasses(common.DimensionMeta) == {common.CartesianDimensionMeta}
-    for dim in (I, V, E2V, common.Staggered[I]):
+    for dim in (I, IHalf, V, E2V):
         assert jax.tree_util.tree_leaves(dim) == []
 
 
