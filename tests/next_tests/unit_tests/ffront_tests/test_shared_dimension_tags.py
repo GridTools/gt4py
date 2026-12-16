@@ -56,7 +56,7 @@ def both_in_the_parameters_and_the_calls(
 
 
 def test_the_dimensions_are_different():
-    assert IDim is not IDimVertical
+    assert IDim != IDimVertical
     assert IDim.tag == IDimVertical.tag
 
 

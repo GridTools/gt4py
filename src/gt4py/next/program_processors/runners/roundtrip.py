@@ -174,8 +174,8 @@ def _generate_source(
     offset_literals_src = "\n".join(
         f'{codegen_utils.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
-    # NOTE: `DimensionId.to_dimension` returns the class the fields of the call are built on, without
-    # importing the module that declared it.
+    # NOTE: `DimensionId.to_dimension` returns classes equal to those of the fields in the call,
+    # without importing the module that declared them.
     axis_literals_src = "\n".join(
         sorted(
             f"{codegen_utils.codegen_name(o.value)} = common.DimensionId("

@@ -13,6 +13,7 @@ import copyreg
 import enum
 import functools
 import re
+import sys
 import types
 from collections.abc import Iterable, Sequence
 from typing import (
@@ -85,10 +86,10 @@ _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, Dimensio
 
 class DimensionId(NamedTuple):
     """
-    What identifies a dimension, by value: the key of the registry `DimensionMeta._registry`.
+    What identifies a dimension, by value.
 
     The tag holds the qualified name and, for a staggered dimension, the tag of its base. The
-    toolchain carries the dimension classes themselves, not their keys.
+    toolchain carries the dimension classes themselves, not their values.
     """
 
     tag: Tag
@@ -118,11 +119,10 @@ class DimensionId(NamedTuple):
 
     def to_dimension(self) -> type[Dimension]:
         """
-        Return the dimension class with this key, without importing its module.
+        Return a dimension class with this value, without importing its module.
 
-        That is the class declared for this key, or made here earlier. If there is none, a new
-        class is made, and a later declaration of the dimension returns it (see
-        `DimensionMeta.__new__`). The tag of a staggered dimension is
+        If the qualified name resolves to a dimension with the same value in an already loaded
+        module, return it. Otherwise, synthesize a class. The tag of a staggered dimension is
         `gt4py.next.common.dimensions:Staggered[<base tag>]`, and it is always a Cartesian axis,
         whatever the flag.
 
@@ -131,14 +131,14 @@ class DimensionId(NamedTuple):
 
         Examples:
             >>> class I(CartesianDimension): ...
-            >>> DimensionId.from_dimension(I).to_dimension() is I
+            >>> DimensionId.from_dimension(I).to_dimension() == I
             True
-            >>> DimensionId(I.tag, I.kind, is_cartesian_axis=True).to_dimension() is I
+            >>> DimensionId(I.tag, I.kind, is_cartesian_axis=True).to_dimension() == I
             True
             >>> staggered = flip_staggered(I)
             >>> staggered.tag
             'gt4py.next.common.dimensions:Staggered[gt4py.next.common.dimensions:I]'
-            >>> DimensionId(staggered.tag, I.kind).to_dimension() is staggered
+            >>> DimensionId(staggered.tag, I.kind).to_dimension() == staggered
             True
         """
         tag, kind, is_cartesian_axis = self
@@ -159,21 +159,29 @@ class DimensionId(NamedTuple):
         module, sep, qualname = tag.partition(":")
         if not sep or not module or ":" in qualname or "" in qualname.split("."):
             raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
-        if (
-            dim := DimensionMeta._registry.get(DimensionId(tag, kind, is_cartesian_axis))
-        ) is not None:
-            return dim
+        value = DimensionId(tag, kind, is_cartesian_axis)
+        dim = sys.modules.get(module)
+        if dim is not None:
+            for name in qualname.split("."):
+                dim = getattr(dim, name, None)
+        if isinstance(dim, DimensionMeta) and not is_declaration_base(dim):
+            if DimensionId.from_dimension(dim) == value:
+                return cast("type[Dimension]", dim)
         # `__init_subclass__` validates the rest, e.g. a local Cartesian axis
         return types.new_class(
             qualname.rpartition(".")[2],
             (CartesianDimension if is_cartesian_axis else Dimension,),
-            {"kind": kind, "_synthesized": True},
+            {"kind": kind},
             lambda ns: ns.update(__module__=module, __qualname__=qualname),
         )
 
 
 # Name of the class attribute holding a dimension class's `DimensionId`.
 _KEY_ATTR: Final = "_gt_dimension_key_"
+
+
+# Name of the class attribute holding a dimension class's cached hash.
+_HASH_ATTR: Final = "_gt_dimension_hash_"
 
 
 # Name of the attribute that the classes dimensions are declared from set to `True` in their own
@@ -190,8 +198,6 @@ def is_declaration_base(dim: DimensionMeta) -> bool:
 
 
 # The names a dimension declaration may have in its class body, besides those Python sets.
-# `__classcell__` is not one: CPython requires the cell to hold the class the statement builds,
-# which fails when the declaration returns an existing class instead.
 _DECLARATION_NAMES: Final = frozenset(
     {
         "kind",
@@ -211,11 +217,9 @@ class DimensionMeta(type):
     """
     Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I[0:5]`.
 
-    A dimension is identified by its tag, kind and whether it is a Cartesian axis, and has one
-    class (ADR 0030): declaring a dimension that already has a class, e.g. in a re-run notebook
-    cell, returns that class. Dimension classes therefore compare by identity, like other classes.
-    With an integer, the ordering operators and `==` build a `Domain`, and `!=` raises
-    `NotImplementedError`.
+    A concrete dimension is identified by its tag, kind and whether it is a Cartesian axis.
+    Dimension classes with the same value compare and hash equal. With an integer, the ordering
+    operators and `==` build a `Domain`, and `!=` raises `NotImplementedError`.
     """
 
     kind: DimensionKind
@@ -223,16 +227,6 @@ class DimensionMeta(type):
     # Whether this is one of the classes dimensions are declared from. `__new__` sets it on every
     # class, so that a dimension does not inherit it from the class it is declared from.
     _gt_declaration_base_: bool
-
-    # The class of each declared or synthesized dimension, by its key. This is not a cache: it is
-    # what makes a dimension one class object, however often it is declared, unpickled or
-    # synthesized, so that dimensions are compared by identity. A dimension class lives as long as
-    # the process.
-    # Note there is no lock. Classes are only added with `dict.setdefault` (see `__new__`),
-    # which in CPython inserts the key or returns the existing value in one step, so threads
-    # racing for a key all get the same class. Nothing is ever built from a class before it is
-    # registered (see `CartesianDimensionMeta.staggered`).
-    _registry: Final[dict[DimensionId, type[Dimension]]] = {}
 
     # NOTE: `__getitem__` takes integers, which would make a dimension iterable through the
     # sequence protocol (indices 0, 1, 2, ...): `list(I)` would never end.
@@ -244,20 +238,8 @@ class DimensionMeta(type):
         bases: tuple[type, ...],
         namespace: dict[str, Any],
         /,
-        *,
-        _synthesized: bool = False,
         **kwargs: Any,
     ) -> DimensionMeta:
-        # NOTE: a `class` statement puts `__qualname__` in the namespace, a plain call of the
-        # metaclass (e.g. in a factory function) does not. Classes made that way could share a
-        # tag while being meant as different dimensions, and a declaration of an existing
-        # dimension returns that dimension. This guards against accidents only: a caller that
-        # sets `__qualname__` itself passes, as `DimensionId.to_dimension` does.
-        if "__qualname__" not in namespace:
-            raise TypeError(
-                f"Dimension '{name}' must be declared with a 'class' statement: a dimension's"
-                " tag is its qualified name, which has to name one declaration."
-            )
         # `False` unless the body sets it. `type.__new__` calls the `__new__` of a more derived
         # metaclass of the bases again with this namespace, so the flag may already be there.
         namespace = {_DECLARATION_BASE_ATTR: False, **namespace}
@@ -267,50 +249,24 @@ class DimensionMeta(type):
         if namespace[_DECLARATION_BASE_ATTR] is False:
             extra.discard(_DECLARATION_BASE_ATTR)
         if namespace.get("__module__") != __name__ and extra:
-            hint = (
-                " ('__classcell__' comes from a use of '__class__' or 'super()')"
-                if "__classcell__" in extra
-                else ""
-            )
             raise TypeError(
-                f"Dimension '{name}' declares {', '.join(sorted(map(repr, extra)))}{hint}: the"
+                f"Dimension '{name}' declares {', '.join(sorted(map(repr, extra)))}: the"
                 " body of a dimension class must be empty, apart from a docstring and 'kind'."
             )
         cls = super().__new__(mcs, name, bases, namespace, **kwargs)
-        if is_declaration_base(cls):
-            return cls
-        # after `__init_subclass__`, which validated the declaration and normalized its module
-        dim = mcs._registry.setdefault(
-            DimensionId.from_dimension(cls), cast("type[Dimension]", cls)
-        )
-        if dim is not cls and not _synthesized:
-            # A redeclaration: the new class is dropped and the existing one returned, with the
-            # new docstring. `type.__call__` then runs `type.__init__` on it, which does nothing.
-            # A synthesized class has no docstring of its own, see `DimensionId.to_dimension`.
-            type.__setattr__(dim, "__doc__", cls.__doc__)
-        return dim
-
-    def _check_not_in_key(cls, name: str) -> None:
-        if name in ("kind", "base"):
-            # `base` is the staggered base, which is part of the staggered tag; setting it on any
-            # other dimension would make it look staggered, see `is_staggered`
-            raise AttributeError(
-                f"The {name} of dimension '{cls.__qualname__}' cannot be changed after its"
-                " declaration."
-            )
-        if name in ("__module__", "__qualname__", "__name__"):
-            # the registry key, and with it the tag, keeps the names of the declaration
-            raise AttributeError(
-                f"Dimension '{cls.__qualname__}' cannot be renamed after its declaration."
-            )
+        if not is_declaration_base(cls):
+            # `typing.Generic` finishes setting its attributes before `type.__new__` returns.
+            DimensionId.from_dimension(cls)
+        return cls
 
     def __setattr__(cls, name: str, value: Any) -> None:
-        cls._check_not_in_key(name)
+        if _KEY_ATTR in cls.__dict__:
+            raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__setattr__(name, value)
 
     def __delattr__(cls, name: str) -> None:
-        # deleting e.g. `kind` would uncover the inherited value
-        cls._check_not_in_key(name)
+        if _KEY_ATTR in cls.__dict__:
+            raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__delattr__(name)
 
     @property
@@ -432,9 +388,12 @@ class DimensionMeta(type):
     def __eq__(  # type: ignore[misc]
         cls: type[Dimension], value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
+        if cls is value:
+            return True
         if isinstance(value, DimensionMeta):
-            # a dimension has one class, see `__new__`
-            return cls is value
+            if is_declaration_base(cls) or is_declaration_base(value):
+                return type.__eq__(cls, value)
+            return DimensionId.from_dimension(cls) == DimensionId.from_dimension(value)
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             return domains.Domain(dims=(cls,), ranges=(ranges.UnitRange(value, value + 1),))
         return NotImplemented
@@ -446,6 +405,8 @@ class DimensionMeta(type):
     def __ne__(  # type: ignore[misc]
         cls: type[Dimension], value: DimensionMeta | core_defs.IntegralScalar
     ) -> bool | domains.Domain:
+        if cls is value:
+            return False
         if isinstance(value, core_defs.INTEGRAL_TYPES):
             raise NotImplementedError(
                 "'Dimension.__ne__' with an integer value produces two disjoint domains, "
@@ -453,11 +414,18 @@ class DimensionMeta(type):
                 "concat_where(dim > value, ...)' to express the condition, see ADR 22."
             )
         if isinstance(value, DimensionMeta):
-            return cls is not value
+            if is_declaration_base(cls) or is_declaration_base(value):
+                return type.__ne__(cls, value)
+            return DimensionId.from_dimension(cls) != DimensionId.from_dimension(value)
         return NotImplemented
 
-    # restated, since defining `__eq__` sets it to `None`
-    __hash__ = type.__hash__
+    def __hash__(cls) -> int:
+        if is_declaration_base(cls):
+            return type.__hash__(cls)
+        if (hash_ := cls.__dict__.get(_HASH_ATTR)) is None:
+            hash_ = hash(DimensionId.from_dimension(cls))
+            type.__setattr__(cls, _HASH_ATTR, hash_)
+        return hash_
 
 
 def _no_index_arithmetic_error(dim: DimensionMeta) -> TypeError:
@@ -505,10 +473,6 @@ class CartesianDimensionMeta(DimensionMeta):
             raise _not_staggerable_error(cls)
         staggered = cls.__dict__.get(_STAGGERED_ATTR)
         if staggered is None:
-            # NOTE: made on first use and not when the axis is declared: a class under
-            # declaration is not registered yet and may be dropped for an existing one (see
-            # `DimensionMeta.__new__`), and its partner would then have a `base` that is not the
-            # dimension. Threads racing here get the same class from the registry.
             staggered = _new_staggered(cls)
             type.__setattr__(cls, _STAGGERED_ATTR, staggered)
         return staggered
@@ -581,16 +545,15 @@ class Dimension(metaclass=DimensionMeta):
 
         A dimension is identified by its tag (the qualified name, which holds the base of a
         staggered dimension), its kind and whether it is a Cartesian axis. Declaring it again,
-        e.g. in a re-run notebook cell, returns the class declared first, so dimensions compare by
-        identity:
+        e.g. in a re-run notebook cell, returns an equal but distinct class:
 
         >>> class I2(CartesianDimension): ...
         >>> I == I, I == I2
         (True, False)
         >>> old_I = I
         >>> class I(CartesianDimension): ...
-        >>> old_I is I
-        True
+        >>> old_I == I, old_I is I
+        (True, False)
     """
 
     _gt_declaration_base_: ClassVar[bool] = True
@@ -613,13 +576,6 @@ class Dimension(metaclass=DimensionMeta):
             raise TypeError(
                 f"'{cls.__qualname__}' sets 'tag' in its class body, which has no effect:"
                 " a dimension's tag is its qualified Python name. Rename the class instead."
-            )
-        # Neither compile workers nor pickling need importable classes (see `_reduce_dimension`),
-        # only unique tags rely on it.
-        if "<locals>" in cls.__qualname__:
-            raise TypeError(
-                f"'{cls.__qualname__}' must be declared at module level: a dimension's tag is"
-                " its qualified name, which must name one declaration."
             )
         if cls.__module__ == "__mp_main__":
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
@@ -807,7 +763,7 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     importable where it is loaded (e.g. one declared in a notebook) and `Staggered[K]` needs no
     name of its own.
 
-    Loading gives the class with these properties in the loading process, see
+    Loading gives a class with these properties in the loading process, see
     `DimensionId.to_dimension`. The base classes declared in this module are pickled by reference.
     """
     if is_declaration_base(cls):

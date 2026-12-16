@@ -114,7 +114,7 @@ class ReplaceGetDomainRangeWithConstants(PreserveLocationVisitor, NodeTranslator
                 f"'{field}'."
             )
 
-        index = next((i for i, d in enumerate(domain.dims) if d is dim.dim), None)
+        index = next((i for i, d in enumerate(domain.dims) if d == dim.dim), None)
         assert index is not None, f"Dimension '{dim.dim}' not found in {domain.dims}"
 
         return im.make_tuple(domain.ranges[index].start, domain.ranges[index].stop)

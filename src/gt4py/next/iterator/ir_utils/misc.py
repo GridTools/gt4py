@@ -290,7 +290,7 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
     """
     seen: dict[common.Tag, type[common.Dimension]] = {}
     for dim in (d for top in dims for d in (top, common.as_non_staggered(top))):
-        if (other := seen.setdefault(dim.tag, dim)) is not dim:
+        if (other := seen.setdefault(dim.tag, dim)) != dim:
             raise ValueError(
                 f"Two different dimensions share the tag '{dim.tag}': {_describe(other)} and"
                 f" {_describe(dim)}. Was a dimension redefined (e.g. a notebook cell re-run with"

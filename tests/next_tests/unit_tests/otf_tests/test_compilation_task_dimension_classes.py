@@ -210,7 +210,7 @@ if __name__ == "__main__":
     context = multiprocessing.get_context("spawn")
     with concurrent.futures.ProcessPoolExecutor(1, mp_context=context) as pool:
         assert pool.submit(describe).result() == describe()
-        assert pool.submit(identity, common.Staggered[KDim]).result() is common.Staggered[KDim]
+        assert pool.submit(identity, common.Staggered[KDim]).result() == common.Staggered[KDim]
 
     e2v = gtx.as_connectivity([Edge, E2VDim], Vertex, np.array([[1, 0], [2, 1]], np.int32))
     out = gtx.zeros({Edge: 2})
@@ -221,9 +221,9 @@ if __name__ == "__main__":
 
 def test_dimensions_declared_in_a_script_compile_in_a_spawn_worker(tmp_path):
     """
-    A spawn worker re-imports a script's `__main__` as `__mp_main__`: its dimensions are the same.
+    A spawn worker re-imports a script's `__main__` as `__mp_main__`: its dimensions are equal.
 
-    The classes the parent sends are the classes the worker declares, and come back as themselves.
+    The classes the parent sends are equal to the classes the worker declares and those that come back.
     """
     script = tmp_path / "script.py"
     script.write_text(_GUARDED_SCRIPT)

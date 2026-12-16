@@ -506,7 +506,7 @@ def get_field_domain(
     dims: Iterable[type[common.Dimension]] | None = None,
 ) -> itir.Expr:
     if isinstance(field, itir.Expr) and isinstance(field.type, ts.FieldType):
-        assert dims is None or all(d1 is d2 for d1, d2 in zip(field.type.dims, dims, strict=True))
+        assert dims is None or all(d1 == d2 for d1, d2 in zip(field.type.dims, dims, strict=True))
         dims = field.type.dims
     elif dims is None:
         raise ValueError("Field expression must be typed if 'dims' is not given.")

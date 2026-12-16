@@ -7,10 +7,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 """
-Reloading a module that declares dimensions gives the same dimension classes.
+Reloading a module that declares dimensions gives equal dimension classes.
 
 A notebook cell re-run declares a dimension again with the same kind, so the declaration has the
-tag, kind and axis flag of the existing class and returns that class. A field built before the
+tag, kind and axis flag of the existing class and compares equal to it. A field built before the
 re-run therefore works with a program declared after it. The dimensions come from another
 module, `_redefinable_dims`, which is reloaded (the "re-run") after the field was built.
 """
@@ -47,10 +47,12 @@ def prog(x: gtx.Field[gtx.Dims[IDim], gtx.float64], y: gtx.Field[gtx.Dims[IDim],
     fop(x, out=y)
 
 
-def test_reload_gives_the_same_classes():
+def test_reload_gives_equal_classes():
     for name, first_class in first_classes.items():
-        assert getattr(dims, name) is first_class
-    assert common.Staggered[IDim] is first_i_half
+        assert getattr(dims, name) == first_class
+        assert getattr(dims, name) is not first_class
+    assert common.Staggered[IDim] == first_i_half
+    assert common.Staggered[IDim] is not first_i_half
     assert first_i.domain.dims == (IDim,)
 
 

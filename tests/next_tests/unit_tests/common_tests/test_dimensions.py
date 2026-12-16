@@ -12,8 +12,6 @@ import pickle
 import re
 import subprocess
 import sys
-import threading
-import types
 import uuid
 from typing import Optional, Pattern
 
@@ -386,18 +384,18 @@ class TestStaggered:
         assert not issubclass(common.Staggered[KDim], common.CartesianDimension)
         assert not issubclass(common.Staggered[KDim], KDim)
 
-    def test_base_is_fixed(self):
+    def test_base_is_immutable(self):
         staggered = KDim.staggered
-        with pytest.raises(AttributeError, match=r"base of dimension .* cannot be changed"):
+        with pytest.raises(AttributeError, match="is immutable"):
             staggered.base = IDim
-        with pytest.raises(AttributeError, match=r"base of dimension .* cannot be changed"):
+        with pytest.raises(AttributeError, match="is immutable"):
             del staggered.base
         assert staggered.base is KDim and common.flip_staggered(staggered) is KDim
 
     def test_base_cannot_be_set_on_another_dimension(self):
         # a `base` would make the dimension look staggered
         dim = _redeclare("class Redeclared(CartesianDimension): ...")
-        with pytest.raises(AttributeError, match=r"base of dimension .* cannot be changed"):
+        with pytest.raises(AttributeError, match="is immutable"):
             dim.base = IDim
         assert not common.is_staggered(dim)
 
@@ -412,12 +410,12 @@ class TestDimensionDeclaration:
         assert str(Outer.Inner) == "Outer.Inner[horizontal]"
         assert Outer.Inner.__name__ == "Inner"
 
-    def test_a_nested_dimension_is_declared_once(self):
+    def test_a_nested_dimension_equals_its_synthesized_class(self):
         name = _fresh_name()
         synthesized = common.DimensionId(f"{__name__}:{name}.Inner", "horizontal").to_dimension()
         assert synthesized.__name__ == "Inner" and synthesized.__qualname__ == f"{name}.Inner"
         outer = _declare("class {name}:\n    class Inner(Dimension): ...", name)
-        assert outer.Inner is synthesized
+        assert outer.Inner == synthesized and outer.Inner is not synthesized
 
     def test_the_tag_cannot_be_set_in_the_body(self):
         with pytest.raises(TypeError, match="sets 'tag' in its class body"):
@@ -455,22 +453,13 @@ class TestDimensionDeclaration:
                 {"CartesianDimension": CartesianDimension, "DimensionKind": common.DimensionKind},
             )
 
-    def test_must_be_declared_at_module_level(self):
-        with pytest.raises(TypeError, match="must be declared at module level"):
+    def test_a_function_local_dimension(self):
+        class Local(CartesianDimension): ...
 
-            class _Local(CartesianDimension): ...
-
-    @pytest.mark.parametrize(
-        "make",
-        [
-            lambda: common.DimensionMeta("Made", (CartesianDimension,), {}),
-            lambda: type(IDim)("Made", (Dimension,), {"__module__": __name__}),
-            lambda: types.new_class("Made", (Dimension,)),
-        ],
-    )
-    def test_must_be_declared_with_a_class_statement(self, make):
-        with pytest.raises(TypeError, match="must be declared with a 'class' statement"):
-            make()
+        assert Local.__module__ == __name__
+        assert Local.__qualname__.endswith("test_a_function_local_dimension.<locals>.Local")
+        made = common.DimensionId.from_dimension(Local).to_dimension()
+        assert made == Local and made is not Local
 
     @pytest.mark.parametrize(
         "body, match",
@@ -493,13 +482,8 @@ class TestDimensionDeclaration:
         ],
     )
     def test_body_must_not_refer_to_its_class(self, body):
-        # rejected when first declared too: a redeclaration that returns the existing class would
-        # otherwise fail in CPython, which checks that the `__class__` cell holds the new class
-        for _ in range(2):
-            with pytest.raises(
-                TypeError, match=r"declares '__classcell__' \('__classcell__' comes"
-            ):
-                _redeclare(f"class Redeclared(CartesianDimension):\n    {body}")
+        with pytest.raises(TypeError, match=r"declares '__classcell__': the body"):
+            _redeclare(f"class Redeclared(CartesianDimension):\n    {body}")
 
     def test_body_may_have_a_docstring_and_the_kind(self):
         dim = _redeclare(
@@ -510,29 +494,26 @@ class TestDimensionDeclaration:
         assert dim.kind is common.DimensionKind.VERTICAL
         assert dim.__doc__ == "A documented dimension."
 
-    def test_kind_is_normalized_and_fixed(self):
+    def test_kind_is_normalized_and_immutable(self):
         dim = _redeclare("class Redeclared(Dimension, kind='local'): ...")
         assert dim.kind is common.DimensionKind.LOCAL
         with pytest.raises(ValueError, match="not a valid DimensionKind"):
             _redeclare("class Redeclared(Dimension, kind='diagonal'): ...")
-        with pytest.raises(AttributeError, match="cannot be changed"):
+        with pytest.raises(AttributeError, match="is immutable"):
             dim.kind = common.DimensionKind.VERTICAL
+        with pytest.raises(AttributeError, match="is immutable"):
+            del dim.kind
+        assert dim.kind is common.DimensionKind.LOCAL
 
-    @pytest.mark.parametrize("name", ["__module__", "__qualname__", "__name__"])
-    def test_names_are_fixed(self, name):
-        dim = _redeclare("class Redeclared(Dimension): ...")
+    @pytest.mark.parametrize("name", ["kind", "__module__", "__qualname__", "__name__", "other"])
+    def test_all_attributes_are_immutable(self, name):
+        dim = _redeclare("class Redeclared(Dimension, kind='vertical'): ...")
         tag = dim.tag
-        with pytest.raises(AttributeError, match="cannot be renamed"):
+        with pytest.raises(AttributeError, match="is immutable"):
             setattr(dim, name, "other")
-        with pytest.raises(AttributeError, match="cannot be renamed"):
+        with pytest.raises(AttributeError, match="is immutable"):
             delattr(dim, name)
         assert dim.tag == tag and "Redeclared" in repr(dim)
-
-    def test_kind_cannot_be_deleted(self):
-        dim = _redeclare("class Redeclared(Dimension, kind='vertical'): ...")
-        with pytest.raises(AttributeError, match="cannot be changed"):
-            del dim.kind
-        assert dim.kind is common.DimensionKind.VERTICAL
 
     @pytest.mark.parametrize(
         "bases",
@@ -558,6 +539,12 @@ class TestDimensionDeclaration:
     )
     def test_declaration_bases_print_as_classes(self, base):
         assert str(base) == repr(base) == f"<class '{base.__module__}.{base.__qualname__}'>"
+
+    def test_declaration_bases_keep_class_equality_and_hashing(self):
+        for base in (Dimension, common.AnyCartesianDimension, CartesianDimension, common.Staggered):
+            assert base == base and not base != base
+            assert hash(base) == type.__hash__(base)
+        assert Dimension != CartesianDimension
 
     @pytest.mark.parametrize(
         "base", [Dimension, common.AnyCartesianDimension, CartesianDimension, common.Staggered]
@@ -618,8 +605,6 @@ def _redeclare(
 
 
 def _fresh_name() -> str:
-    # the registry keeps every class for the life of the process: a name no other test (or
-    # rerun) has declared
     return f"Fresh_{uuid.uuid4().hex}"
 
 
@@ -631,17 +616,22 @@ class TestDimensionEquality:
     def test_a_mesh_location_is_not_the_cartesian_axis_of_the_same_name(self):
         source = "class Redeclared(Dimension): ..."
         first, other = _redeclare(), _redeclare(source)
-        assert first is not other and first.tag == other.tag
-        # both stay declared: declaring one again returns it, not the other
-        assert _redeclare() is first and _redeclare(source) is other
+        assert first != other and first.tag == other.tag
+        assert _redeclare() == first and _redeclare(source) == other
 
     def test_a_different_name_is_a_different_dimension(self):
         assert IDim != JDim and not IDim == JDim
         assert IDim != common.Staggered[IDim]
 
-    def test_compares_and_hashes_by_identity(self):
-        assert hash(IDim) == type.__hash__(IDim) and {IDim: 1}[IDim] == 1
-        assert IDim == IDim and not IDim != IDim
+    def test_redeclarations_compare_and_hash_by_value(self):
+        first, second = _redeclare(), _redeclare()
+        assert first is not second
+        assert first == second and not first != second
+        assert hash(first) == hash(second)
+        assert len({first, second}) == 1 and {first: 1}[second] == 1
+
+    def test_a_dimension_does_not_equal_a_non_dimension(self):
+        assert IDim != object() and not IDim == object()
 
 
 class TestDimensionId:
@@ -662,6 +652,18 @@ class TestDimensionId:
     def test_a_string_kind_is_coerced_to_the_enum(self):
         key = common.DimensionId(IDim.tag, "horizontal", is_cartesian_axis=True)
         assert key.to_dimension() is IDim
+
+    def test_a_stale_loaded_class_is_not_returned(self, monkeypatch):
+        name = _fresh_name()
+        vertical = _declare(
+            "class {name}(CartesianDimension, kind=DimensionKind.VERTICAL): ...", name
+        )
+        horizontal = _declare("class {name}(CartesianDimension): ...", name)
+        monkeypatch.setattr(sys.modules[__name__], name, horizontal, raising=False)
+
+        loaded = common.DimensionId.from_dimension(vertical).to_dimension()
+        assert loaded == vertical and loaded is not horizontal
+        assert loaded.kind is common.DimensionKind.VERTICAL
 
     def test_to_dimension_validates_the_kind(self):
         with pytest.raises(ValueError, match="not a valid DimensionKind"):
@@ -722,11 +724,21 @@ class TestDimensionPickling:
         assert pickle.loads(pickle.dumps(common.Staggered)) is common.Staggered
 
     def test_a_class_that_is_not_an_attribute_of_its_module(self):
-        # found by its tag, kind and axis flag
         dim = _redeclare()
         assert not hasattr(sys.modules[__name__], "Redeclared")
         for d in (dim, common.Staggered[dim]):
-            assert pickle.loads(pickle.dumps(d)) is d
+            loaded = pickle.loads(pickle.dumps(d))
+            assert loaded == d and loaded is not d
+
+    def test_a_function_local_class_is_synthesized(self):
+        class Local(CartesianDimension): ...
+
+        first = pickle.loads(pickle.dumps(Local))
+        second = pickle.loads(pickle.dumps(Local))
+        assert first == Local == second
+        assert first is not Local and second is not Local and second is not first
+        assert hash(first) == hash(Local)
+        assert "<locals>" in first.tag
 
     def test_in_a_field(self):
         for dim in (IDim, common.Staggered[IDim], _redeclare()):
@@ -734,15 +746,15 @@ class TestDimensionPickling:
             assert pickle.loads(pickle.dumps(field)).domain.dims == (dim,)
 
     def test_loaded_in_another_process(self):
-        # where no class has these properties, loading makes one, and loading again returns it
         dim = _redeclare()
         data = pickle.dumps((dim, common.Staggered[dim], dim))
         script = (
             "import pickle, sys\n"
             "from gt4py.next import common\n"
             "dim, staggered, again = pickle.loads(sys.stdin.buffer.read())\n"
-            "assert again is dim and common.Staggered[dim] is staggered\n"
-            "assert pickle.loads(pickle.dumps(dim)) is dim\n"
+            "assert again == dim and hash(again) == hash(dim)\n"
+            "assert common.Staggered[dim] == staggered and staggered.base == dim\n"
+            "assert pickle.loads(pickle.dumps(dim)) == dim\n"
             "print(repr(staggered), common.is_cartesian_axis(staggered))\n"
         )
         result = subprocess.run(
@@ -752,53 +764,49 @@ class TestDimensionPickling:
         assert result.stdout.decode().strip() == f"{common.Staggered[dim]!r} True"
 
 
-class TestDimensionRegistry:
-    """A dimension has one class: declaring it again returns that class."""
+class TestDimensionRedeclaration:
+    """A redeclaration is a distinct class with its own declaration data."""
 
-    def test_redeclaration_returns_the_same_class(self):
+    def test_redeclarations_keep_their_own_docstrings(self):
         name = _fresh_name()
-        first = _declare("class {name}(CartesianDimension): ...", name)
-        second = _declare("class {name}(CartesianDimension): ...", name)
-        assert second is first
+        first = _declare("class {name}(Dimension):\n    'The first one.'", name)
+        second = _declare("class {name}(Dimension):\n    'The second one.'", name)
+        assert first == second and first is not second
+        assert first.__doc__ == "The first one." and second.__doc__ == "The second one."
 
-    def test_a_different_kind_gives_a_different_class(self):
+    def test_a_different_kind_is_a_different_dimension(self):
         name = _fresh_name()
         horizontal = _declare("class {name}(CartesianDimension): ...", name)
         vertical = _declare(
             "class {name}(CartesianDimension, kind=DimensionKind.VERTICAL): ...", name
         )
-        assert vertical is not horizontal and vertical.tag == horizontal.tag
-        assert common.Staggered[vertical] is not common.Staggered[horizontal]
-        assert _declare("class {name}(CartesianDimension): ...", name) is horizontal
-
-    def test_redeclaration_updates_the_docstring(self):
-        name = _fresh_name()
-        dim = _declare("class {name}(Dimension):\n    'The first one.'", name)
-        assert dim.__doc__ == "The first one."
-        assert _declare("class {name}(Dimension):\n    'The second one.'", name) is dim
-        assert dim.__doc__ == "The second one."
-        assert _declare("class {name}(Dimension): ...", name) is dim
-        assert dim.__doc__ is None
+        assert vertical != horizontal and vertical.tag == horizontal.tag
+        assert common.Staggered[vertical] != common.Staggered[horizontal]
+        assert _declare("class {name}(CartesianDimension): ...", name) == horizontal
 
     def test_staggered_partner_across_a_redeclaration(self):
         name = _fresh_name()
         first = _declare("class {name}(CartesianDimension): ...", name)
         staggered = common.Staggered[first]
         second = _declare("class {name}(CartesianDimension): ...", name)
-        assert common.Staggered[second] is staggered
-        assert staggered.base is first and common.flip_staggered(staggered) is second
-        assert common.DimensionId(staggered.tag, staggered.kind).to_dimension() is staggered
+        assert common.Staggered[second] == staggered
+        assert common.Staggered[second] is not staggered
+        assert hash(common.Staggered[second]) == hash(staggered)
+        assert staggered.base is first and staggered.base == second
+        assert common.flip_staggered(staggered) == second
+        assert common.DimensionId(staggered.tag, staggered.kind).to_dimension() == staggered
 
     def test_synthesized_then_declared(self):
         name = _fresh_name()
         tag, kind = f"{__name__}:{name}", common.DimensionKind.VERTICAL
         synthesized = common.DimensionId(tag, kind, is_cartesian_axis=True).to_dimension()
-        assert common.DimensionId(tag, kind, is_cartesian_axis=True).to_dimension() is synthesized
-        assert synthesized.__doc__ is None
+        other = common.DimensionId(tag, kind, is_cartesian_axis=True).to_dimension()
+        assert other == synthesized and other is not synthesized
         declared = _declare(
             "class {name}(CartesianDimension, kind=DimensionKind.VERTICAL):\n    'Declared.'", name
         )
-        assert declared is synthesized and declared.__doc__ == "Declared."
+        assert declared == synthesized and declared is not synthesized
+        assert synthesized.__doc__ is None and declared.__doc__ == "Declared."
 
     def test_staggered_synthesized_then_declared(self):
         name = _fresh_name()
@@ -806,13 +814,11 @@ class TestDimensionRegistry:
             f"gt4py.next.common.dimensions:Staggered[{__name__}:{name}]", "horizontal"
         ).to_dimension()
         declared = _declare("class {name}(CartesianDimension): ...", name)
-        assert staggered.base is declared and common.Staggered[declared] is staggered
+        assert staggered.base == declared and staggered.base is not declared
+        assert common.Staggered[declared] == staggered
 
     @pytest.mark.parametrize("first", ["declared", "synthesized"])
     def test_a_spawn_worker_main_is_the_main_module(self, first):
-        # a spawn worker runs the script's `__main__` as `__mp_main__`: its declarations must
-        # return the classes made from the parent's pickles, so the module is normalized before
-        # the registry key is taken
         name = _fresh_name()
         if first == "declared":
             dim = _declare("class {name}(CartesianDimension): ...", name, module="__main__")
@@ -820,125 +826,9 @@ class TestDimensionRegistry:
             dim = common.DimensionId(
                 f"__main__:{name}", "horizontal", is_cartesian_axis=True
             ).to_dimension()
-        assert _declare("class {name}(CartesianDimension): ...", name, module="__mp_main__") is dim
-        assert dim.__module__ == "__main__"
-
-    def test_racing_declarations_share_the_axis_and_its_partner(self, monkeypatch):
-        # the first thread stops after its staggered partner is registered, while the second
-        # one declares the axis again and takes its partner: both must end up with one axis
-        # class and one partner, which is the partner of that axis
-        name = _fresh_name()
-        race = _Race()
-        new_staggered = common.dimensions._new_staggered
-
-        def paused_new_staggered(base):
-            partner = new_staggered(base)
-            race.pause()
-            return partner
-
-        def declare():
-            dim = _declare("class {name}(CartesianDimension): ...", name)
-            return dim, common.Staggered[dim]
-
-        monkeypatch.setattr(common.dimensions, "_new_staggered", paused_new_staggered)
-        (first, first_partner), (second, second_partner) = race.run(declare, declare)
-        assert second is first and second_partner is first_partner
-        assert first_partner.base is first and common.Staggered[first] is first_partner
-
-    def test_racing_declarations_register_one_class(self, monkeypatch):
-        # the first declaration stops with its class built and not registered yet, while the
-        # second one is registered: the first one must return the registered class
-        name = _fresh_name()
-        race = _Race()
-        dimension_key = common.DimensionId.from_dimension
-
-        def paused_dimension_key(dim):
-            key = dimension_key(dim)
-            race.pause()
-            return key
-
-        monkeypatch.setattr(common.DimensionId, "from_dimension", paused_dimension_key)
-        first, second = race.run(
-            lambda: _declare("class {name}(CartesianDimension): ...", name),
-            lambda: _declare("class {name}(CartesianDimension): ...", name),
-        )
-        assert second is first
-        assert common.DimensionMeta._registry[dimension_key(first)] is first
-
-    def test_racing_synthesis_keeps_the_docstring_of_a_declaration(self, monkeypatch):
-        # the synthesis stops after its lookup missed, and before it makes the class, while the
-        # declaration is registered: the synthesized class is then dropped for the declared one,
-        # and must not erase its docstring
-        name = _fresh_name()
-        race = _Race()
-        paused_types = types.ModuleType("types")
-        paused_types.__dict__.update(vars(types))
-
-        def paused_new_class(*args, **kwargs):
-            race.pause()
-            return types.new_class(*args, **kwargs)
-
-        paused_types.new_class = paused_new_class
-        monkeypatch.setattr(common.dimensions, "types", paused_types)
-        synthesized, declared = race.run(
-            lambda: common.DimensionId(
-                f"{__name__}:{name}", "horizontal", is_cartesian_axis=True
-            ).to_dimension(),
-            lambda: _declare("class {name}(CartesianDimension):\n    'Declared.'", name),
-        )
-        assert declared is synthesized
-        assert declared.__doc__ == "Declared."
-
-
-# How long the two threads of a `_Race` wait: the first for the second one to finish, and both
-# for each other to reach their steps; see `_Race`.
-_RACE_PAUSE = 0.5
-_RACE_TIMEOUT = 30.0
-
-
-class _Race:
-    """
-    Run two functions in two threads, the second one while the first one is paused.
-
-    The first thread pauses where the code under test calls `pause()`, until the second thread is
-    done or `_RACE_PAUSE` has passed. Every wait has a timeout, so that a test fails rather than
-    hangs.
-    """
-
-    def __init__(self) -> None:
-        self._first_thread: Optional[threading.Thread] = None
-        self._first_paused = threading.Event()
-        self._second_done = threading.Event()
-
-    def pause(self) -> None:
-        if threading.current_thread() is self._first_thread and not self._first_paused.is_set():
-            self._first_paused.set()
-            self._second_done.wait(timeout=_RACE_PAUSE)
-
-    def run(self, first, second) -> tuple:
-        results: dict[str, object] = {}
-
-        def call(key, function, done=None):
-            try:
-                results[key] = function()
-            except BaseException as error:
-                results[key] = error
-            finally:
-                if done is not None:
-                    done.set()
-
-        self._first_thread = threading.Thread(target=call, args=("first", first))
-        second_thread = threading.Thread(target=call, args=("second", second, self._second_done))
-        self._first_thread.start()
-        assert self._first_paused.wait(timeout=_RACE_TIMEOUT), "the first thread did not pause"
-        second_thread.start()
-        for thread in (self._first_thread, second_thread):
-            thread.join(timeout=_RACE_TIMEOUT)
-            assert not thread.is_alive(), "a racing thread did not finish"
-        for result in results.values():
-            if isinstance(result, BaseException):
-                raise result
-        return results["first"], results["second"]
+        worker = _declare("class {name}(CartesianDimension): ...", name, module="__mp_main__")
+        assert worker == dim and worker is not dim
+        assert worker.__module__ == dim.__module__ == "__main__"
 
 
 class TestCartesianDimension:
