@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 import gt4py.next as gtx
-from gt4py.next.ffront.experimental import as_offset
+from gt4py.next.ffront.experimental import as_offset, concat_where
 
 from next_tests.integration_tests import cases
 from next_tests.integration_tests.cases import (
@@ -80,6 +80,54 @@ def test_shift_by_static_scalar(cartesian_case):
             inout=out,
             ref=a.asnumpy()[2 * m - 1 :] + a.asnumpy()[:size],
         )
+
+
+@gtx.field_operator
+def _shift_concat_where_by_scalar(a: cases.IField, m: gtx.int32) -> cases.IField:
+    b = concat_where(IDim == 0, a * 2, a)
+    return b(IDim - m)
+
+
+@gtx.program
+def _shift_concat_where_by_scalar_program(a: cases.IField, m: gtx.int32, out: cases.IField):
+    _shift_concat_where_by_scalar(a, m, out=out)
+
+
+@pytest.mark.uses_cartesian_shift
+@pytest.mark.uses_concat_where
+def test_shift_concat_where_by_static_scalar(cartesian_case):
+    program = _shift_concat_where_by_scalar_program.with_static_params("m")
+    m = 2
+    a = cases.allocate(cartesian_case, program, "a").extend({IDim: (m, 0)})()
+    out = cases.allocate(cartesian_case, program, "out")()
+    ref = a.asnumpy()[:-m].copy()
+    ref[m] *= 2
+
+    cases.verify(cartesian_case, program, a, gtx.int32(m), out, inout=out, ref=ref)
+
+
+@gtx.field_operator
+def _chained_concat_where_shift_by_scalar(a: cases.IField, m: gtx.int32) -> cases.IField:
+    b = concat_where(IDim == 0, a(IDim + m) + 1, a)
+    return concat_where(IDim == m, b(IDim - m), b)
+
+
+@gtx.program
+def _chained_concat_where_shift_by_scalar_program(a: cases.IField, m: gtx.int32, out: cases.IField):
+    _chained_concat_where_shift_by_scalar(a, m, out=out)
+
+
+@pytest.mark.uses_cartesian_shift
+@pytest.mark.uses_concat_where
+def test_chained_concat_where_shift_by_static_scalar(cartesian_case):
+    program = _chained_concat_where_shift_by_scalar_program.with_static_params("m")
+    m = 2
+    a = cases.allocate(cartesian_case, program, "a")()
+    out = cases.allocate(cartesian_case, program, "out")()
+    ref = a.asnumpy().copy()
+    ref[0] = ref[m] = a.asnumpy()[m] + 1
+
+    cases.verify(cartesian_case, program, a, gtx.int32(m), out, inout=out, ref=ref)
 
 
 @pytest.mark.uses_cartesian_shift
