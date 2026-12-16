@@ -179,10 +179,7 @@ def _generate_source(
     axis_literals_src = "\n".join(
         sorted(
             f"{codegen_utils.codegen_name(o.value)} = common.DimensionId("
-            f"{o.value!r}, common.DimensionKind({key.kind.value!r}),"
-            f" is_cartesian_axis={key.is_cartesian_axis},"
-            f" cartesian_role={(key.cartesian_role.value if key.cartesian_role else None)!r},"
-            f" dual={key.dual!r}).to_dimension()"
+            f"*{key.as_plain_values()!r}).to_dimension()"
             for o in axis_literals_set
             for key in (common.DimensionId.from_dimension(o.dim),)
         )

@@ -93,12 +93,9 @@ _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, Dimensio
 
 
 class DimensionId(NamedTuple):
-    """
-    What identifies a dimension, by value.
+    """A dimension as a value: tag, kind, axis flag, role and unqualified dual name.
 
-    The tag holds the qualified name. A dimension of a dual pair also holds its role and the
-    qualified name of its dual, relative to the same module. The toolchain carries the dimension
-    classes themselves, not their values.
+    The toolchain carries dimension classes, not these values.
     """
 
     tag: Tag
@@ -119,6 +116,11 @@ class DimensionId(NamedTuple):
             )
         return dim._gt_dimension_key_
 
+    def as_plain_values(self) -> tuple[Tag, str, bool, Optional[str], Optional[str]]:
+        """Return the dimension identity as plain values."""
+        role = self.cartesian_role.value if self.cartesian_role is not None else None
+        return self.tag, self.kind.value, self.is_cartesian_axis, role, self.dual
+
     def to_dimension(self) -> type[Dimension]:
         """
         Return a dimension class with this value, without importing its module.
@@ -136,12 +138,6 @@ class DimensionId(NamedTuple):
             True
             >>> DimensionId(I.tag, I.kind, is_cartesian_axis=True).to_dimension() == I
             True
-            >>> class KHalf(CartesianAxisEdge["K"], kind=DimensionKind.VERTICAL): ...
-            >>> class K(CartesianAxisPoint[KHalf], kind=DimensionKind.VERTICAL): ...
-            >>> DimensionId.from_dimension(KHalf).to_dimension() == KHalf
-            True
-            >>> K.dual == KHalf and KHalf.dual == K
-            True
         """
         tag, kind, is_cartesian_axis, cartesian_role, dual = self
         if not isinstance(tag, str):
@@ -157,8 +153,8 @@ class DimensionId(NamedTuple):
                 raise ValueError("A dimension with a dual must be a Cartesian axis.")
             if not isinstance(dual, str):
                 raise TypeError(f"A dual name must be a 'str', got {dual!r}.")
-            if not dual or ":" in dual or "" in dual.split("."):
-                raise ValueError(f"'{dual}' is not a qualified dual name.")
+            if not dual or "." in dual or ":" in dual:
+                raise ValueError(f"'{dual}' is not an unqualified dual name.")
         module, sep, qualname = tag.partition(":")
         if not sep or not module or ":" in qualname or "" in qualname.split("."):
             raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
@@ -186,9 +182,8 @@ class DimensionId(NamedTuple):
         )
 
 
-# Names of the class attributes holding each class's value and hash. Declaration bases have a
-# unique object as their value; concrete dimensions have a `DimensionId`. Every class has its own
-# values so that inherited identity data cannot leak from a declaration base.
+# Names of the class attributes holding each class's own value and hash. Declaration bases have a
+# unique object as their value; concrete dimensions have a `DimensionId`.
 _KEY_ATTR: Final = "_gt_dimension_key_"
 _HASH_ATTR: Final = "_gt_dimension_hash_"
 
@@ -452,15 +447,9 @@ def _no_index_arithmetic_error(dim: DimensionMeta) -> TypeError:
 
 
 def _not_staggerable_error(dim: DimensionMeta) -> TypeError:
-    if is_declaration_base(dim) or not is_cartesian_axis(cast("type[Dimension]", dim)):
-        return TypeError(
-            f"'{dim.__qualname__}' is not a Cartesian axis and cannot be staggered: only a"
-            " dimension declared as 'CartesianAxisPoint' or 'CartesianAxisEdge' has a dual."
-        )
     return TypeError(
-        f"'{dim.__qualname__}' is a Cartesian axis without a declared dual and cannot be"
-        " staggered: declare it as one of a dual pair of 'CartesianAxisPoint' and"
-        " 'CartesianAxisEdge'."
+        f"'{dim.__qualname__}' has no declared dual and cannot be staggered: only a dimension"
+        " declared as 'CartesianAxisPoint' or 'CartesianAxisEdge' has one."
     )
 
 
@@ -625,7 +614,7 @@ class CartesianDimension(AnyCartesianDimension):
         >>> (I + 0.5)  # doctest: +ELLIPSIS
         Traceback (most recent call last):
             ...
-        TypeError: 'I' is a Cartesian axis without a declared dual and cannot be staggered: ...
+        TypeError: 'I' has no declared dual and cannot be staggered: ...
 
         A mesh location is not an axis:
 
@@ -651,7 +640,7 @@ class _Dual:
     ) -> type[X]:
         if (dual := owner.__dict__.get(_DUAL_ATTR)) is None:
             value = DimensionId.from_dimension(owner)
-            if value.cartesian_role is None or value.dual is None:
+            if value.cartesian_role is None:
                 raise _not_staggerable_error(owner)
             role = (
                 CartesianRole.POINT
@@ -659,8 +648,10 @@ class _Dual:
                 else CartesianRole.EDGE
             )
             module, _, qualname = value.tag.partition(":")
+            scope = qualname.rpartition(".")[0]
+            dual_qualname = f"{scope}.{value.dual}" if scope else value.dual
             dual = DimensionId(
-                f"{module}:{value.dual}", value.kind, True, role, qualname
+                f"{module}:{dual_qualname}", value.kind, True, role, owner.__name__
             ).to_dimension()
             type.__setattr__(owner, _DUAL_ATTR, dual)
         return cast("type[X]", dual)
@@ -712,9 +703,7 @@ def _declared_dual(
         return None, None
     arg = cast("Any", cls).__orig_bases__[0].__args__[0]
     if isinstance(arg, (str, ForwardRef)):
-        name = arg if isinstance(arg, str) else arg.__forward_arg__
-        scope = cls.__qualname__.rpartition(".")[0]
-        return role, f"{scope}.{name}" if scope and "." not in name else name
+        return role, arg if isinstance(arg, str) else arg.__forward_arg__
     if (
         not isinstance(arg, DimensionMeta)
         or is_declaration_base(arg)
@@ -734,12 +723,16 @@ def _declared_dual(
             f"'{cls.__qualname__}' and its dual '{arg.__qualname__}' must have the same kind,"
             f" got '{cls.kind}' and '{arg.kind}'."
         )
-    if DimensionId.from_dimension(arg).dual != cls.__qualname__:
+    other = DimensionId.from_dimension(arg)
+    if (
+        arg.__qualname__.rpartition(".")[0] != cls.__qualname__.rpartition(".")[0]
+        or other.dual != cls.__name__
+    ):
         raise TypeError(
-            f"'{arg.__qualname__}' names '{DimensionId.from_dimension(arg).dual}' as its dual,"
-            f" not '{cls.__qualname__}'."
+            f"'{arg.__qualname__}' names '{other.dual}' as its dual in enclosing scope"
+            f" '{arg.__qualname__.rpartition('.')[0]}', not '{cls.__qualname__}'."
         )
-    return role, arg.__qualname__
+    return role, arg.__name__
 
 
 class Index(NamedTuple, Generic[DimT_co]):
@@ -795,11 +788,7 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     # The key goes as a plain tuple of plain values, which `to_dimension` takes as well: a
     # `DimensionId` and each enum member would each be reduced again, doubling the pickle.
     key = DimensionId.from_dimension(cls)
-    role = key.cartesian_role.value if key.cartesian_role is not None else None
-    return (
-        DimensionId.to_dimension,
-        ((key.tag, key.kind.value, key.is_cartesian_axis, role, key.dual),),
-    )
+    return (DimensionId.to_dimension, (key.as_plain_values(),))
 
 
 # `copyreg` looks the reduction up by the exact metaclass

@@ -27,7 +27,7 @@ _CARTESIAN_ROLE_FROM_SUFFIX = {v: k for k, v in pretty_printer.CARTESIAN_ROLE_SU
 
 # A Python identifier, Unicode included: a letter or `_`, then word characters.
 _IDENTIFIER = r"[^\W\d]\w*"
-_QUALNAME = rf"{_IDENTIFIER}(?:\.(?:{_IDENTIFIER}|<locals>))*"
+_QUALNAME = rf"{_IDENTIFIER}(?:\.{_IDENTIFIER})*"
 # A dimension tag `module:qualname`, or a short dimension name or offset name without a module.
 _TAG = rf"(?:{_QUALNAME}:)?{_QUALNAME}"
 

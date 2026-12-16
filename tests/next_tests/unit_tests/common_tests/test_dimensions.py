@@ -379,11 +379,11 @@ class TestDualPair:
 
         class NoDual(CartesianDimension): ...
 
-        with pytest.raises(TypeError, match="without a declared dual"):
+        with pytest.raises(TypeError, match="no declared dual"):
             NoDual + 0.5
-        with pytest.raises(TypeError, match="without a declared dual"):
+        with pytest.raises(TypeError, match="no declared dual"):
             common.flip_staggered(NoDual)
-        with pytest.raises(TypeError, match="not a Cartesian axis"):
+        with pytest.raises(TypeError, match="no declared dual"):
             common.flip_staggered(ECDim)
 
     def test_roles_in_the_axis_hierarchy(self):
@@ -633,8 +633,8 @@ class TestDualPairDeclaration:
         class Edge(CartesianAxisEdge["Point"]): ...
 
         assert Point.dual == Edge and Edge.dual == Point
-        assert common.DimensionId.from_dimension(Point).dual.endswith(".Edge")
-        assert common.DimensionId.from_dimension(Edge).dual.endswith(".Point")
+        assert common.DimensionId.from_dimension(Point).dual == "Edge"
+        assert common.DimensionId.from_dimension(Edge).dual == "Point"
 
     def test_dual_must_be_a_dimension_of_the_opposite_role(self):
         class OtherPoint(CartesianAxisPoint["Point"]): ...
@@ -657,7 +657,7 @@ class TestDualPairDeclaration:
             )
 
     def test_dual_must_name_this_dimension(self):
-        with pytest.raises(TypeError, match="as its dual, not 'P'"):
+        with pytest.raises(TypeError, match="not 'P'"):
             _declare(
                 "class E(CartesianAxisEdge['Q']): ...\nclass P(CartesianAxisPoint[E]): ...", "P"
             )
