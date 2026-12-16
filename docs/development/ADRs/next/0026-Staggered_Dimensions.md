@@ -9,11 +9,10 @@ tags: []
 - **Created**: 2026-07-08
 - **Updated**: 2026-12-02
 
-> The *encoding* of this record is superseded by
+> The declaration and serialization follow
 > [ADR 0030](0030-Dimensions_As_Nominal_Types.md): a staggered dimension is the
-> real, registered class `Staggered[D]`, not a name prefix. The semantics below --
-> half-integer positions, the shift convention, and the gtfn treatment -- are
-> unchanged.
+> `CartesianAxisEdge` member of a declared dual pair. The half-integer positions,
+> shift convention, and gtfn treatment below apply unchanged.
 
 A **staggered dimension** is a dimension sitting at the **half-integer**
 positions of a base dimension. For example, in a cell-centered 2D Cartesian grid
@@ -64,23 +63,24 @@ index arithmetic is encoded in `common.cartesian_shift`.
 
 ## Encoding
 
-A staggered dimension is the class `common.Staggered[D]` ([ADR 0030](0030-Dimensions_As_Nominal_Types.md)),
-whose `base` is the dimension `D`. The helpers
-`is_staggered`, `flip_staggered` and `as_non_staggered` read that `base`. Only a declared
-`CartesianDimension` can be staggered, which makes a doubly staggered dimension and a staggered
-mesh location type errors.
+A staggered dimension is the `CartesianAxisEdge` member of a declared dual pair
+([ADR 0030](0030-Dimensions_As_Nominal_Types.md)); its dual is a `CartesianAxisPoint`.
+Each member's id has the axis role and the unqualified name of its dual. Both members have
+ordinary `module:qualname` tags. IR spells the point role as `ᵃᵖ⇄<DualName>` and the edge role
+as `ᵃᵉ⇄<DualName>`.
 
-This record first encoded a staggered dimension as its base dimension's name with an internal
-`_Staggered` prefix, so that the frontend, the IR and the backends needed no change to carry
-the marker. ADR 0030 replaces the prefix, which cannot name a real type.
+`is_staggered` checks the edge role, `flip_staggered` returns `.dual`, and `as_non_staggered`
+selects the point dimension. A `CartesianDimension` without a declared dual and a mesh location
+do not support staggered shifts. The member declared first names its dual by a string, and the
+member declared second can use a string or the class object. Both declarations have the same
+module, enclosing scope and kind.
 
 ## Dimension Constraints
 
 **A dimension and its staggered counterpart must not appear together** in the
 same field or domain. This follows directly from the geometric meaning of
 staggered dimension and is enforced by `check_dims` (`common`), which
-raises otherwise. Other functions may rely on this, e.g. `order_dimensions` orders a
-staggered dimension as its base.
+raises otherwise. Other functions may select the point member with `as_non_staggered`.
 
 ## gtfn backend
 

@@ -322,6 +322,10 @@ kind. Each one is the `dual` of the other: `X.dual` is `XHalf`. A
 `gtx.CartesianDimension` that is not part of a dual pair, such as `I` above, has
 integer offsets only.
 
+Reexecuting a declaration, for example when re-running a notebook cell, creates
+an equal but distinct class, so dimensions are compared with `==`, not `is`.
+Function-local dimensions and dual pairs work.
+
 The point `i` of `XHalf` is located half a cell _before_ the point `i` of `X`,
 that is, between the cells `i - 1` and `i`. Offsets of half a point move from
 one dimension to the other. The dimension written in the offset is the one of
