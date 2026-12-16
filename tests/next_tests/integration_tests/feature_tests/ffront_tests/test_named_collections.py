@@ -347,9 +347,9 @@ def _add_to_state_dataclass(state: StateDataclass, inp: gtx.float32) -> StateDat
 def scan_call_dataclass_wrapper(
     inp: gtx.Field[[KDim], gtx.float32],
 ) -> gtx.Field[[KDim], gtx.float32]:
-    return scan(_add_to_state_dataclass, axis=cases.KDim, init=StateDataclass(value=float32(0.0)))(
-        inp
-    ).value
+    return scan(
+        _add_to_state_dataclass, range=(cases.KDim, 0, 9), init=StateDataclass(value=float32(0.0))
+    )(inp).value
 
 
 @pytest.mark.parametrize(

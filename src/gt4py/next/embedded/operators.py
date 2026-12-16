@@ -36,6 +36,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
     forward: bool
     init: xtyping.MaybeNestedInTuple[core_defs.ScalarT]
     axis: common.Dimension
+    range: Optional[common.UnitRange] = None
 
     def __call__(  # type: ignore[override]
         self,
@@ -48,13 +49,16 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         scan_axis = self.axis
         all_args = [*args, *kwargs.values()]
         domain_intersection = _intersect_scan_args(*all_args)
-        scan_range = next(
-            (nr for nr in embedded_context.get_column_ranges() if nr.dim == scan_axis), None
-        )
-        if scan_range is None:
-            raise errors.exceptions.EmbeddedExecutionError(
-                f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
+        if self.range is None:
+            scan_range = next(
+                (nr for nr in embedded_context.get_column_ranges() if nr.dim == scan_axis), None
             )
+            if scan_range is None:
+                raise errors.exceptions.EmbeddedExecutionError(
+                    f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
+                )
+        else:
+            scan_range = common.IndexRange(scan_axis, self.range)
         if scan_axis in domain_intersection.dims:
             scan_range = common.IndexRange(
                 scan_axis, scan_range.value & domain_intersection[scan_axis].value

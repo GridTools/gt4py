@@ -306,7 +306,7 @@ def scan(
     scan_pass: Callable,
     /,
     *,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],  # noqa: A002 # shadowing a Python built-in
     forward: bool = True,
     init: core_defs.Scalar | Tuple = 0.0,
 ) -> Callable[..., common.Field | Tuple]:
@@ -315,14 +315,19 @@ def scan(
 
     Args:
         scan_pass: Field operator `(carry, *args) -> carry` on scalars (or tuples thereof).
-        axis: Vertical dimension to scan along.
+        range: `(dim, start, stop)`: the vertical dimension to scan along and the half-open
+            interval of it the scan covers. The carry starts from `init` at `start` (forward)
+            or `stop - 1` (backward); the result is only defined on this interval.
         forward: Scan direction.
         init: Initial value of the carry, a compile-time constant.
 
     Examples:
-        >>> scan(my_pass, axis=KDim, forward=True, init=0.0)(a)  # doctest: +SKIP
+        >>> scan(my_pass, range=(KDim, 0, nlev), forward=True, init=0.0)(a)  # doctest: +SKIP
     """
-    return embedded_operators.ScanOperator(scan_pass, forward, init, axis)
+    axis, start, stop = range
+    return embedded_operators.ScanOperator(
+        scan_pass, forward, init, axis, common.UnitRange(start, stop)
+    )
 
 
 SCAN_DEFAULTS: Final[dict[str, Any]] = {

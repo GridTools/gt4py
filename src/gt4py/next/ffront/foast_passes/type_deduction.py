@@ -174,25 +174,39 @@ def _is_scan_builtin(expr: foast.Expr) -> bool:
     return isinstance(expr, foast.Name) and expr.id == "scan"
 
 
+def _check_scan_axis(axis: foast.Expr, description: str) -> Dimension:
+    if not isinstance(axis.type, ts.DimensionType):
+        raise errors.DSLError(axis.location, f"{description} must be a dimension.")
+    if axis.type.dim.kind != DimensionKind.VERTICAL:
+        raise errors.DSLError(axis.location, f"{description} must be a vertical dimension.")
+    return axis.type.dim
+
+
+def _check_scan_range(range_: foast.Expr, name: str) -> Dimension:
+    if not (
+        isinstance(range_, foast.TupleExpr)
+        and len(range_.elts) == 3
+        and all(type_info.is_integral_scalar(bound.type) for bound in range_.elts[1:])
+    ):
+        raise errors.DSLError(
+            range_.location,
+            f"Argument 'range' to scan operator '{name}' must be a tuple '(dim, start, stop)' "
+            "of a dimension and two integers.",
+        )
+    return _check_scan_axis(
+        range_.elts[0], f"The dimension in argument 'range' to scan operator '{name}'"
+    )
+
+
 def _check_scan_args(
     location: eve.SourceLocation,
     name: str,
     pass_type: ts.FunctionType,
     *,
-    axis: foast.Expr,
     forward: Optional[foast.Expr],
     init: Optional[foast.Expr],
 ) -> None:
     """Check the arguments of a scan operator. An absent `forward` or `init` is checked by its default."""
-    if not isinstance(axis.type, ts.DimensionType):
-        raise errors.DSLError(
-            axis.location, f"Argument 'axis' to scan operator '{name}' must be a dimension."
-        )
-    if axis.type.dim.kind != DimensionKind.VERTICAL:
-        raise errors.DSLError(
-            axis.location,
-            f"Argument 'axis' to scan operator '{name}' must be a vertical dimension.",
-        )
     if forward is not None and not isinstance(forward, foast.Constant):
         raise errors.DSLError(
             forward.location,
@@ -336,18 +350,16 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_forward = self.visit(node.forward, **kwargs)
         new_init = self.visit(node.init, **kwargs)
         new_definition = self.visit(node.definition, **kwargs)
+        axis = _check_scan_axis(new_axis, f"Argument 'axis' to scan operator '{node.id}'")
         _check_scan_args(
             node.location,
             node.id,
             new_definition.type,
-            axis=new_axis,
             forward=new_forward,
             init=new_init,
         )
 
-        new_type = ts_ffront.ScanOperatorType(
-            axis=new_axis.type.dim, definition=new_definition.type
-        )
+        new_type = ts_ffront.ScanOperatorType(axis=axis, definition=new_definition.type)
         return foast.ScanOperator(
             id=node.id,
             axis=new_axis,
@@ -359,7 +371,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         )
 
     def _visit_scan_call(self, node: foast.Call, **kwargs: Any) -> foast.Call:
-        """Type `scan(pass, axis=..., forward=..., init=...)`, the callee of a call-site scan."""
+        """Type `scan(pass, range=..., forward=..., init=...)`, the callee of a call-site scan."""
         new_func = self.visit(node.func, **kwargs)
         try:
             inspect.signature(fbuiltins.scan.function).bind(*node.args, **node.kwargs)
@@ -374,18 +386,16 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         pass_type = new_pass.type.definition
 
         new_kwargs = {name: self.visit(arg, **kwargs) for name, arg in node.kwargs.items()}
+        axis = _check_scan_range(new_kwargs["range"], str(new_pass))
         _check_scan_args(
             node.location,
             str(new_pass),
             pass_type,
-            axis=new_kwargs["axis"],
             forward=new_kwargs.get("forward"),
             init=new_kwargs.get("init"),
         )
 
-        scan_op_type = ts_ffront.ScanOperatorType(
-            axis=new_kwargs["axis"].type.dim, definition=pass_type
-        )
+        scan_op_type = ts_ffront.ScanOperatorType(axis=axis, definition=pass_type)
         # resolve the deferred type of `scan` for this call
         new_func = foast.Name(
             id=new_func.id,

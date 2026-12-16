@@ -72,13 +72,14 @@ def _lower_scan(
     init: itir.Expr,
     axis: common.Dimension,
     args: list[itir.Expr],
+    domain: Optional[itir.Expr] = None,
 ) -> itir.Expr:
     """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
     carry, *arg_params = param_names
     definition = im.lambda_(carry, *arg_params)(
         im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
     )
-    return im.as_fieldop(im.scan(definition, forward, init, axis))(*args)
+    return im.as_fieldop(im.scan(definition, forward, init, axis), domain)(*args)
 
 
 @dataclasses.dataclass
@@ -396,9 +397,14 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                 else:
                     raise AssertionError("Unexpected constructor encounterd.")
 
-            result = im.call(self.visit(node.func, **kwargs))(
-                *lowered_args, *lowered_kwargs.values()
+            func = (
+                self._visit_scan(node.func, result_type=node.type, **kwargs)
+                if isinstance(node.func, foast.Call)
+                and isinstance(node.func.func, foast.Name)
+                and node.func.func.id == "scan"
+                else self.visit(node.func, **kwargs)
             )
+            result = im.call(func)(*lowered_args, *lowered_kwargs.values())
 
             return result
 
@@ -406,9 +412,12 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             f"Call to object of type '{type(node.func.type).__name__}' not understood."
         )
 
-    def _visit_scan(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
-        # `scan(scan_pass, axis=..., forward=..., init=...)`, lowered to a function of the
-        # scan pass's arguments
+    def _visit_scan(
+        self, node: foast.Call, *, result_type: ts.TypeSpec, **kwargs: Any
+    ) -> itir.Expr:
+        # `scan(scan_pass, range=..., forward=..., init=...)`, lowered to a function of the
+        # scan pass's arguments. Arguments that are expressions are bound outside of it, so
+        # they are not shadowed by its parameters.
         assert isinstance(node.type, ts_ffront.ScanOperatorType)
         forward = (
             self.visit(node.kwargs["forward"], **kwargs)
@@ -421,15 +430,41 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             else im.literal_from_value(fbuiltins.SCAN_DEFAULTS["init"])
         )
         param_names = list(node.type.definition.pos_or_kw_args)
+        args: list[itir.Expr] = [im.ref(param) for param in param_names[1:]]
+
+        range_ = node.kwargs["range"]
+        assert isinstance(range_, foast.TupleExpr)
+        _, start, stop = range_.elts
+        start_sym = next(self.uid_generator["__scan_start"])
+        stop_sym = next(self.uid_generator["__scan_stop"])
+        bindings = [
+            (start_sym, self.visit(start, **kwargs)),
+            (stop_sym, self.visit(stop, **kwargs)),
+        ]
+        # The grid type and the bounds of the other dimensions are placeholders: domain inference
+        # only keeps the range of the scan dimension and infers the rest from the consumers.
+        domain = im.domain(
+            common.GridType.CARTESIAN,
+            {
+                dim: (im.ref(start_sym), im.ref(stop_sym))
+                if dim == node.type.axis
+                else (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE)
+                for dim in type_info.extract_dims(
+                    next(iter(type_info.primitive_constituents(result_type)))
+                )
+            },
+        )
+
         body = _lower_scan(
             self.visit(node.args[0], **kwargs),
             param_names,
             forward,
             init,
             node.type.axis,
-            [im.ref(param) for param in param_names[1:]],
+            args,
+            domain,
         )
-        return im.lambda_(*param_names[1:])(body)
+        return im.let(*bindings)(im.lambda_(*param_names[1:])(body))
 
     def _visit_astype(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
         # Note: the type to convert to is uniquely identified by its GT4Py type (`ConstructorType`),

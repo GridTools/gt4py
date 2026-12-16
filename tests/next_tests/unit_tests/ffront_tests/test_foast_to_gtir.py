@@ -19,6 +19,7 @@ import pytest
 import gt4py.next as gtx
 from gt4py.eve import utils as eve_utils
 from gt4py.next import (
+    GridType,
     astype,
     broadcast,
     errors,
@@ -1018,17 +1019,32 @@ def _scan_definition(scan_pass: itir.Expr) -> itir.Lambda:
 
 def test_scan_call():
     def foo(a: gtx.Field[[TDim, KDim], float64], s: float64) -> gtx.Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, forward=False, init=1.0)(a, s)
+        return scan(_scan_pass, range=(KDim, 0, 10), forward=False, init=1.0)(a, s)
 
     parsed = FieldOperatorParser.apply_to_function(foo)
     lowered = FieldOperatorLowering.apply(parsed)
 
+    start_sym = "__scan_start_0"
+    stop_sym = "__scan_stop_0"
+    domain = im.domain(
+        GridType.CARTESIAN,
+        {
+            TDim: (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE),
+            KDim: (im.ref(start_sym), im.ref(stop_sym)),
+        },
+    )
     scan_op = im.lambda_("inp", "scalar")(
         im.as_fieldop(
-            im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim)
+            im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim),
+            domain,
         )("inp", "scalar")
     )
-    reference = im.call(scan_op)("a", "s")
+    reference = im.call(
+        im.let(
+            (start_sym, im.literal("0", "int32")),
+            (stop_sym, im.literal("10", "int32")),
+        )(scan_op)
+    )("a", "s")
 
     assert lowered.expr == reference
 
