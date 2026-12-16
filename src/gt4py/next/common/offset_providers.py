@@ -42,9 +42,7 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
 
 
 def _is_dimension_tag(tag: str) -> bool:
-    """Tell whether `tag` has the shape of a dimension tag: `module:qualname`, or `Owner[base tag]`."""
-    if (parts := dimensions.split_parametrized_tag(tag)) is not None:
-        return all(_is_dimension_tag(part) for part in parts)
+    """Tell whether `tag` has the shape of a dimension tag: `module:qualname`."""
     module, sep, qualname = tag.partition(":")
     return bool(sep and module and qualname and ":" not in qualname and not set("[]") & set(tag))
 

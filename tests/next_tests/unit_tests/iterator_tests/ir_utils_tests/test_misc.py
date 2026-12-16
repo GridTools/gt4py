@@ -122,7 +122,10 @@ def test_extract_projector(expr, expected_expr):
         assert applied_projector == inlined_expr
 
 
-class IDim(gtx.CartesianDimension): ...
+class IHalfDim(gtx.CartesianAxisEdge["IDim"]): ...
+
+
+class IDim(gtx.CartesianAxisPoint[IHalfDim]): ...
 
 
 class JDim(gtx.CartesianDimension): ...
@@ -135,9 +138,21 @@ def test_check_consistent_dimensions_rejects_a_shared_tag():
     misc.check_consistent_dimensions([IDim, IDim, JDim])
     with pytest.raises(ValueError, match="share the tag"):
         misc.check_consistent_dimensions([IDim, redefined])
-    # a staggered dimension refers to its base, also where the base itself is absent
+    # a dual pair refers to its partner, also where the partner itself is absent
     with pytest.raises(ValueError, match=f"share the tag '{IDim.tag}'"):
         misc.check_consistent_dimensions([common.flip_staggered(IDim), redefined])
+
+
+def test_mismatched_string_named_dual_pair_is_rejected():
+    class Point(gtx.CartesianAxisPoint["Edge"]): ...
+
+    class Edge(gtx.CartesianAxisEdge["Other"]): ...
+
+    with pytest.raises(ValueError, match="share the tag") as error:
+        misc.check_consistent_dimensions([Point, Edge])
+    message = str(error.value)
+    assert "edge of the dual pair with" in message
+    assert Edge.tag in message
 
 
 class Vertex(gtx.Dimension): ...

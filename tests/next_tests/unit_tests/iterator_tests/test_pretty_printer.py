@@ -23,7 +23,10 @@ class IDim(gtx.CartesianDimension): ...
 class JDim(gtx.CartesianDimension): ...
 
 
-class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
+class KHalfDim(gtx.CartesianAxisEdge["KDim"], kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class KDim(gtx.CartesianAxisPoint[KHalfDim], kind=gtx.DimensionKind.VERTICAL): ...
 
 
 class Vertex(gtx.Dimension): ...
@@ -276,7 +279,14 @@ def test_make_tuple():
 
 
 @pytest.mark.parametrize(
-    "dim, suffix", [(IDim, "ₕᵃ"), (KDim, "ᵥᵃ"), (Vertex, "ₕ"), (LocalDim, "ₗ")]
+    "dim, suffix",
+    [
+        (IDim, "ₕᵃ"),
+        (KDim, "ᵥᵃᵖ⇄KHalfDim"),
+        (KHalfDim, "ᵥᵃᵉ⇄KDim"),
+        (Vertex, "ₕ"),
+        (LocalDim, "ₗ"),
+    ],
 )
 def test_axis_literal(dim, suffix):
     # the body names the dimension and its kind; the header spells the tag and all suffixes
@@ -301,13 +311,13 @@ def test_named_range_horizontal():
 
 def test_dimension_header_is_printed_once_at_the_root():
     testee = im.make_tuple(
-        im.domain(common.GridType.CARTESIAN, {IDim: (0, 10), common.Staggered[KDim]: (0, 5)}),
+        im.domain(common.GridType.CARTESIAN, {IDim: (0, 10), KHalfDim: (0, 5)}),
         ir.AxisLiteral(dim=IDim),
     )
     expected = (
         f"dim IDim = {IDim.tag}ₕᵃ;\n"
-        f"dim Staggered[KDim] = {common.Staggered[KDim].tag}ᵥᵃ;\n"
-        "{c⟨ IDimₕ: [0, 10[, Staggered[KDim]ᵥ: [0, 5[ ⟩, IDimₕ}"
+        f"dim KHalfDim = {KHalfDim.tag}ᵥᵃᵉ⇄KDim;\n"
+        "{c⟨ IDimₕ: [0, 10[, KHalfDimᵥ: [0, 5[ ⟩, IDimₕ}"
     )
     assert pformat(testee) == expected
 
@@ -317,10 +327,12 @@ def _horizontal_dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
+    dual: str | None = None,
 ) -> type[common.Dimension]:
     """A dimension with the given tag, by default a horizontal one that is not a Cartesian axis."""
+    role = common.CartesianRole.POINT if dual is not None else None
     return common.DimensionId(
-        f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
+        f"{module}:{qualname}", kind, is_cartesian_axis, role, dual
     ).to_dimension()
 
 
@@ -340,17 +352,15 @@ def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
     assert pretty_printer.short_dimension_names(reversed(dims)) == names
 
 
-def test_colliding_staggered_short_names_are_told_apart_by_their_base():
+def test_colliding_dual_short_names_are_told_apart_by_their_module():
     vertical = common.DimensionKind.VERTICAL
     k1, k2 = (
-        _horizontal_dimension(module, "K", vertical, is_cartesian_axis=True)
+        _horizontal_dimension(module, "K", vertical, is_cartesian_axis=True, dual="KHalf")
         for module in ("pkg.one", "pkg.two")
     )
     k1_half, k2_half = (common.flip_staggered(k) for k in (k1, k2))
     testee = im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in (k1, k2, k1_half, k2_half)))
-    assert pformat(testee).splitlines()[-1] == (
-        "{one.Kᵥ, two.Kᵥ, Staggered[one.K]ᵥ, Staggered[two.K]ᵥ}"
-    )
+    assert pformat(testee).splitlines()[-1] == ("{one.Kᵥ, two.Kᵥ, one.KHalfᵥ, two.KHalfᵥ}")
 
 
 def test_colliding_short_names_in_the_header():

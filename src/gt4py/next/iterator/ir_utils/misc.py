@@ -286,10 +286,18 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
     Reject two different dimensions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
-    offset-provider keys). The base of a staggered dimension is checked as well.
+    offset-provider keys). Both members of a dual pair are checked as well.
     """
     seen: dict[common.Tag, type[common.Dimension]] = {}
-    for dim in (d for top in dims for d in (top, common.as_non_staggered(top))):
+    for dim in (
+        d
+        for top in dims
+        for d in (
+            (top, cast("type[common.HasDual]", top).dual)
+            if common.DimensionId.from_dimension(top).cartesian_role is not None
+            else (top,)
+        )
+    ):
         if (other := seen.setdefault(dim.tag, dim)) != dim:
             raise ValueError(
                 f"Two different dimensions share the tag '{dim.tag}': {_describe(other)} and"
@@ -299,8 +307,14 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
 
 
 def _describe(dim: type[common.Dimension]) -> str:
-    axis = ", Cartesian axis" if common.is_cartesian_axis(dim) else ""
-    return f"'{dim.__qualname__}' ({dim.kind}{axis})"
+    key = common.DimensionId.from_dimension(dim)
+    axis = ", Cartesian axis" if key.is_cartesian_axis else ""
+    dual = (
+        f", {key.cartesian_role.value} of the dual pair with '{key.dual}'"
+        if key.cartesian_role is not None
+        else ""
+    )
+    return f"'{dim.__qualname__}' ({dim.kind}{axis}{dual})"
 
 
 def check_program_dimensions(

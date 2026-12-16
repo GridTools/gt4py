@@ -26,7 +26,10 @@ class J(gtx.CartesianDimension): ...
 class IDim(gtx.CartesianDimension): ...
 
 
-class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
+class KHalfDim(gtx.CartesianAxisEdge["KDim"], kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class KDim(gtx.CartesianAxisPoint[KHalfDim], kind=gtx.DimensionKind.VERTICAL): ...
 
 
 def test_symref():
@@ -201,7 +204,7 @@ def test_infinity_literal():
 
 
 def test_named_range_unbounded():
-    testee = f"{KDim.tag}ᵥᵃ: [-∞, ∞["
+    testee = f"{KDim.tag}ᵥᵃᵖ⇄KHalfDim: [-∞, ∞["
     expected = ir.FunCall(
         fun=ir.SymRef(id="named_range"),
         args=[
@@ -312,20 +315,19 @@ def test_non_ascii_names(testee, expected):
     assert actual == expected
 
 
-def test_staggered_axis_literal():
-    testee = f"{common.Staggered[KDim].tag}ᵥᵃ"
-    assert pparse(testee) == ir.AxisLiteral(dim=common.Staggered[KDim])
+@pytest.mark.parametrize("dim, suffix", [(KDim, "ᵖ⇄KHalfDim"), (KHalfDim, "ᵉ⇄KDim")])
+def test_dual_pair_axis_literals(dim, suffix):
+    testee = f"{dim.tag}ᵥᵃ{suffix}"
+    assert pparse(testee) == ir.AxisLiteral(dim=dim)
 
 
 def test_short_dimension_names_from_the_header():
     testee = f"""
         dim IDim = {IDim.tag}ₕᵃ;
-        dim Staggered[KDim] = {common.Staggered[KDim].tag}ᵥᵃ;
-        c⟨ IDimₕ: [0, 1[, Staggered[KDim]ᵥ: [0, 2[ ⟩
+        dim KHalfDim = {KHalfDim.tag}ᵥᵃᵉ⇄KDim;
+        c⟨ IDimₕ: [0, 1[, KHalfDimᵥ: [0, 2[ ⟩
     """
-    assert pparse(testee) == im.domain(
-        common.GridType.CARTESIAN, {IDim: (0, 1), common.Staggered[KDim]: (0, 2)}
-    )
+    assert pparse(testee) == im.domain(common.GridType.CARTESIAN, {IDim: (0, 1), KHalfDim: (0, 2)})
 
 
 def test_header_entries_do_not_have_to_be_used():

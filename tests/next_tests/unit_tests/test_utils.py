@@ -18,7 +18,10 @@ from gt4py.next import common, fingerprinting, utils
 from eve_tests import definitions
 
 
-class I(common.CartesianDimension): ...
+class IHalf(common.CartesianAxisEdge["I"]): ...
+
+
+class I(common.CartesianAxisPoint[IHalf]): ...
 
 
 class J(common.CartesianDimension): ...
@@ -627,7 +630,7 @@ class TestLenientFingerprinter:
     ids=["strict", "lenient"],
 )
 class TestDimensionFingerprints:
-    """The fingerprint of a dimension has its tag, kind and Cartesian axis flag."""
+    """The fingerprint of a dimension has its tag, kind, axis role and dual name."""
 
     def test_same_tag_with_another_kind_or_axis_flag_differs(self, fingerprinter):
         # what a re-run notebook cell declares after changing the kind or the base class
@@ -648,13 +651,15 @@ class TestDimensionFingerprints:
         assert made is I
         assert fingerprinter(made) == fingerprinter(I)
 
-    def test_a_staggered_dimension_follows_its_base(self, fingerprinter):
-        vertical = common.DimensionId(
-            I.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
-        ).to_dimension()
-        assert fingerprinter(common.Staggered[I]) != fingerprinter(common.Staggered[J])
-        assert fingerprinter(common.Staggered[I]) != fingerprinter(common.Staggered[vertical])
-        assert fingerprinter(common.Staggered[I]) != fingerprinter(I)
+    def test_a_dual_pair_roles_kinds_and_dual_names_matter(self, fingerprinter):
+        vertical = (
+            common.DimensionId.from_dimension(I)
+            ._replace(kind=common.DimensionKind.VERTICAL)
+            .to_dimension()
+        )
+        assert fingerprinter(IHalf) != fingerprinter(J)
+        assert fingerprinter(IHalf) != fingerprinter(vertical.dual)
+        assert fingerprinter(IHalf) != fingerprinter(I)
 
     def test_declaration_bases_are_not_dimensions(self, fingerprinter):
         assert fingerprinter(common.Dimension) != fingerprinter(common.CartesianDimension)

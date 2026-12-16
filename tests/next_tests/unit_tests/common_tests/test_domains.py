@@ -391,7 +391,15 @@ class TestDomainOrOperator:
 
 
 @pytest.mark.parametrize(
-    "base", [Dimension, common.AnyCartesianDimension, CartesianDimension, common.Staggered]
+    "base",
+    [
+        Dimension,
+        common.AnyCartesianDimension,
+        CartesianDimension,
+        common.HasDual,
+        common.CartesianAxisPoint,
+        common.CartesianAxisEdge,
+    ],
 )
 def test_domain_rejects_declaration_bases(base):
     with pytest.raises(ValueError, match="not their base classes"):
