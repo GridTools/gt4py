@@ -33,7 +33,8 @@ from gt4py.next import (
     scan_operator,
     where,
 )
-from gt4py.next.ffront import type_specifications as ts_ffront
+from gt4py.next import common
+from gt4py.next.ffront import field_operator_ast as foast, type_specifications as ts_ffront
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
 from gt4py.next.ffront.experimental import as_offset
 from gt4py.next.ffront.fbuiltins import exp, minimum
@@ -149,6 +150,29 @@ def test_premap_cartesian_non_literal_offset_negated():
 
     lowered = FieldOperatorLowering.apply(FieldOperatorParser.apply_to_function(foo))
     assert lowered.expr == reference
+
+
+TStaggeredDim = common.flip_staggered(TDim)
+
+
+def _shift_tdim(inp: gtx.Field[[TDim], float64], i: gtx.int32):
+    return inp(TDim + i)
+
+
+def _shift_tstaggereddim(inp: gtx.Field[[TStaggeredDim], float64], i: gtx.int32):
+    return inp(TStaggeredDim + i)
+
+
+@pytest.mark.parametrize("dim, foo", [(TDim, _shift_tdim), (TStaggeredDim, _shift_tstaggereddim)])
+@pytest.mark.parametrize("n", [-1, 0, 2])
+def test_premap_cartesian_non_literal_offset_agrees_with_cartesian_shift(dim, foo, n):
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    (offset_type,) = (
+        node.type
+        for node in parsed.walk_values().if_isinstance(foast.BinOp)
+        if isinstance(node.type, ts.OffsetType)
+    )
+    assert common.cartesian_shift(dim, n) == (n, offset_type.source)
 
 
 def test_premap_cartesian_non_literal_offset_must_be_index_type():
