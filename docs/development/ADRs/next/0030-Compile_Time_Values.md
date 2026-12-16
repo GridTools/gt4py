@@ -38,13 +38,16 @@ Types and dimensions, e.g. the target of `astype`, the dimensions of `broadcast`
 ### Implementation
 
 - **Value-independent types.** When the type does not depend on the value, the frontend accepts the expression and the value is resolved after static substitution and constant folding. This is implemented for Cartesian shift distances; offset indices are to follow the same path.
+
 ### Implementation
 
 #### Value-independent types
+
 - **Strategy:** when the type does not depend on the value, the frontend accepts the expression and the value is resolved after static substitution and constant folding.
 - **Status:** currently implemented for Cartesian shift distances; offset indices are to follow the same path.
 
 #### Value-dependent types
+
 - **Strategy:** when the type depends on the value, type deduction has to run after static binding, once per specialization rather than once per definition.
 - **Status:** currently not implemented as this is a bigger change to the frontend. Until then, these uses require a literal or a supported closed-over constant.
 
