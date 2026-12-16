@@ -490,3 +490,41 @@ def test_compile_is_rejected(name):
         edge_sum_program.with_backend(getattr(experimental, name)).compile(
             offset_provider={"E2V": None}
         )
+
+
+@pytest.mark.requires_jax
+def test_jax_jit_donated_fields_stay_valid():
+    from gt4py.next import experimental
+
+    backend = experimental.jax_jit.with_donation("a", "out")
+    domain = gtx.domain({IDim: 3})
+    f = gtx.as_field(domain, np.arange(3.0), allocator=backend)
+    out = gtx.zeros(domain, allocator=backend)
+    step = plus_one.with_backend(backend)
+    donated_buffer = f.ndarray
+
+    step(f, out=out, offset_provider={})
+    assert donated_buffer.is_deleted()
+    np.testing.assert_array_equal(f.asnumpy(), np.arange(3.0))
+    step(out, out=f, offset_provider={})
+
+    np.testing.assert_array_equal(out.asnumpy(), np.arange(3.0) + 1.0)
+    np.testing.assert_array_equal(f.asnumpy(), np.arange(3.0) + 2.0)
+
+
+@pytest.mark.requires_jax
+def test_jax_jit_donation_rejects_unknown_and_static_parameters():
+    from gt4py.next import experimental
+
+    domain = gtx.domain({IDim: 3})
+    f = gtx.as_field(domain, np.arange(3.0), allocator=experimental.jax_jit)
+    out = gtx.zeros(domain, allocator=experimental.jax_jit)
+
+    with pytest.raises(ValueError, match="not parameters"):
+        plus_one.with_backend(experimental.jax_jit.with_donation("g"))(
+            f, out=out, offset_provider={}
+        )
+    with pytest.raises(ValueError, match="static parameters"):
+        scale_bounded.with_backend(experimental.jax_jit.with_donation("stop")).with_static_params(
+            "stop"
+        )(f, out, 3, offset_provider={})
