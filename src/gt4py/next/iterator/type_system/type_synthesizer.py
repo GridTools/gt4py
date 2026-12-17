@@ -583,9 +583,6 @@ def as_fieldop(
                 ):
                     for el in type_info.primitive_constituents(field):
                         input_dims = type_info.extract_dims(el)
-                        if scan_axis is not None and not shift_sequences:
-                            # an argument the scan pass does not read still broadcasts the result
-                            output_dims = common.promote_dims(output_dims, input_dims)
                         for shift_sequence in shift_sequences:
                             output_dims = common.promote_dims(
                                 output_dims,
