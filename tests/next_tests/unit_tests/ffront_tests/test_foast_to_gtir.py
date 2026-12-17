@@ -1050,7 +1050,7 @@ def test_scan_call():
 
 
 def test_scan_operator():
-    @scan_operator(axis=KDim, forward=False, init=1.0)
+    @scan_operator(range=(KDim, 0, 10), forward=False, init=1.0)
     def foo(carry: float64, inp: float64, scalar: float64) -> float64:
         return carry + inp * scalar
 
@@ -1059,8 +1059,12 @@ def test_scan_operator():
     scan_pass = im.lambda_("carry", "inp", "scalar")(
         im.plus("carry", im.multiplies_("inp", "scalar"))
     )
+    domain = im.domain(
+        GridType.CARTESIAN,
+        {KDim: (im.literal("0", "int32"), im.literal("10", "int32"))},
+    )
     reference = im.as_fieldop(
-        im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim)
+        im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim), domain
     )("inp", "scalar")
 
     assert lowered.expr == reference

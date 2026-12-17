@@ -213,7 +213,7 @@ class FieldOperator(LocatedNode, SymbolTableTrait):
 
 class ScanOperator(LocatedNode, SymbolTableTrait):
     id: Coerced[SymbolName]
-    axis: Constant
+    range: TupleExpr
     forward: Constant
     init: Constant
     definition: FunctionDefinition  # scan pass

@@ -116,14 +116,14 @@ def test_torch_scan_result_on_device_of_inputs(device):
     from gt4py.next.embedded import context as embedded_context, operators
 
     K = Dimension("K", kind=DimensionKind.VERTICAL)
-    scan = operators.ScanOperator(lambda state, x: state + x, forward=True, init=0.0, axis=K)
+    scan = operators.ScanOperator(
+        lambda state, x: state + x, forward=True, init=0.0, axis=K, range=UnitRange(0, 4)
+    )
     x = common._field(
         torch.ones(4, dtype=torch.float64, device=device), domain=common.domain({K: 4})
     )
 
-    with embedded_context.update(
-        column_ranges=(IndexRange(K, UnitRange(0, 4)),), offset_provider={}
-    ):
+    with embedded_context.update(offset_provider={}):
         result = scan(x)
 
     assert result.ndarray.device.type == device

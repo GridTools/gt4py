@@ -41,7 +41,7 @@ A scan operator is a function describing **one step** of the iteration, the
 computation done at a single level. This one computes a cumulative sum:
 
 ```{code-cell} ipython3
-@gtx.scan_operator(axis=K, forward=True, init=0.0)
+@gtx.scan_operator(range=(K, 0, 5), forward=True, init=0.0)
 def cumulative_sum(state: float, value: float) -> float:
     return state + value
 ```
@@ -67,20 +67,19 @@ print(result.asnumpy())
 
 The decorator takes three arguments:
 
-| Argument  | Meaning                                                                     |
-| --------- | --------------------------------------------------------------------------- |
-| `axis`    | Dimension to iterate over. It must be a `VERTICAL` dimension                |
-| `forward` | `True` to go from the first level to the last one, `False` for the opposite |
-| `init`    | Value of the state at the first step. Its type is the type of the state     |
+| Argument  | Meaning                                                                      |
+| --------- | ---------------------------------------------------------------------------- |
+| `range`   | `(dim, start, stop)`: vertical dimension and half-open range to iterate over |
+| `forward` | `True` to go from the first level to the last one, `False` for the opposite  |
+| `init`    | Value of the state at the first step. Its type is the type of the state      |
 
-The iteration covers the levels of the domain being computed: with a `domain`
-argument selecting a range of levels, the first step is the first level of that
-range.
+The result is only defined on the declared range; reading it outside that range,
+for example by writing it to a larger output domain, is an error.
 
 With `forward=False` the iteration starts at the last level:
 
 ```{code-cell} ipython3
-@gtx.scan_operator(axis=K, forward=False, init=0.0)
+@gtx.scan_operator(range=(K, 0, 5), forward=False, init=0.0)
 def reversed_cumulative_sum(state: float, value: float) -> float:
     return state + value
 
@@ -136,7 +135,7 @@ class RunningStats(typing.NamedTuple):
     largest: float
 
 
-@gtx.scan_operator(axis=K, forward=True, init=RunningStats(total=0.0, largest=0.0))
+@gtx.scan_operator(range=(K, 0, 5), forward=True, init=RunningStats(total=0.0, largest=0.0))
 def running_stats(state: RunningStats, value: float) -> RunningStats:
     return RunningStats(
         total=state.total + value,

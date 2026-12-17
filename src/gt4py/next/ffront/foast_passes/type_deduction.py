@@ -174,14 +174,6 @@ def _is_scan_builtin(expr: foast.Expr) -> bool:
     return isinstance(expr, foast.Name) and expr.id == "scan"
 
 
-def _check_scan_axis(axis: foast.Expr, description: str) -> Dimension:
-    if not isinstance(axis.type, ts.DimensionType):
-        raise errors.DSLError(axis.location, f"{description} must be a dimension.")
-    if axis.type.dim.kind != DimensionKind.VERTICAL:
-        raise errors.DSLError(axis.location, f"{description} must be a vertical dimension.")
-    return axis.type.dim
-
-
 def _check_scan_range(range_: foast.Expr, name: str) -> Dimension:
     if not (
         isinstance(range_, foast.TupleExpr)
@@ -193,9 +185,13 @@ def _check_scan_range(range_: foast.Expr, name: str) -> Dimension:
             f"Argument 'range' to scan operator '{name}' must be a tuple '(dim, start, stop)' "
             "of a dimension and two integers.",
         )
-    return _check_scan_axis(
-        range_.elts[0], f"The dimension in argument 'range' to scan operator '{name}'"
-    )
+    axis = range_.elts[0]
+    description = f"The dimension in argument 'range' to scan operator '{name}'"
+    if not isinstance(axis.type, ts.DimensionType):
+        raise errors.DSLError(axis.location, f"{description} must be a dimension.")
+    if axis.type.dim.kind != DimensionKind.VERTICAL:
+        raise errors.DSLError(axis.location, f"{description} must be a vertical dimension.")
+    return axis.type.dim
 
 
 def _check_scan_args(
@@ -346,11 +342,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         )
 
     def visit_ScanOperator(self, node: foast.ScanOperator, **kwargs: Any) -> foast.ScanOperator:
-        new_axis = self.visit(node.axis, **kwargs)
+        new_range = self.visit(node.range, **kwargs)
         new_forward = self.visit(node.forward, **kwargs)
         new_init = self.visit(node.init, **kwargs)
         new_definition = self.visit(node.definition, **kwargs)
-        axis = _check_scan_axis(new_axis, f"Argument 'axis' to scan operator '{node.id}'")
+        axis = _check_scan_range(new_range, node.id)
         _check_scan_args(
             node.location,
             node.id,
@@ -362,7 +358,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         new_type = ts_ffront.ScanOperatorType(axis=axis, definition=new_definition.type)
         return foast.ScanOperator(
             id=node.id,
-            axis=new_axis,
+            range=new_range,
             forward=new_forward,
             init=new_init,
             definition=new_definition,

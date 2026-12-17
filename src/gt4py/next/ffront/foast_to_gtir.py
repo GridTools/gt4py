@@ -65,6 +65,22 @@ def promote_to_list(node_type: ts.TypeSpec) -> Callable[[itir.Expr], itir.Expr]:
     return lambda x: x
 
 
+def _make_scan_domain(
+    dims: list[common.Dimension], axis: common.Dimension, start: itir.Expr, stop: itir.Expr
+) -> itir.Expr:
+    # The grid type and the bounds of the other dimensions are placeholders: domain inference
+    # only keeps the range of the scan dimension and infers the rest from the consumers.
+    return im.domain(
+        common.GridType.CARTESIAN,
+        {
+            dim: (start, stop)
+            if dim == axis
+            else (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE)
+            for dim in dims
+        },
+    )
+
+
 def _lower_scan(
     scan_pass: itir.Expr,
     param_names: list[str],
@@ -147,6 +163,14 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         forward = self.visit(node.forward, **kwargs)
         init = self.visit(node.init, **kwargs)
 
+        _, start, stop = node.range.elts
+        domain = _make_scan_domain(
+            [node.type.axis],
+            node.type.axis,
+            self.visit(start, **kwargs),
+            self.visit(stop, **kwargs),
+        )
+
         # lower definition function
         func_definition: itir.FunctionDefinition = self.visit(node.definition, **kwargs)
         assert not node.type.definition.pos_only_args and not node.type.definition.kw_only_args
@@ -158,6 +182,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             init,
             node.type.axis,
             [im.ref(param.id) for param in params[1:]],
+            domain,
         )
 
         return itir.FunctionDefinition(id=node.id, params=params[1:], expr=body)
@@ -441,18 +466,11 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             (start_sym, self.visit(start, **kwargs)),
             (stop_sym, self.visit(stop, **kwargs)),
         ]
-        # The grid type and the bounds of the other dimensions are placeholders: domain inference
-        # only keeps the range of the scan dimension and infers the rest from the consumers.
-        domain = im.domain(
-            common.GridType.CARTESIAN,
-            {
-                dim: (im.ref(start_sym), im.ref(stop_sym))
-                if dim == node.type.axis
-                else (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE)
-                for dim in type_info.extract_dims(
-                    next(iter(type_info.primitive_constituents(result_type)))
-                )
-            },
+        domain = _make_scan_domain(
+            type_info.extract_dims(next(iter(type_info.primitive_constituents(result_type)))),
+            node.type.axis,
+            im.ref(start_sym),
+            im.ref(stop_sym),
         )
 
         body = _lower_scan(

@@ -92,7 +92,12 @@ def compile_testee_domain(cartesian_case):
     ]
 )
 def compile_testee_scan(request, cartesian_case):
-    @gtx.scan_operator(axis=cases.KDim, forward=True, init=0, backend=cartesian_case.backend)
+    @gtx.scan_operator(
+        range=(cases.KDim, 0, cartesian_case.default_sizes[cases.KDim]),
+        forward=True,
+        init=0,
+        backend=cartesian_case.backend,
+    )
     def testee_op(carry: gtx.int32, inp: gtx.int32) -> gtx.int32:
         return carry + inp
 
@@ -1116,7 +1121,12 @@ def scan_operator_testee(cartesian_case):
     if cases.runs_embedded(cartesian_case):
         pytest.skip("Embedded compiled program doesn't make sense.")
 
-    @gtx.scan_operator(axis=KDim, forward=True, init=0, backend=cartesian_case.backend)
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]),
+        forward=True,
+        init=0,
+        backend=cartesian_case.backend,
+    )
     def testee(carry: gtx.int32, inp: gtx.int32) -> gtx.int32:
         return carry + inp
 

@@ -578,15 +578,19 @@ class FieldOperator(_CompilableGTEntryPointMixin[ffront_stages.DSLFieldOperatorD
             )
             if attributes is not None and any(
                 has_scan_op_attribute := [
-                    attribute in attributes for attribute in ["init", "axis", "forward"]
+                    attribute in attributes for attribute in ["init", "range", "forward"]
                 ]
             ):
                 assert all(has_scan_op_attribute)
                 forward = attributes["forward"]
                 init = attributes["init"]
-                axis = attributes["axis"]
+                axis, start, stop = attributes["range"]
                 op: embedded_operators.EmbeddedOperator = embedded_operators.ScanOperator(
-                    self.definition_stage.definition, forward, init, axis
+                    self.definition_stage.definition,
+                    forward,
+                    init,
+                    axis,
+                    common.UnitRange(start, stop),
                 )
             else:
                 op = embedded_operators.EmbeddedOperator(self.definition_stage.definition)
@@ -678,7 +682,7 @@ def field_operator(
 def scan_operator(
     definition: Callable,
     *,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None,
@@ -689,14 +693,14 @@ def scan_operator(
 @typing.overload
 def scan_operator(
     *,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],
 ) -> Callable[[Callable], FieldOperator]: ...
 
 
 @typing.overload
 def scan_operator(
     *,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
 ) -> Callable[[Callable], FieldOperator]: ...
@@ -705,7 +709,7 @@ def scan_operator(
 @typing.overload
 def scan_operator(
     *,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None,
@@ -716,7 +720,7 @@ def scan_operator(
 def scan_operator(
     definition: Callable | None = None,
     *,
-    axis: common.Dimension,
+    range: tuple[common.Dimension, int, int],  # noqa: A002 # shadowing a Python built-in
     forward: bool = True,
     init: core_defs.Scalar = 0.0,
     backend: next_backend.Backend | eve.NothingType | None = eve.NOTHING,
@@ -729,19 +733,18 @@ def scan_operator(
         definition: Function from scalars to a scalar.
 
     Keyword Arguments:
-        axis: A `Dimension` to reduce over.
+        range: A tuple `(dim, start, stop)` with the vertical `Dimension` to reduce over and
+            the half-open range of levels to scan.
         forward: Boolean specifying the direction.
         init: Initial value for the carry argument of the scan pass.
 
     Examples:
         >>> import numpy as np
         >>> import gt4py.next as gtx
-        >>> from gt4py.next.iterator import embedded
-        >>> embedded._column_range = 1  # implementation detail
         >>> KDim = gtx.Dimension("K", kind=gtx.DimensionKind.VERTICAL)
         >>> inp = gtx.as_field([KDim], np.ones((10,)))
         >>> out = gtx.as_field([KDim], np.zeros((10,)))
-        >>> @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+        >>> @gtx.scan_operator(range=(KDim, 0, 10), forward=True, init=0.0)
         ... def scan_operator(carry: float, val: float) -> float:
         ...     return carry + val
         >>> scan_operator(inp, out=out, offset_provider={})  # doctest: +SKIP
@@ -760,7 +763,7 @@ def scan_operator(
             ),
             grid_type,
             operator_node_cls=foast.ScanOperator,
-            operator_attributes={"axis": axis, "forward": forward, "init": init},
+            operator_attributes={"range": range, "forward": forward, "init": init},
         )
 
     return scan_operator_inner if definition is None else scan_operator_inner(definition)

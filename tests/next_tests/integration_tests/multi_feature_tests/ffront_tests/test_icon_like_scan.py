@@ -40,7 +40,9 @@ class State(NamedTuple):
     first_level: bool
 
 
-@gtx.scan_operator(axis=KDim, forward=True, init=State(z_q_new=0.0, w_new=0.0, first_level=True))
+@gtx.scan_operator(
+    range=(KDim, 1, 10), forward=True, init=State(z_q_new=0.0, w_new=0.0, first_level=True)
+)
 def _scan(state: State, w: float, z_q: float, z_a: float, z_b: float, z_c: float) -> State:
     z_g = z_b + z_a * state.z_q_new
     z_q_new = (0.0 - z_c) * z_g

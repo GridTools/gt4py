@@ -2816,10 +2816,10 @@ def test_connectivity_field_restrict_keeps_inverse_image_cache(monkeypatch):
 def _scan_cumsum(x, k_dim):
     from gt4py.next.embedded import context as embedded_context, operators
 
-    scan = operators.ScanOperator(lambda state, v: state + v, forward=True, init=0.0, axis=k_dim)
-    with embedded_context.update(
-        column_ranges=(IndexRange(k_dim, UnitRange(0, 4)),), offset_provider={}
-    ):
+    scan = operators.ScanOperator(
+        lambda state, v: state + v, forward=True, init=0.0, axis=k_dim, range=UnitRange(0, 4)
+    )
+    with embedded_context.update(offset_provider={}):
         return scan(x)
 
 

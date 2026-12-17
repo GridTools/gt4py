@@ -38,7 +38,9 @@ from next_tests.integration_tests.cases_utils import (
 
 @pytest.mark.uses_scan
 def test_scalar_scan(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=(0.0))
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=(0.0)
+    )
     def testee_scan(state: float, qc_in: float, scalar: float) -> float:
         qc = qc_in + state + scalar
         return qc
@@ -60,7 +62,7 @@ def test_scalar_scan(cartesian_case):
 @pytest.mark.uses_scan_in_field_operator
 @pytest.mark.uses_tuple_args
 def test_tuple_scalar_scan(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def testee_scan(
         state: float, qc_in: float, tuple_scalar: tuple[float, tuple[float, float]]
     ) -> float:
@@ -84,7 +86,9 @@ def test_tuple_scalar_scan(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_scalar_scan_vertical_offset(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=(0.0))
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=(0.0)
+    )
     def testee_scan(state: float, inp: float) -> float:
         return inp
 
@@ -109,7 +113,9 @@ def test_scalar_scan_vertical_offset(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_scan_unused_parameter(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=(0.0))
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=(0.0)
+    )
     def testee_scan(state: float, inp: float, unused: float) -> float:
         return state + inp
 
@@ -135,11 +141,13 @@ def test_scan_unused_parameter(cartesian_case):
 
 @pytest.mark.uses_scan
 def test_scans_on_different_axes_in_program(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def scan_k(state: float, inp: float) -> float:
         return state + inp
 
-    @gtx.scan_operator(axis=KHalfDim, forward=False, init=0.0)
+    @gtx.scan_operator(
+        range=(KHalfDim, 0, cartesian_case.default_sizes[KHalfDim]), forward=False, init=0.0
+    )
     def scan_khalf(state: float, inp: float) -> float:
         return state + inp
 
@@ -171,7 +179,9 @@ def test_scans_on_different_axes_in_program(cartesian_case):
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_scalar_in_domain
 def test_scan_with_tuple_domain_on_different_vertical_dims(cartesian_case):
-    @gtx.scan_operator(axis=KHalfDim, forward=True, init=0.0)
+    @gtx.scan_operator(
+        range=(KHalfDim, 0, cartesian_case.default_sizes[KHalfDim]), forward=True, init=0.0
+    )
     def cumsum(state: float, inp: float) -> float:
         return state + inp
 
@@ -217,7 +227,7 @@ def test_scan_with_tuple_domain_on_different_vertical_dims(cartesian_case):
 
 @pytest.mark.uses_scan
 def test_scan_over_axis_not_in_inputs(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
 
@@ -242,7 +252,7 @@ def test_scan_over_axis_not_in_inputs(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_scan_over_axis_not_in_inputs_combined_with_field(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
 
@@ -264,7 +274,7 @@ def test_scan_over_axis_not_in_inputs_combined_with_field(cartesian_case):
 def test_scan_combined_with_field_on_another_vertical_dim(cartesian_case):
     LDim = gtx.Dimension("LDim", kind=gtx.DimensionKind.VERTICAL)
 
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
 
@@ -294,7 +304,7 @@ def test_scan_combined_with_field_on_another_vertical_dim(cartesian_case):
 @pytest.mark.uses_cartesian_shift
 @pytest.mark.uses_concat_where
 def test_scan_on_shifted_input_in_concat_where(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 1, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def cumsum(state: float, inp: float) -> float:
         return state + inp
 
@@ -328,7 +338,9 @@ def test_fieldop_from_scan(cartesian_case, forward):
     def add(carry: float, foo: float) -> float:
         return carry + foo
 
-    @gtx.scan_operator(axis=KDim, forward=forward, init=init)
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=forward, init=init
+    )
     def simple_scan_operator(carry: float) -> float:
         return add(carry, 1.0)
 
@@ -339,13 +351,15 @@ def test_fieldop_from_scan(cartesian_case, forward):
 @pytest.mark.uses_scan_nested
 @pytest.mark.uses_scan_in_field_operator
 def test_solve_triag(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=(0.0, 0.0))
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=(0.0, 0.0)
+    )
     def tridiag_forward(
         state: tuple[float, float], a: float, b: float, c: float, d: float
     ) -> tuple[float, float]:
         return (c / (b - a * state[0]), (d - a * state[1]) / (b - a * state[0]))
 
-    @gtx.scan_operator(axis=KDim, forward=False, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=False, init=0.0)
     def tridiag_backward(x_kp1: float, cp: float, dp: float) -> float:
         return dp - cp * x_kp1
 
@@ -383,7 +397,7 @@ def test_solve_triag(cartesian_case):
 @pytest.mark.uses_scan_carry_in_control_flow
 @pytest.mark.uses_scan
 def test_ternary_scan(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def simple_scan_operator(carry: float, a: float) -> float:
         return carry if carry > a else carry + 1.0
 
@@ -411,7 +425,9 @@ def test_scan_nested_tuple_output(forward, cartesian_case):
     if not forward:
         expected = np.flip(expected)
 
-    @gtx.scan_operator(axis=KDim, forward=forward, init=init)
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=forward, init=init
+    )
     def simple_scan_operator(
         carry: tuple[int32, tuple[int32, int32]],
     ) -> tuple[int32, tuple[int32, int32]]:
@@ -455,7 +471,7 @@ def test_scan_nested_tuple_input(cartesian_case):
         ]
     )
 
-    @gtx.scan_operator(axis=KDim, forward=True, init=init)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=init)
     def simple_scan_operator(carry: float, a: tuple[float, float]) -> float:
         return carry + a[0] + a[1]
 
@@ -490,7 +506,7 @@ def test_scan_different_domain_in_tuple(cartesian_case):
         ]
     ).transpose()
 
-    @gtx.scan_operator(axis=KDim, forward=True, init=init)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=init)
     def scan_op(carry: float, a: tuple[float, float]) -> float:
         return carry + a[0] + a[1]
 
@@ -525,7 +541,7 @@ def test_scan_tuple_field_scalar_mixed(cartesian_case):
         ]
     ).transpose()
 
-    @gtx.scan_operator(axis=KDim, forward=True, init=init)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=init)
     def scan_op(carry: float, a: tuple[float, float]) -> float:
         return carry + a[0] + a[1]
 
@@ -545,7 +561,7 @@ def test_scan_wrong_return_type(cartesian_case):
         ),
     ):
 
-        @scan_operator(axis=KDim, forward=True, init=0)
+        @scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0)
         def testee_scan(state: int32) -> float:
             return 1.0
 
@@ -563,7 +579,7 @@ def test_scan_wrong_init_type(cartesian_case):
         ),
     ):
 
-        @scan_operator(axis=KDim, forward=True, init=0)
+        @scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0)
         def testee_scan(state: float) -> float:
             return 1.0
 
@@ -579,7 +595,7 @@ def test_scan_without_carry(cartesian_case):
         match=r"Scan operator 'testee_scan' must have at least one argument",
     ):
 
-        @scan_operator(axis=KDim, forward=True, init=0)
+        @scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0)
         def testee_scan() -> float:
             return 1.0
 

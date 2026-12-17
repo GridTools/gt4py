@@ -821,9 +821,17 @@ def test_scan_call():
 def test_scan_operator_field_param():
     with pytest.raises(errors.DSLError, match=r"must take and return scalars"):
 
-        @scan_operator(axis=KDim, forward=True, init=0.0)
+        @scan_operator(range=(KDim, 0, 10), forward=True, init=0.0)
         def field_param(carry: float, inp: Field[[TDim, KDim], float64]) -> float:
             return carry
+
+
+def test_scan_operator_missing_range():
+    with pytest.raises(TypeError, match=r"missing 1 required keyword-only argument: 'range'"):
+
+        @scan_operator(forward=True, init=0.0)
+        def missing_range(carry: float, inp: float) -> float:
+            return carry + inp
 
 
 def test_scan_call_not_called():

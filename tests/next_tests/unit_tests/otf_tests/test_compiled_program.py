@@ -543,7 +543,7 @@ def test_generic_call_key_ignores_argument_object_identity(monkeypatch):
 
     KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0, backend=gtfn.run_gtfn)
+    @gtx.scan_operator(range=(KDim, 0, 3), forward=True, init=0.0, backend=gtfn.run_gtfn)
     def testee(state: float, inp: float, factor: float) -> float:
         return state + inp * factor
 

@@ -69,14 +69,14 @@ def test_fieldop():
 def test_scanop():
     KDim = Dimension("KDim", kind=DimensionKind.VERTICAL)
 
-    @scan_operator(axis=KDim, forward=False, init=1)
+    @scan_operator(range=(KDim, 0, 10), forward=False, init=1)
     def scan_op(inp: int32) -> int32:
         foo = inp
         return inp
 
     expected = textwrap.dedent(
         f"""
-        @scan_operator(axis=KDim[vertical], forward=False, init=1)
+        @scan_operator(range=(KDim[vertical], 0, 10), forward=False, init=1)
         def scan_op(inp: int32) -> int32:
           {ssa.unique_name("foo", 0)} = inp
           return inp

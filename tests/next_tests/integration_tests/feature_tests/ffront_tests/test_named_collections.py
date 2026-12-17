@@ -308,7 +308,7 @@ class StateNamedTuple(NamedTuple):
     value: gtx.float32
 
 
-@gtx.scan_operator(axis=cases.KDim, forward=True, init=StateDataclass(value=0.0))
+@gtx.scan_operator(range=(cases.KDim, 0, 9), forward=True, init=StateDataclass(value=0.0))
 def scan_dataclass(
     state: StateDataclass,
     inp: gtx.float32,
@@ -323,7 +323,7 @@ def scan_dataclass_wrapper(inp: gtx.Field[[KDim], gtx.float32]) -> gtx.Field[[KD
     return scan_dataclass(inp).value
 
 
-@gtx.scan_operator(axis=cases.KDim, forward=True, init=StateNamedTuple(value=0.0))
+@gtx.scan_operator(range=(cases.KDim, 0, 9), forward=True, init=StateNamedTuple(value=0.0))
 def scan_named_tuple(
     state: StateNamedTuple,
     inp: gtx.float32,
@@ -381,7 +381,7 @@ class FieldNamedCollection:
     value: gtx.Field[[KDim], gtx.float32]
 
 
-@gtx.scan_operator(axis=cases.KDim, forward=True, init=gtx.float32(0.0))
+@gtx.scan_operator(range=(cases.KDim, 0, 9), forward=True, init=gtx.float32(0.0))
 def scan_with_scalar_named_collection(
     state: gtx.float32,
     inp: ScalarNamedCollection,
