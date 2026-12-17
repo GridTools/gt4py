@@ -41,14 +41,17 @@ def gt_assign_loop_cursors(
 ) -> int:
     """Enables pointer incrementation for global-memory accesses inside loops.
 
-    The function first turns every sequential, one dimensional Map, for example
-    the inner Map created by `LoopBlocking`, into a `LoopRegion`, using DaCe's
-    `MapToForLoop` transformation. Then it runs DaCe's `AssignLoopCursors` pass,
-    which attaches a `LoopCursor` access policy to every memlet whose address is
-    affine in the induction variable of an enclosing `LoopRegion`. This applies
-    to these loops and to the scan loops. Code generation then lowers these
-    policies into a loop-carried offset that is incremented on every iteration,
-    instead of recomputing the full offset on every access.
+    On CPU, the function first turns multidimensional parallel Maps into nested
+    one-dimensional Maps using DaCe's `MapExpansion` transformation. The outer
+    parallel Map is preserved and the inner Maps are sequential. Then it turns
+    every sequential, one dimensional Map, for example the inner Map created by
+    `LoopBlocking`, into a `LoopRegion`, using DaCe's `MapToForLoop`
+    transformation. It then runs DaCe's `AssignLoopCursors` pass, which attaches
+    a `LoopCursor` access policy to every memlet whose address is affine in the
+    induction variable of an enclosing `LoopRegion`. This applies to these loops
+    and to the scan loops. Code generation then lowers these policies into a
+    loop-carried offset that is incremented on every iteration, instead of
+    recomputing the full offset on every access.
 
     Only memlets that access global memory get a policy: program arguments and
     transients whose storage is global memory, see `_GLOBAL_MEMORY_STORAGES`.
@@ -58,14 +61,16 @@ def gt_assign_loop_cursors(
 
     Args:
         sdfg: The SDFG to process in place.
-        gpu: If `True`, only assign cursors inside GPU kernels, otherwise inside
-            any loop.
+        gpu: If `True`, only assign cursors inside GPU kernels, otherwise expand
+            multidimensional CPU parallel Maps and assign cursors inside any loop.
         validate_all: Validate the SDFG after every conversion of a Map.
 
     Returns:
         The number of memlets that got a loop cursor.
     """
-    _gt_sequential_maps_to_loops(sdfg, validate_all)
+    if not gpu:
+        _gt_expand_multidimensional_cpu_maps(sdfg, validate_all)
+    _gt_sequential_maps_to_loops(sdfg, validate_all, allow_dynamic_ranges=not gpu)
 
     AssignLoopCursors(
         scope="gpu" if gpu else "all",
@@ -89,8 +94,33 @@ def gt_assign_loop_cursors(
     return assigned
 
 
-def _gt_sequential_maps_to_loops(sdfg: dace.SDFG, validate_all: bool) -> None:
-    """Turns sequential, one dimensional Maps with a static range into `LoopRegion`s."""
+def _gt_expand_multidimensional_cpu_maps(sdfg: dace.SDFG, validate_all: bool) -> None:
+    """Exposes the inner dimensions of multidimensional CPU parallel Maps as sequential Maps."""
+    candidates = [
+        (node, state)
+        for node, state in sdfg.all_nodes_recursive()
+        if isinstance(node, dace_nodes.MapEntry)
+        and (
+            node.map.schedule in dace.dtypes.CPU_SCHEDULES
+            or node.map.schedule == dace.ScheduleType.Default
+        )
+        and len(node.map.params) > 1
+    ]
+    for map_entry, state in candidates:
+        dace_dataflow.MapExpansion.apply_to(
+            sdfg=state.sdfg,
+            map_entry=map_entry,
+            inner_schedule=dace.ScheduleType.Sequential,
+            verify=False,
+        )
+        if validate_all:
+            sdfg.validate()
+
+
+def _gt_sequential_maps_to_loops(
+    sdfg: dace.SDFG, validate_all: bool, allow_dynamic_ranges: bool = False
+) -> None:
+    """Turns sequential, one dimensional Maps into `LoopRegion`s."""
     while True:
         candidate = next(
             (
@@ -100,7 +130,10 @@ def _gt_sequential_maps_to_loops(sdfg: dace.SDFG, validate_all: bool) -> None:
                 and node.map.schedule == dace.ScheduleType.Sequential
                 and len(node.map.params) == 1
                 # Dynamic Map ranges are read through connectors not starting with `IN_`.
-                and all(conn.startswith("IN_") for conn in node.in_connectors)
+                and (
+                    allow_dynamic_ranges
+                    or all(conn.startswith("IN_") for conn in node.in_connectors)
+                )
             ),
             None,
         )
