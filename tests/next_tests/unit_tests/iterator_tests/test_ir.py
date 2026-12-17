@@ -69,7 +69,7 @@ def test_axis_literal_holds_a_dimension():
 @pytest.mark.parametrize(
     "value",
     [common.Dimension, common.CartesianDimension, IDim.tag, IDim(3), 3, None],
-    ids=["declaration_base", "cartesian_declaration_base", "tag", "index", "int", "none"],
+    ids=["abstract_dimension", "cartesian_abstract_dimension", "tag", "index", "int", "none"],
 )
 def test_axis_literal_rejects_what_is_not_a_dimension(value):
     with pytest.raises(TypeError):

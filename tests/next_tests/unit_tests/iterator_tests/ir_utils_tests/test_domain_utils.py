@@ -387,7 +387,7 @@ def test_oob_error():
 @pytest.mark.parametrize(
     "not_a_dimension",
     [common.Dimension, common.CartesianDimension, I.tag, I(3), 3],
-    ids=["declaration_base", "cartesian_declaration_base", "tag", "index", "int"],
+    ids=["abstract_dimension", "cartesian_abstract_dimension", "tag", "index", "int"],
 )
 def test_symbolic_domain_rejects_ranges_keyed_by_what_is_not_a_dimension(not_a_dimension):
     with pytest.raises(TypeError):

@@ -27,11 +27,8 @@ class TestCodegenName:
             ("a_b.c", "a_ub_dc"),
             ("my__mod.X", "my_u_umod_dX"),
             ("_CONST_DIM", "_uCONST_uDIM"),
-            # a parametrized tag: the brackets must not survive into the identifier
-            (
-                "gt4py.next.common.dimensions:Owner[pkg:K]",
-                "gt4py_dnext_dcommon_ddimensions_cOwner_lpkg_cK_r",
-            ),
+            # a function-local tag: the angle brackets must not survive into the identifier
+            ("mod:f.<locals>.K", "mod_cf_d_alocals_b_dK"),
         ],
     )
     def test_known_values(self, tag, expected):
@@ -39,12 +36,12 @@ class TestCodegenName:
 
     def test_injective_on_escape_lookalikes(self):
         """Tags that look like the escape sequences themselves must still be told apart."""
-        tags = ["_u", "_d", "_c", "_l", "_r", "a_ud.b", "_ud_du", "..", "__", "[]", "a[b.c]"]
-        tags += ["_l[_r]", "a:_c", "u", ".", "_"]
+        tags = ["_u", "_d", "_c", "_a", "_b", "a_ud.b", "_ud_du", "..", "__", "<>", "a<b.c>"]
+        tags += ["_a<_b>", "a:_c", "u", ".", "_"]
         assert len({codegen_utils.codegen_name(tag) for tag in tags}) == len(tags)
 
     def test_output_is_an_identifier_for_the_tag_of_a_dimension(self):
-        for tag in ["mod:V2E.Local", "a.b_c", "_CONST_DIM", "pkg:sub.Dim", "mod:Owner[mod:K]"]:
+        for tag in ["mod:V2E.Local", "a.b_c", "_CONST_DIM", "pkg:sub.Dim", "mod:f.<locals>.K"]:
             assert re.fullmatch(r"[A-Za-z_]\w*", codegen_utils.codegen_name(tag)), tag
 
     @pytest.mark.parametrize("name", ["class", "A-B", "1x", "a b"])
@@ -58,7 +55,7 @@ class TestCodegenName:
         every interaction between them.
         """
         # every character a tag can contain that needs escaping, plus the escape letters
-        alphabet = "a._:[]<>budclr"
+        alphabet = "a._:<>budc"
         seen: dict[str, str] = {}
         for length in range(1, 5):
             for tag in map("".join, itertools.product(alphabet, repeat=length)):

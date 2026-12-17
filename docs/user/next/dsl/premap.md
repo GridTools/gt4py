@@ -301,7 +301,7 @@ change.
 Many discretizations on Cartesian grids place some quantities at the centers of
 cells and others, like fluxes, at the interfaces between them. The interfaces
 are a dimension of their own, the **staggered** counterpart of the cell
-dimension. Both are declared together, as a **dual pair**: a
+dimension. Both are declared together, as a **staggered pair**: a
 `gtx.CartesianAxisPoint` and a `gtx.CartesianAxisEdge`, each naming the other.
 The one declared first names the other by a string, since that one does not
 exist yet:
@@ -318,13 +318,13 @@ x = gtx.as_field({X: 6}, np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0]))
 ```
 
 Both dimensions of a pair are declared in the same module and have the same
-kind. Each one is the `dual` of the other: `X.dual` is `XHalf`. A
-`gtx.CartesianDimension` that is not part of a dual pair, such as `I` above, has
+kind. Each one is the `staggered` dimension of the other: `X.staggered` is `XHalf`
+and `XHalf.staggered` is `X`. A `gtx.CartesianDimension` that is not part of a
+staggered pair, such as `I` above, has
 integer offsets only.
 
 Reexecuting a declaration, for example when re-running a notebook cell, creates
 an equal but distinct class, so dimensions are compared with `==`, not `is`.
-Function-local dimensions and dual pairs work.
 
 The point `i` of `XHalf` is located half a cell _before_ the point `i` of `X`,
 that is, between the cells `i - 1` and `i`. Offsets of half a point move from

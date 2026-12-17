@@ -12,12 +12,11 @@ Inspired by P. Yelland, “A New Approach to Optimal Code Formatting”, 2015
 
 Dimensions are printed by a short name followed by their kind suffix (`ₕ` horizontal, `ᵥ`
 vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
-dimension's full spelling: its tag, kind suffix and Cartesian role and dual suffixes.
+dimension's full spelling: its tag, kind suffix, Cartesian suffix and staggered name.
 `pretty_parser` gets the exact dimension classes from it, without importing
-anything (see `common.DimensionId.to_dimension`):
+anything (see `common.get_dimension`):
 
     dim IDim = my.model.dims:IDimₕᵃ;
-    dim KDim = my.model.dims:KDimᵥᵃᵖ⇄KHalfDim;
     dim KHalfDim = my.model.dims:KHalfDimᵥᵃᵉ⇄KDim;
     c⟨ IDimₕ: [0, 10[, KHalfDimᵥ: [0, 81[ ⟩
 
@@ -161,25 +160,25 @@ AXIS_KIND_SUFFIX: Final = {
     ir.DimensionKind.VERTICAL: "ᵥ",
     ir.DimensionKind.LOCAL: "ₗ",
 }
-#: Printed after the kind suffix of a Cartesian axis.
-CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
-#: Printed after the Cartesian axis suffix of a member of a dual pair, giving its role.
-CARTESIAN_ROLE_SUFFIX: Final = {common.CartesianRole.POINT: "ᵖ", common.CartesianRole.EDGE: "ᵉ"}
-#: Separates the role suffix from the qualified name of the dual.
-DUAL_SEPARATOR: Final = "⇄"
+#: Printed after the kind suffix of a dimension on a Cartesian axis.
+CARTESIAN_SUFFIX: Final = {
+    common.CartesianAxis.AXIS: "ᵃ",
+    common.CartesianAxis.POINT: "ᵃᵖ",
+    common.CartesianAxis.EDGE: "ᵃᵉ",
+}
+#: Separates the Cartesian suffix from the name of the other member of a staggered pair.
+STAGGERED_SEPARATOR: Final = "⇄"
 
 #: Keyword of a dimension header entry: `dim <short name> = <full axis literal>;`.
 DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 
 def format_full_axis_literal(dim: type[common.Dimension]) -> str:
-    """The self-contained spelling of a dimension: tag, kind, Cartesian role and dual suffix."""
-    key = common.DimensionId.from_dimension(dim)
-    axis_suffix = CARTESIAN_AXIS_SUFFIX if key.is_cartesian_axis else ""
-    if key.cartesian_role is not None:
-        assert key.dual is not None
-        axis_suffix += CARTESIAN_ROLE_SUFFIX[key.cartesian_role] + DUAL_SEPARATOR + key.dual
-    return key.tag + AXIS_KIND_SUFFIX[key.kind] + axis_suffix
+    """The self-contained spelling of a dimension: tag, kind, Cartesian and staggered suffixes."""
+    tag, kind, cartesian, staggered = dim.as_tuple()
+    cartesian_suffix = CARTESIAN_SUFFIX[cartesian] if cartesian is not None else ""
+    staggered_suffix = STAGGERED_SEPARATOR + staggered if staggered is not None else ""
+    return tag + AXIS_KIND_SUFFIX[kind] + cartesian_suffix + staggered_suffix
 
 
 def _module_depth(dim: type[common.Dimension]) -> int:

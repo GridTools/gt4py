@@ -7,11 +7,11 @@ tags: []
 - **Status**: valid
 - **Authors**: Till Ehrengruber (@tehrengruber)
 - **Created**: 2026-07-08
-- **Updated**: 2026-12-02
+- **Updated**: 2026-12-17
 
 > The declaration and serialization follow
 > [ADR 0030](0030-Dimensions_As_Nominal_Types.md): a staggered dimension is the
-> `CartesianAxisEdge` member of a declared dual pair. The half-integer positions,
+> `CartesianAxisEdge` member of a declared staggered pair. The half-integer positions,
 > shift convention, and gtfn treatment below apply unchanged.
 
 A **staggered dimension** is a dimension sitting at the **half-integer**
@@ -63,17 +63,17 @@ index arithmetic is encoded in `common.cartesian_shift`.
 
 ## Encoding
 
-A staggered dimension is the `CartesianAxisEdge` member of a declared dual pair
-([ADR 0030](0030-Dimensions_As_Nominal_Types.md)); its dual is a `CartesianAxisPoint`.
-Each member's id has the axis role and the unqualified name of its dual. Both members have
-ordinary `module:qualname` tags. IR spells the point role as `ᵃᵖ⇄<DualName>` and the edge role
-as `ᵃᵉ⇄<DualName>`.
+A staggered dimension is the `CartesianAxisEdge` member of a declared staggered pair
+([ADR 0030](0030-Dimensions_As_Nominal_Types.md)); the other member is a `CartesianAxisPoint`.
+Each member's id has its pair member (`CartesianAxis.POINT` or `CartesianAxis.EDGE`) and the
+unqualified name of the other member. Both members have ordinary `module:qualname` tags. IR spells
+the point member as `ᵃᵖ⇄<OtherName>` and the edge member as `ᵃᵉ⇄<OtherName>`.
 
-`is_staggered` checks the edge role, `flip_staggered` returns `.dual`, and `as_non_staggered`
-selects the point dimension. A `CartesianDimension` without a declared dual and a mesh location
-do not support staggered shifts. The member declared first names its dual by a string, and the
-member declared second can use a string or the class object. Both declarations have the same
-module, enclosing scope and kind.
+`is_staggered` checks for the edge member, `flip_staggered` returns `.staggered`, and
+`as_non_staggered` selects the point dimension. A `CartesianDimension` outside a staggered pair and
+a mesh location do not support staggered shifts. The member declared first names the other by a
+string, and the member declared second can use a string or the class object. Both declarations
+have the same module, enclosing scope and kind.
 
 ## Dimension Constraints
 
@@ -84,11 +84,11 @@ raises otherwise. Other functions may select the point member with `as_non_stagg
 
 ## gtfn backend
 
-In gtfn a staggered dimension is emitted as a C++ `using` alias of its base
+In gtfn a staggered dimension is emitted as a C++ `using` alias of its point
 dimension's tag (`_collect_tag_definitions` in `itir_to_gtfn_ir.py`): the mangled name of
 the staggered tag becomes an alias of the type of the point tag
-(`<mangled point tag>_t`, see `codegen_utils.codegen_name`). Axis literals keep the staggered tag, which the alias makes the
-same type.
+(`<mangled point tag>_t`, see `codegen_utils.codegen_name`). Axis literals keep the staggered
+tag, which the alias makes the same type.
 
 The reason is that gtfn lowers a shift to an integer offset along a SID axis, and
 a half-integer shift produces exactly such an offset (see
@@ -96,6 +96,6 @@ a half-integer shift produces exactly such an offset (see
 field onto the staggered dimension, a different axis identity. If the staggered
 dimension were its own C++ axis, reproducing that would require not just shifting the
 SID but also *renaming* its axis from the point tag to the staggered tag — which
-the gtfn shift primitive cannot do. Aliasing the two tags makes the point and its staggered counterpart
-staggered counterpart a single axis, so the relocation collapses into the plain
+the gtfn shift primitive cannot do. Aliasing the two tags makes the two members of the pair
+a single axis, so the relocation collapses into the plain
 offset shift and no axis has to be renamed.

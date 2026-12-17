@@ -194,11 +194,14 @@ def test_gtfn_file_cache():
 
 
 def test_connectivity_parameters_differing_in_case_are_distinct():
-    vertex = common.DimensionId("mesh:Vertex", "horizontal").to_dimension()
-    edge = common.DimensionId("mesh:Edge", "horizontal").to_dimension()
+    vertex = common.get_dimension("mesh:Vertex", "horizontal")
+    edge = common.get_dimension("mesh:Edge", "horizontal")
     offset_provider_type = {
         f"{module}:V2EDim": common.NeighborConnectivityType(
-            domain=(vertex, common.DimensionId(f"{module}:V2EDim", "local").to_dimension()),
+            domain=(
+                vertex,
+                common.get_dimension(f"{module}:V2EDim", "local"),
+            ),
             codomain=edge,
             skip_value=None,
             dtype=gtx_definitions.dtype(np.int32),

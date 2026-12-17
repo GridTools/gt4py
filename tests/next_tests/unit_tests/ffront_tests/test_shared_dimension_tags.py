@@ -18,9 +18,9 @@ class IDim(gtx.CartesianDimension): ...
 
 
 # the same tag as `IDim`, but another kind: what a re-run notebook cell declares after changing it
-IDimVertical = common.DimensionId(
-    IDim.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
-).to_dimension()
+IDimVertical = common.get_dimension(
+    IDim.tag, common.DimensionKind.VERTICAL, cartesian=common.CartesianAxis.AXIS
+)
 
 
 @gtx.field_operator

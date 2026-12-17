@@ -37,11 +37,10 @@ def pytype_to_cpptype(t: ts.ScalarType | str) -> str:
 
 
 # The characters that `codegen_name` escapes, by the letter that follows the underscore in their
-# escape: the characters of a dimension tag that are not valid in an identifier (`.`, `:`, `[`,
-# `]`, `<` and `>`), and the underscore itself, which starts every escape. The table must cover
-# each of them.
+# escape: the characters of a dimension tag that are not valid in an identifier (`.`, `:`, and
+# `<`, `>` in `<locals>`), and the underscore itself, which starts every escape.
 _CODEGEN_NAME_ESCAPER: Final = eve_utils.strings.CharEscaper(
-    {"u": "_", "d": ".", "c": ":", "l": "[", "r": "]", "a": "<", "b": ">"}
+    {"u": "_", "d": ".", "c": ":", "a": "<", "b": ">"}
 )
 
 
@@ -49,7 +48,7 @@ def codegen_name(tag: common.Tag) -> str:
     """
     Mangle a dimension or offset tag into a name for generated code.
 
-    Dots, colons, angle or square brackets and underscores are escaped, as `_` and a letter: every
+    Dots, colons, angle brackets and underscores are escaped, as `_` and a letter: every
     `_` in the result starts a two-character escape, which keeps the mapping injective. Every other
     character is kept. The result is therefore an identifier if the tag is made of identifier
     characters apart from those, which holds for the tag of a dimension (`module:Qualified.name`).
@@ -59,7 +58,7 @@ def codegen_name(tag: common.Tag) -> str:
         tag: A dimension or offset tag.
 
     Returns:
-        A name without `.`, `:`, `[`, `]`, `<` and `>`, different for each distinct `tag`.
+        A name without `.`, `:`, `<` and `>`, different for each distinct `tag`.
 
     Examples:
         >>> codegen_name("mod:V2E.Local")

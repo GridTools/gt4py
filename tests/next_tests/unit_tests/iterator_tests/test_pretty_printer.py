@@ -327,13 +327,14 @@ def _horizontal_dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
     is_cartesian_axis: bool = False,
-    dual: str | None = None,
+    staggered: str | None = None,
 ) -> type[common.Dimension]:
     """A dimension with the given tag, by default a horizontal one that is not a Cartesian axis."""
-    role = common.CartesianRole.POINT if dual is not None else None
-    return common.DimensionId(
-        f"{module}:{qualname}", kind, is_cartesian_axis, role, dual
-    ).to_dimension()
+    if staggered is not None:
+        cartesian = common.CartesianAxis.POINT
+    else:
+        cartesian = common.CartesianAxis.AXIS if is_cartesian_axis else None
+    return common.get_dimension(f"{module}:{qualname}", kind, cartesian, staggered)
 
 
 def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
@@ -352,10 +353,10 @@ def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
     assert pretty_printer.short_dimension_names(reversed(dims)) == names
 
 
-def test_colliding_dual_short_names_are_told_apart_by_their_module():
+def test_colliding_staggered_short_names_are_told_apart_by_their_module():
     vertical = common.DimensionKind.VERTICAL
     k1, k2 = (
-        _horizontal_dimension(module, "K", vertical, is_cartesian_axis=True, dual="KHalf")
+        _horizontal_dimension(module, "K", vertical, is_cartesian_axis=True, staggered="KHalf")
         for module in ("pkg.one", "pkg.two")
     )
     k1_half, k2_half = (common.flip_staggered(k) for k in (k1, k2))

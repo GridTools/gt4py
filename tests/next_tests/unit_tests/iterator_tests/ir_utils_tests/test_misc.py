@@ -132,18 +132,18 @@ class JDim(gtx.CartesianDimension): ...
 
 
 def test_check_consistent_dimensions_rejects_a_shared_tag():
-    redefined = common.DimensionId(
-        IDim.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
-    ).to_dimension()
+    redefined = common.get_dimension(
+        IDim.tag, common.DimensionKind.VERTICAL, cartesian=common.CartesianAxis.AXIS
+    )
     misc.check_consistent_dimensions([IDim, IDim, JDim])
     with pytest.raises(ValueError, match="share the tag"):
         misc.check_consistent_dimensions([IDim, redefined])
-    # a dual pair refers to its partner, also where the partner itself is absent
+    # a staggered pair refers to its partner, also where the partner itself is absent
     with pytest.raises(ValueError, match=f"share the tag '{IDim.tag}'"):
         misc.check_consistent_dimensions([common.flip_staggered(IDim), redefined])
 
 
-def test_mismatched_string_named_dual_pair_is_rejected():
+def test_mismatched_string_named_staggered_pair_is_rejected():
     class Point(gtx.CartesianAxisPoint["Edge"]): ...
 
     class Edge(gtx.CartesianAxisEdge["Other"]): ...
@@ -151,7 +151,7 @@ def test_mismatched_string_named_dual_pair_is_rejected():
     with pytest.raises(ValueError, match="share the tag") as error:
         misc.check_consistent_dimensions([Point, Edge])
     message = str(error.value)
-    assert "edge of the dual pair with" in message
+    assert "edge of the staggered pair with" in message
     assert Edge.tag in message
 
 
@@ -166,7 +166,7 @@ class E2VDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
 def _vertical(dim: type[common.Dimension]) -> type[common.Dimension]:
     """The dimension with the tag of `dim`, but another kind."""
-    return common.DimensionId(dim.tag, common.DimensionKind.VERTICAL, True).to_dimension()
+    return common.get_dimension(dim.tag, common.DimensionKind.VERTICAL, common.CartesianAxis.AXIS)
 
 
 def _program(

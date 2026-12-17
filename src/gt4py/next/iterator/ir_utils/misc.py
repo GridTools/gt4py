@@ -286,19 +286,19 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
     Reject two different dimensions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
-    offset-provider keys). Both members of a dual pair are checked as well.
+    offset-provider keys). Both members of a staggered pair are checked as well.
     """
     seen: dict[common.Tag, type[common.Dimension]] = {}
     for top in dims:
-        pair = [top]
-        if common.DimensionId.from_dimension(top).cartesian_role is not None:
-            pair.append(cast("type[common.HasDual]", top).dual)
+        pair: list[type[common.Dimension]] = [top]
+        if issubclass(top, common.Staggerable):
+            pair.append(top.staggered)
         for dim in pair:
             if (other := seen.setdefault(dim.tag, dim)) != dim:
                 raise ValueError(
-                    f"Two different dimensions share the tag '{dim.tag}': {common.dimensions._describe(other)} and"
-                    f" {common.dimensions._describe(dim)}. Was a dimension redefined (e.g. a notebook cell re-run with"
-                    " another 'kind')?"
+                    f"Two different dimensions share the tag '{dim.tag}': {other.description} and"
+                    f" {dim.description}. Was a dimension redefined (e.g. a notebook cell re-run"
+                    " with another 'kind')?"
                 )
 
 

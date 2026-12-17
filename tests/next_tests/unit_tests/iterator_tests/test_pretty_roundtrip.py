@@ -51,13 +51,14 @@ def _cartesian_vertical_dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.VERTICAL,
     is_cartesian_axis: bool = True,
-    dual: str | None = None,
+    staggered: str | None = None,
 ) -> type[common.Dimension]:
     """A dimension with the given tag, by default a vertical Cartesian axis."""
-    role = common.CartesianRole.POINT if dual is not None else None
-    return common.DimensionId(
-        f"{module}:{qualname}", kind, is_cartesian_axis, role, dual
-    ).to_dimension()
+    if staggered is not None:
+        cartesian = common.CartesianAxis.POINT
+    else:
+        cartesian = common.CartesianAxis.AXIS if is_cartesian_axis else None
+    return common.get_dimension(f"{module}:{qualname}", kind, cartesian, staggered)
 
 
 def _axes(*dims: type[common.Dimension]) -> ir.FunCall:
@@ -114,9 +115,7 @@ ROUNDTRIP_CASES = [
     pytest.param(ir.AxisLiteral(dim=KHalfDim), id="axis_literal_staggered"),
     pytest.param(
         ir.AxisLiteral(
-            dim=common.DimensionId(
-                "not.imported:Outer.Local", common.DimensionKind.LOCAL
-            ).to_dimension()
+            dim=common.get_dimension("not.imported:Outer.Local", common.DimensionKind.LOCAL)
         ),
         id="axis_literal_not_importable",
     ),
@@ -131,7 +130,7 @@ ROUNDTRIP_CASES = [
     pytest.param(
         _axes(
             *(
-                common.flip_staggered(_cartesian_vertical_dimension(module, "K", dual="KHalf"))
+                common.flip_staggered(_cartesian_vertical_dimension(module, "K", staggered="KHalf"))
                 for module in ("a.dims", "b.dims")
             )
         ),
@@ -172,7 +171,7 @@ ROUNDTRIP_CASES = [
                 "other.géo", "Δx"
             ),  # collides: told apart by non-ASCII module parts
             common.flip_staggered(
-                _cartesian_vertical_dimension("maillage.géo", "Ωz", dual="ΩzHalf")
+                _cartesian_vertical_dimension("maillage.géo", "Ωz", staggered="ΩzHalf")
             ),
             _cartesian_vertical_dimension(
                 "maillage.géo", "_Ñ1", common.DimensionKind.LOCAL, is_cartesian_axis=False
@@ -294,7 +293,5 @@ def test_pformat_pparse_roundtrip(testee):
 
 
 def test_function_local_dimension_roundtrip():
-    axis = ir.AxisLiteral(
-        dim=common.DimensionId("__main__:make.<locals>.L", "horizontal").to_dimension()
-    )
+    axis = ir.AxisLiteral(dim=common.get_dimension("__main__:make.<locals>.L", "horizontal"))
     assert pparse(pformat(axis)) == axis

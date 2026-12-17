@@ -71,10 +71,10 @@ class Outer:
     class Inner(Dimension): ...
 
 
-_DECLARATION_BASES = [
+_ABSTRACT_DIMENSIONS = [
     Dimension,
     CartesianDimension,
-    common.HasDual,
+    common.Staggerable,
     CartesianAxisPoint,
     CartesianAxisEdge,
 ]
@@ -190,7 +190,7 @@ class TestIndexRange:
         assert IHalfDim[3:5] == expected
 
     @pytest.mark.parametrize("base", [Dimension, common.CartesianDimension, CartesianDimension])
-    def test_declaration_bases_have_no_ranges(self, base):
+    def test_abstract_dimensions_have_no_ranges(self, base):
         with pytest.raises(TypeError, match="not a dimension"):
             base[0:3]
 
@@ -269,7 +269,7 @@ def dimension_promotion_cases() -> list[
         (
             [[IDim], [common.flip_staggered(IDim)]],
             None,
-            "staggered counterpart must not appear together",
+            "staggered pair must not appear together",
         ),
     ]
     return [
@@ -362,10 +362,10 @@ class TestDimensionComparisonOperators:
             3 != IDim
 
 
-class TestDualPair:
+class TestStaggeredPair:
     def test_partner(self):
-        assert IDim.dual is IHalfDim and IHalfDim.dual is IDim
-        assert IDim.dual is IDim.dual and IHalfDim.dual is IHalfDim.dual
+        assert IDim.staggered is IHalfDim and IHalfDim.staggered is IDim
+        assert IDim.staggered is IDim.staggered and IHalfDim.staggered is IHalfDim.staggered
         assert common.is_staggered(IHalfDim) and not common.is_staggered(IDim)
         assert common.flip_staggered(IDim) is IHalfDim
         assert common.flip_staggered(IHalfDim) is IDim
@@ -376,28 +376,28 @@ class TestDualPair:
         assert (IDim + 0.5).codomain == IHalfDim
         assert (IHalfDim + 0.5).codomain == IDim
 
-        class NoDual(CartesianDimension): ...
+        class NotStaggerable(CartesianDimension): ...
 
-        with pytest.raises(TypeError, match="no declared dual"):
-            NoDual + 0.5
-        with pytest.raises(TypeError, match="no declared dual"):
-            common.flip_staggered(NoDual)
-        with pytest.raises(TypeError, match="no declared dual"):
+        with pytest.raises(TypeError, match="not part of a staggered pair"):
+            NotStaggerable + 0.5
+        with pytest.raises(TypeError, match="not part of a staggered pair"):
+            common.flip_staggered(NotStaggerable)
+        with pytest.raises(TypeError, match="not part of a staggered pair"):
             common.flip_staggered(ECDim)
 
-    def test_roles_in_the_axis_hierarchy(self):
+    def test_pair_members_in_the_class_hierarchy(self):
         assert issubclass(IDim, common.CartesianAxisPoint)
         assert issubclass(IHalfDim, common.CartesianAxisEdge)
-        assert issubclass(IDim, common.HasDual)
+        assert issubclass(IDim, common.Staggerable)
         assert issubclass(IHalfDim, common.CartesianDimension)
         assert not issubclass(IHalfDim, IDim)
 
-    def test_dual_is_immutable(self):
+    def test_staggered_is_immutable(self):
         with pytest.raises(AttributeError, match="is immutable"):
-            IHalfDim.dual = IDim
+            IHalfDim.staggered = IDim
         with pytest.raises(AttributeError, match="is immutable"):
-            del IHalfDim.dual
-        assert IHalfDim.dual is IDim
+            del IHalfDim.staggered
+        assert IHalfDim.staggered is IDim
 
 
 class TestDimensionDeclaration:
@@ -412,7 +412,7 @@ class TestDimensionDeclaration:
 
     def test_a_nested_dimension_equals_its_synthesized_class(self):
         name = _fresh_name()
-        synthesized = common.DimensionId(f"{__name__}:{name}.Inner", "horizontal").to_dimension()
+        synthesized = common.get_dimension(f"{__name__}:{name}.Inner", "horizontal")
         assert synthesized.__name__ == "Inner" and synthesized.__qualname__ == f"{name}.Inner"
         outer = _declare("class {name}:\n    class Inner(Dimension): ...", name)
         assert outer.Inner == synthesized and outer.Inner is not synthesized
@@ -454,7 +454,7 @@ class TestDimensionDeclaration:
 
         assert Local.__module__ == __name__
         assert Local.__qualname__.endswith("test_a_function_local_dimension.<locals>.Local")
-        made = common.DimensionId.from_dimension(Local).to_dimension()
+        made = common.get_dimension(*Local.as_tuple())
         assert made == Local and made is not Local
 
     @pytest.mark.parametrize(
@@ -516,40 +516,40 @@ class TestDimensionDeclaration:
         [
             "IDim",
             "Mixin, Dimension",
-            "HasDual",
+            "Staggerable",
             "CartesianAxisPoint, CartesianDimension",
         ],
     )
-    def test_must_subclass_one_declaration_base(self, bases):
+    def test_must_subclass_one_abstract_dimension(self, bases):
         with pytest.raises(TypeError, match=r"must subclass exactly one"):
             _redeclare(f"class Mixin: ...\nclass Redeclared({bases}): ...")
 
-    @pytest.mark.parametrize("base", _DECLARATION_BASES)
-    def test_declaration_bases_are_not_dimensions(self, base):
+    @pytest.mark.parametrize("base", _ABSTRACT_DIMENSIONS)
+    def test_abstract_dimensions_are_not_dimensions(self, base):
         with pytest.raises(TypeError, match="not a dimension"):
             common.dimensions.check_dimension(base)
         with pytest.raises(TypeError, match="not a dimension"):
-            common.DimensionId.from_dimension(base)
+            base.as_tuple()
 
-    @pytest.mark.parametrize("base", _DECLARATION_BASES)
-    def test_declaration_bases_print_as_classes(self, base):
+    @pytest.mark.parametrize("base", _ABSTRACT_DIMENSIONS)
+    def test_abstract_dimensions_print_as_classes(self, base):
         assert str(base) == repr(base) == f"<class '{base.__module__}.{base.__qualname__}'>"
 
-    def test_declaration_bases_keep_class_equality_and_hashing(self):
-        for base in _DECLARATION_BASES:
+    def test_abstract_dimensions_keep_class_equality_and_hashing(self):
+        for base in _ABSTRACT_DIMENSIONS:
             assert base == base and not base != base
             assert hash(base) == type.__hash__(base)
         assert Dimension != CartesianDimension
 
-    @pytest.mark.parametrize("base", _DECLARATION_BASES)
-    def test_declaration_bases_are_not_dimension_types(self, base):
+    @pytest.mark.parametrize("base", _ABSTRACT_DIMENSIONS)
+    def test_abstract_dimensions_are_not_dimension_types(self, base):
         from gt4py.next.type_system import type_specifications as ts
 
         with pytest.raises(TypeError, match="not a dimension"):
             ts.DimensionType(dim=base)
 
-    @pytest.mark.parametrize("base", _DECLARATION_BASES)
-    def test_declaration_bases_are_fingerprinted_in_annotations(self, base):
+    @pytest.mark.parametrize("base", _ABSTRACT_DIMENSIONS)
+    def test_abstract_dimensions_are_fingerprinted_in_annotations(self, base):
         from gt4py.next import fingerprinting
 
         # e.g. in an annotation of a fingerprinted function
@@ -557,11 +557,11 @@ class TestDimensionDeclaration:
         assert fingerprinting.strict_fingerprinter(type[base])
         assert fingerprinting.strict_fingerprinter(list[type[base]])
 
-    @pytest.mark.parametrize("base", _DECLARATION_BASES)
-    def test_declaration_bases_pickle_by_reference(self, base):
+    @pytest.mark.parametrize("base", _ABSTRACT_DIMENSIONS)
+    def test_abstract_dimensions_pickle_by_reference(self, base):
         assert pickle.loads(pickle.dumps(base)) is base
 
-    def test_a_declaration_base_has_no_index_arithmetic(self):
+    def test_an_abstract_dimension_has_no_index_arithmetic(self):
         with pytest.raises(TypeError, match="not a Cartesian axis"):
             CartesianDimension + 1
 
@@ -577,7 +577,7 @@ def _declare(
         "Dimension": Dimension,
         "DimensionKind": common.DimensionKind,
         "CartesianDimension": common.CartesianDimension,
-        "HasDual": common.HasDual,
+        "Staggerable": common.Staggerable,
         "CartesianAxisPoint": CartesianAxisPoint,
         "CartesianAxisEdge": CartesianAxisEdge,
         "IDim": IDim,
@@ -602,34 +602,33 @@ def _fresh_tag() -> str:
     return f"{__name__}:{_fresh_name()}"
 
 
-class TestDualPairDeclaration:
+class TestStaggeredPairDeclaration:
     def test_point_declared_first(self):
         class Point(CartesianAxisPoint["Edge"]): ...
 
         class Edge(CartesianAxisEdge[Point]): ...
 
-        assert Point.dual == Edge and Edge.dual == Point
-        assert Point.dual.dual == Point and Edge.dual.dual == Edge
+        assert Point.staggered == Edge and Edge.staggered == Point
+        assert Point.staggered.staggered == Point and Edge.staggered.staggered == Edge
 
     def test_edge_declared_first(self):
         class Edge(CartesianAxisEdge["Point"]): ...
 
         class Point(CartesianAxisPoint[Edge]): ...
 
-        assert Point.dual == Edge and Edge.dual == Point
-        assert common.DimensionId.from_dimension(Edge).to_dimension() == Edge
-        assert common.DimensionId.from_dimension(Point).to_dimension() == Point
+        assert Point.staggered == Edge and Edge.staggered == Point
+        assert common.get_dimension(*Edge.as_tuple()) == Edge
+        assert common.get_dimension(*Point.as_tuple()) == Point
 
-    def test_both_duals_named_by_strings(self):
+    def test_both_pair_members_named_by_strings(self):
         class Point(CartesianAxisPoint["Edge"]): ...
 
         class Edge(CartesianAxisEdge["Point"]): ...
 
-        assert Point.dual == Edge and Edge.dual == Point
-        assert common.DimensionId.from_dimension(Point).dual == "Edge"
-        assert common.DimensionId.from_dimension(Edge).dual == "Point"
+        assert Point.staggered == Edge and Edge.staggered == Point
+        assert Point.staggered_dim_name == "Edge" and Edge.staggered_dim_name == "Point"
 
-    def test_a_string_dual_must_match_the_loaded_class(self, monkeypatch):
+    def test_a_string_staggered_must_match_the_loaded_class(self, monkeypatch):
         name = _fresh_name()
         edge = _declare(
             f"class {name}(CartesianAxisEdge['Point'], kind=DimensionKind.VERTICAL): ...", name
@@ -638,46 +637,46 @@ class TestDualPairDeclaration:
         point = _declare(f"class Point(CartesianAxisPoint['{name}']): ...", "Point")
 
         with pytest.raises(TypeError, match="must name each other and have the same kind") as error:
-            point.dual
+            point.staggered
         assert edge.tag in str(error.value)
         assert DimensionKind.VERTICAL.value in str(error.value)
 
-    def test_string_dual_not_found_then_not_a_dimension(self, monkeypatch):
+    def test_string_staggered_not_found_then_not_a_dimension(self, monkeypatch):
         name = _fresh_name()
         point = _declare(f"class Point(CartesianAxisPoint['{name}']): ...", "Point")
-        dual = point.dual
-        assert dual.tag == f"{__name__}:{name}"
-        assert dual.kind is common.DimensionKind.HORIZONTAL
+        staggered = point.staggered
+        assert staggered.tag == f"{__name__}:{name}"
+        assert staggered.kind is common.DimensionKind.HORIZONTAL
         monkeypatch.setattr(sys.modules[__name__], name, 5, raising=False)
         with pytest.raises(TypeError, match="must name each other and have the same kind"):
-            point.dual
+            point.staggered
 
-    def test_redeclared_string_dual_with_another_kind(self, monkeypatch):
+    def test_redeclared_string_staggered_with_another_kind(self, monkeypatch):
         name = _fresh_name()
         edge = _declare(f"class {name}(CartesianAxisEdge['Point']): ...", name)
         monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
         point = _declare(f"class Point(CartesianAxisPoint['{name}']): ...", "Point")
-        assert point.dual is edge
+        assert point.staggered is edge
         edge = _declare(
             f"class {name}(CartesianAxisEdge['Point'], kind=DimensionKind.VERTICAL): ...", name
         )
         monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
         with pytest.raises(TypeError, match="must name each other and have the same kind"):
-            point.dual
+            point.staggered
 
-    def test_dual_must_be_a_dimension_of_the_opposite_role(self):
+    def test_staggered_must_be_the_opposite_pair_member(self):
         class OtherPoint(CartesianAxisPoint["Point"]): ...
 
         with pytest.raises(TypeError, match="CartesianAxisEdge"):
 
             class Point(CartesianAxisPoint[OtherPoint]): ...
 
-    def test_dual_must_be_in_the_same_module(self):
+    def test_staggered_must_be_in_the_same_module(self):
         edge = _declare("class E(CartesianAxisEdge['P']): ...", "E", module="other.module")
         with pytest.raises(TypeError, match="must be declared in the same module"):
             _declare("class P(CartesianAxisPoint[E]): ...", "P", E=edge)
 
-    def test_dual_must_have_the_same_kind(self):
+    def test_staggered_must_have_the_same_kind(self):
         with pytest.raises(TypeError, match="must have the same kind"):
             _declare(
                 "class E(CartesianAxisEdge['P'], kind=DimensionKind.VERTICAL): ...\n"
@@ -685,18 +684,18 @@ class TestDualPairDeclaration:
                 "P",
             )
 
-    def test_dual_must_name_this_dimension(self):
+    def test_staggered_must_name_this_dimension(self):
         with pytest.raises(TypeError, match="not 'P'"):
             _declare(
                 "class E(CartesianAxisEdge['Q']): ...\nclass P(CartesianAxisPoint[E]): ...", "P"
             )
 
     @pytest.mark.parametrize("arg_name", ["", "a.b", "1bad identifier"])
-    def test_dual_name_must_be_one_identifier(self, arg_name):
+    def test_staggered_name_must_be_one_identifier(self, arg_name):
         with pytest.raises(TypeError, match="exactly one identifier"):
             _declare("class P(CartesianAxisPoint[arg_name]): ...", "P", arg_name=arg_name)
 
-    def test_dual_declaration_has_one_type_argument(self):
+    def test_staggered_declaration_has_one_type_argument(self):
         with pytest.raises(TypeError, match="exactly one identifier"):
             _declare("class P(CartesianAxisPoint['A', 'B']): ...", "P")
 
@@ -723,39 +722,40 @@ class TestDimensionEquality:
         assert IDim != object() and not IDim == object()
 
 
-class TestDimensionId:
+class TestDimDataTuple:
     """The value of a dimension and the class factory."""
 
-    def test_dual_pair_values(self):
-        assert common.DimensionId.from_dimension(IDim) == common.DimensionId(
+    def test_staggered_pair_values(self):
+        assert IDim.as_tuple() == (
             IDim.tag,
             DimensionKind.HORIZONTAL,
-            True,
-            common.CartesianRole.POINT,
+            common.CartesianAxis.POINT,
             "IHalfDim",
         )
-        assert common.DimensionId.from_dimension(IHalfDim) == common.DimensionId(
+        assert IHalfDim.as_tuple() == (
             IHalfDim.tag,
             DimensionKind.HORIZONTAL,
-            True,
-            common.CartesianRole.EDGE,
+            common.CartesianAxis.EDGE,
             "IDim",
         )
 
     @pytest.mark.parametrize("dim", [IDim, KDim, ECDim, V2E, Outer.Inner, KHalfDim])
     def test_round_trip(self, dim):
-        key = common.DimensionId.from_dimension(dim)
-        assert key.to_dimension() is dim
+        key = dim.as_tuple()
+        assert common.get_dimension(*key) is dim
 
-    def test_from_dimension_rejects_what_is_not_a_dimension(self):
+    def test_check_dimension_rejects_what_is_not_a_dimension(self):
         with pytest.raises(TypeError, match="Expected a dimension"):
-            common.DimensionId.from_dimension(IDim(3))
+            common.dimensions.check_dimension(IDim(3))
         with pytest.raises(TypeError, match="not a dimension"):
-            common.DimensionId.from_dimension(Dimension)
+            common.dimensions.check_dimension(Dimension)
+
+    def test_an_abstract_dimension_has_no_data_tuple(self):
+        with pytest.raises(TypeError, match="not a dimension"):
+            Dimension.as_tuple()
 
     def test_a_string_kind_is_coerced_to_the_enum(self):
-        key = common.DimensionId(ECDim.tag, "horizontal")
-        assert key.to_dimension() is ECDim
+        assert common.get_dimension(ECDim.tag, "horizontal") is ECDim
 
     def test_a_stale_loaded_class_is_not_returned(self, monkeypatch):
         name = _fresh_name()
@@ -765,40 +765,38 @@ class TestDimensionId:
         horizontal = _declare("class {name}(CartesianDimension): ...", name)
         monkeypatch.setattr(sys.modules[__name__], name, horizontal, raising=False)
 
-        loaded = common.DimensionId.from_dimension(vertical).to_dimension()
+        loaded = common.get_dimension(*vertical.as_tuple())
         assert loaded == vertical and loaded is not horizontal
         assert loaded.kind is common.DimensionKind.VERTICAL
 
-    def test_to_dimension_validates_the_kind(self):
+    def test_get_dimension_validates_the_kind(self):
         with pytest.raises(ValueError, match="not a valid DimensionKind"):
-            common.DimensionId(IDim.tag, "sideways", is_cartesian_axis=True).to_dimension()
+            common.get_dimension(IDim.tag, "sideways", cartesian=common.CartesianAxis.AXIS)
         with pytest.raises(TypeError, match="cannot have kind 'local'"):
-            common.DimensionId(_fresh_tag(), "local", is_cartesian_axis=True).to_dimension()
+            common.get_dimension(_fresh_tag(), "local", cartesian=common.CartesianAxis.AXIS)
 
-    def test_to_dimension_validates_the_types(self):
-        with pytest.raises(TypeError, match="must be a 'bool'"):
-            common.DimensionId(
-                IDim.tag, "horizontal", is_cartesian_axis="cartesian_axis"
-            ).to_dimension()
+    def test_get_dimension_validates_the_types(self):
+        with pytest.raises(ValueError, match="is not a valid CartesianAxis"):
+            common.get_dimension(IDim.tag, "horizontal", cartesian="cartesian_axis")
         with pytest.raises(TypeError, match="must be a 'str'"):
-            common.DimensionId(None, "horizontal").to_dimension()
+            common.get_dimension(None, "horizontal")
 
     @pytest.mark.parametrize(
         "value",
         [
-            common.DimensionId("pkg:K", "horizontal", True, common.CartesianRole.POINT),
-            common.DimensionId("pkg:K", "horizontal", True, dual="KHalf"),
-            common.DimensionId("pkg:K", "horizontal", False, common.CartesianRole.EDGE, "KHalf"),
+            ("pkg:K", "horizontal", common.CartesianAxis.POINT, None),
+            ("pkg:K", "horizontal", common.CartesianAxis.AXIS, "KHalf"),
+            ("pkg:K", "horizontal", None, "KHalf"),
         ],
     )
-    def test_role_and_dual_must_be_consistent(self, value):
+    def test_cartesian_and_staggered_must_be_consistent(self, value):
         with pytest.raises(ValueError):
-            value.to_dimension()
+            common.get_dimension(*value)
 
-    @pytest.mark.parametrize("dual_name", ["", "A.B", "1bad"])
-    def test_dual_identifier(self, dual_name):
-        with pytest.raises(ValueError, match="valid dual identifier"):
-            common.DimensionId("pkg:K", "horizontal", True, "point", dual_name).to_dimension()
+    @pytest.mark.parametrize("staggered_name", ["", "A.B", "1bad"])
+    def test_staggered_identifier(self, staggered_name):
+        with pytest.raises(ValueError, match="valid identifier for a staggered dimension"):
+            common.get_dimension("pkg:K", "horizontal", 0, staggered_name)
 
     @pytest.mark.parametrize(
         "tag",
@@ -815,9 +813,9 @@ class TestDimensionId:
             "mod:bad-name",
         ],
     )
-    def test_to_dimension_validates_the_tag(self, tag):
+    def test_get_dimension_validates_the_tag(self, tag):
         with pytest.raises(ValueError, match="is not a dimension tag"):
-            common.DimensionId(tag, "horizontal").to_dimension()
+            common.get_dimension(tag, "horizontal")
 
 
 class TestDimensionPickling:
@@ -839,7 +837,7 @@ class TestDimensionPickling:
 
         assert _Globals(io.BytesIO(data)).load() is KHalfDim
         # ...and only the loader is referenced by name: no class, and no nested reduction
-        assert found == [("gt4py.next.common.dimensions", "DimensionId.to_dimension")]
+        assert found == [("gt4py.next.common.dimensions", "get_dimension")]
 
     def test_a_class_that_is_not_an_attribute_of_its_module(self):
         dim = _redeclare()
@@ -858,7 +856,7 @@ class TestDimensionPickling:
             assert first == dim == second
             assert first is not dim and second is not dim and second is not first
             assert hash(first) == hash(dim)
-            assert first.dual == dim.dual == second.dual
+            assert first.staggered == dim.staggered == second.staggered
             assert "<locals>" in first.tag
 
     def test_in_a_field(self):
@@ -877,7 +875,7 @@ class TestDimensionPickling:
             "from gt4py.next import common\n"
             "point, edge, again = pickle.loads(sys.stdin.buffer.read())\n"
             "assert again == point and hash(again) == hash(point)\n"
-            "assert point.dual == edge and edge.dual == point\n"
+            "assert point.staggered == edge and edge.staggered == point\n"
             "assert pickle.loads(pickle.dumps(edge)) == edge\n"
             "print(repr(edge), common.is_cartesian_axis(edge))\n"
         )
@@ -918,7 +916,7 @@ class TestDimensionRedeclaration:
 
         assert Edge == old_edge and Edge is not old_edge
         assert Point is old_point
-        assert Point.dual == Edge and Edge.dual == old_point
+        assert Point.staggered == Edge and Edge.staggered == old_point
 
     def test_both_pair_members_redeclared(self):
         def declare(kind):
@@ -932,22 +930,22 @@ class TestDimensionRedeclaration:
         second = declare(DimensionKind.HORIZONTAL)
         for old, new in zip(first, second, strict=True):
             assert new == old and new is not old
-            assert new.dual == old.dual
+            assert new.staggered == old.staggered
             assert hash(new) == hash(old)
-            assert new.dual.dual == new
-        assert second[0].dual is not first[0].dual
+            assert new.staggered.staggered == new
+        assert second[0].staggered is not first[0].staggered
 
         changed = declare(DimensionKind.VERTICAL)
         for old, new in zip(first, changed, strict=True):
             assert new != old and new.tag == old.tag
-            assert new.dual != old.dual
-            assert new.dual.dual == new
+            assert new.staggered != old.staggered
+            assert new.staggered.staggered == new
 
     def test_synthesized_then_declared(self):
         name = _fresh_name()
         tag, kind = f"{__name__}:{name}", common.DimensionKind.VERTICAL
-        synthesized = common.DimensionId(tag, kind, is_cartesian_axis=True).to_dimension()
-        other = common.DimensionId(tag, kind, is_cartesian_axis=True).to_dimension()
+        synthesized = common.get_dimension(tag, kind, cartesian=common.CartesianAxis.AXIS)
+        other = common.get_dimension(tag, kind, cartesian=common.CartesianAxis.AXIS)
         assert other == synthesized and other is not synthesized
         declared = _declare(
             "class {name}(CartesianDimension, kind=DimensionKind.VERTICAL):\n    'Declared.'", name
@@ -961,9 +959,9 @@ class TestDimensionRedeclaration:
         if first == "declared":
             dim = _declare("class {name}(CartesianDimension): ...", name, module="__main__")
         else:
-            dim = common.DimensionId(
-                f"__main__:{name}", "horizontal", is_cartesian_axis=True
-            ).to_dimension()
+            dim = common.get_dimension(
+                f"__main__:{name}", "horizontal", cartesian=common.CartesianAxis.AXIS
+            )
         worker = _declare("class {name}(CartesianDimension): ...", name, module="__mp_main__")
         assert worker == dim and worker is not dim
         assert worker.__module__ == dim.__module__ == "__main__"
@@ -1018,8 +1016,8 @@ def test_a_dimension_fingerprint_includes_its_kind_and_axis_flag():
 
 @pytest.mark.parametrize(
     "base",
-    _DECLARATION_BASES,
+    _ABSTRACT_DIMENSIONS,
 )
-def test_declaration_base_makes_no_index(base):
+def test_abstract_dimension_makes_no_index(base):
     with pytest.raises(TypeError, match="is a base class for declaring dimensions"):
         base(3)
