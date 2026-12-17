@@ -548,12 +548,10 @@ class NdArrayConnectivityField(
                     if self._static_values is not StaticValues.IN_BUFFER
                     else self._ndarray
                 )
-                # skip values are part of the image: reductions read them
-                image_ranges = (
-                    (image_range,)
-                    if self.skip_value is None
-                    else (image_range, common.UnitRange(self.skip_value, self.skip_value + 1))
-                )
+                image_ranges = [image_range]
+                if self.skip_value is not None:
+                    # reductions read skip values
+                    image_ranges.append(common.UnitRange(self.skip_value, self.skip_value + 1))
                 xp = array_ops.of(values).xp
                 if (box := _inverse_image_box(values, image_ranges, xp)) is None:
                     raise ValueError("Restriction generates an empty domain.")
@@ -771,9 +769,9 @@ def _inverse_image_box(
                        3  4 -1
                       -1 -1 -1
 
-        With `image_ranges` [0, 5) it selects the 2x2 range [0,2], [0,2], with [0, 5) and
-        [-1, 0) the whole 3x3 range. With [1, 4) it selects the same 2x2 range, which also
-        contains 0 and 4.
+        With `image_ranges` [0, 5) it selects rows and columns [0, 2), with [0, 5) and [-1, 0)
+        rows and columns [0, 3). With [1, 4) it selects rows and columns [0, 2), which also
+        contain 0 and 4.
     """
     select_mask = functools.reduce(
         operator.or_, ((index_array >= r.start) & (index_array < r.stop) for r in image_ranges)
