@@ -245,6 +245,7 @@ module = 'gt4py.next.iterator.runtime'
 [tool.pytest.ini_options]
 markers = [
   'all: special marker that skips all tests',
+  'cartesian_code_generation: code generation tests of `gt4py.cartesian` for every backend, which CI runs in a separate job',
   'requires_atlas: tests that require `atlas4py` bindings package',
   'requires_gpu: tests that require a NVidia GPU (`cupy` and `cudatoolkit` are required)',
   'requires_jax: tests that require `jax` package',
