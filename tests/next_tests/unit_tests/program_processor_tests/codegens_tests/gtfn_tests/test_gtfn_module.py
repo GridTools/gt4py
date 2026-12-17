@@ -74,7 +74,7 @@ def _make_cartesian_program() -> itir.Program:
     )
 
 
-def _make_unstructured_program() -> itir.Program:
+def _make_unstructured_program(edge_field: str = "x") -> itir.Program:
     """Neighbor reduction over 'V2E'."""
     float_type = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
     vftype = ts.FieldType(dims=[Vertex], dtype=float_type)
@@ -82,7 +82,7 @@ def _make_unstructured_program() -> itir.Program:
         id="example_unstructured",
         function_definitions=[],
         params=[
-            im.sym("x", ts.FieldType(dims=[Edge], dtype=float_type)),
+            im.sym(edge_field, ts.FieldType(dims=[Edge], dtype=float_type)),
             im.sym("y", vftype),
         ],
         declarations=[],
@@ -90,7 +90,7 @@ def _make_unstructured_program() -> itir.Program:
             itir.SetAt(
                 expr=im.as_fieldop(
                     im.lambda_("it")(im.reduce("plus", im.literal_from_value(1.0))(im.deref("it")))
-                )(im.as_fieldop_neighbors(V2E.value, "x")),
+                )(im.as_fieldop_neighbors(V2E.value, edge_field)),
                 domain=im.get_field_domain(common.GridType.UNSTRUCTURED, "y", vftype.dims),
                 target=itir.SymRef(id="y"),
             )
@@ -128,6 +128,16 @@ def test_codegen(grid_type):
     assert module.entry_point.name == program.id
     assert any(d.name == "gridtools_cpu" for d in module.library_deps)
     assert isinstance(module.code_spec, artifacts.CPPCodeSpec)
+
+
+def test_parameter_named_like_connectivity_parameter():
+    program = _make_unstructured_program(
+        edge_field=f"{gtfn_module.GENERATED_CONNECTIVITY_PARAM_PREFIX}{V2E.value}"
+    )
+    offset_provider = skip_value_mesh(None).offset_provider
+
+    with pytest.raises(ValueError, match=f"_gt_conn_{V2E.value}"):
+        gtfn_module.translate_program_cpu(_make_compilable_program(program, offset_provider))
 
 
 def test_hash_and_diskcache(tmp_path):

@@ -208,6 +208,13 @@ class GTFNTranslationStep(
             inp.args.offset_provider_type
         )
 
+        if clashes := {p.name for p in regular_parameters} & {
+            p.name for p in connectivity_parameters
+        }:
+            raise ValueError(
+                f"Program parameters {sorted(clashes)} clash with the names of generated connectivity parameters."
+            )
+
         # combine into a format that is aligned with what the backend expects
         parameters: list[interface.Parameter] = regular_parameters + connectivity_parameters
         backend_arg = self._backend_type()
