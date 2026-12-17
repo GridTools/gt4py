@@ -38,8 +38,8 @@ class TestDimensionKeyedConfiguration:
             ":Cell",  # an empty module
             "pkg:",  # an empty qualified name
             "a:b:c",  # a second colon
-            "pkg:Staggered[Cell]",  # a base that is not a tag
-            "pkg:Staggered[]",
+            "pkg:Owner[Cell]",  # a base that is not a tag
+            "pkg:Owner[]",
         ],
     )
     def test_symbolic_domain_sizes_reject_keys_that_never_match(self, key):

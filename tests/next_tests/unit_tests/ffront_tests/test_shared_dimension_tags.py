@@ -18,9 +18,9 @@ class IDim(gtx.CartesianDimension): ...
 
 
 # the same tag as `IDim`, but another kind: what a re-run notebook cell declares after changing it
-IDimVertical = common.DimensionId(
-    IDim.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
-).to_dimension()
+IDimVertical = common.get_dimension(
+    IDim.tag, common.DimensionKind.VERTICAL, cartesian=common.CartesianAxis.AXIS
+)
 
 
 @gtx.field_operator
@@ -56,7 +56,7 @@ def both_in_the_parameters_and_the_calls(
 
 
 def test_the_dimensions_are_different():
-    assert IDim is not IDimVertical
+    assert IDim != IDimVertical
     assert IDim.tag == IDimVertical.tag
 
 

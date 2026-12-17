@@ -12,13 +12,13 @@ Inspired by P. Yelland, “A New Approach to Optimal Code Formatting”, 2015
 
 Dimensions are printed by a short name followed by their kind suffix (`ₕ` horizontal, `ᵥ`
 vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
-dimension's full spelling: its tag `module:qualname`, kind suffix and, for a
-Cartesian axis, `ᵃ`. `pretty_parser` gets the exact dimension classes from it, without importing
-anything (see `common.DimensionId.to_dimension`):
+dimension's full spelling: its tag, kind suffix, Cartesian suffix and staggered name.
+`pretty_parser` gets the exact dimension classes from it, without importing
+anything (see `common.get_dimension`):
 
     dim IDim = my.model.dims:IDimₕᵃ;
-    dim Staggered[KDim] = gt4py.next.common.dimensions:Staggered[my.model.dims:KDim]ᵥᵃ;
-    c⟨ IDimₕ: [0, 10[, Staggered[KDim]ᵥ: [0, 81[ ⟩
+    dim KHalfDim = my.model.dims:KHalfDimᵥᵃᵉ⇄KDim;
+    c⟨ IDimₕ: [0, 10[, KHalfDimᵥ: [0, 81[ ⟩
 
 The short name is the qualname. Different dimensions sharing one are told apart by the
 shortest module suffix that distinguishes them (`dims.IDim`, `other.dims.IDim`). Dimensions
@@ -160,32 +160,33 @@ AXIS_KIND_SUFFIX: Final = {
     ir.DimensionKind.VERTICAL: "ᵥ",
     ir.DimensionKind.LOCAL: "ₗ",
 }
-#: Printed after the kind suffix of a Cartesian axis. Together with the tag and the kind it is
-#: enough to get the dimension class without importing anything.
-CARTESIAN_AXIS_SUFFIX: Final = "ᵃ"
+#: Printed after the kind suffix of a dimension on a Cartesian axis.
+CARTESIAN_SUFFIX: Final = {
+    common.CartesianAxis.AXIS: "ᵃ",
+    common.CartesianAxis.POINT: "ᵃᵖ",
+    common.CartesianAxis.EDGE: "ᵃᵉ",
+}
+#: Separates the Cartesian suffix from the name of the other member of a staggered pair.
+STAGGERED_SEPARATOR: Final = "⇄"
 
 #: Keyword of a dimension header entry: `dim <short name> = <full axis literal>;`.
 DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 
 def format_full_axis_literal(dim: type[common.Dimension]) -> str:
-    """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
-    axis_suffix = CARTESIAN_AXIS_SUFFIX if common.is_cartesian_axis(dim) else ""
-    return dim.tag + AXIS_KIND_SUFFIX[dim.kind] + axis_suffix
+    """The self-contained spelling of a dimension: tag, kind, Cartesian and staggered suffixes."""
+    tag, kind, cartesian, staggered = dim.as_tuple()
+    cartesian_suffix = CARTESIAN_SUFFIX[cartesian] if cartesian is not None else ""
+    staggered_suffix = STAGGERED_SEPARATOR + staggered if staggered is not None else ""
+    return tag + AXIS_KIND_SUFFIX[kind] + cartesian_suffix + staggered_suffix
 
 
 def _module_depth(dim: type[common.Dimension]) -> int:
-    # A staggered dimension is told apart by its base: its own module is always `common`.
-    if common.is_staggered(dim):
-        return _module_depth(common.as_non_staggered(dim))
     return dim.__module__.count(".") + 1
 
 
 def _short_name(dim: type[common.Dimension], depth: int) -> str:
     """The qualname, prefixed by the last `depth` components of the module path."""
-    if common.is_staggered(dim):
-        owner = dim.__qualname__.partition("[")[0]
-        return f"{owner}[{_short_name(common.as_non_staggered(dim), depth)}]"
     module_suffix = dim.__module__.split(".")[-depth:] if depth else []
     return ".".join([*module_suffix, dim.__qualname__])
 
@@ -204,9 +205,7 @@ def short_dimension_names(
     Returns:
         The short name of each dimension that has one; deterministic for a given set of `dims`.
     """
-    unique = sorted(
-        set(dims), key=lambda dim: (dim.tag, dim.kind.value, common.is_cartesian_axis(dim))
-    )
+    unique = sorted(set(dims), key=format_full_axis_literal)
     depths = dict.fromkeys(unique, 0)
     while True:
         groups: dict[str, list[type[common.Dimension]]] = {}

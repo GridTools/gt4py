@@ -16,10 +16,10 @@ from gt4py.next import common, constructors
 from next_tests.toy_connectivity import E2VDim, Edge, V2EDim, V2VDim, Vertex
 
 
-class I(common.CartesianDimension): ...
+class IHalf(common.CartesianAxisEdge["I"]): ...
 
 
-IHalf = common.flip_staggered(I)
+class I(common.CartesianAxisPoint[IHalf]): ...
 
 
 class J(common.CartesianDimension): ...
@@ -387,7 +387,7 @@ def test_oob_error():
 @pytest.mark.parametrize(
     "not_a_dimension",
     [common.Dimension, common.CartesianDimension, I.tag, I(3), 3],
-    ids=["declaration_base", "cartesian_declaration_base", "tag", "index", "int"],
+    ids=["abstract_dimension", "cartesian_abstract_dimension", "tag", "index", "int"],
 )
 def test_symbolic_domain_rejects_ranges_keyed_by_what_is_not_a_dimension(not_a_dimension):
     with pytest.raises(TypeError):

@@ -33,17 +33,22 @@ from gt4py.next.otf import arguments, compilation_tasks, runners
 
 def _notebook_dim(name: str, base: type, **kwargs) -> type[gtx.Dimension]:
     # As if declared in a notebook cell: module `__main__`, which a spawn worker cannot import.
-    return common.DimensionMeta(
-        name, (base,), {"__module__": "__main__", "__qualname__": name}, **kwargs
-    )
+    namespace = {"__module__": "__main__", "__qualname__": name}
+    if hasattr(base, "__origin__"):
+        return types.new_class(name, (base,), kwargs, lambda ns: ns.update(**namespace))
+    return common.DimensionMeta(name, (base,), namespace, **kwargs)
 
 
 NbIDim = _notebook_dim("NbIDim", gtx.CartesianDimension)
-NbKDim = _notebook_dim("NbKDim", gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL)
+NbKHalfDim = _notebook_dim(
+    "NbKHalfDim", gtx.CartesianAxisEdge["NbKDim"], kind=gtx.DimensionKind.VERTICAL
+)
+NbKDim = _notebook_dim(
+    "NbKDim", gtx.CartesianAxisPoint[NbKHalfDim], kind=gtx.DimensionKind.VERTICAL
+)
 NbVertex = _notebook_dim("NbVertex", gtx.Dimension)
 NbEdge = _notebook_dim("NbEdge", gtx.Dimension)
 NbV2EDim = _notebook_dim("NbV2EDim", gtx.Dimension, kind=gtx.DimensionKind.LOCAL)
-NbKHalfDim = common.Staggered[NbKDim]
 
 NbV2E = gtx.FieldOffset("NbV2E", source=NbEdge, target=(NbVertex, NbV2EDim))
 
@@ -81,7 +86,7 @@ def unstructured_program(
 @pytest.fixture
 def interactive_main(monkeypatch):
     main = types.ModuleType("__main__")  # no `__file__`: a notebook / REPL `__main__`
-    for dim in (NbIDim, NbKDim, NbVertex, NbEdge, NbV2EDim):
+    for dim in (NbIDim, NbKDim, NbKHalfDim, NbVertex, NbEdge, NbV2EDim):
         setattr(main, dim.__qualname__, dim)
     monkeypatch.setitem(sys.modules, "__main__", main)
     return main
@@ -185,7 +190,8 @@ from gt4py.next import common, fingerprinting
 class Vertex(gtx.Dimension): ...
 class Edge(gtx.Dimension): ...
 class E2VDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
-class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
+class KHalfDim(gtx.CartesianAxisEdge["KDim"], kind=gtx.DimensionKind.VERTICAL): ...
+class KDim(gtx.CartesianAxisPoint[KHalfDim], kind=gtx.DimensionKind.VERTICAL): ...
 
 
 E2V = gtx.FieldOffset(E2VDim.tag, source=Vertex, target=(Edge, E2VDim))
@@ -197,7 +203,7 @@ def first_vertex(v: gtx.Field[gtx.Dims[Vertex], gtx.float64]) -> gtx.Field[gtx.D
 
 
 def describe():
-    dims = (Vertex, E2VDim, common.Staggered[KDim])
+    dims = (Vertex, E2VDim, KHalfDim)
     return [(d, d.tag, fingerprinting.strict_fingerprinter(d)) for d in dims]
 
 
@@ -210,7 +216,7 @@ if __name__ == "__main__":
     context = multiprocessing.get_context("spawn")
     with concurrent.futures.ProcessPoolExecutor(1, mp_context=context) as pool:
         assert pool.submit(describe).result() == describe()
-        assert pool.submit(identity, common.Staggered[KDim]).result() is common.Staggered[KDim]
+        assert pool.submit(identity, KHalfDim).result() == KHalfDim
 
     e2v = gtx.as_connectivity([Edge, E2VDim], Vertex, np.array([[1, 0], [2, 1]], np.int32))
     out = gtx.zeros({Edge: 2})
@@ -221,9 +227,9 @@ if __name__ == "__main__":
 
 def test_dimensions_declared_in_a_script_compile_in_a_spawn_worker(tmp_path):
     """
-    A spawn worker re-imports a script's `__main__` as `__mp_main__`: its dimensions are the same.
+    A spawn worker re-imports a script's `__main__` as `__mp_main__`: its dimensions are equal.
 
-    The classes the parent sends are the classes the worker declares, and come back as themselves.
+    The classes the parent sends are equal to the classes the worker declares and those that come back.
     """
     script = tmp_path / "script.py"
     script.write_text(_GUARDED_SCRIPT)

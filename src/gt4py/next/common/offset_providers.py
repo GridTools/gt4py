@@ -41,14 +41,6 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
     return all(isinstance(el, OffsetProviderTypeElem) for el in obj.values())
 
 
-def _is_dimension_tag(tag: str) -> bool:
-    """Tell whether `tag` has the shape of a dimension tag: `module:qualname`, or `Owner[base tag]`."""
-    if (parts := dimensions.split_parametrized_tag(tag)) is not None:
-        return all(_is_dimension_tag(part) for part in parts)
-    module, sep, qualname = tag.partition(":")
-    return bool(sep and module and qualname and ":" not in qualname and not set("[]") & set(tag))
-
-
 def _dimension_tag_key(key: str | type[dimensions.Dimension]) -> str:
     """
     Normalize a key of a string-keyed configuration mapping that may name a dimension.
@@ -90,7 +82,7 @@ def normalize_symbolic_domain_sizes(
     result: dict[str, _V] = {}
     for key, value in sizes.items():
         tag = _dimension_tag_key(key)
-        if not _is_dimension_tag(tag):
+        if not dimensions.is_valid_tag(tag):
             raise ValueError(
                 f"'symbolic_domain_sizes' key '{tag}' is not a dimension tag ('module:qualname')"
                 " and would never match; use the dimension class as the key."

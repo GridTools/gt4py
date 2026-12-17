@@ -286,21 +286,20 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
     Reject two different dimensions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
-    offset-provider keys). The base of a staggered dimension is checked as well.
+    offset-provider keys). Both members of a staggered pair are checked as well.
     """
     seen: dict[common.Tag, type[common.Dimension]] = {}
-    for dim in (d for top in dims for d in (top, common.as_non_staggered(top))):
-        if (other := seen.setdefault(dim.tag, dim)) is not dim:
-            raise ValueError(
-                f"Two different dimensions share the tag '{dim.tag}': {_describe(other)} and"
-                f" {_describe(dim)}. Was a dimension redefined (e.g. a notebook cell re-run with"
-                " another 'kind')?"
-            )
-
-
-def _describe(dim: type[common.Dimension]) -> str:
-    axis = ", Cartesian axis" if common.is_cartesian_axis(dim) else ""
-    return f"'{dim.__qualname__}' ({dim.kind}{axis})"
+    for top in dims:
+        pair: list[type[common.Dimension]] = [top]
+        if issubclass(top, common.Staggerable):
+            pair.append(top.staggered)
+        for dim in pair:
+            if (other := seen.setdefault(dim.tag, dim)) != dim:
+                raise ValueError(
+                    f"Two different dimensions share the tag '{dim.tag}': {other.description} and"
+                    f" {dim.description}. Was a dimension redefined (e.g. a notebook cell re-run"
+                    " with another 'kind')?"
+                )
 
 
 def check_program_dimensions(

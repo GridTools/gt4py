@@ -18,7 +18,10 @@ from gt4py.next import common, fingerprinting, utils
 from eve_tests import definitions
 
 
-class I(common.CartesianDimension): ...
+class IHalf(common.CartesianAxisEdge["I"]): ...
+
+
+class I(common.CartesianAxisPoint[IHalf]): ...
 
 
 class J(common.CartesianDimension): ...
@@ -627,16 +630,14 @@ class TestLenientFingerprinter:
     ids=["strict", "lenient"],
 )
 class TestDimensionFingerprints:
-    """The fingerprint of a dimension has its tag, kind and Cartesian axis flag."""
+    """The fingerprint of a dimension has its tag, kind, Cartesian axis and staggered name."""
 
     def test_same_tag_with_another_kind_or_axis_flag_differs(self, fingerprinter):
         # what a re-run notebook cell declares after changing the kind or the base class
-        vertical = common.DimensionId(
-            I.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
-        ).to_dimension()
-        not_an_axis = common.DimensionId(
-            I.tag, common.DimensionKind.HORIZONTAL, is_cartesian_axis=False
-        ).to_dimension()
+        vertical = common.get_dimension(
+            I.tag, common.DimensionKind.VERTICAL, cartesian=common.CartesianAxis.AXIS
+        )
+        not_an_axis = common.get_dimension(I.tag, common.DimensionKind.HORIZONTAL)
         fingerprints = {fingerprinter(dim) for dim in (I, vertical, not_an_axis)}
         assert len(fingerprints) == 3
 
@@ -644,19 +645,28 @@ class TestDimensionFingerprints:
         assert fingerprinter(I) != fingerprinter(J)
 
     def test_a_dimension_has_the_same_fingerprint_as_the_one_made_from_its_key(self, fingerprinter):
-        made = common.DimensionId.from_dimension(I).to_dimension()
+        made = common.get_dimension(*I.as_tuple())
         assert made is I
         assert fingerprinter(made) == fingerprinter(I)
 
-    def test_a_staggered_dimension_follows_its_base(self, fingerprinter):
-        vertical = common.DimensionId(
-            I.tag, common.DimensionKind.VERTICAL, is_cartesian_axis=True
-        ).to_dimension()
-        assert fingerprinter(common.Staggered[I]) != fingerprinter(common.Staggered[J])
-        assert fingerprinter(common.Staggered[I]) != fingerprinter(common.Staggered[vertical])
-        assert fingerprinter(common.Staggered[I]) != fingerprinter(I)
+    def test_a_staggered_pair_locations_kinds_and_staggered_names_matter(self, fingerprinter):
+        _, _, cartesian, staggered = I.as_tuple()
+        vertical = common.get_dimension(
+            "not.imported:I", common.DimensionKind.VERTICAL, cartesian, staggered
+        )
+        assert fingerprinter(IHalf) != fingerprinter(J)
+        assert fingerprinter(IHalf) != fingerprinter(vertical.staggered)
+        assert fingerprinter(IHalf) != fingerprinter(I)
 
-    def test_declaration_bases_are_not_dimensions(self, fingerprinter):
+    def test_cartesian_and_staggered_affect_fingerprints(self, fingerprinter):
+        tag, kind, cartesian, staggered = I.as_tuple()
+        variants = [
+            I,
+            common.get_dimension(tag, kind, common.CartesianAxis.EDGE, staggered),
+            common.get_dimension(tag, kind, common.CartesianAxis.AXIS, None),
+            common.get_dimension(tag, kind, cartesian, "Other"),
+        ]
+        assert len({fingerprinter(dim) for dim in variants}) == 4
         assert fingerprinter(common.Dimension) != fingerprinter(common.CartesianDimension)
 
 

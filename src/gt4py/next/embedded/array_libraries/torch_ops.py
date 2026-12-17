@@ -205,7 +205,7 @@ common._connectivity.register(torch.Tensor, _connectivity)
 
 # pytree contexts are plain constants: objects created in the region, as the domains of
 # the fields a call returns, are no constants for `torch.compile`. A dimension is a class,
-# declared outside of the region, so it is kept as it is: its identity is the dimension's.
+# declared outside of the region, so it is kept as it is.
 _DomainContext = tuple[tuple[type[common.Dimension], int, int], ...]
 
 

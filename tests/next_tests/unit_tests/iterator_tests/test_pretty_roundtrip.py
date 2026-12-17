@@ -31,7 +31,10 @@ class I(gtx.CartesianDimension): ...
 class J(gtx.CartesianDimension): ...
 
 
-class KDim(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
+class KHalfDim(gtx.CartesianAxisEdge["KDim"], kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class KDim(gtx.CartesianAxisPoint[KHalfDim], kind=gtx.DimensionKind.VERTICAL): ...
 
 
 class Vertex(gtx.Dimension): ...
@@ -48,11 +51,14 @@ def _cartesian_vertical_dimension(
     qualname: str,
     kind: common.DimensionKind = common.DimensionKind.VERTICAL,
     is_cartesian_axis: bool = True,
+    staggered: str | None = None,
 ) -> type[common.Dimension]:
     """A dimension with the given tag, by default a vertical Cartesian axis."""
-    return common.DimensionId(
-        f"{module}:{qualname}", kind, is_cartesian_axis=is_cartesian_axis
-    ).to_dimension()
+    if staggered is not None:
+        cartesian = common.CartesianAxis.POINT
+    else:
+        cartesian = common.CartesianAxis.AXIS if is_cartesian_axis else None
+    return common.get_dimension(f"{module}:{qualname}", kind, cartesian, staggered)
 
 
 def _axes(*dims: type[common.Dimension]) -> ir.FunCall:
@@ -106,12 +112,10 @@ ROUNDTRIP_CASES = [
     pytest.param(im.make_tuple("x", "y"), id="make_tuple"),
     pytest.param(ir.AxisLiteral(dim=I), id="axis_literal"),
     pytest.param(ir.AxisLiteral(dim=Vertex), id="axis_literal_location"),
-    pytest.param(ir.AxisLiteral(dim=common.Staggered[KDim]), id="axis_literal_staggered"),
+    pytest.param(ir.AxisLiteral(dim=KHalfDim), id="axis_literal_staggered"),
     pytest.param(
         ir.AxisLiteral(
-            dim=common.DimensionId(
-                "not.imported:Outer.Local", common.DimensionKind.LOCAL
-            ).to_dimension()
+            dim=common.get_dimension("not.imported:Outer.Local", common.DimensionKind.LOCAL)
         ),
         id="axis_literal_not_importable",
     ),
@@ -126,7 +130,7 @@ ROUNDTRIP_CASES = [
     pytest.param(
         _axes(
             *(
-                common.flip_staggered(_cartesian_vertical_dimension(module, "K"))
+                common.flip_staggered(_cartesian_vertical_dimension(module, "K", staggered="KHalf"))
                 for module in ("a.dims", "b.dims")
             )
         ),
@@ -166,7 +170,9 @@ ROUNDTRIP_CASES = [
             _cartesian_vertical_dimension(
                 "other.géo", "Δx"
             ),  # collides: told apart by non-ASCII module parts
-            common.flip_staggered(_cartesian_vertical_dimension("maillage.géo", "Ωz")),
+            common.flip_staggered(
+                _cartesian_vertical_dimension("maillage.géo", "Ωz", staggered="ΩzHalf")
+            ),
             _cartesian_vertical_dimension(
                 "maillage.géo", "_Ñ1", common.DimensionKind.LOCAL, is_cartesian_axis=False
             ),
@@ -174,7 +180,7 @@ ROUNDTRIP_CASES = [
         id="non_ascii_identifiers",
     ),
     pytest.param(
-        im.domain(common.GridType.CARTESIAN, {I: (0, 1), common.Staggered[KDim]: ("x", "y")}),
+        im.domain(common.GridType.CARTESIAN, {I: (0, 1), KHalfDim: ("x", "y")}),
         id="cartesian_domain_with_dimensions",
     ),
     pytest.param(im.named_range(ir.AxisLiteral(dim=I), "x", "y"), id="named_range"),
@@ -284,3 +290,8 @@ ROUNDTRIP_CASES = [
 @pytest.mark.parametrize("testee", ROUNDTRIP_CASES)
 def test_pformat_pparse_roundtrip(testee):
     assert pparse(pformat(testee)) == testee
+
+
+def test_function_local_dimension_roundtrip():
+    axis = ir.AxisLiteral(dim=common.get_dimension("__main__:make.<locals>.L", "horizontal"))
+    assert pparse(pformat(axis)) == axis

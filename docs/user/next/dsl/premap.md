@@ -299,44 +299,59 @@ change.
 ```
 
 Many discretizations on Cartesian grids place some quantities at the centers of
-the cells and others, like fluxes, at the interfaces between them. Such
-interfaces are described by the **staggered** counterpart of a dimension:
+cells and others, like fluxes, at the interfaces between them. The interfaces
+are a dimension of their own, the **staggered** counterpart of the cell
+dimension. Both are declared together, as a **staggered pair**: a
+`gtx.CartesianAxisPoint` and a `gtx.CartesianAxisEdge`, each naming the other.
+The one declared first names the other by a string, since that one does not
+exist yet:
 
 ```{code-cell} ipython3
-IHalf = I.staggered  # the same class as `gtx.Staggered[I]`
+class XHalf(gtx.CartesianAxisEdge["X"]): ...
+class X(gtx.CartesianAxisPoint[XHalf]): ...
 
-IHalfField = gtx.Field[gtx.Dims[gtx.Staggered[I]], gtx.float64]
+
+XField = gtx.Field[gtx.Dims[X], gtx.float64]
+XHalfField = gtx.Field[gtx.Dims[XHalf], gtx.float64]
+
+x = gtx.as_field({X: 6}, np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0]))
 ```
 
-`IHalf` and `gtx.Staggered[I]` are the same class. Annotations spell it
-`gtx.Staggered[I]`, because static type checkers do not accept a variable as a type.
+Both dimensions of a pair are declared in the same module and have the same
+kind. Each one is the `staggered` dimension of the other: `X.staggered` is `XHalf`
+and `XHalf.staggered` is `X`. A `gtx.CartesianDimension` that is not part of a
+staggered pair, such as `I` above, has
+integer offsets only.
 
-The point `i` of `IHalf` is located half a cell _before_ the point `i` of `I`,
+Reexecuting a declaration, for example when re-running a notebook cell, creates
+an equal but distinct class, so dimensions are compared with `==`, not `is`.
+
+The point `i` of `XHalf` is located half a cell _before_ the point `i` of `X`,
 that is, between the cells `i - 1` and `i`. Offsets of half a point move from
 one dimension to the other. The dimension written in the offset is the one of
 the **result**:
 
 ```{code-cell} ipython3
 @gtx.field_operator
-def gradient(a: IField) -> IHalfField:
+def gradient(a: XField) -> XHalfField:
     # at every interface: the cell after it minus the cell before it
-    return a(IHalf + 0.5) - a(IHalf - 0.5)
+    return a(XHalf + 0.5) - a(XHalf - 0.5)
 
 
 @gtx.field_operator
-def divergence(flux: IHalfField) -> IField:
+def divergence(flux: XHalfField) -> XField:
     # at every cell: the interface after it minus the interface before it
-    return flux(I + 0.5) - flux(I - 0.5)
+    return flux(X + 0.5) - flux(X - 0.5)
 
 
 @gtx.field_operator
-def laplacian(a: IField) -> IField:
+def laplacian(a: XField) -> XField:
     return divergence(gradient(a))
 
 
-result = gtx.zeros({I: 6})
+result = gtx.zeros({X: 6})
 
-laplacian(a, out=result, domain={I: (1, 5)})
+laplacian(x, out=result, domain={X: (1, 5)})
 print(result.asnumpy())
 ```
 

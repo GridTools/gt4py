@@ -1712,7 +1712,7 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type is _ConstListDim:
+        if type_.offset_type == _ConstListDim:
             return domain.insert(
                 len(domain), common.index_range((_ConstListDim, 1))
             ), type_.element_type
@@ -1722,7 +1722,7 @@ def _fieldspec_list_to_value(
             assert isinstance(offset_type, common.DimensionMeta)
             connectivity = common.get_offset(offset_provider, offset_type.tag)
             assert common.is_neighbor_table(connectivity)
-            assert connectivity.domain.dims[1] is offset_type
+            assert connectivity.domain.dims[1] == offset_type
             return domain.insert(
                 len(domain),
                 common.index_range((offset_type, connectivity.__gt_type__().max_neighbors)),

@@ -52,10 +52,10 @@ class Vertex(common.Dimension): ...
 
 FLOAT = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
 
-#: What no dimension field accepts: a base class dimensions are declared from, and what is no class.
+#: What no dimension field accepts: an abstract dimension, and what is no class.
 NOT_DIMENSIONS = [
-    pytest.param(common.Dimension, id="declaration_base"),
-    pytest.param(common.CartesianDimension, id="cartesian_declaration_base"),
+    pytest.param(common.Dimension, id="abstract_dimension"),
+    pytest.param(common.CartesianDimension, id="cartesian_abstract_dimension"),
     pytest.param("IDim", id="name"),
     pytest.param(IDim(3), id="index"),
     pytest.param(IDim[0:3], id="index_range"),

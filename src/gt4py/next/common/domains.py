@@ -68,7 +68,7 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
             object.__setattr__(self, "dims", tuple(dims))
             object.__setattr__(self, "ranges", tuple(ranges))
 
-        if any(dimensions.is_declaration_base(dim) for dim in self.dims):
+        if any(dimensions.is_abstract_dimension(dim) for dim in self.dims):
             raise ValueError(
                 f"Domain dimensions must be declared dimensions, not their base classes: '{self.dims}'."
             )

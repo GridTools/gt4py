@@ -278,30 +278,85 @@
 
   - case: cartesian_axis_levels
     main: |
+      from typing import Any
       from gt4py import next as gtx
 
       class K(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
+      class KHalf(gtx.CartesianAxisEdge["KFull"], kind=gtx.DimensionKind.VERTICAL): ...
+      class KFull(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
       class C(gtx.Dimension): ...
 
       def any_dimension(d: type[gtx.Dimension]) -> None: ...
-      def any_axis(d: type[gtx.AnyCartesianDimension]) -> None: ...
+      def any_axis(d: type[gtx.CartesianDimension]) -> None: ...
+      def any_point(d: type[gtx.CartesianAxisPoint[Any]]) -> None: ...
 
-      any_dimension(gtx.Staggered[K])
-      any_axis(gtx.Staggered[K])
-      ok_dims: gtx.Field[gtx.Dims[C, gtx.Staggered[K]], float] | None = None
+      any_dimension(KHalf)
+      any_axis(KHalf)
+      any_point(KFull)
+      ok_dims: gtx.Field[gtx.Dims[C, KHalf], float] | None = None
       ok_shift = K + 1
-      ok_half = gtx.Staggered[K] - 0.5
+      ok_half = KHalf - 0.5
       any_axis(C)
-      bad_doubly: gtx.Field[gtx.Dims[gtx.Staggered[gtx.Staggered[K]]], float] | None = None
-      bad_location: gtx.Field[gtx.Dims[gtx.Staggered[C]], float] | None = None
+      any_point(KHalf)
       bad_shift = C + 1
       bad_shift_back = C - 1
+      bad_half = C + 0.5
     out: |
-      main:14:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[AnyCartesianDimension]"  [arg-type]
-      main:15:46: error: Type argument "Staggered[K]" of "Staggered" must be a subtype of "CartesianDimension"  [type-var]
-      main:16:48: error: Type argument "C" of "Staggered" must be a subtype of "CartesianDimension"  [type-var]
-      main:17:13: error: Unsupported operand types for + ("type[C]" and "int")  [operator]
-      main:18:18: error: Unsupported operand types for - ("type[C]" and "int")  [operator]
+      main:19:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[CartesianDimension]"  [arg-type]
+      main:20:11: error: Argument 1 to "any_point" has incompatible type "type[KHalf]"; expected "type[CartesianAxisPoint[Any]]"  [arg-type]
+      main:21:13: error: Unsupported operand types for + ("type[C]" and "int")  [operator]
+      main:22:18: error: Unsupported operand types for - ("type[C]" and "int")  [operator]
+      main:23:12: error: Unsupported operand types for + ("type[C]" and "float")  [operator]
+
+  - case: half_shifts_need_a_dual_pair
+    main: |
+      from gt4py import next as gtx
+
+      class I(gtx.CartesianDimension): ...
+      class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
+      class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+
+      # all line numbers of the output below have two digits, which keeps them in order
+      def check(x: float) -> None:
+          ok_int = I + 1
+          ok_int_back = I - 2
+          ok_half = K + 0.5
+          ok_half_edge = KHalf - 0.5
+          ok_int_on_pair = K + 1
+          bad_half = I + 0.5
+          bad_half_back = I - 0.5
+          bad_float = I + x
+    out: |
+      main:14:20: error: Unsupported operand types for + ("type[I]" and "float")  [operator]
+      main:15:25: error: Unsupported operand types for - ("type[I]" and "float")  [operator]
+      main:16:21: error: Unsupported operand types for + ("type[I]" and "float")  [operator]
+
+  - case: dual_pairs
+    main: |
+      from gt4py import next as gtx
+
+      class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
+      class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+      class I(gtx.CartesianDimension): ...
+      class C(gtx.Dimension): ...
+
+      # all line numbers of the output below have two digits, which keeps them in order
+      def check() -> None:
+          reveal_type(K.dual)
+          reveal_type(KHalf.dual)
+          reveal_type(K.dual.dual)
+          edge: type[KHalf] = K.dual
+          point: gtx.Index[KHalf] = K.dual(3)
+          rng: gtx.common.IndexRange[K] = KHalf.dual[3:5]
+          half_shift = K + 0.5
+          I.dual
+          C.dual
+    out: |
+      main:10:17: note: Revealed type is "type[main.KHalf]"
+      main:11:17: note: Revealed type is "type[main.K]"
+      main:12:17: note: Revealed type is "type[main.K]"
+      main:17:5: error: "type[I]" has no attribute "dual"  [attr-defined]
+      main:18:5: error: "type[C]" has no attribute "dual"  [attr-defined]
 
   - case: index_and_index_range
     main: |
@@ -348,22 +403,3 @@
       main:26:45: error: Incompatible types in assignment (expression has type "slice[int, int, Any]", variable has type "slice[Index[I], Index[I], Literal[1] | None] | slice[Index[I], None, Literal[1] | None] | slice[None, Index[I], Literal[1] | None]")  [assignment]
       main:27:7: error: Invalid index type "str" for "type[I]"; expected type "int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | slice[int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, None]"  [index]
       main:28:7: error: Invalid index type "slice[int, int, int]" for "type[I]"; expected type "int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | slice[int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, int | unsignedinteger[_8Bit] | unsignedinteger[_16Bit] | unsignedinteger[_32Bit] | unsignedinteger[_64Bit] | None, None]"  [index]
-
-  - case: staggered
-    main: |
-      from gt4py import next as gtx
-
-      class I(gtx.CartesianDimension): ...
-      class C(gtx.Dimension): ...
-
-      def check() -> None:
-          by_property: type[gtx.Staggered[I]] = I.staggered
-          by_subscript: type[gtx.Staggered[I]] = gtx.Staggered[I]
-          point: gtx.Index[gtx.Staggered[I]] = I.staggered(3)
-          also_point: gtx.Index[gtx.Staggered[I]] = gtx.Staggered[I](3)
-          rng: gtx.common.IndexRange[gtx.Staggered[I]] = I.staggered[3:5]
-          C.staggered
-          I.staggered.staggered
-    out: |
-      main:12:5: error: "type[C]" has no attribute "staggered"  [attr-defined]
-      main:13:5: error: Invalid self argument "type[Staggered[I]]" to attribute function "staggered" with type "Callable[[type[D]], type[Staggered[D]]]"  [misc]

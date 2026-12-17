@@ -40,9 +40,9 @@ def test_domain_deduction_unstructured():
     CrossKindOffset = gtx.FieldOffset("CrossKind", source=HDim, target=(VDim,))
     assert _deduce_grid_type(None, {CrossKindOffset}) == gtx.GridType.UNSTRUCTURED
     # source and target share the tag but differ in kind: different dimensions
-    SameTagVDim = gtx.common.DimensionId(
-        HDim.tag, gtx.DimensionKind.VERTICAL, is_cartesian_axis=True
-    ).to_dimension()
+    SameTagVDim = gtx.common.get_dimension(
+        HDim.tag, gtx.DimensionKind.VERTICAL, cartesian=gtx.common.CartesianAxis.AXIS
+    )
     SameTagOffset = gtx.FieldOffset("SameTag", source=HDim, target=(SameTagVDim,))
     assert _deduce_grid_type(None, {SameTagOffset}) == gtx.GridType.UNSTRUCTURED
     # LOCAL self-loop is unstructured

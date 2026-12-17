@@ -116,6 +116,16 @@ def ${id}(${','.join(params)}):
         return f"{node.id} = {_create_tmp(axes, origin, shape, node.dtype)}"
 
 
+def _dimension_source(dim: common.DimensionMeta) -> str:
+    """Return source that rebuilds `dim` without importing its declaring module."""
+    tag, kind, cartesian, staggered = dim.as_tuple()
+    cartesian_source = f"common.CartesianAxis.{cartesian.name}" if cartesian is not None else None
+    return (
+        f"common.get_dimension({tag!r}, common.DimensionKind.{kind.name}, {cartesian_source},"
+        f" {staggered!r})"
+    )
+
+
 # Caches the generated source by IR hash so re-codegen is skipped within a process.
 _SOURCE_CACHE: dict[int, tuple[str, str]] = {}
 # Caches the loaded module by source string and debug flag so re-exec is skipped within a process.
@@ -174,13 +184,9 @@ def _generate_source(
     offset_literals_src = "\n".join(
         f'{codegen_utils.codegen_name(o)} = offset("{o}")' for o in offset_literals
     )
-    # NOTE: `DimensionId.to_dimension` returns the class the fields of the call are built on, without
-    # importing the module that declared it.
     axis_literals_src = "\n".join(
         sorted(
-            f"{codegen_utils.codegen_name(o.value)} = common.DimensionId("
-            f"{o.value!r}, common.DimensionKind({o.dim.kind.value!r}),"
-            f" is_cartesian_axis={common.is_cartesian_axis(o.dim)}).to_dimension()"
+            f"{codegen_utils.codegen_name(o.value)} = {_dimension_source(o.dim)}"
             for o in axis_literals_set
         )
     )
