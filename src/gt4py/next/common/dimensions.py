@@ -92,6 +92,28 @@ class CartesianRole(enum.StrEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
+def is_valid_tag(tag: Tag) -> bool:
+    """Return whether `tag` has the shape `module:qualname` of a dimension."""
+    module, sep, qualname = tag.partition(":")
+    return bool(
+        sep
+        and module
+        and all(part.isidentifier() for part in module.split("."))
+        and qualname
+        and ":" not in qualname
+        and all(part == "<locals>" or part.isidentifier() for part in qualname.split("."))
+    )
+
+
+def _lookup_tag(tag: Tag) -> Any:
+    """Return the object a dimension tag resolves to among loaded modules."""
+    module, _, qualname = tag.partition(":")
+    obj = sys.modules.get(module)
+    for name in qualname.split("."):
+        obj = getattr(obj, name, None)
+    return obj
+
+
 class DimensionId(NamedTuple):
     """A dimension as a value: tag, kind, axis flag, role and unqualified dual name.
 
@@ -153,16 +175,13 @@ class DimensionId(NamedTuple):
                 raise ValueError("A dimension with a dual must be a Cartesian axis.")
             if not isinstance(dual, str):
                 raise TypeError(f"A dual name must be a 'str', got {dual!r}.")
-            if not dual or "." in dual or ":" in dual:
-                raise ValueError(f"'{dual}' is not an unqualified dual name.")
-        module, sep, qualname = tag.partition(":")
-        if not sep or not module or ":" in qualname or "" in qualname.split("."):
+            if not dual.isidentifier():
+                raise ValueError(f"'{dual}' is not a valid dual identifier.")
+        module, _, qualname = tag.partition(":")
+        if not is_valid_tag(tag):
             raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
         value = DimensionId(tag, kind, is_cartesian_axis, cartesian_role, dual)
-        dim = sys.modules.get(module)
-        if dim is not None:
-            for name in qualname.split("."):
-                dim = getattr(dim, name, None)
+        dim = _lookup_tag(tag)
         if isinstance(dim, DimensionMeta) and not is_declaration_base(dim):
             if DimensionId.from_dimension(dim) == value:
                 return cast("type[Dimension]", dim)
@@ -638,21 +657,32 @@ class _Dual:
     def __get__[X: CartesianAxisPoint[Any] | CartesianAxisEdge[Any]](
         self, obj: object, owner: type[HasDual[X]]
     ) -> type[X]:
-        if (dual := owner.__dict__.get(_DUAL_ATTR)) is None:
-            value = DimensionId.from_dimension(owner)
-            if value.cartesian_role is None:
-                raise _not_staggerable_error(owner)
-            role = (
-                CartesianRole.POINT
-                if value.cartesian_role is CartesianRole.EDGE
-                else CartesianRole.EDGE
-            )
-            module, _, qualname = value.tag.partition(":")
-            scope = qualname.rpartition(".")[0]
-            dual_qualname = f"{scope}.{value.dual}" if scope else value.dual
-            dual = DimensionId(
-                f"{module}:{dual_qualname}", value.kind, True, role, owner.__name__
-            ).to_dimension()
+        value = DimensionId.from_dimension(owner)
+        if value.cartesian_role is None:
+            raise _not_staggerable_error(owner)
+        role = (
+            CartesianRole.POINT
+            if value.cartesian_role is CartesianRole.EDGE
+            else CartesianRole.EDGE
+        )
+        module, _, qualname = value.tag.partition(":")
+        scope = qualname.rpartition(".")[0]
+        dual_qualname = f"{scope}.{value.dual}" if scope else value.dual
+        expected = DimensionId(f"{module}:{dual_qualname}", value.kind, True, role, owner.__name__)
+        found = _lookup_tag(expected.tag)
+        if found is not None:
+            if (
+                not isinstance(found, DimensionMeta)
+                or is_declaration_base(found)
+                or DimensionId.from_dimension(found) != expected
+            ):
+                raise TypeError(
+                    f"Expected dimension '{expected!r}', found '{found!r}' at '{expected.tag}'."
+                )
+            return cast("type[X]", found)
+        dual = getattr(owner, _DUAL_ATTR, None)
+        if dual is None:
+            dual = expected.to_dimension()
             type.__setattr__(owner, _DUAL_ATTR, dual)
         return cast("type[X]", dual)
 
@@ -701,7 +731,16 @@ def _declared_dual(
         role, class_base = CartesianRole.EDGE, CartesianAxisPoint
     else:
         return None, None
-    arg = cast("Any", cls).__orig_bases__[0].__args__[0]
+    orig_bases = cast("Any", cls).__dict__.get("__orig_bases__", ())
+    args = cast("Any", orig_bases[0].__args__ if orig_bases else ())
+    if len(args) != 1 or (
+        isinstance(args[0], (str, ForwardRef))
+        and not (args[0] if isinstance(args[0], str) else args[0].__forward_arg__).isidentifier()
+    ):
+        raise TypeError(
+            f"'{cls.__qualname__}' must name its dual with exactly one identifier, got {args!r}."
+        )
+    arg = args[0]
     if isinstance(arg, (str, ForwardRef)):
         return role, arg if isinstance(arg, str) else arg.__forward_arg__
     if (

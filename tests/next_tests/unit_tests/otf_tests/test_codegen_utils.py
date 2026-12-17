@@ -58,7 +58,7 @@ class TestCodegenName:
         every interaction between them.
         """
         # every character a tag can contain that needs escaping, plus the escape letters
-        alphabet = "a._:[]udclr"
+        alphabet = "a._:[]<>budclr"
         seen: dict[str, str] = {}
         for length in range(1, 5):
             for tag in map("".join, itertools.product(alphabet, repeat=length)):
@@ -72,6 +72,12 @@ class TestCodegenName:
     @pytest.mark.parametrize("tag", ["IDim", "a_b.c", "mod:V2E.Local", "pkg:Owner[pkg:K]", ""])
     def test_tag_round_trip(self, tag):
         assert codegen_utils.tag_from_codegen_name(codegen_utils.codegen_name(tag)) == tag
+
+    def test_function_local_dimension_tag_round_trip(self):
+        tag = "__main__:make.<locals>.L"
+        generated = codegen_utils.codegen_name(tag)
+        assert generated.isidentifier()
+        assert codegen_utils.tag_from_codegen_name(generated) == tag
 
     @pytest.mark.parametrize("name", ["a_", "a_x", "a__b"])
     def test_tag_from_an_unmangled_name(self, name):

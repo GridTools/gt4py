@@ -1288,7 +1288,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             assert isinstance(input_arg.gt_dtype, ts.ListType)
             assert input_arg.gt_dtype.offset_type is not None
             offset_type = input_arg.gt_dtype.offset_type
-            if offset_type is _ConstListDim:
+            if offset_type == _ConstListDim:
                 # this input argument is the result of `make_const_list`
                 continue
             offset_provider_t = self.subgraph_builder.get_offset_provider_type(offset_type.tag)
@@ -1329,7 +1329,7 @@ class LambdaToDataflow(eve.NodeVisitor):
                 raise ValueError(f"More than one local dimension in map expression {node}.")
             input_size = input_desc.shape[0]
             if input_size == 1:
-                assert input_arg.gt_dtype.offset_type is _ConstListDim
+                assert input_arg.gt_dtype.offset_type == _ConstListDim
                 input_memlets[conn] = dace.Memlet(data=input_node.data, subset="0")
             elif input_size == local_size:
                 input_memlets[conn] = dace.Memlet(data=input_node.data, subset=map_index)
@@ -1892,7 +1892,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             and node.expr.type.offset_type is not None
             and isinstance(result, (MemletExpr, ValueExpr))
             and isinstance(result.gt_dtype, ts.ListType)
-            and result.gt_dtype.offset_type is _ConstListDim
+            and result.gt_dtype.offset_type == _ConstListDim
         ):
             result = self._broadcast_const_list(result, node.expr.type)
 

@@ -291,3 +291,10 @@ ROUNDTRIP_CASES = [
 @pytest.mark.parametrize("testee", ROUNDTRIP_CASES)
 def test_pformat_pparse_roundtrip(testee):
     assert pparse(pformat(testee)) == testee
+
+
+def test_function_local_dimension_roundtrip():
+    axis = ir.AxisLiteral(
+        dim=common.DimensionId("__main__:make.<locals>.L", "horizontal").to_dimension()
+    )
+    assert pparse(pformat(axis)) == axis

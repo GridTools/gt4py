@@ -654,14 +654,22 @@ class TestDimensionFingerprints:
     def test_a_dual_pair_roles_kinds_and_dual_names_matter(self, fingerprinter):
         vertical = (
             common.DimensionId.from_dimension(I)
-            ._replace(kind=common.DimensionKind.VERTICAL)
+            ._replace(kind=common.DimensionKind.VERTICAL, tag="not.imported:I")
             .to_dimension()
         )
         assert fingerprinter(IHalf) != fingerprinter(J)
         assert fingerprinter(IHalf) != fingerprinter(vertical.dual)
         assert fingerprinter(IHalf) != fingerprinter(I)
 
-    def test_declaration_bases_are_not_dimensions(self, fingerprinter):
+    def test_axis_role_and_dual_affect_fingerprints(self, fingerprinter):
+        value = common.DimensionId.from_dimension(I)
+        variants = [
+            I,
+            value._replace(cartesian_role=common.CartesianRole.EDGE).to_dimension(),
+            value._replace(cartesian_role=None, dual=None).to_dimension(),
+            value._replace(dual="Other").to_dimension(),
+        ]
+        assert len({fingerprinter(dim) for dim in variants}) == 4
         assert fingerprinter(common.Dimension) != fingerprinter(common.CartesianDimension)
 
 

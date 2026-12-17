@@ -27,7 +27,7 @@ _CARTESIAN_ROLE_FROM_SUFFIX = {v: k for k, v in pretty_printer.CARTESIAN_ROLE_SU
 
 # A Python identifier, Unicode included: a letter or `_`, then word characters.
 _IDENTIFIER = r"[^\W\d]\w*"
-_QUALNAME = rf"{_IDENTIFIER}(?:\.{_IDENTIFIER})*"
+_QUALNAME = rf"{_IDENTIFIER}(?:\.(?:{_IDENTIFIER}|<locals>))*"
 # A dimension tag `module:qualname`, or a short dimension name or offset name without a module.
 _TAG = rf"(?:{_QUALNAME}:)?{_QUALNAME}"
 
@@ -56,7 +56,7 @@ GRAMMAR = r"""
     FLOAT_LITERAL: SIGNED_FLOAT
     TAG: /__TAG__/
     OFFSET_LITERAL: TAG "ₒ"
-    AXIS_LITERAL: TAG ("ᵥ" | "ₕ" | "ₗ") ("ᵃ" (("ᵖ" | "ᵉ") "⇄" /__QUALNAME__/)?)?
+    AXIS_LITERAL: TAG ("ᵥ" | "ₕ" | "ₗ") ("ᵃ" (("ᵖ" | "ᵉ") "⇄" /__IDENTIFIER__/)?)?
     INFINITY_LITERAL: "∞" | "-∞"
     _literal: INT_LITERAL | FLOAT_LITERAL | OFFSET_LITERAL | AXIS_LITERAL | INFINITY_LITERAL
     ID_NAME: CNAME
@@ -129,10 +129,10 @@ GRAMMAR = r"""
 
     %import common (CNAME, SIGNED_FLOAT, SIGNED_INT, WS)
     %ignore WS
-""".replace("__TAG__", _TAG).replace("__QUALNAME__", _QUALNAME)  # noqa: RUF001 [ambiguous-unicode-character-string]
+""".replace("__TAG__", _TAG).replace("__IDENTIFIER__", _IDENTIFIER)  # noqa: RUF001 [ambiguous-unicode-character-string]
 
 
-def _split_axis_literal(text: str) -> tuple[str, common.DimensionId]:
+def _split_axis_literal(text: str) -> common.DimensionId:
     """Split an axis literal into its short name and the dimension value it spells in full."""
     name, _, dual = text.partition(pretty_printer.DUAL_SEPARATOR)
     role = None
@@ -142,19 +142,12 @@ def _split_axis_literal(text: str) -> tuple[str, common.DimensionId]:
     is_cartesian_axis = name.endswith(pretty_printer.CARTESIAN_AXIS_SUFFIX)
     name = name.removesuffix(pretty_printer.CARTESIAN_AXIS_SUFFIX)
     tag, kind = name[:-1], _AXIS_KIND_FROM_SUFFIX[name[-1]]
-    return tag, common.DimensionId(tag, kind, is_cartesian_axis, role, dual or None)
+    return common.DimensionId(tag, kind, is_cartesian_axis, role, dual or None)
 
 
 def _is_full_tag(name: str) -> bool:
     # Only a full tag has a module part; a short name is a (dotted) qualname.
     return ":" in name
-
-
-def _full_dimension(text: str) -> type[common.Dimension]:
-    # NOTE: the tag and the suffixes give the dimension class without importing the declaring
-    # module.
-    _, value = _split_axis_literal(text)
-    return value.to_dimension()
 
 
 def _bare_literal(value: str) -> ir.Literal:
@@ -220,26 +213,25 @@ class ToIrTransformer(lark_visitors.Transformer):
         return ir.InfinityLiteral.POSITIVE
 
     def AXIS_LITERAL(self, value: lark_lexer.Token) -> ir.AxisLiteral:
-        name, spelled = _split_axis_literal(value.value)
-        if _is_full_tag(name):
+        spelled = _split_axis_literal(value.value)
+        if _is_full_tag(spelled.tag):
             return ir.AxisLiteral(dim=spelled.to_dimension())
-        if (dim := self.dimensions.get(name)) is None:
+        if (dim := self.dimensions.get(spelled.tag)) is None:
             raise ValueError(
-                f"Dimension '{name}' is not declared. A short dimension name needs a header entry"
-                f" '{pretty_printer.DIMENSION_HEADER_KEYWORD} {name} = <module>:<qualname>"
+                f"Dimension '{spelled.tag}' is not declared. A short dimension name needs a header"
+                f" entry '{pretty_printer.DIMENSION_HEADER_KEYWORD} {spelled.tag} = <module>:"
                 "<suffixes>;'; otherwise spell the full tag 'module:qualname' in place."
             )
         declared = common.DimensionId.from_dimension(dim)
         if dim.kind != spelled.kind or (
             spelled.is_cartesian_axis
             and (
-                not declared.is_cartesian_axis
-                or declared.cartesian_role != spelled.cartesian_role
-                or declared.dual != spelled.dual
+                (declared.is_cartesian_axis, declared.cartesian_role, declared.dual)
+                != (spelled.is_cartesian_axis, spelled.cartesian_role, spelled.dual)
             )
         ):
             raise ValueError(
-                f"'{value.value}' does not match the declaration of '{name}':"
+                f"'{value.value}' does not match the declaration of '{spelled.tag}':"
                 f" '{pretty_printer.format_full_axis_literal(dim)}'."
             )
         return ir.AxisLiteral(dim=dim)
@@ -407,13 +399,14 @@ def _dimension_header(tree: lark_tree.Tree) -> dict[str, type[common.Dimension]]
         name, literal = (str(token) for token in decl.children)
         if _is_full_tag(name):
             raise ValueError(f"Invalid short dimension name '{name}': it has a module part.")
-        if not _is_full_tag(_split_axis_literal(literal)[0]):
+        spelled = _split_axis_literal(literal)
+        if not _is_full_tag(spelled.tag):
             raise ValueError(
                 f"The declaration of '{name}' must spell the full tag, got '{literal}'."
             )
         if name in dimensions:
             raise ValueError(f"Dimension '{name}' is declared twice.")
-        dimensions[name] = _full_dimension(literal)
+        dimensions[name] = spelled.to_dimension()
     return dimensions
 
 

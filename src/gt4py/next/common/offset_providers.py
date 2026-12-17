@@ -43,8 +43,7 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
 
 def _is_dimension_tag(tag: str) -> bool:
     """Tell whether `tag` has the shape of a dimension tag: `module:qualname`."""
-    module, sep, qualname = tag.partition(":")
-    return bool(sep and module and qualname and ":" not in qualname and not set("[]") & set(tag))
+    return dimensions.is_valid_tag(tag)
 
 
 def _dimension_tag_key(key: str | type[dimensions.Dimension]) -> str:

@@ -63,3 +63,17 @@ def test_program(backend):
     out = gtx.as_field([IDim], np.zeros(4))
     prog.with_backend(backend)(first_i, out, offset_provider={})
     assert np.allclose(out.asnumpy(), 2.0)
+
+
+@pytest.mark.parametrize("backend", [gtx.itir_python, gtx.gtfn_cpu])
+def test_function_local_dimension(backend):
+    class Local(gtx.CartesianDimension): ...
+
+    @gtx.field_operator
+    def increment(x: gtx.Field[gtx.Dims[Local], gtx.float64]):
+        return x + 1.0
+
+    inp = gtx.as_field([Local], np.arange(3.0))
+    out = gtx.zeros({Local: 3})
+    increment.with_backend(backend)(inp, out=out, offset_provider={})
+    assert np.allclose(out.asnumpy(), np.arange(1.0, 4.0))

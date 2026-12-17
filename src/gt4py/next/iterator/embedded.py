@@ -1712,7 +1712,7 @@ def _fieldspec_list_to_value(
 ) -> tuple[common.Domain, ts.TypeSpec]:
     """Translate the list element type into the domain."""
     if isinstance(type_, ts.ListType):
-        if type_.offset_type is _ConstListDim:
+        if type_.offset_type == _ConstListDim:
             return domain.insert(
                 len(domain), common.index_range((_ConstListDim, 1))
             ), type_.element_type

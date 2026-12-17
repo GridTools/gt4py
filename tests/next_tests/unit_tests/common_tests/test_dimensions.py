@@ -188,7 +188,7 @@ class TestIndexRange:
 
     def test_on_a_staggered_dimension(self):
         expected = IndexRange(IHalfDim, UnitRange(3, 5))
-        assert IHalfDim[3:5] == IHalfDim[3:5] == expected
+        assert IHalfDim[3:5] == expected
 
     @pytest.mark.parametrize("base", [Dimension, common.AnyCartesianDimension, CartesianDimension])
     def test_declaration_bases_have_no_ranges(self, base):
@@ -615,7 +615,6 @@ class TestDualPairDeclaration:
         class Edge(CartesianAxisEdge[Point]): ...
 
         assert Point.dual == Edge and Edge.dual == Point
-        assert Point.dual is not Edge and Edge.dual is not Point
         assert Point.dual.dual == Point and Edge.dual.dual == Edge
 
     def test_edge_declared_first(self):
@@ -635,6 +634,42 @@ class TestDualPairDeclaration:
         assert Point.dual == Edge and Edge.dual == Point
         assert common.DimensionId.from_dimension(Point).dual == "Edge"
         assert common.DimensionId.from_dimension(Edge).dual == "Point"
+
+    def test_a_string_dual_must_match_the_loaded_class(self, monkeypatch):
+        name = _fresh_name()
+        edge = _declare(
+            f"class {name}(CartesianAxisEdge['Point'], kind=DimensionKind.VERTICAL): ...", name
+        )
+        monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
+        point = _declare(f"class Point(CartesianAxisPoint['{name}']): ...", "Point")
+
+        with pytest.raises(TypeError, match="Expected dimension") as error:
+            point.dual
+        assert edge.tag in str(error.value)
+        assert DimensionKind.VERTICAL.value in str(error.value)
+
+    def test_string_dual_not_found_then_not_a_dimension(self, monkeypatch):
+        name = _fresh_name()
+        point = _declare(f"class Point(CartesianAxisPoint['{name}']): ...", "Point")
+        dual = point.dual
+        assert dual.tag == f"{__name__}:{name}"
+        assert dual.kind is common.DimensionKind.HORIZONTAL
+        monkeypatch.setattr(sys.modules[__name__], name, 5, raising=False)
+        with pytest.raises(TypeError, match="Expected dimension"):
+            point.dual
+
+    def test_redeclared_string_dual_with_another_kind(self, monkeypatch):
+        name = _fresh_name()
+        edge = _declare(f"class {name}(CartesianAxisEdge['Point']): ...", name)
+        monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
+        point = _declare(f"class Point(CartesianAxisPoint['{name}']): ...", "Point")
+        assert point.dual is edge
+        edge = _declare(
+            f"class {name}(CartesianAxisEdge['Point'], kind=DimensionKind.VERTICAL): ...", name
+        )
+        monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
+        with pytest.raises(TypeError, match="Expected dimension"):
+            point.dual
 
     def test_dual_must_be_a_dimension_of_the_opposite_role(self):
         class OtherPoint(CartesianAxisPoint["Point"]): ...
@@ -661,6 +696,15 @@ class TestDualPairDeclaration:
             _declare(
                 "class E(CartesianAxisEdge['Q']): ...\nclass P(CartesianAxisPoint[E]): ...", "P"
             )
+
+    @pytest.mark.parametrize("arg_name", ["", "a.b", "1bad identifier"])
+    def test_dual_name_must_be_one_identifier(self, arg_name):
+        with pytest.raises(TypeError, match="exactly one identifier"):
+            _declare("class P(CartesianAxisPoint[arg_name]): ...", "P", arg_name=arg_name)
+
+    def test_dual_declaration_has_one_type_argument(self):
+        with pytest.raises(TypeError, match="exactly one identifier"):
+            _declare("class P(CartesianAxisPoint['A', 'B']): ...", "P")
 
 
 class TestDimensionEquality:
@@ -746,7 +790,36 @@ class TestDimensionId:
             common.DimensionId(None, "horizontal").to_dimension()
 
     @pytest.mark.parametrize(
-        "tag", ["IDim", ":IDim", "mod:", "a:b:c", "mod:A.", "mod:.A", "mod:A..B"]
+        "value",
+        [
+            common.DimensionId("pkg:K", "horizontal", True, common.CartesianRole.POINT),
+            common.DimensionId("pkg:K", "horizontal", True, dual="KHalf"),
+            common.DimensionId("pkg:K", "horizontal", False, common.CartesianRole.EDGE, "KHalf"),
+        ],
+    )
+    def test_role_and_dual_must_be_consistent(self, value):
+        with pytest.raises(ValueError):
+            value.to_dimension()
+
+    @pytest.mark.parametrize("dual_name", ["", "A.B", "1bad"])
+    def test_dual_identifier(self, dual_name):
+        with pytest.raises(ValueError, match="valid dual identifier"):
+            common.DimensionId("pkg:K", "horizontal", True, "point", dual_name).to_dimension()
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "IDim",
+            ":IDim",
+            "mod:",
+            "a:b:c",
+            "mod:A.",
+            "mod:.A",
+            "mod:A..B",
+            "a:b[c]",
+            "a b:c d",
+            "mod:bad-name",
+        ],
     )
     def test_to_dimension_validates_the_tag(self, tag):
         with pytest.raises(ValueError, match="is not a dimension tag"):
