@@ -54,3 +54,20 @@ def test_let_constant_foldable_if(
         input_program, offset_provider_type={}, uids=uids
     )
     assert inlined == program_factory(expected)
+
+
+def test_constant_exposed_by_inlining_lambda_args(uids: utils.IDGeneratorPool):
+    # `f(1)` only becomes a call to a lambda after inlining `f`, so `m` is replaced by `1` only
+    # when inlining the lambda arguments, after constant folding
+    testee = im.let(
+        "f",
+        im.lambda_("m")(
+            im.let("tmp", im.op_as_fieldop("plus")("inp1", "inp2"))(
+                im.if_(im.eq("m", 1), "inp1", im.op_as_fieldop("plus")("tmp", "tmp"))
+            )
+        ),
+    )(im.call("f")(1))
+    actual = dead_code_elimination.dead_code_elimination(
+        program_factory(testee), offset_provider_type={}, uids=uids
+    )
+    assert actual == program_factory(im.ref("inp1"))
