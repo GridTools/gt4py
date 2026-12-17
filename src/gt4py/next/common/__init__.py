@@ -47,7 +47,6 @@ from gt4py.next.common.connectivities import (
 from gt4py.next.common.dimensions import (
     AbsoluteIndexElement as AbsoluteIndexElement,
     AbsoluteIndexSequence as AbsoluteIndexSequence,
-    AnyCartesianDimension as AnyCartesianDimension,
     AnyIndexElement as AnyIndexElement,
     AnyIndexSequence as AnyIndexSequence,
     AnyIndexSpec as AnyIndexSpec,

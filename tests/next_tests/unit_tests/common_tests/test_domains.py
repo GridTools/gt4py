@@ -394,7 +394,6 @@ class TestDomainOrOperator:
     "base",
     [
         Dimension,
-        common.AnyCartesianDimension,
         CartesianDimension,
         common.HasDual,
         common.CartesianAxisPoint,

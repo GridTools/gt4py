@@ -12,8 +12,8 @@ Inspired by P. Yelland, “A New Approach to Optimal Code Formatting”, 2015
 
 Dimensions are printed by a short name followed by their kind suffix (`ₕ` horizontal, `ᵥ`
 vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
-dimension's full spelling: its tag `module:qualname`, kind suffix and, for a
-Cartesian axis, `ᵃ`. `pretty_parser` gets the exact dimension classes from it, without importing
+dimension's full spelling: its tag, kind suffix and Cartesian role and dual suffixes.
+`pretty_parser` gets the exact dimension classes from it, without importing
 anything (see `common.DimensionId.to_dimension`):
 
     dim IDim = my.model.dims:IDimₕᵃ;
@@ -173,7 +173,7 @@ DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 
 def format_full_axis_literal(dim: type[common.Dimension]) -> str:
-    """The self-contained spelling of a dimension: tag, kind suffix and Cartesian axis suffix."""
+    """The self-contained spelling of a dimension: tag, kind, Cartesian role and dual suffix."""
     key = common.DimensionId.from_dimension(dim)
     axis_suffix = CARTESIAN_AXIS_SUFFIX if key.is_cartesian_axis else ""
     if key.cartesian_role is not None:

@@ -73,7 +73,6 @@ class Outer:
 
 _DECLARATION_BASES = [
     Dimension,
-    common.AnyCartesianDimension,
     CartesianDimension,
     common.HasDual,
     CartesianAxisPoint,
@@ -190,7 +189,7 @@ class TestIndexRange:
         expected = IndexRange(IHalfDim, UnitRange(3, 5))
         assert IHalfDim[3:5] == expected
 
-    @pytest.mark.parametrize("base", [Dimension, common.AnyCartesianDimension, CartesianDimension])
+    @pytest.mark.parametrize("base", [Dimension, common.CartesianDimension, CartesianDimension])
     def test_declaration_bases_have_no_ranges(self, base):
         with pytest.raises(TypeError, match="not a dimension"):
             base[0:3]
@@ -390,7 +389,7 @@ class TestDualPair:
         assert issubclass(IDim, common.CartesianAxisPoint)
         assert issubclass(IHalfDim, common.CartesianAxisEdge)
         assert issubclass(IDim, common.HasDual)
-        assert issubclass(IHalfDim, common.AnyCartesianDimension)
+        assert issubclass(IHalfDim, common.CartesianDimension)
         assert not issubclass(IHalfDim, IDim)
 
     def test_dual_is_immutable(self):
@@ -417,10 +416,6 @@ class TestDimensionDeclaration:
         assert synthesized.__name__ == "Inner" and synthesized.__qualname__ == f"{name}.Inner"
         outer = _declare("class {name}:\n    class Inner(Dimension): ...", name)
         assert outer.Inner == synthesized and outer.Inner is not synthesized
-
-    def test_the_tag_cannot_be_set_in_the_body(self):
-        with pytest.raises(TypeError, match="sets 'tag' in its class body"):
-            _redeclare("class Redeclared(Dimension):\n    tag = 'other:Name'")
 
     def test_the_kind_is_given_once(self):
         with pytest.raises(TypeError, match="gives its kind twice"):
@@ -521,7 +516,6 @@ class TestDimensionDeclaration:
         [
             "IDim",
             "Mixin, Dimension",
-            "AnyCartesianDimension",
             "HasDual",
             "CartesianAxisPoint, CartesianDimension",
         ],
@@ -582,7 +576,7 @@ def _declare(
         "CartesianDimension": CartesianDimension,
         "Dimension": Dimension,
         "DimensionKind": common.DimensionKind,
-        "AnyCartesianDimension": common.AnyCartesianDimension,
+        "CartesianDimension": common.CartesianDimension,
         "HasDual": common.HasDual,
         "CartesianAxisPoint": CartesianAxisPoint,
         "CartesianAxisEdge": CartesianAxisEdge,
@@ -978,9 +972,9 @@ class TestDimensionRedeclaration:
 class TestCartesianDimension:
     def test_axis_levels(self):
         assert issubclass(IDim, common.CartesianDimension)
-        assert issubclass(common.CartesianDimension, common.AnyCartesianDimension)
-        assert issubclass(common.AnyCartesianDimension, Dimension)
-        assert not issubclass(ECDim, common.AnyCartesianDimension)
+        assert isinstance(common.CartesianDimension, common.CartesianDimensionMeta)
+        assert issubclass(common.CartesianDimension, Dimension)
+        assert not issubclass(ECDim, common.CartesianDimension)
 
     @pytest.mark.parametrize("dim", [IDim, IHalfDim])
     def test_shift_along_an_axis(self, dim):

@@ -287,7 +287,7 @@
       class C(gtx.Dimension): ...
 
       def any_dimension(d: type[gtx.Dimension]) -> None: ...
-      def any_axis(d: type[gtx.AnyCartesianDimension]) -> None: ...
+      def any_axis(d: type[gtx.CartesianDimension]) -> None: ...
       def any_point(d: type[gtx.CartesianAxisPoint[Any]]) -> None: ...
 
       any_dimension(KHalf)
@@ -302,7 +302,7 @@
       bad_shift_back = C - 1
       bad_half = C + 0.5
     out: |
-      main:19:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[AnyCartesianDimension]"  [arg-type]
+      main:19:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[CartesianDimension]"  [arg-type]
       main:20:11: error: Argument 1 to "any_point" has incompatible type "type[KHalf]"; expected "type[CartesianAxisPoint[Any]]"  [arg-type]
       main:21:13: error: Unsupported operand types for + ("type[C]" and "int")  [operator]
       main:22:18: error: Unsupported operand types for - ("type[C]" and "int")  [operator]

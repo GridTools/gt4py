@@ -332,7 +332,7 @@ def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
     # the index arithmetic, so a dimension redeclared with another kind (a re-run notebook cell)
     # must not reuse cached stages or artifacts. See ADR 0030.
     if common.dimensions.is_declaration_base(obj):
-        # not a dimension (e.g. `AnyCartesianDimension` in an annotation): a class like any other
+        # not a dimension (e.g. `CartesianDimension` in an annotation): a class like any other
         return EmptyDeconstruction.from_reference(obj)
     key = common.DimensionId.from_dimension(cast(type[common.Dimension], obj))
     return Deconstruction.from_pieces(

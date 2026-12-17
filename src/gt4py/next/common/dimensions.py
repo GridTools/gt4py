@@ -201,12 +201,6 @@ class DimensionId(NamedTuple):
         )
 
 
-# Names of the class attributes holding each class's own value and hash. Declaration bases have a
-# unique object as their value; concrete dimensions have a `DimensionId`.
-_KEY_ATTR: Final = "_gt_dimension_key_"
-_HASH_ATTR: Final = "_gt_dimension_hash_"
-
-
 # Name of the attribute that the classes dimensions are declared from set to `True` in their own
 # body. `DimensionMeta.__new__` sets it to `False` on every other class.
 _DECLARATION_BASE_ATTR: Final = "_gt_declaration_base_"
@@ -240,7 +234,7 @@ class DimensionMeta(type):
     """
     Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I[0:5]`.
 
-    A concrete dimension is identified by its tag, kind and whether it is a Cartesian axis.
+    A concrete dimension is identified by its tag, kind, Cartesian axis role and dual name.
     Dimension classes with the same value compare and hash equal. With an integer, the ordering
     operators and `==` build a `Domain`, and `!=` raises `NotImplementedError`.
     """
@@ -268,9 +262,9 @@ class DimensionMeta(type):
         # `False` unless the body sets it. `type.__new__` calls the `__new__` of a more derived
         # metaclass of the bases again with this namespace, so the flag may already be there.
         namespace = {_DECLARATION_BASE_ATTR: False, **namespace}
-        # NOTE: a dimension is what its tag, kind and axis flag hold, and a class rebuilt from them
-        # (after pickling, or by the toolchain) has nothing else. `tag` has its own error.
-        extra = namespace.keys() - _DECLARATION_NAMES - {"tag"}
+        # NOTE: a dimension is what its tag, kind, role and dual name hold, and a class rebuilt
+        # from the value has nothing else.
+        extra = namespace.keys() - _DECLARATION_NAMES
         if namespace[_DECLARATION_BASE_ATTR] is False:
             extra.discard(_DECLARATION_BASE_ATTR)
         if namespace.get("__module__") != __name__ and extra:
@@ -287,21 +281,21 @@ class DimensionMeta(type):
             cartesian_role, dual = _declared_dual(cls)
             tag = f"{cls.__module__}:{cls.__qualname__}"
             key = DimensionId(
-                tag, cls.kind, issubclass(cls, AnyCartesianDimension), cartesian_role, dual
+                tag, cls.kind, issubclass(cls, CartesianDimension), cartesian_role, dual
             )
             hash_ = hash(key)
         # `typing.Generic` finishes setting its attributes before `type.__new__` returns.
-        type.__setattr__(cls, _KEY_ATTR, key)
-        type.__setattr__(cls, _HASH_ATTR, hash_)
+        type.__setattr__(cls, "_gt_dimension_key_", key)
+        type.__setattr__(cls, "_gt_dimension_hash_", hash_)
         return cls
 
     def __setattr__(cls, name: str, value: Any) -> None:
-        if isinstance(cls.__dict__.get(_KEY_ATTR), DimensionId):
+        if isinstance(cls.__dict__.get("_gt_dimension_key_"), DimensionId):
             raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__setattr__(name, value)
 
     def __delattr__(cls, name: str) -> None:
-        if isinstance(cls.__dict__.get(_KEY_ATTR), DimensionId):
+        if isinstance(cls.__dict__.get("_gt_dimension_key_"), DimensionId):
             raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__delattr__(name)
 
@@ -448,10 +442,7 @@ class DimensionMeta(type):
                 "concat_where(dim > value, ...)' to express the condition, see ADR 22."
             )
         if isinstance(value, DimensionMeta):
-            return (
-                cls._gt_dimension_hash_ != value._gt_dimension_hash_
-                or cls._gt_dimension_key_ != value._gt_dimension_key_
-            )
+            return not (cls == value)
         return NotImplemented
 
     def __hash__(cls) -> int:
@@ -496,14 +487,14 @@ class CartesianDimensionMeta(DimensionMeta):
         def __sub__(cls, offset: int | float) -> connectivities.Connectivity: ...
 
     def __add__(  # type: ignore[misc, no-redef]
-        cls: type[AnyCartesianDimension], offset: int | float
+        cls: type[CartesianDimension], offset: int | float
     ) -> connectivities.Connectivity:
         if is_declaration_base(cls):
             raise _no_index_arithmetic_error(cls)
         return connectivities.connectivity_for_cartesian_shift(cls, offset)
 
     def __sub__(  # type: ignore[misc, no-redef]
-        cls: type[AnyCartesianDimension], offset: int | float
+        cls: type[CartesianDimension], offset: int | float
     ) -> connectivities.Connectivity:
         return cls + (-offset)  # type: ignore[operator]
 
@@ -574,17 +565,12 @@ class Dimension(metaclass=DimensionMeta):
         if not is_declaration_base(cls):
             # set here and not checked in `__new__`, since creating an index is a hot path
             type.__setattr__(cls, "__new__", staticmethod(_new_index))
-        if "tag" in cls.__dict__:
-            raise TypeError(
-                f"'{cls.__qualname__}' sets 'tag' in its class body, which has no effect:"
-                " a dimension's tag is its qualified Python name. Rename the class instead."
-            )
         if cls.__module__ == "__mp_main__":
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
             # fingerprint must be the same as in the parent process.
             type.__setattr__(cls, "__module__", "__main__")
         if not is_declaration_base(cls) and isinstance(cls, CartesianDimensionMeta) != issubclass(
-            cls, AnyCartesianDimension
+            cls, CartesianDimension
         ):
             raise TypeError(
                 f"'{cls.__qualname__}' has the metaclass of the dimensions on a Cartesian axis but"
@@ -606,19 +592,13 @@ class Dimension(metaclass=DimensionMeta):
                 f"'{cls.__qualname__}' gives its kind twice, as a class keyword and in its body."
             )
         type.__setattr__(cls, "kind", DimensionKind(cls.kind if kind is None else kind))
-        if cls.kind is DimensionKind.LOCAL and issubclass(cls, AnyCartesianDimension):
+        if cls.kind is DimensionKind.LOCAL and issubclass(cls, CartesianDimension):
             raise TypeError(
                 f"'{cls.__qualname__}' is a Cartesian axis and cannot have kind 'local'."
             )
 
 
-class AnyCartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
-    """Any dimension on a Cartesian axis, with or without a declared dual."""
-
-    _gt_declaration_base_: ClassVar[bool] = True
-
-
-class CartesianDimension(AnyCartesianDimension):
+class CartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
     """
     A dimension on a Cartesian axis: integer index arithmetic.
 
@@ -646,9 +626,6 @@ class CartesianDimension(AnyCartesianDimension):
     """
 
     _gt_declaration_base_: ClassVar[bool] = True
-
-
-_DUAL_ATTR: Final = "_gt_dual_"
 
 
 class _Dual:
@@ -680,10 +657,10 @@ class _Dual:
                     f"Expected dimension '{expected!r}', found '{found!r}' at '{expected.tag}'."
                 )
             return cast("type[X]", found)
-        dual = getattr(owner, _DUAL_ATTR, None)
+        dual = getattr(owner, "_gt_dual_", None)
         if dual is None:
             dual = expected.to_dimension()
-            type.__setattr__(owner, _DUAL_ATTR, dual)
+            type.__setattr__(owner, "_gt_dual_", dual)
         return cast("type[X]", dual)
 
 
