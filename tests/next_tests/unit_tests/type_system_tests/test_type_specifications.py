@@ -6,6 +6,8 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import copy
+
 import pytest
 
 from gt4py.next.type_system import type_specifications as ts
@@ -36,3 +38,19 @@ def test_deferred_type_rejects_non_type_spec_constraint(constraint):
 def test_deferred_type_rejects_non_type_spec_constraint_in_tuple():
     with pytest.raises(TypeError, match="constraint"):
         ts.DeferredType(constraint=(ts.ScalarType, int))
+
+
+def test_copies_share_type_specs():
+    from gt4py import eve
+    from gt4py.next import common
+    from gt4py.next.iterator.ir_utils import ir_makers as im
+
+    type_ = ts.FieldType(
+        dims=[common.Dimension("I")], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
+    node = im.plus(im.ref("a", type_), im.ref("b", type_))
+
+    assert copy.copy(type_) is type_
+    assert copy.deepcopy(type_) is type_
+    assert copy.deepcopy(node).args[0].type is type_
+    assert eve.NodeTranslator().visit(node).args[1].type is type_
