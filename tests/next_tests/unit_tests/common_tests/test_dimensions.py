@@ -74,7 +74,7 @@ class Outer:
 _ABSTRACT_DIMENSIONS = [
     Dimension,
     CartesianDimension,
-    common.Staggerable,
+    common.Staggered,
     CartesianAxisPoint,
     CartesianAxisEdge,
 ]
@@ -388,7 +388,7 @@ class TestStaggeredPair:
     def test_pair_members_in_the_class_hierarchy(self):
         assert issubclass(IDim, common.CartesianAxisPoint)
         assert issubclass(IHalfDim, common.CartesianAxisEdge)
-        assert issubclass(IDim, common.Staggerable)
+        assert issubclass(IDim, common.Staggered)
         assert issubclass(IHalfDim, common.CartesianDimension)
         assert not issubclass(IHalfDim, IDim)
 
@@ -516,7 +516,7 @@ class TestDimensionDeclaration:
         [
             "IDim",
             "Mixin, Dimension",
-            "Staggerable",
+            "Staggered",
             "CartesianAxisPoint, CartesianDimension",
         ],
     )
@@ -577,7 +577,7 @@ def _declare(
         "Dimension": Dimension,
         "DimensionKind": common.DimensionKind,
         "CartesianDimension": common.CartesianDimension,
-        "Staggerable": common.Staggerable,
+        "Staggered": common.Staggered,
         "CartesianAxisPoint": CartesianAxisPoint,
         "CartesianAxisEdge": CartesianAxisEdge,
         "IDim": IDim,

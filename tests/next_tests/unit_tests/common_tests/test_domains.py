@@ -395,7 +395,7 @@ class TestDomainOrOperator:
     [
         Dimension,
         CartesianDimension,
-        common.Staggerable,
+        common.Staggered,
         common.CartesianAxisPoint,
         common.CartesianAxisEdge,
     ],

@@ -90,7 +90,7 @@ initialized directly on every declaration class so no attribute comes from a bas
   from another concrete dimension.
 
 - A concrete dimension derives from exactly one of `Dimension`, `CartesianDimension`,
-  `CartesianAxisPoint` and `CartesianAxisEdge`. Those classes and `Staggerable` are **abstract
+  `CartesianAxisPoint` and `CartesianAxisEdge`. Those classes and `Staggered` are **abstract
   dimensions**: they exist only to be subclassed and are not dimensions themselves.
 
 - Nested and function-local dimensions are valid. Their qualified names include their enclosing
@@ -163,12 +163,12 @@ A `CartesianDimension` has integer shifts only. A `CartesianAxisPoint` and a
 `CartesianAxisEdge` additionally support half-integer shifts between each other. Mesh locations
 have no such shifts; their neighbors come from connectivity tables.
 
-`Staggerable[X]` carries the statically typed `.staggered` class. The hierarchy is:
+`Staggered[X]` carries the statically typed `.staggered` class. The hierarchy is:
 
 ```
 Dimension
 ├── CartesianDimension                # integer shifts; a subclass has no staggered pair
-│   └── Staggerable[X: ...]           # the typed `.staggered` class
+│   └── Staggered[X: ...]           # the typed `.staggered` class
 │       ├── CartesianAxisPoint[X]     # full levels or cells
 │       └── CartesianAxisEdge[X]      # half levels or faces, the staggered member
 └── (direct subclasses)               # mesh locations or index spaces without geometry
