@@ -548,8 +548,14 @@ class NdArrayConnectivityField(
                     if self._static_values is not StaticValues.IN_BUFFER
                     else self._ndarray
                 )
+                # skip values are part of the image: reductions read them
+                image_ranges = (
+                    (image_range,)
+                    if self.skip_value is None
+                    else (image_range, common.UnitRange(self.skip_value, self.skip_value + 1))
+                )
                 xp = array_ops.of(values).xp
-                if (box := _inverse_image_box(values, image_range, xp, self.skip_value)) is None:
+                if (box := _inverse_image_box(values, image_ranges, xp)) is None:
                     raise ValueError("Restriction generates an empty domain.")
                 slices = box
 
@@ -752,33 +758,29 @@ def _identity_index_array(
 
 def _inverse_image_box(
     index_array: core_defs.NDArrayObject,
-    image_range: common.UnitRange,
+    image_ranges: Sequence[common.UnitRange],
     xp: ModuleType,
-    skip_value: Optional[core_defs.IntegralScalar] = None,
 ) -> Optional[tuple[slice, ...]]:
     """
-    Return the smallest hypercube slice containing all entries of `index_array` that are within `image_range` or equal to `skip_value`.
+    Return the smallest hypercube slice containing all entries of `index_array` that are within one of `image_ranges`.
 
-    Skip values are covered because reductions read them. Returns `None` if no entry is within
-    `image_range`. The hypercube may contain other out-of-range entries; a gather reads an
-    unspecified element there.
+    Returns `None` if no entry is within `image_ranges`. The hypercube may contain other entries.
 
     Example:
         index_array =  0  1 -1
                        3  4 -1
                       -1 -1 -1
 
-        With `image_range` [0, 5) and no `skip_value` it selects the 2x2 range [0,2], [0,2].
-        With `skip_value` -1 it selects the whole 3x3 range: row 2 has only skip values as
-        neighbors and column 2 is a neighbor slot holding only skip values, and a reduction
-        reads both. With [1, 4) and no `skip_value` it selects the same 2x2 range, where (0, 0)
-        and (1, 1) are out of range.
+        With `image_ranges` [0, 5) it selects the 2x2 range [0,2], [0,2], with [0, 5) and
+        [-1, 0) the whole 3x3 range. With [1, 4) it selects the same 2x2 range, which also
+        contains 0 and 4.
     """
-    in_range = (index_array >= image_range.start) & (index_array < image_range.stop)
-    if not xp.any(in_range):
+    select_mask = functools.reduce(
+        operator.or_, ((index_array >= r.start) & (index_array < r.stop) for r in image_ranges)
+    )
+    if not xp.any(select_mask):
         return None
 
-    select_mask = in_range if skip_value is None else in_range | (index_array == skip_value)
     nnz: tuple[core_defs.NDArrayObject, ...] = xp.nonzero(select_mask)
 
     return tuple(

@@ -2587,29 +2587,32 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
 
 
 @pytest.mark.parametrize(
-    "index_array, skip_value, expected",
+    "index_array, image_ranges, expected",
     [
-        ([0, 0, 1], None, [(0, 2)]),
-        ([0, 1, 0], None, [(0, 3)]),
-        ([0, -1, 0], None, [(0, 3)]),
-        ([-1, 0, 1], None, [(1, 2)]),
-        ([-1, 0, 1], -1, [(0, 2)]),
-        ([[1, 1, 1], [1, 0, 0]], None, [(1, 2), (1, 3)]),
-        ([[1, 0, -1], [1, 0, 0]], None, [(0, 2), (1, 3)]),
-        ([[1, 0, -1], [-1, -1, -1]], -1, [(0, 2), (0, 3)]),
-        ([[0, 1, 0], [1, 0, 0]], None, [(0, 2), (0, 3)]),
-        ([1, 2, 3], None, None),
-        ([-1, -1, 1], -1, None),
+        ([0, 0, 1], [(0, 1)], [(0, 2)]),
+        ([0, 1, 0], [(0, 1)], [(0, 3)]),
+        ([0, -1, 0], [(0, 1)], [(0, 3)]),
+        ([-1, 0, 1], [(0, 1)], [(1, 2)]),
+        ([-1, 0, 1], [(0, 1), (-1, 0)], [(0, 2)]),
+        ([[1, 1, 1], [1, 0, 0]], [(0, 1)], [(1, 2), (1, 3)]),
+        ([[1, 0, -1], [1, 0, 0]], [(0, 1)], [(0, 2), (1, 3)]),
+        ([[1, 0, -1], [-1, -1, -1]], [(0, 1), (-1, 0)], [(0, 2), (0, 3)]),
+        ([[0, 1, 0], [1, 0, 0]], [(0, 1)], [(0, 2), (0, 3)]),
+        ([5, 0, 9, 3, 7], [(0, 1), (3, 4)], [(1, 4)]),
+        ([1, 2, 3], [(0, 1)], None),
+        ([-1, -1, 1], [(0, 1), (-1, 0)], [(0, 2)]),
+        ([2, 2, 1], [(0, 1), (-1, 0)], None),
     ],
 )
-def test_inverse_image_box(index_array, skip_value, expected):
+def test_inverse_image_box(index_array, image_ranges, expected):
     index_array = np.asarray(index_array)
-    image_range = common.UnitRange(0, 1)
 
     if expected is not None:
         expected = tuple(slice(*e) for e in expected)
 
-    result = nd_array_field._inverse_image_box(index_array, image_range, np, skip_value)
+    result = nd_array_field._inverse_image_box(
+        index_array, [common.UnitRange(*r) for r in image_ranges], np
+    )
 
     assert result == expected
 
