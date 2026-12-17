@@ -953,8 +953,8 @@ def test_premap_chained_connectivities_raises():
         f.premap(c1, c2)
 
 
-def test_premap_non_contiguous_inverse_image_raises():
-    # A connectivity whose in-range indices are not a contiguous block cannot yield a contiguous domain.
+def test_premap_interior_out_of_range_entry():
+    # The domain covers an out-of-range entry in the interior; its value is unspecified.
     V = Dimension("V")
     E = Dimension("E")
 
@@ -967,8 +967,10 @@ def test_premap_non_contiguous_inverse_image_raises():
         codomain=V,
     )
 
-    with pytest.raises(ValueError, match="non-contiguous"):
-        f.premap(conn)
+    result = f.premap(conn)
+
+    assert result.domain == common.Domain(dims=(E,), ranges=(UnitRange(0, 5),))
+    assert np.array_equal(result.ndarray[[0, 1, 3, 4]], [0.0, 1.0, 3.0, 4.0])
 
 
 def test_premap_disjoint_inverse_image_raises():
@@ -986,6 +988,39 @@ def test_premap_disjoint_inverse_image_raises():
 
     with pytest.raises(ValueError, match="empty"):
         f.premap(conn)
+
+
+_C = Dimension("C")
+_E = Dimension("E")
+_C2E = Dimension("C2E", kind=DimensionKind.LOCAL)
+
+
+def _c2e(table, xp):
+    table = np.asarray(table, dtype=np.int32)
+    return common._connectivity(
+        asarray(xp, table),
+        domain=common.Domain(
+            dims=(_C, _C2E), ranges=(UnitRange(0, table.shape[0]), UnitRange(0, table.shape[1]))
+        ),
+        codomain=_E,
+    )
+
+
+def test_premap_2d_out_of_range_entries(nd_array_implementation):
+    # Cells 0, 1 each read one edge outside the field's edge range, with an unspecified value.
+    f = common._field(
+        asarray(nd_array_implementation, np.arange(2, 8).astype(float)),
+        domain=common.Domain(dims=(_E,), ranges=(UnitRange(2, 8),)),
+    )
+    table = np.asarray([[0, 2, 3], [1, 4, 5], [2, 5, 6], [3, 4, 7]])
+
+    result = f.premap(_c2e(table, nd_array_implementation))
+
+    assert result.domain == common.Domain(
+        dims=(_C, _C2E), ranges=(UnitRange(0, 4), UnitRange(0, 3))
+    )
+    in_range = table >= 2
+    assert np.array_equal(result.asnumpy()[in_range], table[in_range].astype(float))
 
 
 _GV = Dimension("GV")
@@ -1156,6 +1191,27 @@ def test_gather_premap_skip_values_on_offset_domain(
     if with_second_connectivity:
         expected = expected[..., k_table]
     assert np.array_equal(result.asnumpy()[is_neighbor], expected[is_neighbor])
+
+
+def test_gather_premap_out_of_range_entries_merged_axes(nd_array_implementation):
+    # The table also reads GK, so GV and GK are gathered as one linear axis: out-of-range entries
+    # select an unspecified element of it.
+    NV, NK, start = 4, 3, 2
+    table = np.asarray([[2, 3, 4], [5, 99, 2], [-5, 3, 2**31 - 1], [4, 5, 3]], dtype=np.int32)
+    field, conn, data = _gather_case(
+        nd_array_implementation,
+        [(_GV, UnitRange(start, start + NV)), (_GK, UnitRange(0, NK))],
+        [(_GE, UnitRange(0, 4)), (_GK, UnitRange(0, NK))],
+        _GV,
+        table,
+    )
+
+    result = field.premap(conn)
+
+    assert result.domain == conn.domain
+    in_range = (table >= start) & (table < start + NV)
+    expected = data[np.clip(table - start, 0, NV - 1), np.arange(NK)]
+    assert np.array_equal(result.asnumpy()[in_range], expected[in_range])
 
 
 def _gather_reference(data, field_domain, connectivities, out_domain):
@@ -1677,8 +1733,8 @@ def test_as_offset_boundary_narrows_domain():
     assert np.all(result.ndarray == f.ndarray[0:9])  # out[i] == f[i - 1]
 
 
-def test_as_offset_scattered_oob_raises():
-    # An out-of-bounds shift in the interior cannot yield a contiguous domain.
+def test_as_offset_scattered_oob():
+    # An out-of-bounds shift in the interior has an unspecified value.
     I = Dimension("I")
     Ioff = fbuiltins.FieldOffset("Ioff", source=I, target=(I,))
 
@@ -1690,8 +1746,11 @@ def test_as_offset_scattered_oob_raises():
         domain=common.Domain(dims=(I,), ranges=(UnitRange(0, 10),)),
     )
 
-    with pytest.raises(ValueError, match="non-contiguous"):
-        f.premap(as_offset(Ioff, off))
+    result = f.premap(as_offset(Ioff, off))
+
+    in_bounds = np.arange(10) != 3
+    assert result.domain == f.domain
+    assert np.array_equal(result.ndarray[in_bounds], f.ndarray[in_bounds])
 
 
 def test_as_offset_introduces_dimension():
@@ -2459,11 +2518,12 @@ def test_connectivity_field_inverse_image_2d_domain():
     assert result[0] == (C, UnitRange(1, 2))
     assert result[1] == (C2V, UnitRange(0, 2))
 
-    with pytest.raises(ValueError, match="generates non-contiguous"):
-        result = c2v_conn._inverse_image(UnitRange(1, 3))
+    # the smallest hypercube, with out-of-range entries inside
+    result = c2v_conn._inverse_image(UnitRange(1, 3))
+    assert result == c2v_conn.domain
 
-    with pytest.raises(ValueError, match="generates non-contiguous"):
-        result = c2v_conn._inverse_image(UnitRange(2, 3))
+    result = c2v_conn._inverse_image(UnitRange(2, 3))
+    assert result == c2v_conn.domain
 
 
 def test_connectivity_field_inverse_image_non_contiguous():
@@ -2482,11 +2542,12 @@ def test_connectivity_field_inverse_image_non_contiguous():
     result = e2v_conn._inverse_image(UnitRange(V_START, 5))
     assert result[0] == (E, UnitRange(V_START, 5))
 
-    with pytest.raises(ValueError, match="generates non-contiguous"):
-        e2v_conn._inverse_image(UnitRange(V_START, 6))
+    # the smallest hypercube, with out-of-range entries inside
+    result = e2v_conn._inverse_image(UnitRange(V_START, 6))
+    assert result[0] == (E, UnitRange(V_START, 8))
 
-    with pytest.raises(ValueError, match="generates non-contiguous"):
-        e2v_conn._inverse_image(UnitRange(V_START, V_STOP))
+    result = e2v_conn._inverse_image(UnitRange(V_START, V_STOP))
+    assert result[0] == (E, UnitRange(V_START, E_STOP))
 
 
 def test_connectivity_field_inverse_image_2d_domain_skip_values():
@@ -2517,53 +2578,41 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
     #  | [ 2  2 -1 -1]
     #  | [-1  2 -1 -1]]
 
-    image_range = UnitRange(V_START, V_STOP)
-    result = c2v_conn._inverse_image(image_range)
-
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(C_START, C_STOP))
-    assert result[1] == (C2V, UnitRange(C2V_START, C2V_STOP))
-
-    result = c2v_conn._inverse_image(UnitRange(0, 2))
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(0, 2))
-    assert result[1] == (C2V, UnitRange(0, 2))
-
-    result = c2v_conn._inverse_image(UnitRange(0, 1))
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(0, 1))
-    assert result[1] == (C2V, UnitRange(1, 2))
-
-    result = c2v_conn._inverse_image(UnitRange(1, 2))
-    assert len(result) == 2
-    assert result[0] == (C, UnitRange(1, 2))
-    assert result[1] == (C2V, UnitRange(0, 2))
-
-    with pytest.raises(ValueError, match="generates non-contiguous"):
-        result = c2v_conn._inverse_image(UnitRange(1, 3))
-
-    with pytest.raises(ValueError, match="generates non-contiguous"):
-        result = c2v_conn._inverse_image(UnitRange(2, 3))
+    # skip values are part of the image: every row and column contains one
+    for image_range in [
+        UnitRange(V_START, V_STOP),
+        *(UnitRange(*r) for r in [(0, 2), (0, 1), (1, 2), (1, 3), (2, 3), (3, 4)]),
+    ]:
+        assert c2v_conn._inverse_image(image_range) == c2v_conn.domain
 
 
 @pytest.mark.parametrize(
-    "index_array, expected",
+    "index_array, image_ranges, expected",
     [
-        ([0, 0, 1], [(0, 2)]),
-        ([0, 1, 0], None),
-        ([0, -1, 0], [(0, 3)]),
-        ([[1, 1, 1], [1, 0, 0]], [(1, 2), (1, 3)]),
-        ([[1, 0, -1], [1, 0, 0]], [(0, 2), (1, 3)]),
+        ([0, 0, 1], [(0, 1)], [(0, 2)]),
+        ([0, 1, 0], [(0, 1)], [(0, 3)]),
+        ([0, -1, 0], [(0, 1)], [(0, 3)]),
+        ([-1, 0, 1], [(0, 1)], [(1, 2)]),
+        ([-1, 0, 1], [(0, 1), (-1, 0)], [(0, 2)]),
+        ([[1, 1, 1], [1, 0, 0]], [(0, 1)], [(1, 2), (1, 3)]),
+        ([[1, 0, -1], [1, 0, 0]], [(0, 1)], [(0, 2), (1, 3)]),
+        ([[1, 0, -1], [-1, -1, -1]], [(0, 1), (-1, 0)], [(0, 2), (0, 3)]),
+        ([[0, 1, 0], [1, 0, 0]], [(0, 1)], [(0, 2), (0, 3)]),
+        ([5, 0, 9, 3, 7], [(0, 1), (3, 4)], [(1, 4)]),
+        ([1, 2, 3], [(0, 1)], None),
+        ([-1, -1, 1], [(0, 1), (-1, 0)], [(0, 2)]),
+        ([2, 2, 1], [(0, 1), (-1, 0)], None),
     ],
 )
-def test_inverse_image_box(index_array, expected):
+def test_inverse_image_box(index_array, image_ranges, expected):
     index_array = np.asarray(index_array)
-    image_range = common.UnitRange(0, 1)
-    skip_value = -1
 
-    expected = tuple(slice(*e) for e in expected) if expected is not None else None
+    if expected is not None:
+        expected = tuple(slice(*e) for e in expected)
 
-    result = nd_array_field._inverse_image_box(index_array, image_range, np, skip_value)
+    result = nd_array_field._inverse_image_box(
+        index_array, [common.UnitRange(*r) for r in image_ranges], np
+    )
 
     assert result == expected
 
