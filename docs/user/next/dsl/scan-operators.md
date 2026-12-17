@@ -65,7 +65,7 @@ cumulative_sum(values, out=result)
 print(result.asnumpy())
 ```
 
-The decorator takes three arguments:
+The decorator takes these arguments; `range` is required:
 
 | Argument  | Meaning                                                                      |
 | --------- | ---------------------------------------------------------------------------- |

@@ -261,6 +261,13 @@ def expression_test_cases():
             float_vertex_k_field,
         ),
         (
+            im.as_fieldop(
+                im.scan(im.lambda_("state", "inp")(im.plus("state", 1.0)), True, 0.0, KDim),
+                k_domain,
+            )(im.ref("inp", float_vertex_k_field)),
+            float_vertex_k_field,
+        ),
+        (
             im.as_fieldop(im.lambda_("x")(im.deref("x")))(
                 im.ref("inp", ts.DeferredType(constraint=None))
             ),
