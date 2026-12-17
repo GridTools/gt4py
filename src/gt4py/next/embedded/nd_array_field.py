@@ -759,16 +759,19 @@ def _inverse_image_box(
     """
     Return the smallest hypercube slice containing all entries of `index_array` that are within `image_range` or equal to `skip_value`.
 
-    Returns `None` if no entry is within `image_range`. The hypercube may contain other
-    out-of-range entries; a gather reads an unspecified element there.
+    Skip values are covered because reductions read them. Returns `None` if no entry is within
+    `image_range`. The hypercube may contain other out-of-range entries; a gather reads an
+    unspecified element there.
 
     Example:
         index_array =  0  1 -1
                        3  4 -1
                       -1 -1 -1
 
-        with `image_range` [0, 5) selects the 2x2 range [0,2], [0,2], or the whole 3x3 range with
-        `skip_value` -1. With [1, 4) and no `skip_value` it selects the same 2x2 range, where (0, 0)
+        With `image_range` [0, 5) and no `skip_value` it selects the 2x2 range [0,2], [0,2].
+        With `skip_value` -1 it selects the whole 3x3 range: row 2 has only skip values as
+        neighbors and column 2 is a neighbor slot holding only skip values, and a reduction
+        reads both. With [1, 4) and no `skip_value` it selects the same 2x2 range, where (0, 0)
         and (1, 1) are out of range.
     """
     in_range = (index_array >= image_range.start) & (index_array < image_range.stop)
