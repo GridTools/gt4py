@@ -2581,7 +2581,7 @@ def test_connectivity_field_inverse_image_2d_domain_skip_values():
     # skip values are part of the image: every row and column contains one
     for image_range in [
         UnitRange(V_START, V_STOP),
-        *(UnitRange(*r) for r in [(0, 2), (0, 1), (1, 2), (1, 3), (2, 3)]),
+        *(UnitRange(*r) for r in [(0, 2), (0, 1), (1, 2), (1, 3), (2, 3), (3, 4)]),
     ]:
         assert c2v_conn._inverse_image(image_range) == c2v_conn.domain
 

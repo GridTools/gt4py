@@ -541,7 +541,7 @@ class NdArrayConnectivityField(
 
             if self._static_values is StaticValues.RUN_TIME_ONLY:
                 # all targets are assumed to be in range; the gather decides what the others read
-                slices: tuple[slice, ...] = (slice(None),) * self._ndarray.ndim
+                box: Optional[tuple[slice, ...]] = (slice(None),) * self._ndarray.ndim
             else:
                 values = (
                     self._static_values
@@ -553,11 +553,11 @@ class NdArrayConnectivityField(
                     # reductions read skip values
                     image_ranges.append(common.UnitRange(self.skip_value, self.skip_value + 1))
                 xp = array_ops.of(values).xp
-                if (box := _inverse_image_box(values, image_ranges, xp)) is None:
-                    raise ValueError("Restriction generates an empty domain.")
-                slices = box
+                box = _inverse_image_box(values, image_ranges, xp)
+            if box is None:
+                raise ValueError("Restriction generates an empty domain.")
 
-            new_domain = self.domain.slice_at[slices]
+            new_domain = self.domain.slice_at[box]
             self._inverse_image_cache[image_range] = new_domain
 
         return new_domain
