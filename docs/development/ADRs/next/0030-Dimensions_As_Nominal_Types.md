@@ -9,8 +9,7 @@ tags: []
 - **Created**: 2026-09-18
 - **Updated**: 2026-12-17
 
-A concrete dimension is a **class** whose instances are indices, not dimension objects. Calling
-the class makes an index on it, and subscripting it makes a range on it:
+A concrete dimension is a **class** that is never instantiated. Calling the class makes an index on it, and subscripting it makes a range on it:
 
 ```python
 class I(gtx.CartesianDimension): ...
@@ -117,7 +116,9 @@ holds a dimension rejects non-dimensions and the classes used as declaration bas
 modules only, walks the qualified name without importing, and returns a declaration only when
 its id matches exactly. Otherwise it synthesizes a class of the right declaration base and kind.
 A synthesized class compares and hashes equal to every declaration of that id. Function-local
-classes take this path whenever their qualified name cannot be looked up.
+classes take this path whenever their qualified name cannot be looked up. They also serialize with
+`copyreg`, print and parse as IR literals, and generate identifiers by escaping the angle brackets
+in `<locals>` with `gt4py.next.otf.codegen_utils.codegen_name`.
 
 A dual is computed from the id of a dimension: the dual class has the same module, enclosing
 scope and kind, the opposite role, and names the original dimension back. The result goes through
@@ -155,8 +156,7 @@ have no such shifts; their neighbors come from connectivity tables.
 
 ```
 Dimension
-├── AnyCartesianDimension
-│   └── CartesianDimension            # integer shifts; a subclass can have no dual
+├── CartesianDimension                # integer shifts; a subclass can have no dual
 │       └── HasDual[X: ...]           # the typed `.dual` class
 │           ├── CartesianAxisPoint[X] # full levels or cells
 │           └── CartesianAxisEdge[X]  # half levels or faces, the staggered member
@@ -205,10 +205,12 @@ The tag is identity and IR spelling, not a display name. User-facing diagnostics
   keep the other costs bounded.
 - **Frozen value objects prevent inconsistent identities.** `kind`, role, dual and names stay
   fixed on the class hash and fingerprint. A changed value produces a different dimension.
-- **String-named duals are checked at lowering.** Their declaration can precede the class they
-  name. A mismatch is not observable at declaration and is found when
-  `check_consistent_dimensions` sees mismatched ids under one tag. A class-named dual receives the
-  four declaration-time checks immediately.
+- **Accessing a dual resolves it by value.** If the qualified name resolves to a dimension with
+  exactly the expected id, that class is returned. An unresolved name synthesizes a class, which
+  permits a later declaration or a worker without the declaration. A different dimension,
+  non-dimension, or stale binding raises `TypeError` with the expected id and the found object.
+  Lowering checks shared tags separately, so two different values with one tag are still rejected.
+  A class-named dual also receives module, scope, kind and mutual-naming checks at declaration.
 - **Loaded declarations are found without importing modules.** Looking up already loaded
   declarations avoids imports. Unknown names and function-local names synthesize equal classes.
   A stale declaration at the same name is ignored.
