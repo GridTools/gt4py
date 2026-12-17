@@ -819,11 +819,23 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                     ],
                 )
             if not isinstance(right, foast.Constant):
-                raise errors.DSLError(
-                    right.location,
-                    "Cartesian offsets are only supported with a literal right-hand side, "
-                    "e.g. 'IDim + 1', but not 'IDim + expr'.",
+                # e.g. `IDim+m`: for a float `m`, whether the shift goes to the staggered dimension
+                # would depend on its value, so only the index type is allowed, as in `IDim > m`.
+                index_type = ts.ScalarType(
+                    kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper())
                 )
+                if right.type != index_type:
+                    raise errors.DSLError(
+                        right.location,
+                        "Cartesian offsets with a non-literal right-hand side must be of index "
+                        f"type '{index_type}', got '{right.type}'.",
+                        hints=[
+                            "Use a literal such as 'IDim + 0.5' to shift to the staggered dimension."
+                        ]
+                        if type_info.is_floating_point(right.type)
+                        else [],
+                    )
+                return ts.OffsetType(source=left.type.dim, target=(left.type.dim,))
             offset_index = right.value
             if node.op == dialect_ast_enums.BinaryOperator.SUB:
                 offset_index *= -1

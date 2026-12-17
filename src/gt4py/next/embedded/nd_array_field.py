@@ -541,20 +541,23 @@ class NdArrayConnectivityField(
 
             if self._static_values is StaticValues.RUN_TIME_ONLY:
                 # all targets are assumed to be in range; the gather decides what the others read
-                slices: Optional[tuple[slice, ...]] = (slice(None),) * self._ndarray.ndim
+                box: Optional[tuple[slice, ...]] = (slice(None),) * self._ndarray.ndim
             else:
                 values = (
                     self._static_values
                     if self._static_values is not StaticValues.IN_BUFFER
                     else self._ndarray
                 )
-                slices = _inverse_image_box(
-                    values, image_range, array_ops.of(values).xp, self.skip_value
-                )
-            if slices is None:
-                raise ValueError("Restriction generates non-contiguous or empty dimensions.")
+                image_ranges = [image_range]
+                if self.skip_value is not None:
+                    # reductions read skip values
+                    image_ranges.append(common.UnitRange(self.skip_value, self.skip_value + 1))
+                xp = array_ops.of(values).xp
+                box = _inverse_image_box(values, image_ranges, xp)
+            if box is None:
+                raise ValueError("Restriction generates an empty domain.")
 
-            new_domain = self.domain.slice_at[slices]
+            new_domain = self.domain.slice_at[box]
             self._inverse_image_cache[image_range] = new_domain
 
         return new_domain
@@ -753,43 +756,35 @@ def _identity_index_array(
 
 def _inverse_image_box(
     index_array: core_defs.NDArrayObject,
-    image_range: common.UnitRange,
+    image_ranges: Sequence[common.UnitRange],
     xp: ModuleType,
-    skip_value: Optional[core_defs.IntegralScalar] = None,
 ) -> Optional[tuple[slice, ...]]:
     """
-    Return the hypercube slice that contains all indices in `index_array` that are within `image_range`, or `None` if no such hypercube exists.
+    Return the smallest hypercube slice containing all entries of `index_array` that are within one of `image_ranges`.
 
-    If `skip_value` is given, the selected values are ignored. It returns the smallest hypercube.
-    A bigger hypercube could be constructed by adding lines that contain only `skip_value`s.
+    Returns `None` if no entry is within `image_ranges`. The hypercube may contain other entries.
 
     Example:
         index_array =  0  1 -1
                        3  4 -1
                       -1 -1 -1
-        skip_value = -1
 
-        would currently select the 2x2 range [0,2], [0,2], but could also select the 3x3 range [0,3], [0,3].
+        With `image_ranges` [0, 5) it selects rows and columns [0, 2), with [0, 5) and [-1, 0)
+        rows and columns [0, 3). With [1, 4) it selects rows and columns [0, 2), which also
+        contain 0 and 4.
     """
-    select_mask = (index_array >= image_range.start) & (index_array < image_range.stop)
-
+    select_mask = functools.reduce(
+        operator.or_, ((index_array >= r.start) & (index_array < r.stop) for r in image_ranges)
+    )
     if not xp.any(select_mask):
         return None
 
     nnz: tuple[core_defs.NDArrayObject, ...] = xp.nonzero(select_mask)
 
-    slices = tuple(
+    return tuple(
         slice(int(xp.min(dim_nnz_indices)), int(xp.max(dim_nnz_indices)) + 1)
         for dim_nnz_indices in nnz
     )
-    hcube = select_mask[tuple(slices)]
-    if skip_value is not None:
-        ignore_mask = index_array == skip_value
-        hcube = hcube | ignore_mask[tuple(slices)]
-    if not xp.all(hcube):
-        return None
-
-    return slices
 
 
 # -- Specialized implementations for builtin operations on array fields --

@@ -25,6 +25,7 @@ from typing import Any, cast
 
 import numpy as np
 import torch
+from torch.fx.experimental import symbolic_shapes
 
 from gt4py._core import ndarray_utils as core_ndarray_utils
 from gt4py.next import backend as next_backend, common
@@ -112,6 +113,10 @@ class TorchCompileBackend(next_backend.EmbeddedBackend):
                 if (error := _embedded_error.get()) is None:
                     raise
                 raise error from unsupported
+            except torch._dynamo.exc.UserError as error:
+                if isinstance(error.__cause__, symbolic_shapes.GuardOnDataDependentSymNode):
+                    error.add_note(next_backend.TRACED_ARGUMENT_NOTE)
+                raise
             finally:
                 _embedded_error.reset(token)
 

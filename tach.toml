@@ -13,9 +13,17 @@ layers = [
     "common_dimensions",
     "common_ranges",
 ]
-# forbid_circular_dependencies = true
-# TODO(egparedes): try to solve the circular dependencies between
-#   gt4py.cartesian and gt4py.storage
+forbid_circular_dependencies = true
+# Code outside the modules below belongs to `<root>`: it can only import what
+# `<root>` declares, and no module can depend on it
+root_module = "dependenciesonly"
+
+[[modules]]
+path = "<root>"
+depends_on = [
+    { path = "gt4py.eve" },
+    { path = "gt4py.storage" },
+]
 
 [[modules]]
 path = "gt4py._core"

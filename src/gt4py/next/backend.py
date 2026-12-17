@@ -190,6 +190,13 @@ def _not_compiled(*args: Any, **kwargs: Any) -> Any:
     raise RuntimeError("An embedded backend runs programs embedded; it does not compile them.")
 
 
+#: added to a tracing compiler's error when a traced argument decides a value needed at compile time
+TRACED_ARGUMENT_NOTE = (
+    "A value that is needed at compile time, e.g. a shift distance or a domain bound, depends on "
+    "a traced argument. Make the argument a static parameter, e.g. with 'with_static_params'."
+)
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class EmbeddedBackend(Backend):
     """

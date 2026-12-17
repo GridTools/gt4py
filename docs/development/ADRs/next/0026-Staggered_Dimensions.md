@@ -10,7 +10,7 @@ tags: []
 - **Updated**: 2026-12-17
 
 > The declaration and serialization follow
-> [ADR 0030](0030-Dimensions_As_Nominal_Types.md): a staggered dimension is the
+> [ADR 0031](0031-Dimensions_As_Nominal_Types.md): a staggered dimension is the
 > `CartesianAxisEdge` member of a declared staggered pair. The half-integer positions,
 > shift convention, and gtfn treatment below apply unchanged.
 
@@ -64,7 +64,7 @@ index arithmetic is encoded in `common.cartesian_shift`.
 ## Encoding
 
 A staggered dimension is the `CartesianAxisEdge` member of a declared staggered pair
-([ADR 0030](0030-Dimensions_As_Nominal_Types.md)); the other member is a `CartesianAxisPoint`.
+([ADR 0031](0031-Dimensions_As_Nominal_Types.md)); the other member is a `CartesianAxisPoint`.
 Each member's id has its pair member (`CartesianAxis.POINT` or `CartesianAxis.EDGE`) and the
 unqualified name of the other member. Both members have ordinary `module:qualname` tags. IR spells
 the point member as `ᵃᵖ⇄<OtherName>` and the edge member as `ᵃᵉ⇄<OtherName>`.
