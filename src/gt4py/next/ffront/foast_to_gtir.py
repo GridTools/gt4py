@@ -65,36 +65,24 @@ def promote_to_list(node_type: ts.TypeSpec) -> Callable[[itir.Expr], itir.Expr]:
     return lambda x: x
 
 
-def _make_scan_domain(
-    dims: list[common.Dimension], axis: common.Dimension, start: itir.Expr, stop: itir.Expr
-) -> itir.Expr:
-    # The grid type and the bounds of the other dimensions are placeholders: domain inference
-    # only keeps the range of the scan dimension and infers the rest from the consumers.
-    return im.domain(
-        common.GridType.CARTESIAN,
-        {
-            dim: (start, stop)
-            if dim == axis
-            else (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE)
-            for dim in dims
-        },
-    )
-
-
 def _lower_scan(
     scan_pass: itir.Expr,
     param_names: list[str],
     forward: itir.Expr,
     init: itir.Expr,
     axis: common.Dimension,
+    start: itir.Expr,
+    stop: itir.Expr,
     args: list[itir.Expr],
-    domain: Optional[itir.Expr] = None,
 ) -> itir.Expr:
-    """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
+    """Lower to `as_fieldop(scan(...), domain)(*args)`, `param_names` being the carry and the arguments."""
     carry, *arg_params = param_names
     definition = im.lambda_(carry, *arg_params)(
         im.call(scan_pass)(carry, *(im.deref(param) for param in arg_params))
     )
+    # The domain only holds the range of the scan dimension, the other dimensions are inferred
+    # from the consumers. Its grid type is a placeholder.
+    domain = im.domain(common.GridType.CARTESIAN, {axis: (start, stop)})
     return im.as_fieldop(im.scan(definition, forward, init, axis), domain)(*args)
 
 
@@ -164,12 +152,6 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
         init = self.visit(node.init, **kwargs)
 
         _, start, stop = node.range.elts
-        domain = _make_scan_domain(
-            [node.type.axis],
-            node.type.axis,
-            self.visit(start, **kwargs),
-            self.visit(stop, **kwargs),
-        )
 
         # lower definition function
         func_definition: itir.FunctionDefinition = self.visit(node.definition, **kwargs)
@@ -181,8 +163,9 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             forward,
             init,
             node.type.axis,
+            self.visit(start, **kwargs),
+            self.visit(stop, **kwargs),
             [im.ref(param.id) for param in params[1:]],
-            domain,
         )
 
         return itir.FunctionDefinition(id=node.id, params=params[1:], expr=body)
@@ -423,7 +406,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     raise AssertionError("Unexpected constructor encounterd.")
 
             func = (
-                self._visit_scan(node.func, result_type=node.type, **kwargs)
+                self._visit_scan(node.func, **kwargs)
                 if isinstance(node.func, foast.Call)
                 and isinstance(node.func.func, foast.Name)
                 and node.func.func.id == "scan"
@@ -437,9 +420,7 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             f"Call to object of type '{type(node.func.type).__name__}' not understood."
         )
 
-    def _visit_scan(
-        self, node: foast.Call, *, result_type: ts.TypeSpec, **kwargs: Any
-    ) -> itir.Expr:
+    def _visit_scan(self, node: foast.Call, **kwargs: Any) -> itir.Expr:
         # `scan(scan_pass, range=..., forward=..., init=...)`, lowered to a function of the
         # scan pass's arguments. Arguments that are expressions are bound outside of it, so
         # they are not shadowed by its parameters.
@@ -466,21 +447,15 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
             (start_sym, self.visit(start, **kwargs)),
             (stop_sym, self.visit(stop, **kwargs)),
         ]
-        domain = _make_scan_domain(
-            type_info.extract_dims(next(iter(type_info.primitive_constituents(result_type)))),
-            node.type.axis,
-            im.ref(start_sym),
-            im.ref(stop_sym),
-        )
-
         body = _lower_scan(
             self.visit(node.args[0], **kwargs),
             param_names,
             forward,
             init,
             node.type.axis,
+            im.ref(start_sym),
+            im.ref(stop_sym),
             args,
-            domain,
         )
         return im.let(*bindings)(im.lambda_(*param_names[1:])(body))
 

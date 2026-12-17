@@ -574,7 +574,7 @@ def as_fieldop(
 
         new_fields = _canonicalize_nb_fields(fields)
 
-        if not domain:
+        if not domain or scan_axis is not None:
             deduced_domain = None
             output_dims: list[common.Dimension] = []
             if offset_provider_type is not None and shift_sequences_per_param is not None:
@@ -595,8 +595,11 @@ def as_fieldop(
                         deduced_domain = ts.DomainType(dims=output_dims)
 
             if deduced_domain and scan_axis is not None:
+                # The domain of a scan only fixes its range on the scan axis.
                 deduced_domain = ts.DomainType(
-                    dims=common.promote_dims(deduced_domain.dims, [scan_axis])
+                    dims=common.promote_dims(
+                        deduced_domain.dims, domain.dims if domain else [scan_axis]
+                    )
                 )
 
             if deduced_domain:

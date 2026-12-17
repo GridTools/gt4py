@@ -1026,13 +1026,7 @@ def test_scan_call():
 
     start_sym = "__scan_start_0"
     stop_sym = "__scan_stop_0"
-    domain = im.domain(
-        GridType.CARTESIAN,
-        {
-            TDim: (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE),
-            KDim: (im.ref(start_sym), im.ref(stop_sym)),
-        },
-    )
+    domain = im.domain(GridType.CARTESIAN, {KDim: (im.ref(start_sym), im.ref(stop_sym))})
     scan_op = im.lambda_("inp", "scalar")(
         im.as_fieldop(
             im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim),

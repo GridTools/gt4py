@@ -250,6 +250,16 @@ def expression_test_cases():
             )(im.ref("inp", float_k_field)),
             float_k_field,
         ),
+        # the domain of a scan only fixes the range of the scan axis
+        (
+            im.as_fieldop(
+                im.scan(
+                    im.lambda_("state", "inp")(im.plus("state", im.deref("inp"))), True, 0.0, KDim
+                ),
+                k_domain,
+            )(im.ref("inp", float_vertex_k_field)),
+            float_vertex_k_field,
+        ),
         (
             im.as_fieldop(im.lambda_("x")(im.deref("x")))(
                 im.ref("inp", ts.DeferredType(constraint=None))

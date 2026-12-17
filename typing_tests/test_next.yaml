@@ -38,7 +38,7 @@
 
       KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
-      @gtx.scan_operator(axis=KDim)
+      @gtx.scan_operator(range=(KDim, 0, 10))
       def somescanop(
           carry: float,
           val: float,
@@ -51,7 +51,7 @@
 
       KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
-      @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+      @gtx.scan_operator(range=(KDim, 0, 10), forward=True, init=0.0)
       def somescanop(
           carry: float,
           val: float,
@@ -220,7 +220,7 @@
 
       KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
-      @gtx.scan_operator(axis=KDim)
+      @gtx.scan_operator(range=(KDim, 0, 10))
       def somescanop(
           carry: float,
           val: float,
