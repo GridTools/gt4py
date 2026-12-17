@@ -296,21 +296,10 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
         for dim in pair:
             if (other := seen.setdefault(dim.tag, dim)) != dim:
                 raise ValueError(
-                    f"Two different dimensions share the tag '{dim.tag}': {_describe(other)} and"
-                    f" {_describe(dim)}. Was a dimension redefined (e.g. a notebook cell re-run with"
+                    f"Two different dimensions share the tag '{dim.tag}': {common.dimensions._describe(other)} and"
+                    f" {common.dimensions._describe(dim)}. Was a dimension redefined (e.g. a notebook cell re-run with"
                     " another 'kind')?"
                 )
-
-
-def _describe(dim: type[common.Dimension]) -> str:
-    key = common.DimensionId.from_dimension(dim)
-    axis = ", Cartesian axis" if key.is_cartesian_axis else ""
-    dual = (
-        f", {key.cartesian_role.value} of the dual pair with '{key.dual}'"
-        if key.cartesian_role is not None
-        else ""
-    )
-    return f"'{dim.__qualname__}' ({dim.kind}{axis}{dual})"
 
 
 def check_program_dimensions(

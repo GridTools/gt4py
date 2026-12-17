@@ -13,18 +13,21 @@ A concrete dimension is a **class** that is never instantiated. Calling the clas
 
 ```python
 class I(gtx.CartesianDimension): ...
-```
+
 
 class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
+
+
 class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
 
-class Cell(gtx.Dimension): ... # a mesh location: not a Cartesian axis
 
-I # annotated `type[gtx.Dimension]`
-I(0) # an `Index[I]`
-I[0:10] # an `IndexRange[I]`
+class Cell(gtx.Dimension): ...  # a mesh location: not a Cartesian axis
 
-````
+
+I  # annotated `type[gtx.Dimension]`
+I(0)  # an `Index[I]`
+I[0:10]  # an `IndexRange[I]`
+```
 
 This makes `gtx.Field[gtx.Dims[I], gtx.float64]` valid for any PEP 484 checker, with no GT4Py Next
 mypy plugin for dimensions.
@@ -83,17 +86,22 @@ are initialized directly on every declaration class so no attribute comes from a
 - The class body is empty, apart from a docstring and `kind`. The id holds everything the class
   describes. A class built again from its id has the same contents. A dimension cannot derive
   from another concrete dimension.
+
 - A concrete dimension derives from exactly one of `Dimension`, `CartesianDimension`,
   `CartesianAxisPoint` and `CartesianAxisEdge`. Those classes, their common declaration bases,
   and `HasDual` are not dimensions themselves.
+
 - Nested and function-local dimensions are valid. Their qualified names include their enclosing
   scopes. Reexecuting an interactive declaration gives a new, equal class.
+
 - An axis without a dual is a `CartesianDimension`. Half-integer shifts require a dual pair:
 
-  ```python
-  class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
-  class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
-````
+```python
+class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+```
 
 The member declared first names the other by a string in the same enclosing scope. The member
 declared second can use either a string or the class object. Both have the same module, scope

@@ -628,6 +628,17 @@ class CartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
     _gt_declaration_base_: ClassVar[bool] = True
 
 
+def _describe(dim: DimensionMeta) -> str:
+    key = DimensionId.from_dimension(dim)
+    axis = ", Cartesian axis" if key.is_cartesian_axis else ""
+    dual = (
+        f", {key.cartesian_role.value} of the dual pair with '{key.dual}'"
+        if key.cartesian_role is not None
+        else ""
+    )
+    return f"'{dim.__qualname__}' ({dim.kind}{axis}{dual})"
+
+
 class _Dual:
     """Class-level descriptor returning the other member of a dual pair."""
 
@@ -653,8 +664,15 @@ class _Dual:
                 or is_declaration_base(found)
                 or DimensionId.from_dimension(found) != expected
             ):
+                details = (
+                    _describe(found)
+                    if isinstance(found, DimensionMeta) and not is_declaration_base(found)
+                    else "not a dimension"
+                )
                 raise TypeError(
-                    f"Expected dimension '{expected!r}', found '{found!r}' at '{expected.tag}'."
+                    f"'{owner.__qualname__}' ({value.kind}) names '{value.dual}' as its dual, but"
+                    f" '{expected.tag}' is {details}: the members of a dual pair must name each"
+                    " other and have the same kind."
                 )
             return cast("type[X]", found)
         dual = getattr(owner, "_gt_dual_", None)

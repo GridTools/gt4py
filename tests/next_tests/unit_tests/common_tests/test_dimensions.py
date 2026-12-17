@@ -637,7 +637,7 @@ class TestDualPairDeclaration:
         monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
         point = _declare(f"class Point(CartesianAxisPoint['{name}']): ...", "Point")
 
-        with pytest.raises(TypeError, match="Expected dimension") as error:
+        with pytest.raises(TypeError, match="must name each other and have the same kind") as error:
             point.dual
         assert edge.tag in str(error.value)
         assert DimensionKind.VERTICAL.value in str(error.value)
@@ -649,7 +649,7 @@ class TestDualPairDeclaration:
         assert dual.tag == f"{__name__}:{name}"
         assert dual.kind is common.DimensionKind.HORIZONTAL
         monkeypatch.setattr(sys.modules[__name__], name, 5, raising=False)
-        with pytest.raises(TypeError, match="Expected dimension"):
+        with pytest.raises(TypeError, match="must name each other and have the same kind"):
             point.dual
 
     def test_redeclared_string_dual_with_another_kind(self, monkeypatch):
@@ -662,7 +662,7 @@ class TestDualPairDeclaration:
             f"class {name}(CartesianAxisEdge['Point'], kind=DimensionKind.VERTICAL): ...", name
         )
         monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
-        with pytest.raises(TypeError, match="Expected dimension"):
+        with pytest.raises(TypeError, match="must name each other and have the same kind"):
             point.dual
 
     def test_dual_must_be_a_dimension_of_the_opposite_role(self):
