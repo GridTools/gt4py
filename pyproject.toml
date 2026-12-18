@@ -10,7 +10,6 @@ build = ['cython>=3.0.0', 'pip>=22.1.1', 'setuptools>=77.0.3', 'wheel>=0.33.6']
 dev = [
   { include-group = 'build' },
   { include-group = 'docs' },
-  { include-group = 'frameworks' },
   { include-group = 'lint' },
   { include-group = 'profiling' },
   { include-group = 'scripts' },
@@ -29,10 +28,6 @@ docs = [
   'sphinx>=9.2.0 ; python_version >= "3.13"',
   'sphinx-design>=0.8.0',
   'sphinx-toolbox>=3.8.1'
-]
-frameworks = [
-  # 3rd party frameworks with some interoperability with gt4py
-  'atlas4py>=0.41'
 ]
 lint = [
   'pre-commit>=4.0.1',
@@ -246,7 +241,6 @@ module = 'gt4py.next.iterator.runtime'
 markers = [
   'all: special marker that skips all tests',
   'cartesian_code_generation: code generation tests of `gt4py.cartesian` for every backend, which CI runs in a separate job',
-  'requires_atlas: tests that require `atlas4py` bindings package',
   'requires_gpu: tests that require a NVidia GPU (`cupy` and `cudatoolkit` are required)',
   'requires_jax: tests that require `jax` package',
   'requires_torch: tests that require `torch` package',
@@ -438,18 +432,12 @@ required-version = ">=0.6.10"
 
 [[tool.uv.index]]
 explicit = true
-name = 'test.pypi'
-url = 'https://test.pypi.org/simple'
-
-[[tool.uv.index]]
-explicit = true
 name = 'gridtools'
 url = 'https://gridtools.github.io/pypi/'
 
 # Add the uv source below to pull dace from the gridtools index instead of PyPI:
 # dace = {index = "gridtools"}
 [tool.uv.sources]
-atlas4py = { index = "test.pypi" }
 
 # -- versioningit --
 [tool.versioningit]
