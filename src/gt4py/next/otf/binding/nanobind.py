@@ -196,7 +196,8 @@ class BindingCodeGenerator(TemplatedGenerator):
     # itself a `gridtools::tuple` deduces the argument's own type, dropping one level of nesting.
     Tuple = as_jinja("""gridtools::fn::make_tuple({{','.join(elems)}})""")
 
-    DimensionSpec = as_jinja("""generated::{{name}}_t""")
+    def visit_DimensionSpec(self, node: DimensionSpec, **kwargs: Any) -> str:
+        return f"generated::{cpp_utils.dimension_tag_type(node.name)}"
 
 
 def _tuple_get(index: int, var: str) -> str:
@@ -258,7 +259,7 @@ def create_bindings(
         )
     wrapper_name = program_source.entry_point.name + "_wrapper"
     # Wrapper locals are `_gt_*` but never `_gt_p_*`, so parameters cannot clash with them.
-    params = [(f"_gt_p_{p.name}", p.type_) for p in program_source.entry_point.parameters]
+    params = [(cpp_utils.cpp_name(p.name), p.type_) for p in program_source.entry_point.parameters]
 
     Stmt = ReturnStmt if program_source.entry_point.returns else ExprStmt
     file_binding = BindingFile(

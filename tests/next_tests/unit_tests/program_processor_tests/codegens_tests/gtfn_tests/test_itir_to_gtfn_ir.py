@@ -26,7 +26,7 @@ def test_funcall_to_op():
         fun=itir.SymRef(id="plus"), args=[itir.SymRef(id="foo"), itir.SymRef(id="bar")]
     )
     expected = gtfn_ir.BinaryExpr(
-        op="+", lhs=gtfn_ir.SymRef(id="foo"), rhs=gtfn_ir.SymRef(id="bar")
+        op="+", lhs=gtfn_ir.SymRef(id="_gt_p_foo"), rhs=gtfn_ir.SymRef(id="_gt_p_bar")
     )
 
     actual = it2gtfn.GTFN_lowering(grid_type=gtx.GridType.CARTESIAN, offset_provider_type={}).visit(
@@ -52,8 +52,8 @@ def test_shift_by_literal_is_integral_constant():
     expected = gtfn_ir.FunCall(
         fun=gtfn_ir.SymRef(id="shift"),
         args=[
-            gtfn_ir.SymRef(id="it"),
-            gtfn_ir.OffsetLiteral(value="V2E"),
+            gtfn_ir.SymRef(id="_gt_p_it"),
+            gtfn_ir.OffsetLiteral(value="_gt_d_V2E"),
             gtfn_ir.IntegralConstant(value=1),
         ],
     )
@@ -70,9 +70,9 @@ def test_shift_by_dynamic_value():
     expected = gtfn_ir.FunCall(
         fun=gtfn_ir.SymRef(id="shift"),
         args=[
-            gtfn_ir.SymRef(id="it"),
-            gtfn_ir.OffsetLiteral(value="IOff"),
-            gtfn_ir.SymRef(id="offset"),
+            gtfn_ir.SymRef(id="_gt_p_it"),
+            gtfn_ir.OffsetLiteral(value="_gt_d_IOff"),
+            gtfn_ir.SymRef(id="_gt_p_offset"),
         ],
     )
 
@@ -109,7 +109,7 @@ def test_unstructured_param_dimension_tag(dim, alias):
     )
     result = it2gtfn.GTFN_lowering.apply(testee, offset_provider_type={})
     aliases = {str(tag.name.id): tag.alias for tag in result.offset_definitions}
-    assert aliases[dim.value] == alias
+    assert aliases[f"_gt_d_{dim.value}"] == alias
 
 
 def _scan_execution(axis: str, output: str) -> gtfn_ir.ScanExecution:
