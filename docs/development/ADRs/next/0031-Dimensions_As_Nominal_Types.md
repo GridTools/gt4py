@@ -7,11 +7,14 @@ tags: []
 - **Status**: valid
 - **Authors**: Enrique González Paredes (@egparedes)
 - **Created**: 2026-09-18
-- **Updated**: 2026-12-17
+- **Updated**: 2026-12-18
 
 A concrete dimension is a **class** that is never instantiated. Calling the class makes an index on it, and subscripting it makes a range on it:
 
 ```python
+class Cell(gtx.Dimension): ...  # a mesh location: not a Cartesian axis
+
+
 class I(gtx.CartesianDimension): ...
 
 
@@ -21,10 +24,8 @@ class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
 class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
 
 
-class Cell(gtx.Dimension): ...  # a mesh location: not a Cartesian axis
-
-
-I  # annotated `type[gtx.Dimension]`
+Cell  # annotated `type[gtx.Dimension]`
+I  # annotated `type[gtx.CartesianDimension]`
 I(0)  # an `Index[I]`
 I[0:10]  # an `IndexRange[I]`
 ```
