@@ -95,7 +95,7 @@ class ReduceWithSkipValues(dace.sdfg.nodes.LibraryNode):
             raise ValueError(f"Invalid memlet on output connector {self.output_conn}.")
 
 
-_LOCAL_INDEX: Final[dace.symbol] = dace.symbol("__reduce_local_idx")
+_LOCAL_INDEX: Final[dace.symbol] = dace.symbol("__reduce_local_idx", integer=True, nonnegative=True)
 """Map parameter that iterates over the local dimension in the expansion."""
 
 
