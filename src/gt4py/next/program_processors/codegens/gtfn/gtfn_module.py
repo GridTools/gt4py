@@ -9,8 +9,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
-from typing import Any, Final, Optional, cast
+from typing import Any, Final, Optional
 
 import numpy as np
 
@@ -54,16 +53,16 @@ class GTFNTranslationStep(
     # No default: the device must agree with the other steps of the pipeline, so
     # forgetting to pass it must fail instead of silently targeting the CPU.
     device_type: core_defs.DeviceType = dataclasses.field(kw_only=True)
-    #: Keyed by dimension class or tag; keyed by tag once the step is created.
-    symbolic_domain_sizes: Mapping[str | type[common.Dimension], itir.Expr] | None = None
+    symbolic_domain_sizes: dict[str, itir.Expr] | None = None
     use_max_domain_range_on_unstructured_shift: bool | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "symbolic_domain_sizes",
-            common.normalize_symbolic_domain_sizes(self.symbolic_domain_sizes),
-        )
+        if bad := [
+            k for k in self.symbolic_domain_sizes or () if not common.dimensions.is_valid_tag(k)
+        ]:
+            raise ValueError(
+                f"'symbolic_domain_sizes' keys must be dimension tags ('module:qualname'), got {bad}."
+            )
 
     def _default_code_spec(self) -> artifacts.HeaderAndSourceCodeSpec:
         match self.device_type:
@@ -157,7 +156,7 @@ class GTFNTranslationStep(
             extract_temporaries=True,
             unroll_reduce=True,
             offset_provider=offset_provider,
-            symbolic_domain_sizes=cast("dict[str, itir.Expr] | None", self.symbolic_domain_sizes),
+            symbolic_domain_sizes=self.symbolic_domain_sizes,
             use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
         )
 

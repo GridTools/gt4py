@@ -83,7 +83,6 @@ from gt4py.next.common.dimensions import (
     index_range as index_range,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
-    is_cartesian_axis as is_cartesian_axis,
     is_index_slice as is_index_slice,
     is_int_index as is_int_index,
     is_relative_index_sequence as is_relative_index_sequence,
@@ -119,7 +118,6 @@ from gt4py.next.common.offset_providers import (
     hash_offset_provider_items_by_id as hash_offset_provider_items_by_id,
     is_offset_provider as is_offset_provider,
     is_offset_provider_type as is_offset_provider_type,
-    normalize_symbolic_domain_sizes as normalize_symbolic_domain_sizes,
     offset_provider_to_type as offset_provider_to_type,
 )
 from gt4py.next.common.ranges import (

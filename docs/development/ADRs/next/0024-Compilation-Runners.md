@@ -94,11 +94,11 @@ otherwise raised when the affected program variant is first called.
 
 ### Graceful degradation
 
-Backends that customize `Backend.compile` (which cannot be decomposed) or whose executor
-is not picklable are compiled in the calling thread, with a warning stating the reason.
-A non-conforming backend keeps working — it just does not offload. Dimension classes
-never prevent offloading: they are shipped by their id
-([ADR 0031](0031-Dimensions_As_Nominal_Types.md)).
+Backends that customize `Backend.compile` (which cannot be decomposed) or
+whose executor is not picklable are compiled in the calling thread, with a
+warning stating the reason. A non-conforming backend keeps working — it just
+does not offload. Dimension classes never prevent offloading: they are shipped
+by their id ([ADR 0031](0031-Dimensions_As_Nominal_Types.md)).
 
 ## Alternatives considered
 

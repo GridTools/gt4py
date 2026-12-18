@@ -10,11 +10,12 @@ tags: []
 - **Updated**: 2026-12-17
 
 > The declaration and serialization follow
-> [ADR 0031](0031-Dimensions_As_Nominal_Types.md): a staggered dimension is the
-> `CartesianAxisEdge` member of a declared staggered pair.
+> [ADR 0031](0031-Dimensions_As_Nominal_Types.md), which supersedes the *Encoding*
+> section below: a staggered dimension is the `CartesianAxisEdge` member of a declared
+> staggered pair, and gtfn aliases the pair's two tags as described there.
 
 A **staggered dimension** is a dimension sitting at the **half-integer**
-positions of a point dimension. For example, in a cell-centered 2D Cartesian grid
+positions of a base dimension. For example, in a cell-centered 2D Cartesian grid
 with cells located at `I`, `J`, the edges are located at `I − ½`, `J` and
 `I`, `J − ½`. Differentiating between staggered and non-staggered dimensions
 avoids accidental errors when fields defined on different entities are combined,
@@ -31,7 +32,7 @@ mathematically-flavoured syntax.
 ## Indexing convention
 
 A shift by a **half-integer** offset moves between a dimension and its staggered
-counterpart; an integer offset shifts within the same dimension as
+counterpart; an integer offset shifts within the (non-staggered) dimension as
 usual.
 
 Let `i_field` be a 1D field of cell values defined on `I`, and `IHalf` the
@@ -62,42 +63,44 @@ index arithmetic is encoded in `common.cartesian_shift`.
 
 ## Encoding
 
-A staggered dimension is the `CartesianAxisEdge` member of a declared staggered pair
-([ADR 0031](0031-Dimensions_As_Nominal_Types.md)); the other member is a `CartesianAxisPoint`.
-Each member's id says which member of the pair it is (`CartesianAxis.POINT` or
-`CartesianAxis.EDGE`) and carries the unqualified name of the other member. Both members have
-ordinary `module:qualname` tags. IR spells the point member as `ᵃᵖ⇄<OtherName>` and the edge
-member as `ᵃᵉ⇄<OtherName>`.
+A staggered dimension is encoded as its base dimension's name with the internal
+`_Staggered` prefix (`common._STAGGERED_PREFIX`), rather than as a new attribute
+on `Dimension`. The helpers `is_staggered`, `flip_staggered` and
+`as_non_staggered` operate purely on that prefix.
 
-`is_staggered` checks for the edge member, `flip_staggered` returns `.staggered`, and
-`as_non_staggered` selects the point dimension. A `CartesianDimension` outside a staggered pair and
-a mesh location do not support staggered shifts.
+Dimensions are identified by their **name** and appear throughout the toolchain
+in more than one form: as a `common.Dimension` instance, but also as an
+`itir.AxisLiteral` (and as plain strings in generated backend code). Adding a
+"staggered" flag to `Dimension` would have required threading it through every one
+of these representations and every place that constructs, compares, or lowers a
+dimension — a large, invasive change touching the frontend, the IR, and all
+backends. Carrying the marker in the name instead means the frontend and IR pass
+it through unchanged, without any of those formats having to learn about
+staggering. The leading underscore marks the prefix as internal — user code goes
+through the `is_staggered` / `flip_staggered` / `as_non_staggered` helpers
+(exported from `gt4py.next`) rather than manipulating the name directly.
 
 ## Dimension Constraints
 
 **A dimension and its staggered counterpart must not appear together** in the
-same field type. This follows directly from the geometric meaning of a
-staggered dimension and is enforced by `check_dims` (`common`), which raises
-otherwise; field types, dimension promotion and field operations use it.
-`Domain` does not check it. Other functions may select the point member with
-`as_non_staggered`.
+same field or domain. This follows directly from the geometric meaning of
+staggered dimension and is enforced by `check_dims` (`common`), which
+raises otherwise. Other functions may rely on this, e.g `order_dimensions` just orders
+by the `as_non_staggered` name.
 
 ## gtfn backend
 
-In gtfn both members of a pair are emitted as the same C++ type, through `using`
-aliases (`_collect_tag_definitions` in `itir_to_gtfn_ir.py`). On a Cartesian grid the
-mangled name of the staggered tag becomes an alias of the type of the point tag
-(`<mangled point tag>_t`, see `codegen_utils.codegen_name`). On an unstructured grid
-every horizontal and vertical dimension is an alias of the `gtfn::unstructured::dim`
-type of its kind. Axis literals keep the staggered tag, which the alias makes the same
-type.
+In gtfn a staggered dimension is emitted as a C++ `using` alias of its base
+dimension's tag (`_add_staggered_aliases` in `itir_to_gtfn_ir.py`): e.g.
+`_StaggeredIDim_t` becomes an alias of `IDim_t`, and `visit_AxisLiteral`
+correspondingly emits the base dimension name.
 
 The reason is that gtfn lowers a shift to an integer offset along a SID axis, and
 a half-integer shift produces exactly such an offset (see
 `cartesian_shift`). But a staggered shift also *relocates* the
 field onto the staggered dimension, a different axis identity. If the staggered
-dimension were its own C++ axis, reproducing that would require not just shifting the
-SID but also *renaming* its axis from the point tag to the staggered tag — which
-the gtfn shift primitive cannot do. Aliasing the two tags makes the two members of the pair
-a single axis, so the relocation collapses into the plain
+dimension had its own tag, reproducing that would require not just shifting the
+SID but also *renaming* its axis from the base tag to the staggered tag — which
+the gtfn shift primitive cannot do. Aliasing the two tags makes the base and its
+staggered counterpart a single axis, so the relocation collapses into the plain
 offset shift and no axis has to be renamed.

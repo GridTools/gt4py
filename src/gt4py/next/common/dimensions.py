@@ -159,7 +159,6 @@ def is_abstract_dimension(dim: DimensionMeta) -> bool:
 # The names a dimension declaration may have in its class body, besides those Python sets.
 _DECLARATION_NAMES: Final = frozenset(
     {
-        "kind",
         "__module__",
         "__qualname__",
         "__doc__",
@@ -167,7 +166,6 @@ _DECLARATION_NAMES: Final = frozenset(
         "__static_attributes__",
         "__classdictcell__",
         "__orig_bases__",
-        "__type_params__",
     }
 )
 
@@ -216,11 +214,6 @@ def get_dimension(
         raise ValueError(
             "A dimension gives 'staggered' exactly when it is the 'POINT' or 'EDGE' of a pair."
         )
-    if staggered is not None:
-        if not isinstance(staggered, str):
-            raise TypeError(f"A staggered name must be a 'str', got {staggered!r}.")
-        if not re.fullmatch(_IDENTIFIER, staggered):
-            raise ValueError(f"'{staggered}' is not a valid identifier for a staggered dimension.")
     module, _, qualname = tag.partition(":")
     if not is_valid_tag(tag):
         raise ValueError(f"'{tag}' is not a dimension tag ('module:qualname').")
@@ -296,7 +289,7 @@ class DimensionMeta(type):
         if namespace.get("__module__") != __name__ and extra:
             raise TypeError(
                 f"Dimension '{name}' declares {', '.join(sorted(map(repr, extra)))}: the"
-                " body of a dimension class must be empty, apart from a docstring and 'kind'."
+                " body of a dimension class must be empty, apart from a docstring."
             )
         cls = super().__new__(mcs, name, bases, namespace, **kwargs)
         data: Optional[DimDataTuple]
@@ -308,8 +301,7 @@ class DimensionMeta(type):
             if cartesian is None and issubclass(cls, CartesianDimension):
                 cartesian = CartesianAxis.AXIS
             tag = f"{cls.__module__}:{cls.__qualname__}"
-            # `...` names the placeholder dimension that diagnostics display (`_UnknownDim`).
-            if cls.__qualname__ != "..." and not is_valid_tag(tag):
+            if not is_valid_tag(tag):
                 raise TypeError(f"'{tag}' is not a dimension tag ('module:qualname').")
             data = (tag, cls.kind, cartesian, staggered)
             hash_ = hash(data)
@@ -352,15 +344,11 @@ class DimensionMeta(type):
 
     def as_tuple(cls) -> DimDataTuple:
         """Return the dimension's id: tag, kind, Cartesian axis and staggered name."""
-        if cls._gt_dimension_data_ is None:
-            if is_abstract_dimension(cls):
-                raise TypeError(
-                    f"'{cls.__qualname__}' is a base class for declaring dimensions, not a dimension."
-                )
-            else:
-                raise RuntimeError(f"Internal error: '{cls.__qualname__}' has no dimension data.")
-
-        return cls._gt_dimension_data_
+        if (data := cls._gt_dimension_data_) is None:
+            raise TypeError(
+                f"'{cls.__qualname__}' is a base class for declaring dimensions, not a dimension."
+            )
+        return data
 
     if not TYPE_CHECKING:
         # Only for their error messages: index arithmetic belongs to the dimensions on a Cartesian
@@ -589,29 +577,16 @@ class Dimension(metaclass=DimensionMeta):
 
     def __init_subclass__(cls, /, kind: Optional[DimensionKind] = None, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        if not is_abstract_dimension(cls):
-            # set here and not checked in `__new__`, since creating an index is a hot path
-            type.__setattr__(cls, "__new__", staticmethod(_new_index))
         if cls.__module__ == "__mp_main__":
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
             # fingerprint must be the same as in the parent process.
             type.__setattr__(cls, "__module__", "__main__")
-        if not is_abstract_dimension(cls) and type(cls) not in (
-            DimensionMeta,
-            CartesianDimensionMeta,
-        ):
-            raise TypeError(
-                f"'{cls.__qualname__}' must have exactly the metaclass 'DimensionMeta' or"
-                " 'CartesianDimensionMeta', not a subclass of them."
-            )
-        if not is_abstract_dimension(cls) and isinstance(cls, CartesianDimensionMeta) != issubclass(
-            cls, CartesianDimension
-        ):
-            raise TypeError(
-                f"'{cls.__qualname__}' has the metaclass of the dimensions on a Cartesian axis but"
-                " does not derive from 'CartesianDimension': declare it with 'CartesianDimension'."
-            )
-        if not is_abstract_dimension(cls) and not (
+        type.__setattr__(cls, "kind", DimensionKind(cls.kind if kind is None else kind))
+        if is_abstract_dimension(cls):
+            return
+        # Set here and not checked in `__new__`, since creating an index is a hot path.
+        type.__setattr__(cls, "__new__", staticmethod(_new_index))
+        if not (
             len(cls.__bases__) == 1
             and cls.__bases__[0]
             in (Dimension, CartesianDimension, CartesianAxisPoint, CartesianAxisEdge)
@@ -623,11 +598,11 @@ class Dimension(metaclass=DimensionMeta):
                 " 'CartesianDimension', 'CartesianAxisPoint' and 'CartesianAxisEdge': a dimension"
                 " cannot derive from another dimension or from other classes."
             )
-        if kind is not None and "kind" in cls.__dict__:
+        if type(cls) is not type(cls.__bases__[0]):
             raise TypeError(
-                f"'{cls.__qualname__}' gives its kind twice, as a class keyword and in its body."
+                f"'{cls.__qualname__}' must have the metaclass of its base,"
+                f" '{type(cls.__bases__[0]).__name__}'."
             )
-        type.__setattr__(cls, "kind", DimensionKind(cls.kind if kind is None else kind))
         if cls.kind is DimensionKind.LOCAL and issubclass(cls, CartesianDimension):
             raise TypeError(
                 f"'{cls.__qualname__}' is a Cartesian axis and cannot have kind 'local'."
@@ -887,7 +862,8 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     return (get_dimension, (tag, kind.value, plain_cartesian, staggered))
 
 
-# `copyreg` looks the reduction up by the exact metaclass
+# Pickle handles a class as a global reference before `__reduce__`, and `copyreg` looks the
+# reduction up by the exact metaclass.
 copyreg.pickle(DimensionMeta, _reduce_dimension)
 copyreg.pickle(CartesianDimensionMeta, _reduce_dimension)
 
@@ -912,11 +888,6 @@ def as_non_staggered(dim: type[Dimension]) -> type[Dimension]:
     if is_staggered(dim):
         return flip_staggered(dim)
     return dim
-
-
-def is_cartesian_axis(dim: type[Dimension]) -> bool:
-    """Return whether `dim` is on a Cartesian axis."""
-    return dim.cartesian is not None
 
 
 def cartesian_shift(dim: type[Dimension], offset: int | float) -> tuple[int, type[Dimension]]:

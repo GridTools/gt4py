@@ -806,7 +806,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             and type_info.is_arithmetic(right.type)
         ):
             # e.g. `IDim+1` or `IDim+0.5`
-            if not common.is_cartesian_axis(left.type.dim):
+            if left.type.dim.cartesian is None:
                 raise errors.DSLError(
                     left.location,
                     f"'{left.type.dim.__qualname__}' is not a Cartesian axis, so it has no index "

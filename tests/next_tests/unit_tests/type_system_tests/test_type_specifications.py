@@ -84,11 +84,16 @@ def test_single_dimension_fields_accept_a_dimension(spec):
     assert SINGLE_DIMENSION_SPECS[spec](IDim) is not None
 
 
-@pytest.mark.parametrize("spec", SINGLE_DIMENSION_SPECS)
 @pytest.mark.parametrize("value", NOT_DIMENSIONS)
-def test_single_dimension_fields_reject_what_is_not_a_dimension(spec, value):
+def test_check_dimensions_rejects_what_is_not_a_dimension(value):
     with pytest.raises(TypeError):
-        SINGLE_DIMENSION_SPECS[spec](value)
+        ts.check_dimensions(None, None, value)
+
+
+@pytest.mark.parametrize("spec", SINGLE_DIMENSION_SPECS)
+def test_single_dimension_fields_reject_what_is_not_a_dimension(spec):
+    with pytest.raises(TypeError):
+        SINGLE_DIMENSION_SPECS[spec](common.Dimension)
 
 
 def test_list_type_without_an_offset_type():
