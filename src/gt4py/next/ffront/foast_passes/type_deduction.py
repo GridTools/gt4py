@@ -12,8 +12,8 @@ from typing import Any, Optional, Sequence, TypeAlias, TypeVar, cast
 
 import gt4py.next.ffront.field_operator_ast as foast
 from gt4py import eve
-from gt4py.eve import NodeTranslator, NodeVisitor, traits
-from gt4py.next import common, errors
+from gt4py.eve import NodeVisitor, traits
+from gt4py.next import common, errors, visitors
 from gt4py.next.common import Dimension, DimensionKind, promote_dims
 from gt4py.next.ffront import (
     dialect_ast_enums,
@@ -256,7 +256,9 @@ def _check_scan_args(
         )
 
 
-class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
+class FieldOperatorTypeDeduction(
+    traits.VisitorWithSymbolTableTrait, visitors.ImmutableLeafSharingTranslator
+):
     """
     Deduce and check types of FOAST expressions and symbols.
 

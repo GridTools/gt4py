@@ -15,7 +15,7 @@ import dace
 
 from gt4py import eve
 from gt4py.eve.xtyping import NestedTuple
-from gt4py.next import common as gtx_common, utils as gtx_utils
+from gt4py.next import common as gtx_common, utils as gtx_utils, visitors
 from gt4py.next.iterator import ir as gtir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.runners.dace.lowering import gtir_python_codegen
@@ -154,7 +154,7 @@ def replace_invalid_symbols(ir: gtir.Program) -> gtir.Program:
     the input IR is returned without copying it.
     """
 
-    class ReplaceSymbols(eve.PreserveLocationVisitor, eve.NodeTranslator):
+    class ReplaceSymbols(eve.PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
         PRESERVED_ANNEX_ATTRS = ("domain",)
 
         T = TypeVar("T", gtir.Sym, gtir.SymRef)
