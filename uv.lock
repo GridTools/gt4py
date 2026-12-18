@@ -1011,14 +1011,13 @@ wheels = [
 
 [[package]]
 name = "dace"
-version = "2.0.0b2"
-source = { registry = "https://pypi.org/simple" }
+version = "2.0.0b3"
+source = { git = "https://github.com/spcl/dace?branch=main#5bc1fb982012e0df240a04440dd10f3f3eb05203" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
     { name = "cmake" },
     { name = "dill" },
-    { name = "fparser" },
     { name = "ml-dtypes" },
     { name = "networkx" },
     { name = "ninja" },
@@ -1032,7 +1031,6 @@ dependencies = [
     { name = "sympy" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6d/39/c0f134464d714b06dedcbbc8d17e509f249a4a2626a8aa68af01abdc92f0/dace-2.0.0b2.tar.gz", hash = "sha256:831fd753e55e94e1ce20cb3246a4724a9832da47af31e6a3ae8c9d08692c4714", size = 7210560, upload-time = "2026-11-16T15:21:32.771Z" }
 
 [[package]]
 name = "debugpy"
@@ -1303,15 +1301,6 @@ wheels = [
 ]
 
 [[package]]
-name = "fparser"
-version = "0.2.4"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/01/bf/3a2601ac8f426812bca2446af86735a85e2df7e088430322a1665578253e/fparser-0.2.4.tar.gz", hash = "sha256:1bdcfd757b739e0435e249a5b2735d672b45c39b3defa6f1065336b69e77ae0f", size = 449635, upload-time = "2026-06-26T09:14:30.79Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/31/1e/4c11c71d4a80e680ede45a2493cb1248e52da776e6f3cca841cc57a8f69c/fparser-0.2.4-py3-none-any.whl", hash = "sha256:a1bd198c07fdff55570b80a7b119aeafb588e9097c11e0a74ea67744a9a1a478", size = 661104, upload-time = "2026-06-26T09:14:28.899Z" },
-]
-
-[[package]]
 name = "frozendict"
 version = "2.4.7"
 source = { registry = "https://pypi.org/simple" }
@@ -1436,7 +1425,7 @@ jax-cuda12 = [
 ]
 jax-cuda13 = [
     { name = "cupy-cuda13x" },
-    { name = "jax", extra = ["cuda13-local"], marker = "extra == 'extra-5-gt4py-jax-cuda13' or (extra == 'extra-5-gt4py-cuda12' and extra == 'extra-5-gt4py-rocm6') or (extra == 'extra-5-gt4py-cuda12' and extra == 'extra-5-gt4py-rocm7') or (extra == 'extra-5-gt4py-rocm6' and extra == 'extra-5-gt4py-rocm7')" },
+    { name = "jax", extra = ["cuda13-local"], marker = "extra == 'extra-5-gt4py-jax-cuda13' or extra == 'extra-5-gt4py-cuda12' and (extra == 'extra-5-gt4py-rocm6' or extra == 'extra-5-gt4py-rocm7') or extra == 'extra-5-gt4py-rocm6' and extra == 'extra-5-gt4py-rocm7'" },
 ]
 next = [
     { name = "hypothesis" },
@@ -1595,7 +1584,7 @@ requires-dist = [
     { name = "cupy-cuda13x", marker = "extra == 'cuda13'", specifier = ">=14.0" },
     { name = "cupy-rocm-7-0", marker = "extra == 'rocm7'", specifier = ">=14.0" },
     { name = "cytoolz", specifier = ">=1.0.1" },
-    { name = "dace", specifier = "==2.0.0b2" },
+    { name = "dace", git = "https://github.com/spcl/dace?branch=main" },
     { name = "deepdiff", specifier = ">=8.1.0" },
     { name = "devtools", specifier = ">=0.6" },
     { name = "filelock", specifier = ">=3.18.0,<3.30" },
