@@ -6,6 +6,7 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
+import contextlib
 import dataclasses
 import functools
 from collections.abc import Hashable
@@ -235,6 +236,18 @@ if jax is not None:
         raise ValueError(f"jax does not support device type {device.device_type}.")
 
     _device_translation_registry[cast(ArrayNamespace, jnp)] = _jax_device_translator
+
+
+def device_context(device: Any) -> contextlib.AbstractContextManager:
+    """
+    The context in which an array namespace creates arrays on the translated `device`.
+
+    array-api-compat ignores `device` in CuPy's `empty`, `zeros`, `ones` and `full`: CuPy's
+    current device decides.
+    """
+    if cupy is not None and isinstance(device, cupy.cuda.Device):
+        return cupy.cuda.Device(device.id)
+    return contextlib.nullcontext()
 
 
 def get_device_translator(array_ns: ArrayNamespace) -> Callable[[core_defs.Device | None], Any]:
