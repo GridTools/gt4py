@@ -148,7 +148,7 @@ def is_abstract_dimension(dim: DimensionMeta) -> bool:
     """
     Whether `dim` is an abstract dimension: a class that exists only to be subclassed, not a dimension.
 
-    The abstract dimensions are `Dimension`, `CartesianDimension`, `Staggered`,
+    The abstract dimensions are `Dimension`, `CartesianDimension`, `StaggeredWith`,
     `CartesianAxisPoint` and `CartesianAxisEdge`.
     """
     # NOTE: read from the class, not from `dim.__dict__`: `Domain.__init__` calls this, and
@@ -507,7 +507,7 @@ class CartesianDimensionMeta(DimensionMeta):
         def __add__(cls, offset: int) -> connectivities.Connectivity: ...
         @overload
         def __add__(  # type: ignore[misc]
-            cls: type[Staggered[Any]], offset: float
+            cls: type[StaggeredWith[Any]], offset: float
         ) -> connectivities.Connectivity: ...
         def __add__(cls, offset: int | float) -> connectivities.Connectivity: ...
 
@@ -515,7 +515,7 @@ class CartesianDimensionMeta(DimensionMeta):
         def __sub__(cls, offset: int) -> connectivities.Connectivity: ...
         @overload
         def __sub__(  # type: ignore[misc]
-            cls: type[Staggered[Any]], offset: float
+            cls: type[StaggeredWith[Any]], offset: float
         ) -> connectivities.Connectivity: ...
         def __sub__(cls, offset: int | float) -> connectivities.Connectivity: ...
 
@@ -667,9 +667,7 @@ class CartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
 class _StaggeredClassDescriptor:
     """Class-level descriptor returning the other member of a staggered pair."""
 
-    def __get__[X: CartesianAxisPoint[Any] | CartesianAxisEdge[Any]](
-        self, obj: object, owner: type[Staggered[X]]
-    ) -> type[X]:
+    def __get__[X: StaggeredWith[Any]](self, obj: object, owner: type[StaggeredWith[X]]) -> type[X]:
         if is_abstract_dimension(owner):
             raise AttributeError(
                 f"'{owner.__qualname__}' is a base class for declaring dimensions, not a dimension."
@@ -710,8 +708,17 @@ class _StaggeredClassDescriptor:
         return cast("type[X]", cached)
 
 
-class Staggered[X: CartesianAxisPoint[Any] | CartesianAxisEdge[Any]](CartesianDimension):
-    """Either member of a staggered pair on a Cartesian axis."""
+class StaggeredWith[X: StaggeredWith[Any]](CartesianDimension):
+    """
+    A member of a staggered pair on a Cartesian axis, whose `.staggered` is the dimension `X`.
+
+    `StaggeredWith[Any]` is either member of any pair. In a generic signature, `X` names the
+    other member of the argument's pair.
+
+    Examples:
+        >>> def flip[X: StaggeredWith[Any]](dim: type[StaggeredWith[X]]) -> type[X]:
+        ...     return dim.staggered
+    """
 
     _gt_is_abstract_dimension_: ClassVar[bool] = True
 
@@ -719,7 +726,7 @@ class Staggered[X: CartesianAxisPoint[Any] | CartesianAxisEdge[Any]](CartesianDi
     staggered = _StaggeredClassDescriptor()
 
 
-class CartesianAxisPoint[X: CartesianAxisEdge[Any]](Staggered[X]):
+class CartesianAxisPoint[X: CartesianAxisEdge[Any]](StaggeredWith[X]):
     """
     The points (cells, or full levels) of a Cartesian axis staggered with the edge dimension `X`.
 
@@ -737,7 +744,7 @@ class CartesianAxisPoint[X: CartesianAxisEdge[Any]](Staggered[X]):
     _gt_is_abstract_dimension_: ClassVar[bool] = True
 
 
-class CartesianAxisEdge[X: CartesianAxisPoint[Any]](Staggered[X]):
+class CartesianAxisEdge[X: CartesianAxisPoint[Any]](StaggeredWith[X]):
     """
     The edges (faces, or half levels) of a Cartesian axis staggered with the point dimension `X`.
 
@@ -751,7 +758,7 @@ def _declare_staggered_attrs(
     cls: DimensionMeta,
 ) -> tuple[Optional[CartesianAxis], Optional[str]]:
     """Return the pair member and the name of the staggered dimension declared in `cls`'s base."""
-    class_base: type[Staggered[Any]]
+    class_base: type[StaggeredWith[Any]]
     if issubclass(cls, CartesianAxisPoint):
         member, class_base = CartesianAxis.POINT, CartesianAxisEdge
     elif issubclass(cls, CartesianAxisEdge):
@@ -897,7 +904,7 @@ def flip_staggered(dim: type[Dimension]) -> type[Dimension]:
             f"'{dim.__qualname__}' is not part of a staggered pair and cannot be staggered:"
             " only a dimension declared as 'CartesianAxisPoint' or 'CartesianAxisEdge' is."
         )
-    return cast("type[Staggered[Any]]", dim).staggered
+    return cast("type[StaggeredWith[Any]]", dim).staggered
 
 
 def as_non_staggered(dim: type[Dimension]) -> type[Dimension]:

@@ -358,6 +358,34 @@
       main:17:5: error: "type[I]" has no attribute "staggered"  [attr-defined]
       main:18:5: error: "type[C]" has no attribute "staggered"  [attr-defined]
 
+  - case: generic_over_staggered_pairs
+    main: |
+      from typing import Any
+
+      from gt4py import next as gtx
+      from gt4py.next.common import StaggeredWith
+
+      class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
+      class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+      class I(gtx.CartesianDimension): ...
+
+      def flip[X: StaggeredWith[Any]](
+          field: gtx.Field[gtx.Dims[StaggeredWith[X]], float],
+      ) -> gtx.Field[gtx.Dims[X], float]:
+          raise NotImplementedError
+
+      def check(
+          on_k: gtx.Field[gtx.Dims[K], float],
+          on_khalf: gtx.Field[gtx.Dims[KHalf], float],
+          on_i: gtx.Field[gtx.Dims[I], float],
+      ) -> None:
+          to_khalf: gtx.Field[gtx.Dims[KHalf], float] = flip(on_k)
+          to_k: gtx.Field[gtx.Dims[K], float] = flip(on_khalf)
+          flip(on_i)
+    out: |
+      main:22:10: error: Argument 1 to "flip" has incompatible type "Field[Dims[I], float]"; expected "Field[Dims[StaggeredWith[Never]], float]"  [arg-type]
+      main:22:10: note: "Field[Dims[StaggeredWith[Never]], float].__call__" has type "def __call__(self, index_field: Connectivity[Any, Any] | FieldOffset, *args: Connectivity[Any, Any] | FieldOffset) -> Field[Any, Any]"
+
   - case: index_and_index_range
     main: |
       import numpy as np

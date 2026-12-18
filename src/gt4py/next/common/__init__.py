@@ -71,7 +71,7 @@ from gt4py.next.common.dimensions import (
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
-    Staggered as Staggered,
+    StaggeredWith as StaggeredWith,
     Tag as Tag,
     as_any_index_sequence as as_any_index_sequence,
     as_non_staggered as as_non_staggered,

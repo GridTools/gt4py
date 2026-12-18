@@ -77,7 +77,7 @@ class Outer:
 _ABSTRACT_DIMENSIONS = [
     Dimension,
     CartesianDimension,
-    common.Staggered,
+    common.StaggeredWith,
     CartesianAxisPoint,
     CartesianAxisEdge,
 ]
@@ -425,7 +425,7 @@ class TestStaggeredPair:
     def test_pair_members_in_the_class_hierarchy(self):
         assert issubclass(IDim, common.CartesianAxisPoint)
         assert issubclass(IHalfDim, common.CartesianAxisEdge)
-        assert issubclass(IDim, common.Staggered)
+        assert issubclass(IDim, common.StaggeredWith)
         assert issubclass(IHalfDim, common.CartesianDimension)
         assert not issubclass(IHalfDim, IDim)
 
@@ -580,7 +580,7 @@ class TestDimensionDeclaration:
         [
             "IDim",
             "Mixin, Dimension",
-            "Staggered",
+            "StaggeredWith",
             "CartesianAxisPoint, CartesianDimension",
         ],
     )
@@ -636,8 +636,8 @@ class TestDimensionDeclaration:
 
     def test_the_abstract_staggered_class_has_no_staggered_dimension(self):
         with pytest.raises(AttributeError):
-            common.Staggered.staggered
-        assert not hasattr(common.Staggered, "staggered")
+            common.StaggeredWith.staggered
+        assert not hasattr(common.StaggeredWith, "staggered")
 
     @pytest.mark.parametrize("base", _ABSTRACT_DIMENSIONS)
     def test_abstract_dimensions_are_immutable(self, base):
@@ -647,8 +647,8 @@ class TestDimensionDeclaration:
             del base.kind
 
     def test_abstract_dimensions_support_introspection(self):
-        assert inspect.getmembers(common.Staggered)
-        assert typing.get_type_hints(common.Staggered)
+        assert inspect.getmembers(common.StaggeredWith)
+        assert typing.get_type_hints(common.StaggeredWith)
 
 
 def _declare(
@@ -662,7 +662,7 @@ def _declare(
         "Dimension": Dimension,
         "DimensionKind": common.DimensionKind,
         "CartesianDimension": common.CartesianDimension,
-        "Staggered": common.Staggered,
+        "StaggeredWith": common.StaggeredWith,
         "CartesianAxisPoint": CartesianAxisPoint,
         "CartesianAxisEdge": CartesianAxisEdge,
         "IDim": IDim,
