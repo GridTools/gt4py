@@ -319,9 +319,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return Literal(value=node.value, type=node.type.kind.name.lower())
 
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> OffsetLiteral:
-        return OffsetLiteral(
-            value=cpp_utils.dimension_tag(node.value) if isinstance(node.value, str) else node.value
-        )
+        return OffsetLiteral(value=cpp_utils.dimension_tag(node.value))
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> Literal:
         return self.visit(node.codomain, **kwargs)

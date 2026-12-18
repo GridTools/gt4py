@@ -52,8 +52,8 @@ def test_shift_by_literal_is_integral_constant():
     expected = gtfn_ir.FunCall(
         fun=gtfn_ir.SymRef(id="shift"),
         args=[
-            gtfn_ir.SymRef(id="it"),
-            gtfn_ir.OffsetLiteral(value="V2E"),
+            gtfn_ir.SymRef(id="_gt_p_it"),
+            gtfn_ir.OffsetLiteral(value="_gt_d_V2E"),
             gtfn_ir.IntegralConstant(value=1),
         ],
     )
@@ -70,9 +70,9 @@ def test_shift_by_dynamic_value():
     expected = gtfn_ir.FunCall(
         fun=gtfn_ir.SymRef(id="shift"),
         args=[
-            gtfn_ir.SymRef(id="it"),
-            gtfn_ir.OffsetLiteral(value="IOff"),
-            gtfn_ir.SymRef(id="offset"),
+            gtfn_ir.SymRef(id="_gt_p_it"),
+            gtfn_ir.OffsetLiteral(value="_gt_d_IOff"),
+            gtfn_ir.SymRef(id="_gt_p_offset"),
         ],
     )
 
