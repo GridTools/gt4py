@@ -16,8 +16,7 @@ from gt4py.next import common
 
 
 class TypeSpec(eve_datamodels.DataModel, kw_only=False, frozen=True):  # type: ignore[call-arg]
-    # Instances are never mutated and IR nodes already share them, so copying them only costs time
-    # (`NodeTranslator` deep-copies the `type` of every node it rebuilds).
+    # Instances are never mutated.
     def __copy__(self) -> Self:
         return self
 
