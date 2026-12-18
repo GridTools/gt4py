@@ -70,12 +70,12 @@ def is_connectivity_identifier(
         return gtx_common.has_offset(offset_provider_type, m[1])
 
 
-def _field_symbol(
+def field_symbol(
     field_name: str,
     dim: gtx_common.Dimension,
     sym: Literal["size", "stride"],
     offset_provider_type: gtx_common.OffsetProviderType | None,
-    **kwargs: object,
+    **symbol_options: object,
 ) -> dace.symbol:
     if (m := CONNECTIVITY_INDENTIFIER_RE.match(field_name)) is None:
         name = f"__{field_name}_{dim.value}_{sym}"
@@ -91,15 +91,7 @@ def _field_symbol(
             name = f"__{field_name}_neighbor_{sym}"
         else:
             raise ValueError(f"Unexpect dimension '{dim}' for '{offset}' connectivity.")
-    return dace.symbol(name, FIELD_SYMBOL_DTYPE, **kwargs)
-
-
-def field_size_symbol(
-    field_name: str,
-    dim: gtx_common.Dimension,
-    offset_provider_type: gtx_common.OffsetProviderType,
-) -> dace.symbol:
-    return _field_symbol(field_name, dim, "size", offset_provider_type, positive=True)
+    return dace.symbol(name, FIELD_SYMBOL_DTYPE, **symbol_options)
 
 
 def field_stride_symbol(
@@ -107,7 +99,7 @@ def field_stride_symbol(
     dim: gtx_common.Dimension,
     offset_provider_type: gtx_common.OffsetProviderType | None = None,
 ) -> dace.symbol:
-    return _field_symbol(field_name, dim, "stride", offset_provider_type, non_negative=True)
+    return field_symbol(field_name, dim, "stride", offset_provider_type, nonnegative=True)
 
 
 def _range_symbol_name(field_name: str, axis: str) -> str:
