@@ -36,9 +36,7 @@ def pytype_to_cpptype(t: ts.ScalarType | str) -> str:
         raise TypeError(f"Unsupported type '{t}'.") from None
 
 
-# The characters that `codegen_name` escapes, by the letter that follows the underscore in their
-# escape: the characters of a dimension tag that are not valid in an identifier (`.`, `:`, and
-# `<`, `>` in `<locals>`), and the underscore itself, which starts every escape.
+# Escape letters by character; the underscore is escaped too, which makes the mapping injective.
 _CODEGEN_NAME_ESCAPER: Final = eve_utils.strings.CharEscaper(
     {"u": "_", "d": ".", "c": ":", "a": "<", "b": ">"}
 )
@@ -48,10 +46,9 @@ def codegen_name(tag: common.Tag) -> str:
     """
     Mangle a dimension or offset tag into a name for generated code.
 
-    Dots, colons, angle brackets and underscores are escaped, as `_` and a letter: every
-    `_` in the result starts a two-character escape, which keeps the mapping injective. Every other
-    character is kept. The result is therefore an identifier if the tag is made of identifier
-    characters apart from those, which holds for the tag of a dimension (`module:Qualified.name`).
+    `.`, `:`, `<`, `>` and `_` are escaped as `_` plus a letter. Every `_` in the result starts an
+    escape, so distinct tags give distinct names. Other characters are kept, so the result is an
+    identifier when the rest of the tag is made of identifier characters, as for a dimension tag.
     Nothing else is checked: an offset name such as `class`, `A-B` or `1x` is kept as it is.
 
     Args:

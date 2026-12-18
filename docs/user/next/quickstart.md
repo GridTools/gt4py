@@ -35,12 +35,9 @@ C++17 must also be available on the system.
 
 In GT4Py, the axes of the grid are **dimensions**.
 Cartesian axes, such as `I` and `J` below, subclass `gtx.CartesianDimension`,
-which also supports index arithmetic such as `I + 1` and staggering. A dimension
-is declared once, and it is then used to declare fields, to move between grid
-points, and to select the region where a computation runs. A dimension is
-identified by its qualified name (module and class name), its `kind`, and whether
-it is a Cartesian axis. A class named `I` in another module with otherwise the same
-properties is a *different* dimension.
+which also supports index arithmetic such as `I + 1`. A dimension is declared
+once, and it is then used to declare fields, to move between grid points, and to
+select the region where a computation runs.
 
 ```{code-cell} ipython3
 import numpy as np

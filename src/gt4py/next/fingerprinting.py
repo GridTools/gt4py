@@ -327,9 +327,9 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
 
 
 def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
-    # NOTE: by its id (`as_tuple()`), without resolving the name: in a compile worker the class
-    # may have been synthesized. The id decides layout order, the scan axis and index arithmetic,
-    # so a dimension redeclared with another kind must not reuse cached artifacts (ADR 0031).
+    # NOTE: hash the id (`as_tuple()`) without resolving the name: a class in a compile worker may
+    # be synthesized. Two dimensions with the same tag and different ids (e.g. another kind) must
+    # not share cached artifacts.
     if common.dimensions.is_abstract_dimension(obj):
         # not a dimension (e.g. `CartesianDimension` in an annotation): a class like any other
         return EmptyDeconstruction.from_reference(obj)

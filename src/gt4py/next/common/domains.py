@@ -70,7 +70,7 @@ class Domain(Sequence[dimensions.IndexRange], Generic[ranges_._Rng]):
 
         if any(dimensions.is_abstract_dimension(dim) for dim in self.dims):
             raise ValueError(
-                f"Domain dimensions must be declared dimensions, not their base classes: '{self.dims}'."
+                f"Domain dimensions must be declared dimensions, not abstract ones: '{self.dims}'."
             )
         if len(set(self.dims)) != len(self.dims):
             raise NotImplementedError(f"Domain dimensions must be unique, not '{self.dims}'.")

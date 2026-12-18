@@ -53,10 +53,9 @@ def check_dimensions(_instance: typing.Any, _attribute: typing.Any, value: typin
     """
     Validate a datamodel field holding dimensions: one, or a list or tuple of them.
 
-    A `type[common.Dimension]` annotation also accepts the base classes dimensions are declared
-    from (`common.Dimension`, `common.CartesianDimension`, ...), which are not dimensions, and the
-    annotations are not checked when Python runs optimized (`-O`). `None` (`ListType.offset_type`)
-    and `"unknown"` (`IteratorType.position_dims`) pass.
+    The annotation `type[common.Dimension]` also admits abstract dimensions and is not enforced
+    under `-O`, hence this check. `None` (`ListType.offset_type`) and `"unknown"`
+    (`IteratorType.position_dims`) pass.
     """
     if isinstance(value, (list, tuple)):
         for dim in value:

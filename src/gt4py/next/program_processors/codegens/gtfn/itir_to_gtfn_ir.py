@@ -99,7 +99,7 @@ def _collect_tag_definitions(
     """
     Collect dimension and offset tags from parameters, domains, shifts and connectivities.
 
-    A staggered dimension becomes an alias of its base dimension.
+    On a Cartesian grid, a staggered dimension becomes an alias of the point dimension of its pair.
     """
     dims: OrderedSet[type[common.Dimension]] = OrderedSet()
     for param in node.params:
@@ -121,7 +121,7 @@ def _collect_tag_definitions(
     for dim in dims:
         tag_def = _dimension_tag(dim, grid_type)
         if tag_def.alias is None and common.is_staggered(dim):
-            # a staggered dimension is an alias of its base, which has to be defined as well
+            # a staggered dimension is an alias of the point dimension, which has to be defined as well
             base_tag = common.as_non_staggered(dim).tag
             base_name = codegen_utils.codegen_name(base_tag)
             dimension_tags.setdefault(base_tag, TagDefinition(name=Sym(id=base_name)))
@@ -136,7 +136,7 @@ def _collect_tag_definitions(
             name: TagDefinition(name=Sym(id=codegen_utils.codegen_name(name)))
             for name in offset_provider_type
         },
-        # last, after the tags they refer to
+        # last: an alias must come after its target
         **staggered_aliases,
     }
 

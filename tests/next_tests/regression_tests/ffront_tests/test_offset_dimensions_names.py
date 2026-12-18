@@ -12,13 +12,13 @@ Regression tests for the four independently authored names of one connectivity.
 Using a single connectivity requires four independently authored names to agree, none of
 which is checked against the others at declaration time:
 
-    N1  the `FieldOffset` tag               `FieldOffset("V2E", ...)`
+    N1  the `FieldOffset` tag               `FieldOffset(V2EDim.tag, ...)`
     N2  the Python variable it is bound to  `V2E = FieldOffset(...)`
-    N3  the local dimension's name          `class V2E(Dimension, kind=LOCAL)`
-    N4  the offset-provider key             `offset_provider={"V2E": ...}`
+    N3  the local dimension's tag           `V2EDim.tag`, of `class V2EDim(Dimension, kind=LOCAL)`
+    N4  the offset-provider key             `offset_provider={V2EDim.tag: ...}`
 
-Naming the local dimension after the offset makes all four equal, which hides
-which one each execution path actually uses. These tests break the convention
+Using the local dimension's tag for the offset and the key makes N1, N3 and N4 equal, which
+hides which one each execution path actually uses. These tests break the convention
 deliberately, one name at a time, so the real requirement is visible.
 """
 

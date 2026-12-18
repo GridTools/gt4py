@@ -75,7 +75,9 @@ a(I + 1)(J - 1)  # diagonal neighbor of a field over I, J
 (a * b)(K - 1)  # value of the product at the previous K level
 ```
 
-The offset must be a literal: `a(I + n)` with a variable `n` is not supported.
+The offset must be a literal or an `int32` value fixed at compile time, such as a
+[static parameter](../python/running.md#static-parameters): `a(I + n)` with a
+runtime `n` is not supported. A half-integer offset must be a literal.
 
 ### Premap and domains
 
@@ -303,8 +305,8 @@ cells and others, like fluxes, at the interfaces between them. The interfaces
 are a dimension of their own, the **staggered** counterpart of the cell
 dimension. Both are declared together, as a **staggered pair**: a
 `gtx.CartesianAxisPoint` and a `gtx.CartesianAxisEdge`, each naming the other.
-The one declared first names the other by a string, since that one does not
-exist yet:
+The member declared first names the other by a string, since the other class
+does not exist yet:
 
 ```{code-cell} ipython3
 class XHalf(gtx.CartesianAxisEdge["X"]): ...
@@ -317,14 +319,10 @@ XHalfField = gtx.Field[gtx.Dims[XHalf], gtx.float64]
 x = gtx.as_field({X: 6}, np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0]))
 ```
 
-Both dimensions of a pair are declared in the same module and have the same
-kind. Each one is the `staggered` dimension of the other: `X.staggered` is `XHalf`
-and `XHalf.staggered` is `X`. A `gtx.CartesianDimension` that is not part of a
-staggered pair, such as `I` above, has
-integer offsets only.
-
-Reexecuting a declaration, for example when re-running a notebook cell, creates
-an equal but distinct class, so dimensions are compared with `==`, not `is`.
+Both dimensions of a pair are declared in the same scope, with the same module
+and kind. Each one is the `staggered` dimension of the other: `X.staggered` is
+`XHalf` and `XHalf.staggered` is `X`. A `gtx.CartesianDimension` outside a
+staggered pair, such as `I`, has integer offsets only.
 
 The point `i` of `XHalf` is located half a cell _before_ the point `i` of `X`,
 that is, between the cells `i - 1` and `i`. Offsets of half a point move from

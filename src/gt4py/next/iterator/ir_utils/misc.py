@@ -286,7 +286,7 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
     Reject two different dimensions spelled with the same tag.
 
     They would collide on every identifier derived from the tag (gtfn tag types, DaCe symbols,
-    offset-provider keys). Both members of a staggered pair are checked as well.
+    offset-provider keys). It also checks the staggered counterpart of each dimension.
     """
     seen: dict[common.Tag, type[common.Dimension]] = {}
     for top in dims:
@@ -309,8 +309,8 @@ def check_program_dimensions(
     """
     Reject a program in which two different dimensions share a tag.
 
-    Collects the dimensions of the parameter types, the axis literals and the offset-provider
-    types; see `check_consistent_dimensions`.
+    Run `check_consistent_dimensions` over the dimensions of the parameter types, the axis
+    literals and the offset-provider types of `program`.
     """
     dims: list[type[common.Dimension]] = [
         axis.dim for axis in program.walk_values().if_isinstance(itir.AxisLiteral)

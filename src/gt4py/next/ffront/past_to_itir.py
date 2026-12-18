@@ -136,7 +136,6 @@ def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
     }
     compile_time_args = dataclasses.replace(inp.args, args=args, kwargs=kwargs)
 
-    # Two different dimensions spelled with one tag would collide on every generated name.
     ir_misc.check_program_dimensions(itir_program, compile_time_args.offset_provider_type)
 
     if config.DEBUG or inp.data.debug:

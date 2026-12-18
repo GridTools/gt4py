@@ -96,7 +96,6 @@ class GTFNTranslationStep(
                 for dim in parameter.type_.dims:
                     if dim.kind is common.DimensionKind.LOCAL:
                         # translate sparse dimensions to tuple dtype
-                        # NOTE: the tag is the offset-provider key
                         connectivity = common.get_offset_type(offset_provider_type, dim.tag)
                         assert isinstance(connectivity, common.NeighborConnectivityType)
                         size = connectivity.max_neighbors
@@ -158,7 +157,6 @@ class GTFNTranslationStep(
             extract_temporaries=True,
             unroll_reduce=True,
             offset_provider=offset_provider,
-            # normalized to tags in `__post_init__`
             symbolic_domain_sizes=cast("dict[str, itir.Expr] | None", self.symbolic_domain_sizes),
             use_max_domain_range_on_unstructured_shift=self.use_max_domain_range_on_unstructured_shift,
         )

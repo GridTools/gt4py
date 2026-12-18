@@ -65,8 +65,8 @@ def get_map_variable(dim: type[gtx_common.Dimension]) -> str:
     """
     Format map variable name based on the naming convention for application-specific SDFG transformations.
     """
-    # A staggered dimension can share its index space with the base dimension, as a field can only
-    # ever carry either the staggered or the base dimension. The dace transformations for map
+    # A staggered dimension can share its index space with the point dimension, as a field can only
+    # ever carry either the staggered or the point dimension. The dace transformations for map
     # fusion and map splitting rely on the names of the map variables to match the field
     # dimensions and decide whether two maps have the same iteration space.
     dim = gtx_common.as_non_staggered(dim)
@@ -80,8 +80,8 @@ def get_dimension_tag_from_map_variable(
     """
     Recover the tag of the dimension of a map variable, see `get_map_variable()`.
 
-    Note that the map variable does not distinguish a staggered dimension from its base
-    dimension, therefore the result is always the tag of the base dimension.
+    A map variable does not tell a staggered dimension from its point dimension, so the result is
+    the tag of the point dimension.
 
     Args:
         map_variable: Name of the map variable.

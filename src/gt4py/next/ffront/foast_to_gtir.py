@@ -323,8 +323,9 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     current_expr = im.as_fieldop(
                         im.lambda_("__it")(im.deref(im.shift(offset_tag, new_index)("__it")))
                     )(current_expr)
-                # `field(Dim + idx)`: a literal `idx` is an integer or half integer, any other
-                # `idx` is integral and its value known at compile time
+                # `field(Dim + idx)`: a literal `idx` is an integer or half integer and fixes the
+                # codomain; any other `idx` is of index type, known at compile time, and shifts
+                # within `Dim`
                 case foast.BinOp(
                     op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
                     left=foast.LocatedNode(

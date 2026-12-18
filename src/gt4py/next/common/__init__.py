@@ -15,9 +15,8 @@ enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
 and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
-2. `dimensions`: dimension classes (`Dimension`) and their definitions, kinds and
-   tags, ordering and promotion of dimensions, staggered dimensions, indices (`Index`) and
-   index ranges (`IndexRange`).
+2. `dimensions`: dimension classes (`Dimension`), their kinds and tags, ordering and
+   promotion, staggered pairs, indices (`Index`) and index ranges (`IndexRange`).
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
 5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.

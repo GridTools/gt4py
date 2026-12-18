@@ -148,9 +148,8 @@ def _default_dim(i: int) -> type[common.Dimension]:
     """
     Return the `i`-th default dimension: `I`, `J`, `K`, then `D3`, `D4`, ... created on first use.
 
-    The dimensions must be *stable across calls*: two domains built by separate calls are
-    compared by the tests, and a fresh class per call would be a different dimension. Each is
-    bound as a module attribute, so it is also importable by its qualified name.
+    Each `D<i>` is bound as a module attribute, so it is importable by its qualified name (as
+    tags and pickling need) and every call returns the same class.
     """
     if i < len(_DEFAULT_DIMS):
         return _DEFAULT_DIMS[i]

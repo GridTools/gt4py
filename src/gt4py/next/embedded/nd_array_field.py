@@ -1024,9 +1024,8 @@ def _make_reduction(
             )
         current_offset_provider = embedded_context.get_offset_provider(None)
         assert current_offset_provider is not None
-        offset_definition = common.get_offset(
-            current_offset_provider, axis.tag
-        )  # assumes offset and local dimension have same name
+        # the offset provider is keyed by the local dimension's tag
+        offset_definition = common.get_offset(current_offset_provider, axis.tag)
         assert common.is_neighbor_table(offset_definition)
 
         assert isinstance(offset_definition, common.GatherConnectivity)

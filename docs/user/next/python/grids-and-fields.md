@@ -27,15 +27,19 @@ import gt4py.next as gtx
 
 ## Dimensions
 
-A dimension is an axis of a grid. Cartesian axes subclass
-`gtx.CartesianDimension`, which supports index arithmetic such as `I + 1` and
-staggering; the optional `kind` argument tells horizontal (the default) and
-vertical axes apart. Local dimensions, which number the neighbors of a mesh
-location, subclass `gtx.Dimension` directly (see
-[Unstructured meshes](#unstructured-meshes)). A dimension is identified by its
-qualified name (module and class name), its kind, and whether it is a Cartesian axis;
-a class named `I` in another module is a *different* one.
-Dimensions are declared with a `class` statement at module level, with an empty body.
+A dimension is an axis of a grid, declared with a `class` statement with an
+empty body. Cartesian axes subclass `gtx.CartesianDimension`, which supports
+index arithmetic such as `I + 1`; the optional `kind` argument tells horizontal
+(the default) and vertical axes apart. Half-integer shifts need a staggered
+pair (see [Staggered dimensions](../dsl/premap.md#staggered-dimensions)). Local
+dimensions, which number the neighbors of a mesh location, subclass
+`gtx.Dimension` directly (see [Unstructured meshes](#unstructured-meshes)).
+
+A dimension is identified by its qualified name (module and class name), its
+kind, whether it is a Cartesian axis and, in a staggered pair, the name of the
+other member; a class named `I` in another module is a *different* dimension.
+Declaring a dimension again, for example when re-running a notebook cell,
+creates an equal but distinct class, so compare dimensions with `==`, not `is`.
 
 ```{code-cell} ipython3
 class I(gtx.CartesianDimension): ...
@@ -56,7 +60,7 @@ There are three kinds of dimensions:
 | `VERTICAL`             | The vertical axis. [Scan operators](../dsl/scan-operators.md) run along it         |
 | `LOCAL`                | The neighbors of a mesh location (see [Unstructured meshes](#unstructured-meshes)) |
 
-The same definitions work for any grid. In a Cartesian grid every horizontal axis
+The same kinds work for any grid. In a Cartesian grid every horizontal axis
 is a dimension (typically `I`, `J`). In an unstructured mesh, every type of
 location is a dimension (e.g. `Cell`, `Edge`, `Vertex`).
 

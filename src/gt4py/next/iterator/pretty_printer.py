@@ -13,21 +13,17 @@ Inspired by P. Yelland, “A New Approach to Optimal Code Formatting”, 2015
 Dimensions are printed by a short name followed by their kind suffix (`ₕ` horizontal, `ᵥ`
 vertical, `ₗ` local). A header at the top of the printed root node maps each short name to the
 dimension's full spelling: its tag, kind suffix, Cartesian suffix and staggered name.
-`pretty_parser` gets the exact dimension classes from it, without importing
-anything (see `common.get_dimension`):
+`pretty_parser` rebuilds the dimension classes from the header with `common.get_dimension`,
+without importing any module:
 
     dim IDim = my.model.dims:IDimₕᵃ;
     dim KHalfDim = my.model.dims:KHalfDimᵥᵃᵉ⇄KDim;
     c⟨ IDimₕ: [0, 10[, KHalfDimᵥ: [0, 81[ ⟩
 
-The short name is the qualname. Different dimensions sharing one are told apart by the
-shortest module suffix that distinguishes them (`dims.IDim`, `other.dims.IDim`). Dimensions
-that share their whole tag (they differ only in the suffixes) have no distinguishing
-short name and are printed in full in place.
+Short names follow `short_dimension_names`.
 
-`pformat` serializes: it prints the header, so its output parses back. `str(node)` displays:
-it prints the same short names without the header, to read well inside messages, and does not
-parse back.
+`pformat` prints the header, so its output parses back. `str(node)` omits the header and is for
+display only.
 """
 
 # TODO(tehrengruber): add support for printing the types of itir.Sym nodes
@@ -174,7 +170,7 @@ DIMENSION_HEADER_KEYWORD: Final = "dim"
 
 
 def format_full_axis_literal(dim: type[common.Dimension]) -> str:
-    """The self-contained spelling of a dimension: tag, kind, Cartesian and staggered suffixes."""
+    """Return the full spelling of `dim`: the tag followed by the kind, Cartesian and staggered suffixes."""
     tag, kind, cartesian, staggered = dim.as_tuple()
     cartesian_suffix = CARTESIAN_SUFFIX[cartesian] if cartesian is not None else ""
     staggered_suffix = STAGGERED_SEPARATOR + staggered if staggered is not None else ""
@@ -315,7 +311,6 @@ class PrettyPrinter(NodeTranslator):
         return [f"{domain}→{codomain}"]
 
     def visit_AxisLiteral(self, node: ir.AxisLiteral, *, prec: int) -> list[str]:
-        # NOTE: a short name stands for the full spelling given in the header (see `apply`).
         dim = node.dim
         if (short_name := self.short_names.get(dim)) is not None:
             return [short_name + AXIS_KIND_SUFFIX[dim.kind]]

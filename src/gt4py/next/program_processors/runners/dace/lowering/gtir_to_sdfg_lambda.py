@@ -1127,7 +1127,7 @@ class LambdaToDataflow(eve.NodeVisitor):
             self.sdfg, (conn_type.max_neighbors,), field_desc.dtype
         )
         neighbors_node = self.state.add_access(neighbors_temp)
-        # the connectivity's own local dimension: an offset tag does not name a dimension
+        # the local dimension of the connectivity; an offset tag is not a dimension
         offset_type = conn_type.neighbor_dim
         neighbor_idx = gtir_to_sdfg_utils.get_map_variable(offset_type)
 

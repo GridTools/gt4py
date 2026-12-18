@@ -250,7 +250,7 @@ jax.tree_util.register_pytree_node(
     _unflatten_connectivity,
 )
 
-# e.g. the `Dimension`s of an offset provider in the arguments of `jax.jit`: a dimension is a
-# class, so its type is its metaclass (registered by exact type, as all pytree nodes)
+# Dimension classes in `jax.jit` arguments (e.g. in an offset provider); pytree nodes are
+# registered by exact type, so register the metaclasses.
 jax.tree_util.register_static(common.DimensionMeta)
 jax.tree_util.register_static(common.CartesianDimensionMeta)

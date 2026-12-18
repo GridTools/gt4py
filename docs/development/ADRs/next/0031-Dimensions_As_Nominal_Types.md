@@ -44,8 +44,8 @@ by `dim.as_tuple()`:
 - `staggered`: the unqualified class name of the other member of a staggered pair, in the same
   enclosing scope, or `None` for a dimension outside a staggered pair.
 
-The staggered name is present exactly for `POINT` and `EDGE`. The items are also class attributes:
-`dim.tag`, `dim.kind`, `dim.cartesian` and `dim.staggered_dim_name`.
+The staggered name is present exactly for `POINT` and `EDGE`. The id items are also class
+attributes: `dim.tag`, `dim.kind`, `dim.cartesian` and `dim.staggered_dim_name`.
 
 ## Context
 
@@ -60,60 +60,47 @@ bound to, the local `Dimension` name, and the `offset_provider` key. Inferring t
 qualified Python type lets a declaration define them once.
 
 A **staggered dimension** (ADR 0026) sits at the half-integer positions of a point dimension.
-Users declare it explicitly, so both members of the pair have independent names, types and
-serialization identities.
+ADR 0026 encoded it as a name prefix; here both members of the pair are declared classes.
 
 ## Decision
 
 ### Dimension classes are value objects
 
 Two dimensions are the same exactly when their ids are equal. A declaration always creates a new
-class. Two declarations of one dimension are therefore equal and hash equal, but are not
-identical. Redeclaration in a notebook or by `importlib.reload` preserves this behavior and holds
-no global class state.
+class, so two declarations of one dimension (a re-executed notebook cell, `importlib.reload`) are
+equal and hash equal, but not identical. No global class state exists.
 
-Concrete dimension classes are frozen. Their `tag`, `kind`, Cartesian axis and staggered name
-cannot be changed after declaration. Equality and inequality compare ids, with an identity fast
-path and a hash fast path for different ids. Equality with an integer still builds a `Domain`.
-The hash is computed once from the id and kept directly on each class. Dict and set membership,
-dimension promotion, domain indexing and annotation caches therefore work by id.
-`isinstance` and `issubclass` retain normal Python class semantics; `is` is not a dimension
-comparison.
-
-Abstract dimensions keep ordinary class equality and hashing. The id and hash attributes are
-initialized directly on every declaration class so no attribute comes from a base class.
+Concrete dimension classes are frozen: `tag`, `kind`, Cartesian axis and staggered name cannot
+change after declaration. `==`, `!=` and `hash` use the id, so dict and set membership, promotion,
+domain indexing and annotation caches work by id. `==` with an integer still builds a `Domain`.
+`isinstance` and `issubclass` keep Python semantics.
 
 ### Declaration rules
 
-- The class body is empty, apart from a docstring and `kind`. The id holds everything the class
-  describes. A class built again from its id has the same contents. A dimension cannot derive
-  from another concrete dimension.
+- The class body is empty, apart from a docstring and `kind`: the id holds everything a
+  declaration says.
 
 - A concrete dimension derives from exactly one of `Dimension`, `CartesianDimension`,
-  `CartesianAxisPoint` and `CartesianAxisEdge`. Those classes and `Staggered` are **abstract
-  dimensions**: they exist only to be subclassed and are not dimensions themselves.
+  `CartesianAxisPoint` and `CartesianAxisEdge`, not from another concrete dimension, and its
+  metaclass is exactly `DimensionMeta` or `CartesianDimensionMeta`. Those four classes and
+  `Staggered` are **abstract dimensions**: they exist only to be subclassed and are not
+  dimensions themselves. They compare and hash as ordinary classes and have no `tag`,
+  `cartesian`, `staggered_dim_name` or `staggered`.
 
-- Nested and function-local dimensions are valid. Their qualified names include their enclosing
-  scopes. Reexecuting an interactive declaration gives a new, equal class.
+- The tag is validated at declaration: the class needs a `__module__`, and the module and each
+  part of the qualified name must be identifiers (or `<locals>`); otherwise `TypeError`.
 
-- An axis outside a staggered pair is a `CartesianDimension`. Half-integer shifts require a
-  staggered pair:
+- Nested and function-local dimensions are valid, and their qualified names include their
+  enclosing scopes. Inside a field operator or program, a dimension nested in a class must be
+  referred to through a module-level or closure name (`I = Grid.I`); `Grid.I` is not supported.
 
-```python
-class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
+- An axis outside a staggered pair is a `CartesianDimension`; half-integer shifts require a
+  staggered pair, declared as in the example above. The member declared first names the other by
+  a string; the member declared second may use a string or the class object. Both members have
+  the same module, enclosing scope and kind, and neither may name itself. A class object is
+  checked at declaration for the opposite pair member, module, kind and mutual naming. A string
+  is checked only when `.staggered` is used, since its class may not exist yet.
 
-
-class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
-```
-
-The member declared first names the other by a string in the same enclosing scope. The member
-declared second can use either a string or the class object. Both have the same module, scope
-and kind. The edge with index `i` is the staggered dimension and sits half a cell below the
-point with index `i`.
-
-- A class given as the staggered dimension is checked at declaration for the opposite pair
-  member, module, kind and mutual naming. A string cannot be checked at declaration because its
-  class need not exist yet.
 - Changing the kind, Cartesian axis or staggered name in a redeclaration changes the id. A program
   using two dimensions with the same tag but different ids is rejected at lowering.
 
@@ -124,29 +111,27 @@ specifications, IR and backends. Code reads the id from the class. A field type 
 holds a dimension rejects non-dimensions and abstract dimensions, with `check_dimension`;
 `dim.as_tuple()` also raises for an abstract dimension. Fingerprints contain the complete id.
 
-`common.get_dimension` returns a class for an id. It looks at already loaded
-modules only, walks the qualified name without importing, and returns a declaration only when
-its id matches exactly. Otherwise it synthesizes a class of the right base class and kind.
-A synthesized class compares and hashes equal to every declaration of that id. Function-local
-classes take this path whenever their qualified name cannot be looked up. They also serialize with
-`copyreg`, print and parse as IR literals, and generate identifiers by escaping the angle brackets
-in `<locals>` with `gt4py.next.otf.codegen_utils.codegen_name`.
+`common.get_dimension` returns a class for an id. It reads the namespaces of already loaded
+modules and classes statically, without importing a module or running user code, and returns a
+declaration only when its id matches exactly. Otherwise it synthesizes a class of the right base
+class and kind, without the docstring. A synthesized class compares and hashes equal to every
+declaration of that id. Function-local classes take this path, since `<locals>` cannot be looked
+up. Their tags print and parse as IR literals, and
+`gt4py.next.otf.codegen_utils.codegen_name` escapes the angle brackets in generated identifiers.
 
-`.staggered` computes the expected id from the dimension's own: same module, enclosing scope and
-kind, the opposite pair member, naming the dimension back. A loaded declaration with exactly that
-id is returned; any other object at that name raises `TypeError`. An unresolved name gives a class
-from `get_dimension`, cached on the dimension, so `.staggered` works before the other member is
-declared or in a worker without the declaration.
+`.staggered` returns the loaded declaration whose id is the expected one: same module, enclosing
+scope and kind, the opposite pair member, naming this dimension back. Any other object at that
+name, including `None`, raises `TypeError`. If no declaration is loaded, it returns a class from
+`get_dimension`, cached on the dimension, so `.staggered` works before the other member is
+declared and in a worker without the declaration.
 
-Pickling uses the id as a plain Python tuple of values, in which enum members are replaced by
-their values. Roundtrip-generated code spells the enum members out instead
-(`common.DimensionKind.HORIZONTAL`).
-
-`copyreg` is necessary because pickle handles a class as a global reference before consulting
-`__reduce__` or `__reduce_ex__`. The reducers are registered for the exact `DimensionMeta` and
-`CartesianDimensionMeta`, which covers every concrete axis class. Abstract dimensions keep ordinary
-pickle-by-reference behavior. On load, `get_dimension` rebuilds the class, so notebooks, the REPL,
-`python -c` and compile workers exchange classes without importing their declaring modules.
+Dimensions are pickled through `copyreg` as the id, a plain tuple in which enum members are
+replaced by their values. `copyreg` is needed because pickle handles a class as a global
+reference before consulting `__reduce__`; the reducers are registered for the exact
+`DimensionMeta` and `CartesianDimensionMeta`. Loading calls `get_dimension`, so notebooks, the
+REPL, `python -c` and compile workers exchange classes without importing their declaring modules.
+A dimension declared in a script keeps its tag in `multiprocessing` spawn workers, since
+`__mp_main__` is normalized to `__main__`. Abstract dimensions are pickled by reference.
 
 The IR printer writes the tag, kind, Cartesian axis and staggered name explicitly. For example:
 
@@ -154,8 +139,6 @@ The IR printer writes the tag, kind, Cartesian axis and staggered name explicitl
 dim K = model.dims:Kᵥᵃᵖ⇄KHalf;
 dim KHalf = model.dims:KHalfᵥᵃᵉ⇄K;
 ```
-
-The roundtrip backend and the parser rebuild classes from these ids without importing them.
 
 ### Cartesian axes and staggered pairs
 
@@ -167,35 +150,23 @@ have no such shifts; their neighbors come from connectivity tables.
 
 ```
 Dimension
-├── CartesianDimension                # integer shifts; a subclass has no staggered pair
-│   └── Staggered[X: ...]           # the typed `.staggered` class
+├── CartesianDimension                # integer shifts; a direct subclass has no staggered pair
+│   └── Staggered[X: ...]             # the typed `.staggered` class
 │       ├── CartesianAxisPoint[X]     # full levels or cells
 │       └── CartesianAxisEdge[X]      # half levels or faces, the staggered member
 └── (direct subclasses)               # mesh locations or index spaces without geometry
 ```
 
-All axis classes remain dimensions. `CartesianDimensionMeta` adds arithmetic to
-`DimensionMeta`. The operations on `Index` and `IndexRange` remain generic over a concrete
-axis class. `is_staggered(dim)` means that `dim` is the edge member of a pair, while
-`flip_staggered(dim)` is `dim.staggered` and `as_non_staggered` selects the point member.
-
 ### Indices and ranges are values on a dimension
 
-`Index` and `IndexRange` are generic tuples `(dim, value)`, immutable, compared and hashed by
-value, and pickled with the dimension's id. `IndexSelection[D]` is the alias of
+`Index` and `IndexRange` are generic tuples `(dim, value)`, immutable, hashed by value and equal
+only to a 2-tuple of an equal dimension and an equal value. `IndexSelection[D]` is the alias of
 `Index[D] | IndexRange[D]`.
 
-- `I(3)` is the point `Index[I]` with value `3`.
-- `I[3]` is `IndexRange[I]` for `[3, 4)` and `I[3:5]` is `[3, 5)`, in absolute coordinates and
-  with Python's own range syntax. Missing bounds are open (`I[3:]`, `I[:5]`, `I[:]`). A step, a
-  non-integer bound and `bool` are rejected.
-- `KHalf(3)` and `KHalf[3:5]` are the same operations on the edge class and print as `KHalf=3`
-  or `KHalf=(3:5)`.
-
-Indexing a field with a point removes its dimension from the result. Indexing with a range keeps
-it. With an integer, `==` on a dimension builds a `Domain` for `concat_where` (`I == 5` is the
-range of `I[5]`), and `I != 5` raises `NotImplementedError` because it would describe two
-unconnected ranges.
+`I(3)` is an `Index[I]`. `I[3]` and `I[3:5]` are an `IndexRange[I]` over `[3, 4)` and `[3, 5)`, in
+absolute coordinates; a missing bound is open (`I[3:]`, `I[:5]`, `I[:]`). A step, a non-integer
+bound and `bool` are rejected. `I == 5` builds a `Domain` for `concat_where`; `I != 5` raises
+`NotImplementedError`, since it would describe two unconnected ranges.
 
 ### Display
 
@@ -211,26 +182,18 @@ axis and staggered pair for diagnostics.
 - **Comparisons and hashes execute Python-level metaclass methods.** In the microbenchmark used
   for this design, a dimension-keyed dictionary lookup costs about **33 ns instead of 9 ns**, and
   comparing different dimensions costs about **51 ns instead of 33 ns**. Small embedded field
-  operations on a **4×4×4** domain are **3–12% slower**. An identity fast path and cached id hashes
-  keep the other costs bounded.
-- **Frozen classes keep ids stable.** The hash and fingerprint computed from the id stay valid for
-  the lifetime of the class; a changed declaration is a different dimension.
-- **A staggered pair named by strings is checked late.** A mismatching member is detected only
-  when `.staggered` is accessed, and two different dimensions sharing a tag only at lowering.
-- **Cross-process code keeps one identity.** Fingerprints use the same complete id in the parent,
-  a spawn worker, roundtrip source and loaded artifacts. A declaration moved to another module
-  invalidates compiled artifacts.
-- **Generated identifiers need injective mangling.** A tag is not a valid C++, DaCe or Python
-  identifier. Backends and bindings escape it with
-  `gt4py.next.otf.codegen_utils.codegen_name` without mapping two tags to one identifier.
+  operations on a **4×4×4** domain are **3–12% slower**. An identity fast path and an id hash
+  stored on each class keep the other costs bounded.
+- **Moving a declaration to another module changes its tag**, so compiled artifacts are rebuilt.
+- **Generated identifiers need injective mangling.** Backends and bindings use `codegen_name`,
+  which maps distinct tags to distinct identifiers.
 
 ## Alternatives considered
 
 - **A process-wide registry with one class per id.** This provides identical classes and cheap
   comparisons by object identity, at the cost of global mutable lifetime and synchronization
   between declaration, synthesis and reloading. Declared pairs also require state to keep two
-  registrations coherent. Immutable value objects avoid both mechanisms, while callers must use
-  value comparison rather than object identity.
+  registrations coherent.
 - **Plain value objects throughout the toolchain, with classes only as user handles.** This
   duplicates the concept in two forms and needs twin accessors and conversions at every boundary.
   Keeping classes throughout gives fields, type specifications, IR and backends one common value.
@@ -244,7 +207,6 @@ axis and staggered pair for diagnostics.
 
 ## References
 
-- Resolves, without a plugin, the static-typing gap reported in #2503 (closed).
 - Supersedes the `_Staggered` name-prefix encoding of
   [ADR 0026](0026-Staggered_Dimensions.md); its indexing convention remains.
 - Affects the build cache of [ADR 0023](0023-Fingerprinting.md) and the compile workers of

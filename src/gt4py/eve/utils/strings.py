@@ -24,9 +24,8 @@ class CharEscaper:
     """
     Reversible escaping of single characters as `<escape_char><letter>`.
 
-    The escape character must be one of the escaped characters, and no letter may be an escaped
-    character. Then every occurrence of the escape character in the escaped text starts an escape,
-    and the escaping is reversible.
+    Every occurrence of the escape character in the escaped text starts an escape, which makes
+    the escaping reversible.
 
     Args:
         escapes: The escaped characters by the letter that follows the escape character in

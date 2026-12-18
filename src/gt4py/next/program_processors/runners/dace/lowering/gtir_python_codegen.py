@@ -144,9 +144,7 @@ class PythonCodegen(codegen.TemplatedGenerator):
         return format_literal(node)
 
     def visit_AxisLiteral(self, node: gtir.AxisLiteral, **kwargs: Any) -> str:
-        # NOTE: mangled, because the result becomes part of a DaCe symbol name. A qualified tag
-        # there contains dots, which DaCe re-parses as attribute access, leaving plain sympy
-        # symbols (with no `dtype`) among an array's free symbols.
+        # NOTE: mangled: a dotted tag in a DaCe symbol name is re-parsed as attribute access.
         return codegen_utils.codegen_name(node.value)
 
     def visit_FunCall(self, node: gtir.FunCall, args_map: dict[str, gtir.Node]) -> str:

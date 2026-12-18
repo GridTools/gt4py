@@ -9,8 +9,8 @@
 """
 Reloading a module that declares dimensions gives equal dimension classes.
 
-A notebook cell re-run declares a dimension again with the same kind, so the declaration has the
-tag, kind and axis flag of the existing class and compares equal to it. A field built before the
+A notebook cell re-run declares a dimension again with the same kind, so the new class has the
+same id as the old one and compares equal to it. A field built before the
 re-run therefore works with a program declared after it. The dimensions come from another
 module, `_redefinable_dims`, which is reloaded (the "re-run") after the field was built.
 """

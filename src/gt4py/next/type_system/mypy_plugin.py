@@ -17,7 +17,7 @@ Usage:
     ```
 
 The goal of this plugin is to reduce the amount of false positives from mypy that arise from correct
-usage of GT4Py. The following are examples for such false positives:
+usage of GT4Py. The following is an example of such a false positive:
 
 mixed precision math / different ways of describing the same dtype:
 

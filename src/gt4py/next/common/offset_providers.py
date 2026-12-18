@@ -43,9 +43,7 @@ def is_offset_provider_type(obj: Any) -> TypeGuard[OffsetProviderType]:
 
 def _dimension_tag_key(key: str | type[dimensions.Dimension]) -> str:
     """
-    Normalize a key of a string-keyed configuration mapping that may name a dimension.
-
-    A dimension becomes its tag; a string is kept as is.
+    Return the tag of a dimension key; keep a string key as is.
     """
     if isinstance(key, dimensions.DimensionMeta):
         return key.tag
@@ -63,9 +61,8 @@ def normalize_symbolic_domain_sizes(
     """
     Key `symbolic_domain_sizes` by dimension tag; a dimension class is accepted in place of its tag.
 
-    Every key must name a dimension, so a string that is not a tag (`module:qualname`, e.g. a bare
-    name like `"Cell"`, or one with an empty part or a second colon) could never match and is
-    rejected rather than silently ignored.
+    A string key that is not a tag (`module:qualname`; e.g. a bare `"Cell"`) can never match and
+    raises.
 
     Args:
         sizes: The sizes, keyed by dimension class or tag, or `None`.

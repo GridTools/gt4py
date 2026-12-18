@@ -289,7 +289,6 @@ def test_make_tuple():
     ],
 )
 def test_axis_literal(dim, suffix):
-    # the body names the dimension and its kind; the header spells the tag and all suffixes
     expected = f"dim {dim.__qualname__} = {dim.tag}{suffix};\n{dim.__qualname__}{suffix[0]}"
     assert pformat(ir.AxisLiteral(dim=dim)) == expected
 

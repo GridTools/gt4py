@@ -11,7 +11,7 @@ Compilation tasks over dimensions that a worker cannot import.
 
 The `ProcessRunner` compiles in a spawn worker, which cannot import classes declared in an
 interactive `__main__` (a notebook). The IR, the argument types and the runtime offset provider hold
-dimension classes, which are pickled by their tag, kind and axis flag, not by name.
+dimension classes, which are pickled by their id, not by reference.
 """
 
 import io
@@ -151,12 +151,12 @@ def test_unstructured_task_looks_up_no_dimension_by_name(interactive_main):
 
 def test_cartesian_task_compiles_in_a_spawn_worker(interactive_main, tmp_path):
     """
-    The real thing: a spawn worker, which cannot import `__main__`, unpickles and compiles.
+    End to end: a spawn worker, which cannot import `__main__`, unpickles and compiles.
 
-    The worker makes the dimension classes from their tag, kind and axis flag. Compiling the
-    Cartesian program needs all three: the axis flag and the kinds for the index arithmetic and
-    the staggered dimension, and the tags for the generated names. The unstructured task is not
-    compiled here, but in a script below, and its pickles are checked above.
+    The worker rebuilds the dimension classes from their ids. Compiling the Cartesian program
+    needs the kind and Cartesian axis for the index arithmetic and the staggered pair, and the
+    tags for the generated names. The unstructured task is not compiled here, but in a script
+    below, and its pickles are checked above.
     """
     a = gtx.zeros({NbIDim: 4, NbKDim: 3})
     task = compilation_tasks.make_compilation_task(
