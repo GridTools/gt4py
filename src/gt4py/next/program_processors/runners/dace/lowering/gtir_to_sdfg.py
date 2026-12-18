@@ -833,8 +833,8 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
             elif gtx_dace_args.is_connectivity_identifier(name, self.offset_provider_type):
                 # we use symbolic size for the global dimension of a connectivity, which we assume is never zero
                 assert dim.kind == gtx_common.DimensionKind.HORIZONTAL
-                h_size = gtx_dace_args.field_symbol(
-                    name, dim, "size", self.offset_provider_type, positive=True
+                h_size = gtx_dace_args.field_size_symbol(
+                    name, dim, neighbor_table_types, positive=True
                 )
                 shape.append(h_size)
             else:
