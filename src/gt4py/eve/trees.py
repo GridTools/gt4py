@@ -151,12 +151,14 @@ def _post_walk_items(
     return _post_walk((__key__, node), _item_children)
 
 
+def _own_children_values(node: Any) -> Iterable:
+    iter_children_values = getattr(node, "iter_children_values", None)
+    return () if iter_children_values is None else iter_children_values()
+
+
 def _post_walk_values(node: TreeLike) -> Iterable:
     """Create a post-order tree traversal iterator of values."""
-    return _post_walk(
-        node,
-        lambda node: node.iter_children_values() if hasattr(node, "iter_children_values") else (),
-    )
+    return _post_walk(node, _own_children_values)
 
 
 post_walk_items = utils.as_xiter(_post_walk_items)

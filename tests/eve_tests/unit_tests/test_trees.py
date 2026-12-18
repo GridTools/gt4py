@@ -184,3 +184,11 @@ def test_walk_pulls_children_lazily(walk, n_items):
     tree = LazyTree(children())
 
     assert len(list(itertools.islice(walk(tree), n_items))) == n_items
+
+
+def test_post_walk_values_treats_none_children_method_as_leaf():
+    class NoChildren:
+        iter_children_values = None
+
+    leaf = NoChildren()
+    assert list(eve.trees.post_walk_values(leaf)) == [leaf]
