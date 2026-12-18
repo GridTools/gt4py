@@ -77,6 +77,7 @@ class FieldConstructor:
             # Currently we use optimized CPU layout, but possibly we could also use standard numpy allocation
             allocator = next_allocators.device_allocators[device.device_type]
         requested = allocator
+        self._context_device = device
         if next_allocators.is_field_allocator_factory(allocator):
             allocator = allocator.__gt_allocator__
 
@@ -96,6 +97,8 @@ class FieldConstructor:
             self._array_constructor = _ArrayAPIArrayConstructor(
                 array_ns=allocator, device=translated_device
             )
+            if not array_api_compat.is_cupy_namespace(allocator):
+                self._context_device = None
         elif next_allocators.is_field_allocator(allocator):
             if device is not None and allocator.__gt_device_type__ != device.device_type:
                 raise ValueError(
@@ -117,7 +120,8 @@ class FieldConstructor:
     ) -> nd_array_field.NdArrayField:
         domain = common.domain(domain)
         dtype = core_defs.dtype(dtype)
-        res = common._field(ndarray_constructor(domain, dtype=dtype), domain=domain)
+        with core_ndarray_utils.device_context(self._context_device):
+            res = common._field(ndarray_constructor(domain, dtype=dtype), domain=domain)
         assert isinstance(res, nd_array_field.NdArrayField)
         return res
 
@@ -274,10 +278,9 @@ class _ArrayAPIArrayConstructor(_FieldArrayConstructor, Generic[_ArrayNST]):
         *,
         dtype: core_defs.DType,
     ) -> core_defs.NDArrayObject:
-        with core_ndarray_utils.device_context(self.device):
-            return self.array_ns.empty(
-                domain.shape, dtype=self._to_array_ns_dtype(dtype), device=self.device
-            )
+        return self.array_ns.empty(
+            domain.shape, dtype=self._to_array_ns_dtype(dtype), device=self.device
+        )
 
     def zeros(
         self,
@@ -285,10 +288,9 @@ class _ArrayAPIArrayConstructor(_FieldArrayConstructor, Generic[_ArrayNST]):
         *,
         dtype: core_defs.DType,
     ) -> core_defs.NDArrayObject:
-        with core_ndarray_utils.device_context(self.device):
-            return self.array_ns.zeros(
-                domain.shape, dtype=self._to_array_ns_dtype(dtype), device=self.device
-            )
+        return self.array_ns.zeros(
+            domain.shape, dtype=self._to_array_ns_dtype(dtype), device=self.device
+        )
 
     def ones(
         self,
@@ -296,10 +298,9 @@ class _ArrayAPIArrayConstructor(_FieldArrayConstructor, Generic[_ArrayNST]):
         *,
         dtype: core_defs.DType,
     ) -> core_defs.NDArrayObject:
-        with core_ndarray_utils.device_context(self.device):
-            return self.array_ns.ones(
-                domain.shape, dtype=self._to_array_ns_dtype(dtype), device=self.device
-            )
+        return self.array_ns.ones(
+            domain.shape, dtype=self._to_array_ns_dtype(dtype), device=self.device
+        )
 
     def full(
         self,
@@ -308,13 +309,12 @@ class _ArrayAPIArrayConstructor(_FieldArrayConstructor, Generic[_ArrayNST]):
         *,
         dtype: core_defs.DType,
     ) -> core_defs.NDArrayObject:
-        with core_ndarray_utils.device_context(self.device):
-            return self.array_ns.full(
-                domain.shape,
-                fill_value=fill_value,
-                dtype=self._to_array_ns_dtype(dtype),
-                device=self.device,
-            )
+        return self.array_ns.full(
+            domain.shape,
+            fill_value=fill_value,
+            dtype=self._to_array_ns_dtype(dtype),
+            device=self.device,
+        )
 
     def asarray(
         self,
@@ -323,10 +323,9 @@ class _ArrayAPIArrayConstructor(_FieldArrayConstructor, Generic[_ArrayNST]):
         *,
         dtype: core_defs.DType,
     ) -> core_defs.NDArrayObject:
-        with core_ndarray_utils.device_context(self.device):
-            arr = self.array_ns.asarray(
-                data, dtype=self._to_array_ns_dtype(dtype), device=self.device, copy=True
-            )
+        arr = self.array_ns.asarray(
+            data, dtype=self._to_array_ns_dtype(dtype), device=self.device, copy=True
+        )
         assert domain.shape == arr.shape, (
             f"pre-condition of `asarray` not met: {data.shape=} and {domain.shape} need to agree."
         )

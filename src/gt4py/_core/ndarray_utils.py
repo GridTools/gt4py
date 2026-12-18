@@ -238,15 +238,15 @@ if jax is not None:
     _device_translation_registry[cast(ArrayNamespace, jnp)] = _jax_device_translator
 
 
-def device_context(device: Any) -> contextlib.AbstractContextManager:
+def device_context(device: core_defs.Device | None) -> contextlib.AbstractContextManager:
     """
-    The context in which an array namespace creates arrays on the translated `device`.
+    Make `device` CuPy's current device, a no-op for any other device.
 
-    array-api-compat ignores `device` in CuPy's `empty`, `zeros`, `ones` and `full`: CuPy's
-    current device decides.
+    array-api-compat ignores `device` in CuPy's `empty`, `zeros`, `ones` and `full`, and its
+    `asarray` without a `device` copies a CuPy array to the current device.
     """
-    if cupy is not None and isinstance(device, cupy.cuda.Device):
-        return cupy.cuda.Device(device.id)
+    if cupy is not None and device is not None and device.device_type == core_defs.CUPY_DEVICE_TYPE:
+        return cupy.cuda.Device(device.device_id)
     return contextlib.nullcontext()
 
 
