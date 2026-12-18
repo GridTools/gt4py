@@ -9,7 +9,8 @@
 import dataclasses
 from typing import Mapping, Optional, TypeVar
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
+from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import visitors
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im, misc as ir_misc
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_lift
@@ -128,7 +129,7 @@ def rename_symbols(node: T, rename_map: Mapping[str, str | ir.SymRef]) -> T:
 
 
 @dataclasses.dataclass
-class InlineLambdas(PreserveLocationVisitor, NodeTranslator):
+class InlineLambdas(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     """
     Inline lambda calls by substituting every argument by its value.
 

@@ -184,6 +184,16 @@ def test_mutable_leaves_are_copied():
         assert translated_node.leaf is not node.leaf
 
 
+def test_extended_immutable_leaf_types_are_shared():
+    class SharingTranslator(eve.NodeTranslator):
+        IMMUTABLE_LEAF_TYPES = (*eve.NodeTranslator.IMMUTABLE_LEAF_TYPES, MutableLeaf)
+
+    node = NodeWithMutableLeaf(leaf=MutableLeaf([1]))
+
+    for _ in range(2):
+        assert SharingTranslator().visit(node).leaf is node.leaf
+
+
 class IntCollector(eve.NodeVisitor):
     def __init__(self):
         self.collected = []
