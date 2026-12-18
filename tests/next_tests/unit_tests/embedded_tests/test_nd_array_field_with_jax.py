@@ -14,7 +14,7 @@ import pytest
 
 from gt4py.next import common
 from gt4py.next.common import (
-    Dual,
+    StaggeredWith,
     CartesianDimension,
     Dimension,
     DimensionKind,
@@ -23,10 +23,10 @@ from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import fbuiltins
 
 
-class IHalf(Dual["I"], edge=True): ...
+class IHalf(StaggeredWith["I"], edge=True): ...
 
 
-class I(Dual[IHalf]): ...
+class I(StaggeredWith[IHalf]): ...
 
 
 class J(CartesianDimension): ...

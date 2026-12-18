@@ -303,14 +303,14 @@ change.
 Many discretizations on Cartesian grids place some quantities at the centers of
 cells and others, like fluxes, at the interfaces between them. The interfaces
 are a dimension of their own, the **staggered** counterpart of the cell
-dimension. Both are declared together with `gtx.Dual` as a **staggered pair**, each naming
+dimension. Both are declared together with `gtx.StaggeredWith` as a **staggered pair**, each naming
 the other. `edge=True` selects the edge member; the point member is the default.
 The member declared first names the other by a string, since the other class
 does not exist yet:
 
 ```{code-cell} ipython3
-class XHalf(gtx.Dual["X"], edge=True): ...
-class X(gtx.Dual[XHalf]): ...
+class XHalf(gtx.StaggeredWith["X"], edge=True): ...
+class X(gtx.StaggeredWith[XHalf]): ...
 
 
 XField = gtx.Field[gtx.Dims[X], gtx.float64]

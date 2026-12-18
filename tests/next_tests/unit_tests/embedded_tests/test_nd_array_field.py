@@ -19,7 +19,7 @@ import pytest
 from gt4py._core import definitions as core_defs
 from gt4py.next import common, constructors
 from gt4py.next.common import (
-    Dual,
+    StaggeredWith,
     CartesianDimension,
     Dimension,
     DimensionKind,
@@ -48,10 +48,10 @@ from next_tests.unit_tests.conftest import (
 )
 
 
-class IHalf(Dual["I"], edge=True): ...
+class IHalf(StaggeredWith["I"], edge=True): ...
 
 
-class I(Dual[IHalf]): ...
+class I(StaggeredWith[IHalf]): ...
 
 
 class J(CartesianDimension): ...

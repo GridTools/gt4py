@@ -395,7 +395,7 @@ class TestDomainOrOperator:
     [
         Dimension,
         CartesianDimension,
-        common.Dual,
+        common.StaggeredWith,
     ],
 )
 def test_domain_rejects_abstract_dimensions(base):

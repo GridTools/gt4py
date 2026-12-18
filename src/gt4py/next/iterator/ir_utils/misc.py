@@ -291,7 +291,7 @@ def check_consistent_dimensions(dims: Iterable[type[common.Dimension]]) -> None:
     seen: dict[common.Tag, type[common.Dimension]] = {}
     for top in dims:
         pair: list[type[common.Dimension]] = [top]
-        if issubclass(top, common.Dual):
+        if issubclass(top, common.StaggeredWith):
             pair.append(top.staggered)
         for dim in pair:
             if (other := seen.setdefault(dim.tag, dim)) != dim:

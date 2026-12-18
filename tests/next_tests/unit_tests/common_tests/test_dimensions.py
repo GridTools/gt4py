@@ -24,7 +24,7 @@ import pytest
 import gt4py.next.common as common
 from gt4py import next as gtx
 from gt4py.next.common import (
-    Dual,
+    StaggeredWith,
     CartesianDimension,
     Dimension,
     DimensionKind,
@@ -42,22 +42,22 @@ from next_tests.unit_tests.common_tests.dims import CARTESIAN_SHIFT_CASES
 
 # The dimensions are declared here, not imported from `dims`, because the tests below check the
 # module a dimension is declared in (its tag, and its pickled form).
-class IHalfDim(Dual["IDim"], edge=True): ...
+class IHalfDim(StaggeredWith["IDim"], edge=True): ...
 
 
-class IDim(Dual[IHalfDim]): ...
+class IDim(StaggeredWith[IHalfDim]): ...
 
 
-class JHalfDim(Dual["JDim"], edge=True): ...
+class JHalfDim(StaggeredWith["JDim"], edge=True): ...
 
 
-class JDim(Dual[JHalfDim]): ...
+class JDim(StaggeredWith[JHalfDim]): ...
 
 
-class KHalfDim(Dual["KDim"], kind=DimensionKind.VERTICAL, edge=True): ...
+class KHalfDim(StaggeredWith["KDim"], kind=DimensionKind.VERTICAL, edge=True): ...
 
 
-class KDim(Dual[KHalfDim], kind=DimensionKind.VERTICAL): ...
+class KDim(StaggeredWith[KHalfDim], kind=DimensionKind.VERTICAL): ...
 
 
 class ECDim(Dimension): ...
@@ -76,7 +76,7 @@ class Outer:
 _ABSTRACT_DIMENSIONS = [
     Dimension,
     CartesianDimension,
-    Dual,
+    StaggeredWith,
 ]
 
 
@@ -415,8 +415,8 @@ class TestStaggeredPair:
             common.flip_staggered(ECDim)
 
     def test_pair_members_in_the_class_hierarchy(self):
-        assert issubclass(IDim, common.Dual)
-        assert issubclass(IHalfDim, common.Dual)
+        assert issubclass(IDim, common.StaggeredWith)
+        assert issubclass(IHalfDim, common.StaggeredWith)
         assert issubclass(IHalfDim, common.CartesianDimension)
         assert not issubclass(IHalfDim, IDim)
 
@@ -492,7 +492,7 @@ class TestDimensionDeclaration:
             )
 
     def test_edge_is_only_for_dual(self):
-        with pytest.raises(TypeError, match="not a 'Dual' subclass"):
+        with pytest.raises(TypeError, match="not a 'StaggeredWith' subclass"):
             _redeclare("class Redeclared(Dimension, edge=True): ...")
 
     @pytest.mark.parametrize("edge", [1, "yes", None])
@@ -593,7 +593,7 @@ class TestDimensionDeclaration:
         assert pickle.loads(pickle.dumps(base)) is base
         for name in ("tag", "cartesian", "staggered_dim_name"):
             assert not hasattr(base, name)
-        if base is common.Dual:
+        if base is common.StaggeredWith:
             with pytest.raises(AttributeError):
                 base.staggered
             assert not hasattr(base, "staggered")
@@ -608,8 +608,8 @@ class TestDimensionDeclaration:
             CartesianDimension + 1
 
     def test_abstract_dimensions_support_introspection(self):
-        assert inspect.getmembers(common.Dual)
-        assert typing.get_type_hints(common.Dual)
+        assert inspect.getmembers(common.StaggeredWith)
+        assert typing.get_type_hints(common.StaggeredWith)
 
 
 def _declare(
@@ -622,7 +622,7 @@ def _declare(
         "Dimension": Dimension,
         "DimensionKind": common.DimensionKind,
         "CartesianDimension": common.CartesianDimension,
-        "Dual": Dual,
+        "StaggeredWith": StaggeredWith,
         "IDim": IDim,
         "IHalfDim": IHalfDim,
     }
@@ -647,41 +647,42 @@ def _fresh_tag() -> str:
 
 class TestStaggeredPairDeclaration:
     def test_point_declared_first(self):
-        class Point(Dual["Edge"]): ...
+        class Point(StaggeredWith["Edge"]): ...
 
-        class Edge(Dual[Point], edge=True): ...
+        class Edge(StaggeredWith[Point], edge=True): ...
 
         assert Point.staggered == Edge and Edge.staggered == Point
         assert Point.staggered.staggered == Point and Edge.staggered.staggered == Edge
 
     def test_edge_declared_first(self):
-        class Edge(Dual["Point"], edge=True): ...
+        class Edge(StaggeredWith["Point"], edge=True): ...
 
-        class Point(Dual[Edge]): ...
+        class Point(StaggeredWith[Edge]): ...
 
         assert Point.staggered == Edge and Edge.staggered == Point
         assert common.get_dimension(*Edge.as_tuple()) == Edge
         assert common.get_dimension(*Point.as_tuple()) == Point
 
     def test_both_pair_members_named_by_strings(self):
-        class Point(Dual["Edge"]): ...
+        class Point(StaggeredWith["Edge"]): ...
 
-        class Edge(Dual["Point"], edge=True): ...
+        class Edge(StaggeredWith["Point"], edge=True): ...
 
         assert Point.staggered == Edge and Edge.staggered == Point
         assert Point.staggered_dim_name == "Edge" and Edge.staggered_dim_name == "Point"
 
     def test_a_dimension_cannot_name_itself_as_staggered(self):
         with pytest.raises(TypeError, match="cannot name itself"):
-            _declare("class Self(Dual['Self']): ...", "Self")
+            _declare("class Self(StaggeredWith['Self']): ...", "Self")
 
     def test_a_string_staggered_must_match_the_loaded_class(self, monkeypatch):
         name = _fresh_name()
         edge = _declare(
-            f"class {name}(Dual['Point'], kind=DimensionKind.VERTICAL, edge=True): ...", name
+            f"class {name}(StaggeredWith['Point'], kind=DimensionKind.VERTICAL, edge=True): ...",
+            name,
         )
         monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
-        point = _declare(f"class Point(Dual['{name}']): ...", "Point")
+        point = _declare(f"class Point(StaggeredWith['{name}']): ...", "Point")
 
         with pytest.raises(TypeError, match="must name each other and have the same kind") as error:
             point.staggered
@@ -690,7 +691,7 @@ class TestStaggeredPairDeclaration:
 
     def test_string_staggered_not_found_then_not_a_dimension(self, monkeypatch):
         name = _fresh_name()
-        point = _declare(f"class Point(Dual['{name}']): ...", "Point")
+        point = _declare(f"class Point(StaggeredWith['{name}']): ...", "Point")
         staggered = point.staggered
         assert staggered.tag == f"{__name__}:{name}"
         assert staggered.kind is common.DimensionKind.HORIZONTAL
@@ -700,12 +701,13 @@ class TestStaggeredPairDeclaration:
 
     def test_redeclared_string_staggered_with_another_kind(self, monkeypatch):
         name = _fresh_name()
-        edge = _declare(f"class {name}(Dual['Point'], edge=True): ...", name)
+        edge = _declare(f"class {name}(StaggeredWith['Point'], edge=True): ...", name)
         monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
-        point = _declare(f"class Point(Dual['{name}']): ...", "Point")
+        point = _declare(f"class Point(StaggeredWith['{name}']): ...", "Point")
         assert point.staggered is edge
         edge = _declare(
-            f"class {name}(Dual['Point'], kind=DimensionKind.VERTICAL, edge=True): ...", name
+            f"class {name}(StaggeredWith['Point'], kind=DimensionKind.VERTICAL, edge=True): ...",
+            name,
         )
         monkeypatch.setattr(sys.modules[__name__], name, edge, raising=False)
         with pytest.raises(TypeError, match="must name each other and have the same kind"):
@@ -713,16 +715,18 @@ class TestStaggeredPairDeclaration:
 
     @pytest.mark.parametrize("edge", [False, True])
     def test_class_staggered_must_be_the_opposite_role(self, edge):
-        class Other(Dual["Point"], edge=edge): ...
+        class Other(StaggeredWith["Point"], edge=edge): ...
 
         with pytest.raises(TypeError, match="one point and one edge"):
 
-            class Point(Dual[Other], edge=edge): ...
+            class Point(StaggeredWith[Other], edge=edge): ...
 
     @pytest.mark.parametrize("edge", [False, True])
     def test_string_staggered_must_be_the_opposite_role(self, edge, monkeypatch):
-        first = _declare("class First(Dual['Second'], edge=edge): ...", "First", edge=edge)
-        second = _declare("class Second(Dual['First'], edge=edge): ...", "Second", edge=edge)
+        first = _declare("class First(StaggeredWith['Second'], edge=edge): ...", "First", edge=edge)
+        second = _declare(
+            "class Second(StaggeredWith['First'], edge=edge): ...", "Second", edge=edge
+        )
         monkeypatch.setattr(sys.modules[__name__], "First", first, raising=False)
         monkeypatch.setattr(sys.modules[__name__], "Second", second, raising=False)
 
@@ -730,30 +734,32 @@ class TestStaggeredPairDeclaration:
             first.staggered
 
     def test_staggered_must_be_in_the_same_module(self):
-        edge = _declare("class E(Dual['P'], edge=True): ...", "E", module="other.module")
+        edge = _declare("class E(StaggeredWith['P'], edge=True): ...", "E", module="other.module")
         with pytest.raises(TypeError, match="must be declared in the same module"):
-            _declare("class P(Dual[E]): ...", "P", E=edge)
+            _declare("class P(StaggeredWith[E]): ...", "P", E=edge)
 
     def test_staggered_must_have_the_same_kind(self):
         with pytest.raises(TypeError, match="must have the same kind"):
             _declare(
-                "class E(Dual['P'], kind=DimensionKind.VERTICAL, edge=True): ...\n"
-                "class P(Dual[E]): ...",
+                "class E(StaggeredWith['P'], kind=DimensionKind.VERTICAL, edge=True): ...\n"
+                "class P(StaggeredWith[E]): ...",
                 "P",
             )
 
     def test_staggered_must_name_this_dimension(self):
         with pytest.raises(TypeError, match="not 'P'"):
-            _declare("class E(Dual['Q'], edge=True): ...\nclass P(Dual[E]): ...", "P")
+            _declare(
+                "class E(StaggeredWith['Q'], edge=True): ...\nclass P(StaggeredWith[E]): ...", "P"
+            )
 
     @pytest.mark.parametrize("arg_name", ["", "a.b", "A.B", "1bad", "1bad identifier"])
     def test_staggered_name_must_be_one_identifier(self, arg_name):
         with pytest.raises(TypeError, match="exactly one identifier"):
-            _declare("class P(Dual[arg_name]): ...", "P", arg_name=arg_name)
+            _declare("class P(StaggeredWith[arg_name]): ...", "P", arg_name=arg_name)
 
     def test_staggered_declaration_has_one_type_argument(self):
         with pytest.raises(TypeError, match="exactly one identifier"):
-            _declare("class P(Dual['A', 'B']): ...", "P")
+            _declare("class P(StaggeredWith['A', 'B']): ...", "P")
 
 
 class TestDimensionEquality:
@@ -803,7 +809,7 @@ class TestDimDataTuple:
     def test_a_staggered_partner_bound_to_none_is_another_object(self, monkeypatch):
         module_name = f"dimensions_{uuid.uuid4().hex}"
         module = types.ModuleType(module_name)
-        point = _declare("class Point(Dual['Edge']): ...", "Point", module=module_name)
+        point = _declare("class Point(StaggeredWith['Edge']): ...", "Point", module=module_name)
         module.Point = point
         module.Edge = None
         monkeypatch.setitem(sys.modules, module_name, module)
@@ -923,9 +929,9 @@ class TestDimensionPickling:
         assert loaded == dim and loaded is not dim
 
     def test_a_function_local_pair_is_synthesized(self):
-        class LocalHalf(Dual["Local"], edge=True): ...
+        class LocalHalf(StaggeredWith["Local"], edge=True): ...
 
-        class Local(Dual[LocalHalf]): ...
+        class Local(StaggeredWith[LocalHalf]): ...
 
         for dim in (Local, LocalHalf):
             first = pickle.loads(pickle.dumps(dim))
@@ -942,9 +948,9 @@ class TestDimensionPickling:
             assert pickle.loads(pickle.dumps(field)).domain.dims == (dim,)
 
     def test_pair_loaded_in_another_process(self):
-        class LocalHalf(Dual["Local"], edge=True): ...
+        class LocalHalf(StaggeredWith["Local"], edge=True): ...
 
-        class Local(Dual[LocalHalf]): ...
+        class Local(StaggeredWith[LocalHalf]): ...
 
         data = pickle.dumps((Local, LocalHalf, Local))
         script = (
@@ -983,13 +989,13 @@ class TestDimensionRedeclaration:
         assert _declare("class {name}(CartesianDimension): ...", name) == horizontal
 
     def test_one_pair_member_redeclared(self):
-        class Point(Dual["Edge"]): ...
+        class Point(StaggeredWith["Edge"]): ...
 
-        class Edge(Dual[Point], edge=True): ...
+        class Edge(StaggeredWith[Point], edge=True): ...
 
         old_point, old_edge = Point, Edge
 
-        class Edge(Dual[old_point], edge=True): ...
+        class Edge(StaggeredWith[old_point], edge=True): ...
 
         assert Edge == old_edge and Edge is not old_edge
         assert Point is old_point
@@ -997,9 +1003,9 @@ class TestDimensionRedeclaration:
 
     def test_both_pair_members_redeclared(self):
         def declare(kind):
-            class Half(Dual["Axis"], kind=kind, edge=True): ...
+            class Half(StaggeredWith["Axis"], kind=kind, edge=True): ...
 
-            class Axis(Dual[Half], kind=kind): ...
+            class Axis(StaggeredWith[Half], kind=kind): ...
 
             return Axis, Half
 
