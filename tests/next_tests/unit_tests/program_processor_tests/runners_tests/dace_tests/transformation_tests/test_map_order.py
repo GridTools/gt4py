@@ -25,9 +25,35 @@ from gt4py.next.program_processors.runners.dace.transformations import auto_opti
 from . import util
 
 
-IDim = gtx_common.Dimension("IDim")
-JDim = gtx_common.Dimension("JDim")
-KDim = gtx_common.Dimension("KDim", kind=gtx_common.DimensionKind.VERTICAL)
+class IHalfDim(gtx_common.CartesianAxisEdge["IDim"]): ...
+
+
+class IDim(gtx_common.CartesianAxisPoint[IHalfDim]): ...
+
+
+class JDim(gtx_common.CartesianDimension): ...
+
+
+class KDim(gtx_common.CartesianDimension, kind=gtx_common.DimensionKind.VERTICAL): ...
+
+
+class EDim(gtx_common.Dimension): ...
+
+
+class VDim(gtx_common.Dimension): ...
+
+
+class X(gtx_common.Dimension): ...
+
+
+class XY(gtx_common.Dimension): ...
+
+
+# names that need escaping in a map variable
+class X_Y(gtx_common.Dimension): ...
+
+
+class i_(gtx_common.Dimension): ...
 
 
 def _perform_reorder_test(
@@ -91,7 +117,10 @@ def _make_test_sdfg(map_params: list[str]) -> dace.SDFG:
 
 
 def test_map_order_unit_strides_kind_1():
-    sdfg = _make_test_sdfg(["EDim_horizontal", "KDim_vertical", "VDim_horizontal"])
+    e_param, k_param, v_param = (
+        gtx_dace_lowering.get_map_variable(dim) for dim in (EDim, KDim, VDim)
+    )
+    sdfg = _make_test_sdfg([e_param, k_param, v_param])
     map_entrie: dace.nodes.MapEntry = util.count_nodes(sdfg, dace.nodes.MapEntry, True)[0]
     original_map_order = map_entrie.map.params.copy()
     assert not original_map_order[0].endswith("_vertical")
@@ -103,7 +132,7 @@ def test_map_order_unit_strides_kind_1():
     new_map_order = map_entrie.map.params.copy()
 
     # The first horizontal dimension has the smallest stride, so it must be innermost.
-    assert new_map_order == ["KDim_vertical", "VDim_horizontal", "EDim_horizontal"]
+    assert new_map_order == [k_param, v_param, e_param]
 
 
 @pytest.mark.parametrize("dims", itertools.permutations([IDim, JDim, KDim]))
@@ -124,7 +153,7 @@ def test_map_order_unit_strides_kind_first_dimension(dims):
 
 def test_map_order_unit_strides_kind_matches_canonical_order():
     """The order is given by the dimension names, also if one is the prefix of another."""
-    dims = gtx_common.order_dimensions([gtx_common.Dimension("XY"), gtx_common.Dimension("X")])
+    dims = gtx_common.order_dimensions([XY, X])
     sdfg = _make_test_sdfg([gtx_dace_lowering.get_map_variable(dim) for dim in dims])
     map_entry: dace.nodes.MapEntry = util.count_nodes(sdfg, dace.nodes.MapEntry, True)[0]
 
@@ -154,12 +183,11 @@ def test_map_order_unit_strides_kind_2():
     assert original_map_order == new_map_order
 
 
-@pytest.mark.parametrize(
-    "dim", [IDim, KDim, gtx_common.Dimension("X_Y"), gtx_common.Dimension("i_")]
-)
-def test_get_dimension_from_map_variable(dim):
+@pytest.mark.parametrize("dim", [IDim, KDim, X_Y, i_, IHalfDim])
+def test_get_dimension_tag_from_map_variable(dim):
     map_variable = gtx_dace_lowering.get_map_variable(dim)
-    assert gtx_dace_lowering.get_dimension_from_map_variable(map_variable, dim.kind) == dim
+    tag = gtx_dace_lowering.get_dimension_tag_from_map_variable(map_variable, dim.kind)
+    assert tag == gtx_common.as_non_staggered(dim).tag
 
 
 def test_map_order_unit_strides_kind_blocked_dimension():

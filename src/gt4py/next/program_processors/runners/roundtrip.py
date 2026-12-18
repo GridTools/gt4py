@@ -27,7 +27,7 @@ from gt4py.next import (
 )
 from gt4py.next.ffront import foast_to_gtir, foast_to_past, past_to_itir
 from gt4py.next.iterator import ir as itir, transforms as itir_transforms
-from gt4py.next.otf import artifacts, stages, workflow
+from gt4py.next.otf import artifacts, codegen_utils, stages, workflow
 from gt4py.next.type_system import type_info, type_specifications as ts
 
 
@@ -60,11 +60,18 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
                 return f"np.{dtype}(np.nan)"
         return node.value
 
-    OffsetLiteral = as_fmt("{value}")
-    AxisLiteral = as_fmt("{value}")
+    # NOTE: tags are not identifiers, so the program uses mangled names, bound after the header
+    # (see `_generate_source`).
+    def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
+        return codegen_utils.codegen_name(node.value)
+
+    def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> str:
+        return codegen_utils.codegen_name(node.value)
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> str:
-        return f"gtx.CartesianConnectivity({node.domain.value}, codomain={node.codomain.value})"
+        domain = codegen_utils.codegen_name(node.domain.value)
+        codomain = codegen_utils.codegen_name(node.codomain.value)
+        return f"gtx.CartesianConnectivity({domain}, codomain={codomain})"
 
     FunCall = as_fmt("{fun}({','.join(args)})")
     Lambda = as_mako("(lambda ${','.join(params)}: ${expr})")
@@ -106,6 +113,16 @@ def ${id}(${','.join(params)}):
         shape = "(" + ", ".join(f"{stop}-{start}" for _, start, stop in domain_ranges) + ")"
         assert node.dtype
         return f"{node.id} = {_create_tmp(axes, origin, shape, node.dtype)}"
+
+
+def _dimension_source(dim: common.DimensionMeta) -> str:
+    """Return source that rebuilds `dim` without importing its declaring module."""
+    tag, kind, cartesian, staggered = dim.as_tuple()
+    cartesian_source = f"_common.CartesianAxis.{cartesian.name}" if cartesian is not None else None
+    return (
+        f"_common.get_dimension({tag!r}, _common.DimensionKind.{kind.name}, {cartesian_source},"
+        f" {staggered!r})"
+    )
 
 
 # Caches the generated source by IR hash so re-codegen is skipped within a process.
@@ -157,15 +174,20 @@ def _generate_source(
         f"""
         import numpy as np
         import gt4py.next as gtx
+        from gt4py.next import common as _common
         {builtins_import}
         from gt4py.next.iterator.runtime import *
         """
     )
 
-    offset_literals_src = "\n".join(f'{o} = offset("{o}")' for o in offset_literals)
+    offset_literals_src = "\n".join(
+        f'{codegen_utils.codegen_name(o)} = offset("{o}")' for o in offset_literals
+    )
     axis_literals_src = "\n".join(
-        f'{o.value} = gtx.Dimension("{o.value}", kind=gtx.DimensionKind("{o.kind}"))'
-        for o in axis_literals_set
+        sorted(
+            f"{codegen_utils.codegen_name(o.value)} = {_dimension_source(o.dim)}"
+            for o in axis_literals_set
+        )
     )
     source_code = f"{header}{offset_literals_src}\n{axis_literals_src}\n{program}"
 
@@ -221,7 +243,7 @@ class RoundtripArtifact:
 
         def decorated_fencil(
             *args: Any,
-            offset_provider: dict[str, common.Connectivity | common.Dimension],
+            offset_provider: dict[str, common.Connectivity | type[common.Dimension]],
             out: Any = None,
             **kwargs: Any,
         ) -> None:

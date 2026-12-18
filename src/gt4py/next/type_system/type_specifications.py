@@ -49,8 +49,33 @@ class VoidType(TypeSpec):
     """
 
 
+def check_dimensions(_instance: typing.Any, _attribute: typing.Any, value: typing.Any) -> None:
+    """
+    Validate a datamodel field holding dimensions: one, or a list or tuple of them.
+
+    The annotation `type[common.Dimension]` also admits abstract dimensions and is not enforced
+    under `-O`, hence this check. `None` (`ListType.offset_type`) and `"unknown"`
+    (`IteratorType.position_dims`) pass.
+    """
+    if isinstance(value, (list, tuple)):
+        for dim in value:
+            common.dimensions.check_dimension(dim)
+    elif not (value is None or (isinstance(value, str) and value == "unknown")):
+        common.dimensions.check_dimension(value)
+
+
+def dimension_field() -> typing.Any:
+    """A datamodel field holding a dimension, a `type[common.Dimension]`."""
+    return eve_datamodels.field(validator=check_dimensions)
+
+
+def dimension_list_field() -> typing.Any:
+    """A datamodel field holding a list of dimensions; any iterable becomes a list."""
+    return eve_datamodels.field(converter=list, validator=check_dimensions)
+
+
 class DimensionType(TypeSpec):
-    dim: common.Dimension
+    dim: type[common.Dimension] = dimension_field()
 
     def __str__(self) -> str:
         return str(self.dim)
@@ -61,7 +86,7 @@ class IndexType(TypeSpec):
     Represents the type of an index into a dimension.
     """
 
-    dim: common.Dimension
+    dim: type[common.Dimension] = dimension_field()
 
     def __str__(self) -> str:
         return f"Index[{self.dim}]"
@@ -69,8 +94,10 @@ class IndexType(TypeSpec):
 
 class OffsetType(TypeSpec):
     # TODO(havogt): replace by ConnectivityType
-    source: common.Dimension
-    target: tuple[common.Dimension] | tuple[common.Dimension, common.Dimension]
+    source: type[common.Dimension] = dimension_field()
+    target: (
+        tuple[type[common.Dimension]] | tuple[type[common.Dimension], type[common.Dimension]]
+    ) = eve_datamodels.field(converter=tuple, validator=check_dimensions)
     #: The offset-provider key; `None` for the untagged Cartesian `Dim + offset`.
     tag: Optional[common.Tag] = None
 
@@ -114,20 +141,20 @@ class ListType(DataType):
     """
 
     element_type: DataType
-    offset_type: common.Dimension | None
+    offset_type: type[common.Dimension] | None = dimension_field()
 
 
 class FieldType(DataType, CallableType):
-    dims: list[common.Dimension]
+    dims: list[type[common.Dimension]] = dimension_list_field()
     dtype: ScalarType | ListType
 
     def __str__(self) -> str:
-        dims = "..." if self.dims is Ellipsis else f"[{', '.join(dim.value for dim in self.dims)}]"
-        return f"Field[{dims}, {self.dtype}]"
+        dims = ", ".join(dim.__qualname__ for dim in self.dims)
+        return f"Field[[{dims}], {self.dtype}]"
 
     @eve_datamodels.validator("dims")
     def _dims_validator(
-        self, attribute: eve_datamodels.Attribute, dims: list[common.Dimension]
+        self, attribute: eve_datamodels.Attribute, dims: list[type[common.Dimension]]
     ) -> None:
         common.check_dims(dims)
 
@@ -227,4 +254,4 @@ class ConstructorType(CallableType):
 
 
 class DomainType(DataType):
-    dims: list[common.Dimension]
+    dims: list[type[common.Dimension]] = dimension_list_field()

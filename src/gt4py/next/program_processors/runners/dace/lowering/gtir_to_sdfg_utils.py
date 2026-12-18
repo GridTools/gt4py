@@ -18,6 +18,7 @@ from gt4py.eve.xtyping import NestedTuple
 from gt4py.next import common as gtx_common, utils as gtx_utils
 from gt4py.next.iterator import ir as gtir
 from gt4py.next.iterator.ir_utils import ir_makers as im
+from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.runners.dace.lowering import gtir_python_codegen
 from gt4py.next.type_system import type_specifications as ts
 
@@ -49,46 +50,46 @@ def debug_info(
     return default
 
 
-def as_map_variable(param: gtx_common.Dimension | str) -> str:
+def as_map_variable(param: type[gtx_common.Dimension] | str) -> str:
     """
     Turn a map-parameter option of a DaCe transformation into a map variable name.
 
     A dimension becomes its map variable (see `get_map_variable`), a string is already one.
     """
-    if isinstance(param, gtx_common.Dimension):
+    if isinstance(param, gtx_common.DimensionMeta):
         return get_map_variable(param)
     return param
 
 
-def get_map_variable(dim: gtx_common.Dimension) -> str:
+def get_map_variable(dim: type[gtx_common.Dimension]) -> str:
     """
     Format map variable name based on the naming convention for application-specific SDFG transformations.
     """
-    # A staggered dimension can share its index space with the base dimension, as a field can only
-    # ever carry either the staggered or the base dimension. The dace transformations for map
+    # A staggered dimension can share its index space with the point dimension, as a field can only
+    # ever carry either the staggered or the point dimension. The dace transformations for map
     # fusion and map splitting rely on the names of the map variables to match the field
     # dimensions and decide whether two maps have the same iteration space.
     dim = gtx_common.as_non_staggered(dim)
     suffix = "dim" if dim.kind == gtx_common.DimensionKind.LOCAL else ""
-    return f"i_{dim.value}_gtx_{dim.kind}{suffix}"
+    return f"i_{codegen_utils.codegen_name(dim.tag)}_gtx_{dim.kind}{suffix}"
 
 
-def get_dimension_from_map_variable(
+def get_dimension_tag_from_map_variable(
     map_variable: str, kind: gtx_common.DimensionKind
-) -> gtx_common.Dimension:
+) -> gtx_common.Tag:
     """
-    Recover the dimension of a map variable, see `get_map_variable()`.
+    Recover the tag of the dimension of a map variable, see `get_map_variable()`.
 
-    Note that the map variable does not distinguish a staggered dimension from its base
-    dimension, therefore the result is always the base dimension.
+    A map variable does not tell a staggered dimension from its point dimension, so the result is
+    the tag of the point dimension.
 
     Args:
         map_variable: Name of the map variable.
         kind: The kind of the dimension, has to be horizontal or vertical.
     """
     assert kind != gtx_common.DimensionKind.LOCAL
-    return gtx_common.Dimension(
-        map_variable.removeprefix("i_").removesuffix(f"_{kind}").removesuffix("_gtx"), kind
+    return codegen_utils.tag_from_codegen_name(
+        map_variable.removeprefix("i_").removesuffix(f"_{kind}").removesuffix("_gtx")
     )
 
 

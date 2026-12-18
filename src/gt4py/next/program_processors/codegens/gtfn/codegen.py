@@ -11,7 +11,7 @@ from typing import Any, Collection, Final, Union
 from gt4py.eve import codegen
 from gt4py.eve.codegen import FormatTemplate as as_fmt, MakoTemplate as as_mako
 from gt4py.next import common
-from gt4py.next.otf import cpp_utils
+from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.codegens.gtfn import gtfn_ir
 
 
@@ -100,12 +100,10 @@ class GTFNCodegen(codegen.TemplatedGenerator):
 
                 if node.value in ["inf", "-inf"]:
                     sign = "-" if node.value == "-inf" else ""
-                    cpp_value = (
-                        f"std::numeric_limits<{cpp_utils.pytype_to_cpptype(node.type)}>::infinity()"
-                    )
+                    cpp_value = f"std::numeric_limits<{codegen_utils.pytype_to_cpptype(node.type)}>::infinity()"
                     return f"{sign}{cpp_value}"
                 elif node.value == "nan":
-                    cpp_value = f"std::numeric_limits<{cpp_utils.pytype_to_cpptype(node.type)}>::signaling_NaN()"
+                    cpp_value = f"std::numeric_limits<{codegen_utils.pytype_to_cpptype(node.type)}>::signaling_NaN()"
                     return cpp_value
 
                 if not any(c in cpp_value for c in ".eE"):
@@ -116,8 +114,6 @@ class GTFNCodegen(codegen.TemplatedGenerator):
                 return cpp_value
             case "bool":
                 return node.value.lower()
-            case "axis_literal":
-                return node.value
             case _:
                 # TODO(tehrengruber): we should probably shouldn't just allow anything here. Revisit.
                 return node.value

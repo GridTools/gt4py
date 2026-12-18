@@ -18,13 +18,9 @@ import gt4py.next as gtx
 from gt4py.next import astype, broadcast, common, int32, neighbor_sum
 
 from next_tests import definitions
+from next_tests.integration_tests.cases_utils import IDim
+from next_tests.toy_connectivity import E2V, E2VDim, Edge, Vertex
 
-
-IDim = gtx.Dimension("IDim")
-Vertex = gtx.Dimension("Vertex")
-Edge = gtx.Dimension("Edge")
-E2VDim = gtx.Dimension("E2V", kind=gtx.DimensionKind.LOCAL)
-E2V = gtx.FieldOffset("E2V", source=Vertex, target=(Edge, E2VDim))
 
 E2V_TABLE = np.asarray([[0, 1], [1, 2], [2, 3], [3, 0], [0, 2]], dtype=np.int32)
 
@@ -183,7 +179,7 @@ def test_out_assigned_in_the_callers_field(device, backend):
     out = _field(device, np.zeros(5), [Edge])
     out_object = out
 
-    edge_sum_program.with_backend(backend)(f, out, offset_provider={"E2V": _e2v(device)})
+    edge_sum_program.with_backend(backend)(f, out, offset_provider={E2VDim.tag: _e2v(device)})
 
     assert out is out_object and f.ndarray is f_buffer
     np.testing.assert_array_equal(out.asnumpy(), [3.0, 5.0, 7.0, 5.0, 4.0])
@@ -200,9 +196,9 @@ def test_table_is_a_runtime_argument():
 
     prog = edge_sum_program.with_backend(jax_jit.jax_jit)
     conn = _e2v(device)
-    prog(f, out, offset_provider={"E2V": conn})
+    prog(f, out, offset_provider={E2VDim.tag: conn})
 
-    stablehlo = _jitted(prog).lower(f, out, offset_provider={"E2V": conn}).as_text()
+    stablehlo = _jitted(prog).lower(f, out, offset_provider={E2VDim.tag: conn}).as_text()
     assert "tensor<5x2xi32>" in re.search(r"@main\(([^)]*)\)", stablehlo).group(1)
 
 
@@ -217,14 +213,14 @@ def test_retrace_per_table_buffer():
     prog = edge_sum_program.with_backend(jax_jit.jax_jit)
     conn = _e2v(device)
 
-    prog(_field(device, [1.0, 2.0, 3.0, 4.0], [Vertex]), out, offset_provider={"E2V": conn})
-    prog(_field(device, [4.0, 3.0, 2.0, 1.0], [Vertex]), out, offset_provider={"E2V": conn})
+    prog(_field(device, [1.0, 2.0, 3.0, 4.0], [Vertex]), out, offset_provider={E2VDim.tag: conn})
+    prog(_field(device, [4.0, 3.0, 2.0, 1.0], [Vertex]), out, offset_provider={E2VDim.tag: conn})
     assert _jitted(prog)._cache_size() == 1
 
     prog(
         _field(device, [4.0, 3.0, 2.0, 1.0], [Vertex]),
         out,
-        offset_provider={"E2V": _e2v(device, E2V_TABLE.copy())},
+        offset_provider={E2VDim.tag: _e2v(device, E2V_TABLE.copy())},
     )
     assert _jitted(prog)._cache_size() == 2
 
@@ -419,7 +415,9 @@ def test_connectivities_of_another_library_are_rejected(non_numpy_backend):
     )
 
     with pytest.raises(TypeError, match="numpy.ndarray"):
-        edge_sum_program.with_backend(non_numpy_backend)(f, out, offset_provider={"E2V": numpy_e2v})
+        edge_sum_program.with_backend(non_numpy_backend)(
+            f, out, offset_provider={E2VDim.tag: numpy_e2v}
+        )
 
 
 @gtx.field_operator
@@ -488,5 +486,5 @@ def test_compile_is_rejected(name):
 
     with pytest.raises(RuntimeError, match="does not compile"):
         edge_sum_program.with_backend(getattr(experimental, name)).compile(
-            offset_provider={"E2V": None}
+            offset_provider={E2VDim.tag: None}
         )

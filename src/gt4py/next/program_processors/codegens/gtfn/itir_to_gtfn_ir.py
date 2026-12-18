@@ -22,7 +22,7 @@ from gt4py.next.iterator.ir_utils import (
     misc as ir_utils_misc,
 )
 from gt4py.next.iterator.type_system import inference as itir_type_inference
-from gt4py.next.otf import cpp_utils
+from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.codegens.gtfn.gtfn_ir import (
     Backend,
     BinaryExpr,
@@ -81,14 +81,14 @@ def _is_tuple_of_ref_or_literal(expr: itir.Expr) -> bool:
     return False
 
 
-def _dimension_tag(dim: common.Dimension, grid_type: common.GridType) -> TagDefinition:
+def _dimension_tag(dim: type[common.Dimension], grid_type: common.GridType) -> TagDefinition:
     alias = None
     if grid_type == common.GridType.UNSTRUCTURED:
         alias = {
             common.DimensionKind.HORIZONTAL: _horizontal_dimension,
             common.DimensionKind.VERTICAL: _vertical_dimension,
         }.get(dim.kind)
-    return TagDefinition(name=Sym(id=dim.value), alias=alias)
+    return TagDefinition(name=Sym(id=codegen_utils.codegen_name(dim.tag)), alias=alias)
 
 
 def _collect_tag_definitions(
@@ -96,8 +96,12 @@ def _collect_tag_definitions(
     grid_type: common.GridType,
     offset_provider_type: common.OffsetProviderType,
 ) -> dict[str, TagDefinition]:
-    """Collect dimension and offset tags from parameters, domains, shifts and connectivities."""
-    dims: OrderedSet[common.Dimension] = OrderedSet()
+    """
+    Collect dimension and offset tags from parameters, domains, shifts and connectivities.
+
+    On a Cartesian grid, a staggered dimension becomes an alias of the point dimension of its pair.
+    """
+    dims: OrderedSet[type[common.Dimension]] = OrderedSet()
     for param in node.params:
         if param.type is not None:
             for type_ in type_info.primitive_constituents(param.type):
@@ -106,33 +110,35 @@ def _collect_tag_definitions(
     dims.update(
         node.pre_walk_values()
         .if_isinstance(itir.AxisLiteral)
-        .map(ir_utils_misc.dim_from_axis_literal)
+        .map(lambda axis_literal: axis_literal.dim)
         .to_list()
     )
     for connectivity_type in offset_provider_type.values():
         assert isinstance(connectivity_type, common.NeighborConnectivityType)
         dims.update([*connectivity_type.domain, connectivity_type.codomain])
-    return {
-        **{dim.value: _dimension_tag(dim, grid_type) for dim in dims},
-        **{name: TagDefinition(name=Sym(id=name)) for name in offset_provider_type},
-    }
-
-
-def _add_staggered_aliases(
-    offset_definitions: dict[str, TagDefinition],
-) -> dict[str, TagDefinition]:
-    """Turn every staggered dimension tag into a alias of its base dimension."""
-    result: dict[str, TagDefinition] = {}
-    aliases: dict[str, TagDefinition] = {}
-    for name, tag_def in offset_definitions.items():
-        if tag_def.alias is None and common.is_staggered(common.Dimension(value=name)):
-            base_name = common.as_non_staggered(common.Dimension(value=name)).value
-            # ensure the base tag exists (as alias target and loop dimension) in this position
-            result.setdefault(base_name, TagDefinition(name=Sym(id=base_name)))
-            aliases[name] = TagDefinition(name=Sym(id=name), alias=SymRef(id=base_name))
+    dimension_tags: dict[str, TagDefinition] = {}
+    staggered_aliases: dict[str, TagDefinition] = {}
+    for dim in dims:
+        tag_def = _dimension_tag(dim, grid_type)
+        if tag_def.alias is None and common.is_staggered(dim):
+            # a staggered dimension is an alias of the point dimension, which has to be defined as well
+            base_tag = common.as_non_staggered(dim).tag
+            base_name = codegen_utils.codegen_name(base_tag)
+            dimension_tags.setdefault(base_tag, TagDefinition(name=Sym(id=base_name)))
+            staggered_aliases[dim.tag] = TagDefinition(
+                name=tag_def.name, alias=SymRef(id=base_name)
+            )
         else:
-            result[name] = tag_def
-    return {**result, **aliases}
+            dimension_tags[dim.tag] = tag_def
+    return {
+        **dimension_tags,
+        **{
+            name: TagDefinition(name=Sym(id=codegen_utils.codegen_name(name)))
+            for name in offset_provider_type
+        },
+        # last: an alias must come after its target
+        **staggered_aliases,
+    }
 
 
 def _literal_as_integral_constant(node: itir.Literal) -> IntegralConstant:
@@ -311,14 +317,14 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return Literal(value=node.value, type=node.type.kind.name.lower())
 
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> OffsetLiteral:
-        return OffsetLiteral(value=node.value)
+        return OffsetLiteral(value=codegen_utils.codegen_name(node.value))
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> Literal:
         return self.visit(node.codomain, **kwargs)
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> Literal:
         assert isinstance(node.type, ts.DimensionType)
-        return Literal(value=node.type.dim.value, type="axis_literal")
+        return Literal(value=codegen_utils.codegen_name(node.type.dim.tag), type="axis_literal")
 
     def _make_domain(self, node: itir.FunCall) -> tuple[TaggedValues, TaggedValues]:
         tags = []
@@ -395,7 +401,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                     common.get_offset_type(self.offset_provider_type, o),
                     common.NeighborConnectivityType,
                 ):
-                    connectivities.append(SymRef(id=o))
+                    connectivities.append(SymRef(id=codegen_utils.codegen_name(o)))
         return UnstructuredDomain(
             tagged_sizes=sizes, tagged_offsets=domain_offsets, connectivities=connectivities
         )
@@ -590,7 +596,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 backend=backend,
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
-                axis=SymRef(id=axis.value),
+                axis=SymRef(id=codegen_utils.codegen_name(axis.value)),
             )
         assert projector is None  # only scans have projectors
         return StencilExecution(
@@ -610,8 +616,8 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         executions = self.visit(node.body, extracted_functions=extracted_functions)
         executions = self._merge_scans(executions)
         function_definitions = self.visit(node.function_definitions) + extracted_functions
-        offset_definitions = _add_staggered_aliases(
-            _collect_tag_definitions(node, self.grid_type, self.offset_provider_type)
+        offset_definitions = _collect_tag_definitions(
+            node, self.grid_type, self.offset_provider_type
         )
         return Program(
             id=SymbolName(node.id),
@@ -631,7 +637,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 assert all(isinstance(i, ts.ScalarType) for i in x.types)
                 return "::gridtools::tuple<" + ", ".join(dtype_to_cpp(i) for i in x.types) + ">"  # type: ignore[arg-type] # ensured by assert
             assert isinstance(x, ts.ScalarType)
-            res = cpp_utils.pytype_to_cpptype(x)
+            res = codegen_utils.pytype_to_cpptype(x)
             assert isinstance(res, str)
             return res
 

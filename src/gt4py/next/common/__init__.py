@@ -15,8 +15,8 @@ enforces. The exceptions are the annotation-only imports under `TYPE_CHECKING`
 and the lazy imports used by the `Dimension` operators (see `dimensions`).
 
 1. `ranges`: unbounded and bounded unit ranges (`Infinity`, `UnitRange`).
-2. `dimensions`: `Dimension` and its kinds, ordering and promotion of dimensions,
-   staggered dimensions, index ranges and indices.
+2. `dimensions`: dimension classes (`Dimension`), their kinds and tags, ordering and
+   promotion, staggered pairs, indices (`Index`) and index ranges (`IndexRange`).
 3. `domains`: `Domain` and `GridType`.
 4. `fields`: the `Field` protocols and the primitive value types.
 5. `connectivities`: connectivity types and protocols, `CartesianConnectivity`.
@@ -44,37 +44,45 @@ from gt4py.next.common.connectivities import (
     is_neighbor_table as is_neighbor_table,
 )
 from gt4py.next.common.dimensions import (
-    _STAGGERED_PREFIX as _STAGGERED_PREFIX,
     AbsoluteIndexElement as AbsoluteIndexElement,
     AbsoluteIndexSequence as AbsoluteIndexSequence,
     AnyIndexElement as AnyIndexElement,
     AnyIndexSequence as AnyIndexSequence,
     AnyIndexSpec as AnyIndexSpec,
+    CanonicalAbsoluteIndexSequence as CanonicalAbsoluteIndexSequence,
+    CartesianAxis as CartesianAxis,
+    CartesianAxisEdge as CartesianAxisEdge,
+    CartesianAxisPoint as CartesianAxisPoint,
+    CartesianDimension as CartesianDimension,
+    CartesianDimensionMeta as CartesianDimensionMeta,
     Dimension as Dimension,
     DimensionKind as DimensionKind,
+    DimensionMeta as DimensionMeta,
     Dims as Dims,
     DimsT as DimsT,
     DimT as DimT,
     DimT_co as DimT_co,
     DomainDimT as DomainDimT,
-    FiniteIndexRange as FiniteIndexRange,
     Index as Index,
     IndexRange as IndexRange,
+    IndexSelection as IndexSelection,
     IndexSlice as IndexSlice,
     IntIndex as IntIndex,
     RelativeIndexElement as RelativeIndexElement,
     RelativeIndexSequence as RelativeIndexSequence,
     ShapeTs as ShapeTs,
+    StaggeredWith as StaggeredWith,
     Tag as Tag,
     as_any_index_sequence as as_any_index_sequence,
     as_non_staggered as as_non_staggered,
     cartesian_shift as cartesian_shift,
     check_dims as check_dims,
+    dimension_order_key as dimension_order_key,
     flip_staggered as flip_staggered,
+    get_dimension as get_dimension,
     index_range as index_range,
     is_absolute_index_sequence as is_absolute_index_sequence,
     is_any_index_element as is_any_index_element,
-    is_finite_index_range as is_finite_index_range,
     is_index_slice as is_index_slice,
     is_int_index as is_int_index,
     is_relative_index_sequence as is_relative_index_sequence,

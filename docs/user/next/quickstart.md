@@ -33,17 +33,19 @@ C++17 must also be available on the system.
 
 ## Dimensions
 
-In GT4Py, the axes of the grid have names. A **dimension** is created once, and
-it is then used to declare fields, to move between grid points, and to select the
-region where a computation runs.
+In GT4Py, the axes of the grid are **dimensions**.
+Cartesian axes, such as `I` and `J` below, subclass `gtx.CartesianDimension`,
+which also supports index arithmetic such as `I + 1`. A dimension is declared
+once, and it is then used to declare fields, to move between grid points, and to
+select the region where a computation runs.
 
 ```{code-cell} ipython3
 import numpy as np
 
 import gt4py.next as gtx
 
-I = gtx.Dimension("I")
-J = gtx.Dimension("J")
+class I(gtx.CartesianDimension): ...
+class J(gtx.CartesianDimension): ...
 ```
 
 ## Fields
@@ -66,7 +68,7 @@ lap_phi = gtx.zeros(domain)
 print(phi.domain)
 ```
 
-The output lists, for each dimension, its kind and its range of indices
+The output lists each dimension and its range of indices
 (`start:stop`, with `stop` excluded). Here `domain` covers all the points of
 the grid.
 

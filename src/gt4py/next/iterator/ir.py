@@ -40,7 +40,8 @@ class Node(eve.Node):
     def __str__(self) -> str:
         from gt4py.next.iterator.pretty_printer import pformat
 
-        return pformat(self)
+        # For display (e.g. embedded in messages): short dimension names, no header.
+        return pformat(self, dimension_header=False)
 
     def __hash__(self) -> int:
         return hash(
@@ -90,10 +91,17 @@ class OffsetLiteral(Expr):
 
 
 class AxisLiteral(Expr):
-    # TODO(havogt): Refactor to use declare Axis/Dimension at the Program level.
-    # Now every use of the literal has to provide the kind, where usually we only care of the name.
-    value: str
-    kind: common.DimensionKind = common.DimensionKind.HORIZONTAL
+    dim: type[common.Dimension] = eve.field(validator=ts.check_dimensions, kw_only=True)
+
+    # TODO(havogt): Remove `value` and `kind` once callers read `dim` directly.
+    @property
+    def value(self) -> common.Tag:
+        """The dimension's tag, its IR spelling."""
+        return self.dim.tag
+
+    @property
+    def kind(self) -> common.DimensionKind:
+        return self.dim.kind
 
 
 class CartesianOffset(Expr):

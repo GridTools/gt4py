@@ -25,6 +25,7 @@ from gt4py.next.embedded import nd_array_field
 from gt4py.next.otf import runners, stages
 from gt4py.next.otf import workflow as gtx_workflow
 from gt4py.next.program_processors.runners.dace import (
+    sdfg_args as gtx_dace_args,
     sdfg_utils as dace_sdfg_utils,
     transformations as gtx_transformations,
 )
@@ -150,9 +151,8 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols={
-                    "__a_IDim_stride": 1,
-                    "__b_IDim_stride": 1,
-                    "__out_IDim_stride": 1,
+                    gtx_dace_args.field_stride_symbol(name, IDim).name: 1
+                    for name in ("a", "b", "out")
                 },
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 gpu_block_size=optimization_args["gpu_block_size"],
@@ -167,9 +167,8 @@ def test_make_backend(auto_optimize, device_type, monkeypatch):
                 sdfg,
                 gpu=on_gpu,
                 constant_symbols={
-                    "__a_IDim_stride": 1,
-                    "__b_IDim_stride": 1,
-                    "__out_IDim_stride": 1,
+                    gtx_dace_args.field_stride_symbol(name, IDim).name: 1
+                    for name in ("a", "b", "out")
                 },
                 transient_memory_mode=optimization_args["transient_memory_mode"],
                 blocking_dim=optimization_args["blocking_dim"],
@@ -758,15 +757,15 @@ def test_backend_allocator_layout_connectivity_mismatch():
     edge_field = gtx.as_field([Edge], np.arange(3.0))
 
     out = gtx.zeros({Vertex: 3})
-    v2e_sum(edge_field, out=out, offset_provider={"V2E": _make_v2e_connectivity(backend)})
+    v2e_sum(edge_field, out=out, offset_provider={V2E.value: _make_v2e_connectivity(backend)})
     assert np.array_equal(out.asnumpy(), [1.0, 3.0, 2.0])
 
     # A different connectivity compiles a new program variant, so this is a first call:
     # the fast-call check of the tables is covered in `test_dace_bindings.py`.
     out = gtx.zeros({Vertex: 3})
     with pytest.raises(RuntimeError) as excinfo:
-        v2e_sum(edge_field, out=out, offset_provider={"V2E": _make_v2e_connectivity(np)})
+        v2e_sum(edge_field, out=out, offset_provider={V2E.value: _make_v2e_connectivity(np)})
     assert str(excinfo.value) == dace_sdfg_utils.stride_mismatch_message(
-        "connectivity V2E", 0, 1, 2
+        f"connectivity {V2E.value}", 0, 1, 2
     )
     assert np.all(out.asnumpy() == 0)  # the program did not run

@@ -36,7 +36,6 @@ from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     domain_utils,
     ir_makers as im,
-    misc as ir_misc,
 )
 from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.program_processors.runners.dace import sdfg_args as gtx_dace_args
@@ -75,7 +74,7 @@ def _lower_lambda_to_nested_sdfg(
     lambda_params: Sequence[gtir.Sym],
     scan_forward: bool,
     scan_carry_symbol: gtir.Sym,
-    scan_dim: gtx_common.Dimension,
+    scan_dim: type[gtx_common.Dimension],
 ) -> tuple[gtir_to_sdfg.SubgraphContext, gtir_to_sdfg_types.FieldopResult]:
     """
     Helper method to lower the lambda node representing the scan stencil dataflow
@@ -162,7 +161,7 @@ def _lower_lambda_to_nested_sdfg(
         assert isinstance(scan_init_data.gt_type, ts.ListType)
         assert scan_init_data.gt_type.offset_type
         offset_type = scan_init_data.gt_type.offset_type
-        offset_provider_type = sdfg_builder.get_offset_provider_type(offset_type.value)
+        offset_provider_type = sdfg_builder.get_offset_provider_type(offset_type.tag)
         assert isinstance(offset_provider_type, gtx_common.NeighborConnectivityType)
         list_size = offset_provider_type.max_neighbors
         # The local (list) dimension of the scan result takes the position that
@@ -329,7 +328,7 @@ def _handle_dataflow_result_of_nested_sdfg(
     outer_ctx: gtir_to_sdfg.SubgraphContext,
     inner_data: gtir_to_sdfg_types.FieldopData,
     output_domain: infer_domain.NonTupleDomainAccess,
-    scan_dim: gtx_common.Dimension,
+    scan_dim: type[gtx_common.Dimension],
 ) -> gtir_to_sdfg_lambda.DataflowOutputEdge | None:
     assert isinstance(inner_data.gt_type, ts.FieldType)
     inner_dataname = inner_data.dc_node.data
@@ -481,7 +480,7 @@ def translate_scan_fieldop(
 
     # params[3]: the scan dimension
     assert isinstance(scan_expr.args[3], gtir.AxisLiteral)
-    scan_dim = ir_misc.dim_from_axis_literal(scan_expr.args[3])
+    scan_dim = scan_expr.args[3].dim
 
     # define the symbols passed as parameter to the lambda expression, which consists
     # of the carry argument and all lambda function arguments

@@ -8,10 +8,31 @@
 
 import pytest
 
+import gt4py.next as gtx
+
+from gt4py.next import common
 from gt4py.next.iterator import builtins, ir, pretty_printer
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.pretty_printer import PrettyPrinter, pformat
 from gt4py.next.type_system import type_specifications as ts
+
+
+class IDim(gtx.CartesianDimension): ...
+
+
+class JDim(gtx.CartesianDimension): ...
+
+
+class KHalfDim(gtx.CartesianAxisEdge["KDim"], kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class KDim(gtx.CartesianAxisPoint[KHalfDim], kind=gtx.DimensionKind.VERTICAL): ...
+
+
+class Vertex(gtx.Dimension): ...
+
+
+class LocalDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
 
 def test_hmerge():
@@ -234,10 +255,8 @@ def test_shift():
 
 
 def test_cartesian_offset():
-    testee = ir.CartesianOffset(
-        domain=ir.AxisLiteral(value="I"), codomain=ir.AxisLiteral(value="J")
-    )
-    expected = "Iₕ→Jₕ"
+    testee = ir.CartesianOffset(domain=ir.AxisLiteral(dim=IDim), codomain=ir.AxisLiteral(dim=JDim))
+    expected = f"dim IDim = {IDim.tag}ₕᵃ;\ndim JDim = {JDim.tag}ₕᵃ;\nIDimₕ→JDimₕ"
     actual = pformat(testee)
     assert actual == expected
 
@@ -259,35 +278,94 @@ def test_make_tuple():
     assert actual == expected
 
 
-def test_axis_literal_horizontal():
-    testee = ir.AxisLiteral(value="I", kind=ir.DimensionKind.HORIZONTAL)
-    expected = "Iₕ"
-    actual = pformat(testee)
-    assert actual == expected
+@pytest.mark.parametrize(
+    "dim, suffix",
+    [
+        (IDim, "ₕᵃ"),
+        (KDim, "ᵥᵃᵖ⇄KHalfDim"),
+        (KHalfDim, "ᵥᵃᵉ⇄KDim"),
+        (Vertex, "ₕ"),
+        (LocalDim, "ₗ"),
+    ],
+)
+def test_axis_literal(dim, suffix):
+    expected = f"dim {dim.__qualname__} = {dim.tag}{suffix};\n{dim.__qualname__}{suffix[0]}"
+    assert pformat(ir.AxisLiteral(dim=dim)) == expected
 
 
-def test_axis_literal_vertical():
-    testee = ir.AxisLiteral(value="I", kind=ir.DimensionKind.VERTICAL)
-    expected = "Iᵥ"
-    actual = pformat(testee)
-    assert actual == expected
-
-
-def test_axis_literal_local():
-    testee = ir.AxisLiteral(value="V2E", kind=ir.DimensionKind.LOCAL)
-    expected = "V2Eₗ"
-    actual = pformat(testee)
-    assert actual == expected
+def test_axis_literal_without_header_is_printed_in_full():
+    # a printer not run through `apply` assigns no short names
+    assert PrettyPrinter().visit(ir.AxisLiteral(dim=IDim), prec=0) == [f"{IDim.tag}ₕᵃ"]
 
 
 def test_named_range_horizontal():
     testee = ir.FunCall(
         fun=ir.SymRef(id="named_range"),
-        args=[ir.AxisLiteral(value="IDim"), ir.SymRef(id="x"), ir.SymRef(id="y")],
+        args=[ir.AxisLiteral(dim=IDim), ir.SymRef(id="x"), ir.SymRef(id="y")],
     )
-    expected = "IDimₕ: [x, y["
+    expected = f"dim IDim = {IDim.tag}ₕᵃ;\nIDimₕ: [x, y["
     actual = pformat(testee)
     assert actual == expected
+
+
+def test_dimension_header_is_printed_once_at_the_root():
+    testee = im.make_tuple(
+        im.domain(common.GridType.CARTESIAN, {IDim: (0, 10), KHalfDim: (0, 5)}),
+        ir.AxisLiteral(dim=IDim),
+    )
+    expected = (
+        f"dim IDim = {IDim.tag}ₕᵃ;\n"
+        f"dim KHalfDim = {KHalfDim.tag}ᵥᵃᵉ⇄KDim;\n"
+        "{c⟨ IDimₕ: [0, 10[, KHalfDimᵥ: [0, 5[ ⟩, IDimₕ}"
+    )
+    assert pformat(testee) == expected
+
+
+def _horizontal_dimension(
+    module: str,
+    qualname: str,
+    kind: common.DimensionKind = common.DimensionKind.HORIZONTAL,
+    is_cartesian_axis: bool = False,
+    staggered: str | None = None,
+) -> type[common.Dimension]:
+    """A dimension with the given tag, by default a horizontal one that is not a Cartesian axis."""
+    if staggered is not None:
+        cartesian = common.CartesianAxis.POINT
+    else:
+        cartesian = common.CartesianAxis.AXIS if is_cartesian_axis else None
+    return common.get_dimension(f"{module}:{qualname}", kind, cartesian, staggered)
+
+
+@pytest.mark.parametrize(
+    "dims, expected",
+    [
+        (
+            (
+                _horizontal_dimension("pkg", "X"),
+                _horizontal_dimension("pkg", "X", common.DimensionKind.VERTICAL),
+            ),
+            "{pkg:Xₕ, pkg:Xᵥ}",
+        ),
+        (
+            (
+                _horizontal_dimension("pkg.x.dims", "Vertex"),
+                _horizontal_dimension("pkg.y.dims", "Vertex"),
+            ),
+            "{pkg.x.dims:Vertexₕ, pkg.y.dims:Vertexₕ}",
+        ),
+    ],
+)
+def test_dimensions_without_a_short_name_are_printed_in_full(dims, expected):
+    testee = im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in dims))
+    assert pformat(testee) == expected
+    assert str(testee) == expected
+
+
+def test_str_displays_short_names_without_header():
+    testee = im.domain(common.GridType.CARTESIAN, {IDim: (0, 10)})
+    assert str(testee) == "c⟨ IDimₕ: [0, 10[ ⟩"
+    assert pformat(testee, dimension_header=False) == str(testee)
+    assert pformat(testee) == f"dim IDim = {IDim.tag}ₕᵃ;\n{testee}"
 
 
 def test_cartesian_domain():

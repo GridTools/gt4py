@@ -17,7 +17,7 @@ import numpy as np
 
 from gt4py.next import common
 from gt4py.next.iterator import builtins, ir as itir
-from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im, misc
+from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.transforms import trace_shifts
 from gt4py.next.iterator.transforms.constant_folding import ConstantFolding
 from gt4py.next.type_system import type_info
@@ -134,7 +134,11 @@ def _unstructured_translate_range_statically(
 @dataclasses.dataclass(frozen=True)
 class SymbolicDomain:
     grid_type: common.GridType
-    ranges: dict[common.Dimension, SymbolicRange]
+    ranges: dict[type[common.Dimension], SymbolicRange]
+
+    def __post_init__(self) -> None:
+        for dim in self.ranges:
+            common.dimensions.check_dimension(dim)
 
     def __hash__(self) -> int:
         return hash((self.grid_type, frozenset(self.ranges.items())))
@@ -150,19 +154,17 @@ class SymbolicDomain:
     def from_expr(cls, node: itir.Node) -> SymbolicDomain:
         assert cpm.is_call_to(node, ("unstructured_domain", "cartesian_domain"))
 
-        ranges: dict[common.Dimension, SymbolicRange] = {}
+        ranges: dict[type[common.Dimension], SymbolicRange] = {}
         for named_range in node.args:
             assert cpm.is_call_to(named_range, "named_range")
             axis_literal, lower_bound, upper_bound = named_range.args
             assert isinstance(axis_literal, itir.AxisLiteral)
 
-            ranges[common.Dimension(value=axis_literal.value, kind=axis_literal.kind)] = (
-                SymbolicRange(lower_bound, upper_bound)
-            )
+            ranges[axis_literal.dim] = SymbolicRange(lower_bound, upper_bound)
         return cls(_GRID_TYPE_MAPPING[node.fun.id], ranges)
 
     def as_expr(self) -> itir.FunCall:
-        converted_ranges: dict[common.Dimension, tuple[itir.Expr, itir.Expr]] = {
+        converted_ranges: dict[type[common.Dimension], tuple[itir.Expr, itir.Expr]] = {
             key: (value.start, value.stop) for key, value in self.ranges.items()
         }
         return im.domain(self.grid_type, converted_ranges)
@@ -193,8 +195,8 @@ class SymbolicDomain:
                     raise NotImplementedError("Dynamic cartesian offsets not supported.")
                 assert isinstance(val, itir.Literal) and type_info.is_integral_scalar(val.type)
 
-                old_dim = misc.dim_from_axis_literal(off.domain)
-                new_dim = misc.dim_from_axis_literal(off.codomain)
+                old_dim = off.domain.dim
+                new_dim = off.codomain.dim
 
                 assert new_dim not in new_ranges or old_dim == new_dim
 
@@ -224,10 +226,10 @@ class SymbolicDomain:
                     new_dim = connectivity.codomain
 
                 assert new_dim not in new_ranges or old_dim == new_dim
-                if symbolic_domain_sizes is not None and new_dim.value in symbolic_domain_sizes:
+                if symbolic_domain_sizes is not None and new_dim.tag in symbolic_domain_sizes:
                     new_range = SymbolicRange(
                         im.literal(str(0), builtins.INTEGER_INDEX_BUILTIN),
-                        im.ensure_expr(symbolic_domain_sizes[new_dim.value]),
+                        im.ensure_expr(symbolic_domain_sizes[new_dim.tag]),
                     )
                 else:
                     assert common.is_neighbor_table(connectivity)
@@ -342,9 +344,10 @@ def domain_complement(domain: SymbolicDomain) -> SymbolicDomain:
 
 
 def promote_domain(
-    domain: SymbolicDomain, target_dims: Iterable[common.Dimension]
+    domain: SymbolicDomain, target_dims: Iterable[type[common.Dimension]]
 ) -> SymbolicDomain:
     """Return a domain that is extended with the dimensions of target_dims."""
+    target_dims = list(target_dims)
     assert set(domain.ranges.keys()).issubset(target_dims)
     dims_dict = {
         dim: domain.ranges[dim]

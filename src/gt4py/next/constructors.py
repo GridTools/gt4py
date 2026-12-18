@@ -167,17 +167,17 @@ class FieldConstructor:
 
     def as_field(
         self,
-        domain: common.DomainLike | Sequence[common.Dimension],
+        domain: common.DomainLike | Sequence[type[common.Dimension]],
         data: core_defs.NDArrayObject,
         *,
         dtype: core_defs.DTypeLike | None = None,
-        origin: Mapping[common.Dimension, int] | None = None,
+        origin: Mapping[type[common.Dimension], int] | None = None,
     ) -> nd_array_field.NdArrayField:
         """Create a `Field` from an array-like object. See :func:`as_field` for details."""
         if isinstance(domain, Sequence) and all(
-            isinstance(dim, common.Dimension) for dim in domain
+            isinstance(dim, common.DimensionMeta) for dim in domain
         ):
-            domain = cast(Sequence[common.Dimension], domain)
+            domain = cast(Sequence[type[common.Dimension]], domain)
             if len(domain) != data.ndim:
                 raise ValueError(
                     f"Cannot construct 'Field' from array of shape '{data.shape}' and domain '{domain}'."
@@ -428,7 +428,7 @@ def empty(
         Initialize a field in one dimension with a backend and a range domain:
 
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianDimension): ...
         >>> a = gtx.empty({IDim: range(3, 10)}, allocator=gtx.itir_python)
         >>> a.shape
         (7,)
@@ -437,7 +437,7 @@ def empty(
 
         >>> import numpy as np
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianDimension): ...
         >>> a = gtx.empty({IDim: range(3, 10)}, allocator=np)
         >>> a.shape
         (7,)
@@ -445,7 +445,7 @@ def empty(
         Initialize with a device and an integer domain. It works like a shape with named dimensions:
 
         >>> from gt4py._core import definitions as core_defs
-        >>> JDim = gtx.Dimension("J")
+        >>> class JDim(gtx.CartesianDimension): ...
         >>> b = gtx.empty(
         ...     {IDim: 3, JDim: 3}, int, device=core_defs.Device(core_defs.DeviceType.CPU, 0)
         ... )
@@ -473,7 +473,7 @@ def zeros(
 
     Examples:
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianDimension): ...
         >>> gtx.zeros({IDim: range(3, 10)}, allocator=gtx.itir_python).ndarray
         array([0., 0., 0., 0., 0., 0., 0.])
     """
@@ -498,7 +498,7 @@ def ones(
 
     Examples:
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianDimension): ...
         >>> gtx.ones({IDim: range(3, 10)}, allocator=gtx.itir_python).ndarray
         array([1., 1., 1., 1., 1., 1., 1.])
     """
@@ -529,7 +529,7 @@ def full(
 
     Examples:
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianDimension): ...
         >>> gtx.full({IDim: 3}, 5, allocator=gtx.itir_python).ndarray
         array([5, 5, 5])
     """
@@ -540,11 +540,11 @@ def full(
 
 @eve.utils.with_fluid_partial
 def as_field(
-    domain: common.DomainLike | Sequence[common.Dimension],
+    domain: common.DomainLike | Sequence[type[common.Dimension]],
     data: core_defs.NDArrayObject,
     dtype: core_defs.DTypeLike | None = None,
     *,
-    origin: Mapping[common.Dimension, int] | None = None,
+    origin: Mapping[type[common.Dimension], int] | None = None,
     aligned_index: Sequence[common.Index] | None = None,
     allocator: Allocator | None = None,
     device: core_defs.Device | None = None,
@@ -574,7 +574,7 @@ def as_field(
     Examples:
         >>> import numpy as np
         >>> from gt4py import next as gtx
-        >>> IDim = gtx.Dimension("I")
+        >>> class IDim(gtx.CartesianDimension): ...
         >>> xdata = np.array([1, 2, 3])
 
         Automatic domain from just dimensions:
@@ -606,12 +606,12 @@ def as_field(
 
 @eve.utils.with_fluid_partial
 def as_connectivity(
-    domain: common.DomainLike | Sequence[common.Dimension],
-    codomain: common.Dimension,
+    domain: common.DomainLike | Sequence[type[common.Dimension]],
+    codomain: type[common.Dimension],
     data: core_defs.NDArrayObject,
     dtype: core_defs.DTypeLike | None = None,
     *,
-    origin: Mapping[common.Dimension, int] | None = None,
+    origin: Mapping[type[common.Dimension], int] | None = None,
     aligned_index: Sequence[common.Index] | None = None,
     allocator: Allocator | None = None,
     device: core_defs.Device | None = None,
@@ -622,7 +622,7 @@ def as_connectivity(
 
     Arguments:
         domain: The domain of the connectivity. It can be either a `common.DomainLike` object or a
-            sequence of `common.Dimension` objects.
+            sequence of dimensions.
         codomain: The codomain dimension of the connectivity.
         data: The data used to construct the connectivity field.
         dtype: The data type of the connectivity. If not provided, it will be inferred from the data.
@@ -648,17 +648,17 @@ def as_connectivity(
     Examples:
         >>> import numpy as np
         >>> from gt4py import next as gtx
-        >>> Vertex = gtx.Dimension("Vertex")
-        >>> Edge = gtx.Dimension("Edge")
-        >>> V2EDim = gtx.Dimension("V2E", kind=gtx.DimensionKind.LOCAL)
+        >>> class Vertex(gtx.Dimension): ...
+        >>> class Edge(gtx.Dimension): ...
+        >>> class V2EDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
         >>> data = np.array([[0, 1], [1, 2], [2, 0]])
         >>> conn = gtx.as_connectivity([Vertex, V2EDim], Edge, data)
         >>> conn.ndarray
         array([[0, 1],
                [1, 2],
                [2, 0]])
-        >>> conn.domain
-        Domain(dims=(Dimension(value='Vertex', kind=<DimensionKind.HORIZONTAL: 'horizontal'>), Dimension(value='V2E', kind=<DimensionKind.LOCAL: 'local'>)), ranges=(UnitRange(0, 3), UnitRange(0, 2)))
+        >>> print(conn.domain)
+        Domain(Vertex=(0:3), V2EDim=(0:2))
     """
     if skip_value is eve.NOTHING:
         skip_value = (

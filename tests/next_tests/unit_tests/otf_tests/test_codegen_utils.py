@@ -1,0 +1,85 @@
+# GT4Py - GridTools Framework
+#
+# Copyright (c) 2014-2024, ETH Zurich
+# All rights reserved.
+#
+# Please, refer to the LICENSE file in the root directory.
+# SPDX-License-Identifier: BSD-3-Clause
+
+import itertools
+import re
+
+import pytest
+
+from gt4py.next.otf import codegen_utils
+
+
+class TestCodegenName:
+    """`codegen_name` must be injective: a collision means two dimensions sharing a symbol."""
+
+    @pytest.mark.parametrize(
+        "tag, expected",
+        [
+            ("IDim", "IDim"),
+            ("mod.V2E.Local", "mod_dV2E_dLocal"),
+            ("mod:V2E.Local", "mod_cV2E_dLocal"),
+            ("a.b_c", "a_db_uc"),
+            ("a_b.c", "a_ub_dc"),
+            ("my__mod.X", "my_u_umod_dX"),
+            ("_CONST_DIM", "_uCONST_uDIM"),
+            # a function-local tag: the angle brackets must not survive into the identifier
+            ("mod:f.<locals>.K", "mod_cf_d_alocals_b_dK"),
+        ],
+    )
+    def test_known_values(self, tag, expected):
+        assert codegen_utils.codegen_name(tag) == expected
+
+    def test_output_is_an_identifier_for_the_tag_of_a_dimension(self):
+        for tag in ["mod:V2E.Local", "a.b_c", "_CONST_DIM", "pkg:sub.Dim", "mod:f.<locals>.K"]:
+            assert re.fullmatch(r"[A-Za-z_]\w*", codegen_utils.codegen_name(tag)), tag
+
+    @pytest.mark.parametrize("name", ["class", "A-B", "1x", "a b"])
+    def test_other_characters_are_kept(self, name):
+        # the name of an offset is not validated: it only has to avoid the escaped characters
+        assert codegen_utils.codegen_name(name) == name
+
+    def test_injective_exhaustively(self):
+        """
+        Exhaustive over the characters that can actually collide, to a length that covers
+        every interaction between them.
+        """
+        # every character a tag can contain that needs escaping, plus the escape letters
+        alphabet = "a._:<>budc"
+        seen: dict[str, str] = {}
+        for length in range(1, 5):
+            for tag in map("".join, itertools.product(alphabet, repeat=length)):
+                mangled = codegen_utils.codegen_name(tag)
+                assert mangled not in seen, (
+                    f"collision: {seen.get(mangled)!r} and {tag!r} both map to {mangled!r}"
+                )
+                seen[mangled] = tag
+        assert len(seen) == sum(len(alphabet) ** n for n in range(1, 5))
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "IDim",
+            "a_b.c",
+            "mod:V2E.Local",
+            "pkg:Owner[pkg:K]",
+            "",
+            "a_ud.b",
+            "_ud_du",
+            "a<b.c>",
+            "_a<_b>",
+            "__main__:make.<locals>.L",
+            "ä_ö.ß",
+        ],
+    )
+    def test_tag_round_trip(self, tag):
+        assert codegen_utils.tag_from_codegen_name(codegen_utils.codegen_name(tag)) == tag
+
+    @pytest.mark.parametrize("name", ["a_", "a_x", "a__b", "a_\nb"])
+    def test_tag_from_an_unmangled_name(self, name):
+        with pytest.raises(ValueError, match=f"'{name}' is not a mangled dimension or offset tag"):
+            codegen_utils.tag_from_codegen_name(name)

@@ -7,7 +7,12 @@ tags: []
 - **Status**: valid
 - **Authors**: Till Ehrengruber (@tehrengruber)
 - **Created**: 2026-07-08
-- **Updated**: 2026-07-09
+- **Updated**: 2026-12-17
+
+> The declaration and serialization follow
+> [ADR 0031](0031-Dimensions_As_Nominal_Types.md), which supersedes the *Encoding*
+> section below: a staggered dimension is the `CartesianAxisEdge` member of a declared
+> staggered pair, and gtfn aliases the pair's two tags as described there.
 
 A **staggered dimension** is a dimension sitting at the **half-integer**
 positions of a base dimension. For example, in a cell-centered 2D Cartesian grid

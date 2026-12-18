@@ -10,16 +10,16 @@ import copy
 
 import pytest
 
-from gt4py.next import common
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next.iterator.transforms import pass_manager
-from gt4py.next.iterator.transforms import scan_fusion
+from gt4py.next.iterator.transforms import pass_manager, scan_fusion
 from gt4py.next.type_system import type_specifications as ts
+
+from next_tests.integration_tests.cases_utils import KDim
 
 
 def make_shadowed_program(scope):
-    k = common.Dimension("K", kind=common.DimensionKind.VERTICAL)
+    k = KDim
     field_type = ts.FieldType(dims=[k], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64))
     domain = im.domain("cartesian_domain", {k: (0, 5)})
     scan = im.scan(

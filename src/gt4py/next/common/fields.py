@@ -61,7 +61,9 @@ class GTFieldInterface(core_defs.GTDimsInterface, core_defs.GTOriginInterface, P
 
     @property
     def __gt_dims__(self) -> tuple[str, ...]:
-        return tuple(d.value for d in self.__gt_domain__.dims)
+        # NOTE: `__name__`, not the `tag`: `gt4py.cartesian` identifies axes by bare names (`"I"`,
+        # `"J"`, `"K"`), and a tag would not match, transposing the axes.
+        return tuple(d.__name__ for d in self.__gt_domain__.dims)
 
 
 @runtime_checkable
@@ -76,7 +78,7 @@ class Field(GTFieldInterface, Protocol[dimensions.DimsT, core_defs.ScalarT]):
         return self.domain
 
     @property
-    def codomain(self) -> type[core_defs.ScalarT] | dimensions.Dimension: ...
+    def codomain(self) -> type[core_defs.ScalarT] | type[dimensions.Dimension]: ...
 
     @property
     def dtype(self) -> core_defs.DType[core_defs.ScalarT]: ...

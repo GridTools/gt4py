@@ -17,7 +17,7 @@ from typing import Any, Optional, Sequence, TypeVar, Union
 import gt4py.eve as eve
 from gt4py.eve.codegen import JinjaTemplate as as_jinja, TemplatedGenerator
 from gt4py.next import custom_layout_allocators as next_allocators
-from gt4py.next.otf import artifacts, cpp_utils
+from gt4py.next.otf import artifacts, codegen_utils
 from gt4py.next.otf.binding import cpp_interface, interface
 from gt4py.next.type_system import type_specifications as ts
 
@@ -96,13 +96,13 @@ def _type_string(type_: ts.TypeSpec) -> str:
         ndims = len(type_.dims)
         # cannot be ListType: the concept is represented as Field with local Dimension in this interface
         assert isinstance(type_.dtype, ts.ScalarType)
-        dtype = cpp_utils.pytype_to_cpptype(type_.dtype)
+        dtype = codegen_utils.pytype_to_cpptype(type_.dtype)
         shape = f"nanobind::shape<{', '.join(['gridtools::nanobind::dynamic_size'] * ndims)}>"
         buffer_t = f"nanobind::ndarray<{dtype}, {shape}>"
         origin_t = f"std::tuple<{', '.join(['ptrdiff_t'] * ndims)}>"
         return f"std::pair<{buffer_t}, {origin_t}>"
     elif isinstance(type_, ts.ScalarType):
-        return cpp_utils.pytype_to_cpptype(type_)
+        return codegen_utils.pytype_to_cpptype(type_)
     else:
         raise ValueError(f"Type '{type_}' is not supported in nanobind interfaces.")
 
@@ -214,7 +214,7 @@ def make_argument(
             source_buffer=name,
             dimensions=[
                 DimensionSpec(
-                    name=dim.value,
+                    name=codegen_utils.codegen_name(dim.tag),
                     static_stride=1 if dim == unit_stride_dim else None,
                 )
                 for dim in type_.dims

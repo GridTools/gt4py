@@ -35,7 +35,7 @@ class EmbeddedOperator(Generic[_R, _P]):
 class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT], _P]):
     forward: bool
     init: xtyping.MaybeNestedInTuple[core_defs.ScalarT]
-    axis: common.Dimension
+    axis: type[common.Dimension]
 
     def __call__(  # type: ignore[override]
         self,
@@ -79,7 +79,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         def scan_loop(hpos: Sequence[common.Index]) -> None:
             acc: xtyping.MaybeNestedInTuple[core_defs.ScalarT] = self.init
             for k in scan_range.value if self.forward else reversed(scan_range.value):
-                pos = (*hpos, common.Index(scan_axis, k))
+                pos = (*hpos, scan_axis(k))
                 new_args = [_tuple_at(pos, arg) for arg in args]
                 new_kwargs = {k: _tuple_at(pos, v) for k, v in kwargs.items()}
                 acc = self.fun(acc, *new_args, **new_kwargs)  # type: ignore[arg-type] # need to express that the first argument is the same type as the return
@@ -157,8 +157,8 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
 def _get_vertical_ranges(
     domain: xtyping.MaybeNestedInTuple[common.Domain],
 ) -> tuple[common.IndexRange, ...]:
-    ranges: dict[common.Dimension, common.IndexRange] = {}
-    ambiguous: set[common.Dimension] = set()
+    ranges: dict[type[common.Dimension], common.IndexRange] = {}
+    ambiguous: set[type[common.Dimension]] = set()
     for d in utils.flatten_nested_tuple((domain,)):
         for nr in d:
             if nr.dim.kind == common.DimensionKind.VERTICAL and ranges.setdefault(nr.dim, nr) != nr:

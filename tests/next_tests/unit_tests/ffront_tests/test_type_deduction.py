@@ -16,6 +16,7 @@ import pytest
 import gt4py.next.ffront.type_specifications
 from gt4py.next import (
     Dimension,
+    CartesianDimension,
     DimensionKind,
     Field,
     FieldOffset,
@@ -40,10 +41,35 @@ from gt4py.next.type_system import type_specifications as ts
 
 from next_tests.artifacts import custom_named_collections as cnc
 from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
+from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
-# Meaningless dimensions, used for tests.
-TDim = Dimension("TDim")
-SDim = Dimension("SDim")
+# the artifact's named collections are annotated with this very `TDim`
+TDim = cnc.TDim
+
+
+# Dimensions used by these tests only.
+class X(CartesianDimension): ...
+
+
+class Y(CartesianDimension): ...
+
+
+class Y2XDim(Dimension, kind=DimensionKind.LOCAL): ...
+
+
+class K(CartesianDimension, kind=DimensionKind.VERTICAL): ...
+
+
+class ADim(CartesianDimension): ...
+
+
+class BDim(CartesianDimension): ...
+
+
+class CDim(Dimension): ...
+
+
+class SDim(CartesianDimension): ...
 
 
 def test_unpack_assign():
@@ -97,8 +123,6 @@ def test_adding_bool():
 
 def test_binop_nonmatching_dims():
     """Dimension promotion is applied before Binary operations, i.e., they can also work on two fields that don't have the same dimensions."""
-    X = Dimension("X")
-    Y = Dimension("Y")
 
     def nonmatching(a: Field[[X], float64], b: Field[[Y], float64]):
         return a + b
@@ -250,10 +274,7 @@ def test_concat_where_invalid_dtype():
 
 @pytest.fixture
 def premap_setup():
-    X = Dimension("X")
-    Y = Dimension("Y")
-    Y2XDim = Dimension("Y2X", kind=DimensionKind.LOCAL)
-    Y2X = FieldOffset("Y2X", source=X, target=(Y, Y2XDim))
+    Y2X = FieldOffset(Y2XDim.tag, source=X, target=(Y, Y2XDim))
     return X, Y, Y2XDim, Y2X
 
 
@@ -285,7 +306,6 @@ def test_premap_nbfield(premap_setup):
 
 def test_premap_nbfield_with_vertical(premap_setup):
     X, Y, Y2XDim, Y2X = premap_setup
-    K = Dimension("K", kind=DimensionKind.VERTICAL)
 
     def premap_fo(bar: Field[[X, K], int64]) -> Field[[Y, Y2XDim, K], int64]:
         return bar(Y2X)
@@ -335,10 +355,6 @@ def test_mismatched_literals():
 
 
 def test_broadcast_multi_dim():
-    ADim = Dimension("ADim")
-    BDim = Dimension("BDim")
-    CDim = Dimension("CDim")
-
     def simple_broadcast(a: Field[[ADim], float64]):
         return broadcast(a, (ADim, BDim, CDim))
 
@@ -350,10 +366,6 @@ def test_broadcast_multi_dim():
 
 
 def test_broadcast_disjoint():
-    ADim = Dimension("ADim")
-    BDim = Dimension("BDim")
-    CDim = Dimension("CDim")
-
     def disjoint_broadcast(a: Field[[ADim], float64]):
         return broadcast(a, (BDim, CDim))
 
@@ -362,9 +374,7 @@ def test_broadcast_disjoint():
 
 
 def test_broadcast_badtype():
-    ADim = Dimension("ADim")
     BDim = "BDim"
-    CDim = Dimension("CDim")
 
     def badtype_broadcast(a: Field[[ADim], float64]):
         return broadcast(a, (BDim, CDim))
@@ -376,9 +386,6 @@ def test_broadcast_badtype():
 
 
 def test_where_dim():
-    ADim = Dimension("ADim")
-    BDim = Dimension("BDim")
-
     def simple_where(a: Field[[ADim], bool], b: Field[[ADim, BDim], float64]):
         return where(a, b, 9.0)
 
@@ -390,8 +397,6 @@ def test_where_dim():
 
 
 def test_where_broadcast_dim():
-    ADim = Dimension("ADim")
-
     def simple_where(a: Field[[ADim], bool]):
         return where(a, 5.0, 9.0)
 
@@ -403,8 +408,6 @@ def test_where_broadcast_dim():
 
 
 def test_where_tuple_dim():
-    ADim = Dimension("ADim")
-
     def tuple_where(a: Field[[ADim], bool], b: Field[[ADim], float64]):
         return where(a, ((5.0, 9.0), (b, 6.0)), ((8.0, b), (5.0, 9.0)))
 
@@ -429,8 +432,6 @@ def test_where_tuple_dim():
 
 
 def test_where_bad_dim():
-    ADim = Dimension("ADim")
-
     def bad_dim_where(a: Field[[ADim], bool], b: Field[[ADim], float64]):
         return where(a, ((5.0, 9.0), (b, 6.0)), b)
 
@@ -442,9 +443,6 @@ def test_where_bad_dim():
 
 
 def test_where_mixed_dims():
-    ADim = Dimension("ADim")
-    BDim = Dimension("BDim")
-
     def tuple_where_mix_dims(
         a: Field[[ADim], bool], b: Field[[ADim], float64], c: Field[[ADim, BDim], float64]
     ):
@@ -530,8 +528,6 @@ def test_undefined_symbols():
 
 
 def test_as_offset_dim():
-    ADim = Dimension("ADim")
-    BDim = Dimension("BDim")
     Boff = FieldOffset("Boff", source=BDim, target=(BDim,))
 
     def as_offset_dim(a: Field[[ADim, BDim], float], b: Field[[ADim], int]):
@@ -542,8 +538,6 @@ def test_as_offset_dim():
 
 
 def test_as_offset_dtype():
-    ADim = Dimension("ADim")
-    BDim = Dimension("BDim")
     Boff = FieldOffset("Boff", source=BDim, target=(BDim,))
 
     def as_offset_dtype(a: Field[[ADim, BDim], float], b: Field[[BDim], float]):
@@ -554,10 +548,7 @@ def test_as_offset_dtype():
 
 
 def test_as_offset_non_cartesian():
-    Vertex = Dimension("Vertex", kind=DimensionKind.HORIZONTAL)
-    Edge = Dimension("Edge", kind=DimensionKind.HORIZONTAL)
-    V2EDim = Dimension("V2EDim", kind=DimensionKind.LOCAL)
-    V2E = FieldOffset("V2E", source=Edge, target=(Vertex, V2EDim))
+    V2E = FieldOffset(V2EDim.tag, source=Edge, target=(Vertex, V2EDim))
 
     def as_offset_neighbor(a: Field[[Edge], float], b: Field[[Edge], int]):
         return a(as_offset(V2E, b))
@@ -572,6 +563,24 @@ def test_as_offset_non_cartesian():
 
     with pytest.raises(errors.DSLError, match="Cartesian"):
         _ = FieldOperatorParser.apply_to_function(as_offset_cross_dim)
+
+
+@pytest.mark.parametrize("offset", [1, -1, 0.5])
+def test_cartesian_shift_off_an_axis(offset):
+    def shift_along_mesh_location(a: Field[[Edge], float]):
+        return a(Edge + offset)
+
+    with pytest.raises(errors.DSLError, match="'Edge' is not a Cartesian axis"):
+        _ = FieldOperatorParser.apply_to_function(shift_along_mesh_location)
+
+
+def test_cartesian_half_shift_requires_a_staggered_pair():
+    def shift_plain_axis(a: Field[[X], float]):
+        return a(X + 0.5)
+
+    with pytest.raises(errors.DSLError, match="not part of a staggered pair") as error:
+        _ = FieldOperatorParser.apply_to_function(shift_plain_axis)
+    assert error.value.location is not None
 
 
 vpfloat: TypeAlias = float32

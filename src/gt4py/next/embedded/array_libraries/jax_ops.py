@@ -190,7 +190,7 @@ jax.tree_util.register_pytree_node(
 
 class _ConnectivityAuxData(NamedTuple):
     domain: common.Domain
-    codomain: common.Dimension
+    codomain: type[common.Dimension]
     skip_value: Optional[core_defs.IntegralScalar]
     #: as `NdArrayConnectivityField._static_values`, with an array as NumPy compared by memory
     static_values: _StaticValuesByMemory | nd_array_field.StaticValues
@@ -250,5 +250,7 @@ jax.tree_util.register_pytree_node(
     _unflatten_connectivity,
 )
 
-# e.g. the `Dimension`s of an offset provider in the arguments of `jax.jit`
-jax.tree_util.register_static(common.Dimension)
+# Dimension classes in `jax.jit` arguments (e.g. in an offset provider); pytree nodes are
+# registered by exact type, so register the metaclasses.
+jax.tree_util.register_static(common.DimensionMeta)
+jax.tree_util.register_static(common.CartesianDimensionMeta)

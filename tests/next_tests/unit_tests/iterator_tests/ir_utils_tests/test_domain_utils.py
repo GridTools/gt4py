@@ -15,10 +15,18 @@ from gt4py.next.iterator.ir_utils import domain_utils, ir_makers as im
 from gt4py.next import common, constructors
 from next_tests.toy_connectivity import E2VDim, Edge, V2EDim, V2VDim, Vertex
 
-I = common.Dimension("I")
-IHalf = common.flip_staggered(I)
-J = common.Dimension("J")
-K = common.Dimension("J", kind=common.DimensionKind.VERTICAL)
+
+class IHalf(common.CartesianAxisEdge["I"]): ...
+
+
+class I(common.CartesianAxisPoint[IHalf]): ...
+
+
+class J(common.CartesianDimension): ...
+
+
+class K(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
+
 
 a_range = domain_utils.SymbolicRange(0, 10)
 another_range = domain_utils.SymbolicRange(5, 15)
@@ -30,7 +38,7 @@ right_infinity_range = domain_utils.SymbolicRange(0, itir.InfinityLiteral.POSITI
 left_infinity_range = domain_utils.SymbolicRange(itir.InfinityLiteral.NEGATIVE, 0)
 
 
-def _make_domain(ranges: dict[common.Dimension, tuple[int, int]]):
+def _make_domain(ranges: dict[type[common.Dimension], tuple[int, int]]):
     return domain_utils.SymbolicDomain(
         grid_type=common.GridType.CARTESIAN,
         ranges={
@@ -105,7 +113,7 @@ def test_domain_union_all_empty():
 
 def test_unstructured_translate_empty_range():
     offset_provider = {
-        "V2E": constructors.as_connectivity(
+        V2EDim.tag: constructors.as_connectivity(
             domain={Vertex: (0, 4), V2EDim: 1},
             codomain=Edge,
             data=np.asarray([0, 1, 2, 3], dtype=fbuiltins.IndexType).reshape((4, 1)),
@@ -115,7 +123,7 @@ def test_unstructured_translate_empty_range():
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (2, 2)})  # empty
     )
     translated = domain.translate(
-        [itir.OffsetLiteral(value="V2E"), im.literal_from_value(0)], offset_provider
+        [itir.OffsetLiteral(value=V2EDim.tag), im.literal_from_value(0)], offset_provider
     )
     assert translated.empty()
     assert set(translated.ranges.keys()) == {Edge}
@@ -244,19 +252,19 @@ def test_is_finite_symbolic_domain(ranges, expected):
 @pytest.mark.parametrize(
     "shift_chain, expected_end_domain",
     [
-        (("V2V", 0), {Vertex: (0, 4)}),
-        (("V2V", 1), {Vertex: (0, 4)}),
-        (("V2V", 2), {Vertex: (0, 1)}),
-        (("V2V", 3), {Vertex: (1, 4)}),
-        (("V2V", 0, "V2V", 3, "V2V", 0), {Vertex: (1, 4)}),
-        (("V2E", 0), {Edge: (0, 4)}),
-        (("V2E", 0, "E2V", 0), {Vertex: (0, 4)}),
-        (("V2V", 3, "V2E", 0), {Edge: (1, 4)}),
+        ((V2VDim.tag, 0), {Vertex: (0, 4)}),
+        ((V2VDim.tag, 1), {Vertex: (0, 4)}),
+        ((V2VDim.tag, 2), {Vertex: (0, 1)}),
+        ((V2VDim.tag, 3), {Vertex: (1, 4)}),
+        ((V2VDim.tag, 0, V2VDim.tag, 3, V2VDim.tag, 0), {Vertex: (1, 4)}),
+        ((V2EDim.tag, 0), {Edge: (0, 4)}),
+        ((V2EDim.tag, 0, E2VDim.tag, 0), {Vertex: (0, 4)}),
+        ((V2VDim.tag, 3, V2EDim.tag, 0), {Edge: (1, 4)}),
     ],
 )
 def test_unstructured_translate(shift_chain, expected_end_domain):
     offset_provider = {
-        "V2V": constructors.as_connectivity(
+        V2VDim.tag: constructors.as_connectivity(
             domain={Vertex: (0, 4), V2VDim: 5},
             codomain=Vertex,
             data=np.asarray(
@@ -264,7 +272,7 @@ def test_unstructured_translate(shift_chain, expected_end_domain):
                 dtype=fbuiltins.IndexType,
             ),
         ),
-        "V2E": constructors.as_connectivity(
+        V2EDim.tag: constructors.as_connectivity(
             domain={Vertex: (0, 4), V2EDim: 1},
             codomain=Edge,
             data=np.asarray(
@@ -274,7 +282,7 @@ def test_unstructured_translate(shift_chain, expected_end_domain):
                 dtype=fbuiltins.IndexType,
             ).reshape((4, 1)),
         ),
-        "E2V": constructors.as_connectivity(
+        E2VDim.tag: constructors.as_connectivity(
             domain={Edge: (0, 4), E2VDim: 1},
             codomain=Vertex,
             data=np.asarray(
@@ -301,7 +309,7 @@ def test_unstructured_translate_with_symbolic_domain_sizes(as_type):
     # expression instead of the connectivity table. This makes `translate` work for a type-only
     # `OffsetProviderType` (which has no table) as well as a runtime `OffsetProvider`.
     offset_provider = {
-        "V2E": constructors.as_connectivity(
+        V2EDim.tag: constructors.as_connectivity(
             domain={Vertex: (0, 4), V2EDim: 1},
             codomain=Edge,
             data=np.asarray([0, 1, 2, 3], dtype=fbuiltins.IndexType).reshape((4, 1)),
@@ -314,9 +322,9 @@ def test_unstructured_translate_with_symbolic_domain_sizes(as_type):
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 4)})
     )
     translated = domain.translate(
-        [itir.OffsetLiteral(value="V2E"), im.literal_from_value(0)],
+        [itir.OffsetLiteral(value=V2EDim.tag), im.literal_from_value(0)],
         offset_provider,
-        symbolic_domain_sizes={"Edge": im.ref("num_edges")},
+        symbolic_domain_sizes={Edge.tag: im.ref("num_edges")},
     )
 
     expected = im.domain(common.GridType.UNSTRUCTURED, {Edge: (0, im.ref("num_edges"))})
@@ -340,13 +348,13 @@ def test_non_contiguous_domain_warning(monkeypatch):
     monkeypatch.setattr(domain_utils, "_NON_CONTIGUOUS_DOMAIN_WARNING_SKIPPED_OFFSET_TAGS", set())
 
     offset_provider = {
-        "V2V": constructors.as_connectivity(
+        V2VDim.tag: constructors.as_connectivity(
             domain={Vertex: (0, 100), V2VDim: 1},
             codomain=Vertex,
             data=np.asarray([0] + [99] * 99, dtype=fbuiltins.IndexType).reshape((100, 1)),
         )
     }
-    shift_chain = _shift_chain("V2V", 0)
+    shift_chain = _shift_chain(V2VDim.tag, 0)
     domain = domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 2)})
     )
@@ -359,13 +367,13 @@ def test_non_contiguous_domain_warning(monkeypatch):
 
 def test_oob_error():
     offset_provider = {
-        "V2V": constructors.as_connectivity(
+        V2VDim.tag: constructors.as_connectivity(
             domain={Vertex: (0, 3), V2VDim: 1},
             codomain=Vertex,
             data=np.asarray([0, -1, 1], dtype=fbuiltins.IndexType).reshape((3, 1)),
         )
     }
-    shift_chain = _shift_chain("V2V", 0)
+    shift_chain = _shift_chain(V2VDim.tag, 0)
     domain = domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.UNSTRUCTURED, {Vertex: (0, 3)})
     )
@@ -374,3 +382,16 @@ def test_oob_error():
         match=r"out-of-bounds",
     ):
         domain.translate(shift_chain, offset_provider).as_expr()
+
+
+@pytest.mark.parametrize(
+    "not_a_dimension",
+    [common.Dimension, common.CartesianDimension, I.tag, I(3), 3],
+    ids=["abstract_dimension", "cartesian_abstract_dimension", "tag", "index", "int"],
+)
+def test_symbolic_domain_rejects_ranges_keyed_by_what_is_not_a_dimension(not_a_dimension):
+    with pytest.raises(TypeError):
+        domain_utils.SymbolicDomain(
+            grid_type=common.GridType.CARTESIAN,
+            ranges={I: a_range, not_a_dimension: another_range},
+        )

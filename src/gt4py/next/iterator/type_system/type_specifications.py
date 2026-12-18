@@ -8,12 +8,13 @@
 
 from typing import Literal
 
+from gt4py.eve import datamodels as eve_datamodels
 from gt4py.next import common
 from gt4py.next.type_system import type_specifications as ts
 
 
 class NamedRangeType(ts.TypeSpec):
-    dim: common.Dimension
+    dim: type[common.Dimension] = ts.dimension_field()
 
 
 class OffsetLiteralType(ts.TypeSpec):
@@ -21,13 +22,16 @@ class OffsetLiteralType(ts.TypeSpec):
 
 
 class CartesianOffsetType(ts.TypeSpec):
-    domain: common.Dimension
-    codomain: common.Dimension
+    domain: type[common.Dimension] = ts.dimension_field()
+    codomain: type[common.Dimension] = ts.dimension_field()
 
 
 class IteratorType(ts.DataType, ts.CallableType):
-    position_dims: list[common.Dimension] | Literal["unknown"]
-    defined_dims: list[common.Dimension]
+    position_dims: list[type[common.Dimension]] | Literal["unknown"] = eve_datamodels.field(
+        converter=lambda dims: dims if dims == "unknown" else list(dims),
+        validator=ts.check_dimensions,
+    )
+    defined_dims: list[type[common.Dimension]] = ts.dimension_list_field()
     element_type: ts.DataType
 
 

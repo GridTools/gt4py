@@ -144,7 +144,7 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         domain = common.domain(domain)
         array = _asarray(data, dtype)
 
-        assert all(isinstance(d, common.Dimension) for d in domain.dims), domain
+        assert all(isinstance(d, common.DimensionMeta) for d in domain.dims), domain
         assert len(domain) == array.ndim
         assert all(s == 1 or len(r) == s for r, s in zip(domain.ranges, array.shape))
 
@@ -269,7 +269,7 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         """  # noqa: RUF002  # TODO(egparedes): move docstring to the `premap` builtin function when it exists
 
         conn_fields: list[common.Connectivity] = []
-        codomains_counter: collections.Counter[common.Dimension] = collections.Counter()
+        codomains_counter: collections.Counter[type[common.Dimension]] = collections.Counter()
 
         for connectivity in connectivities:
             # For neighbor reductions, a FieldOffset is passed instead of an actual Connectivity
@@ -475,7 +475,7 @@ class NdArrayConnectivityField(
     common.GatherConnectivity[common.DimsT, common.DimT],
     NdArrayField[common.DimsT, core_defs.IntegralScalar],
 ):
-    _codomain: common.DimT
+    _codomain: type[common.DimT]
     _skip_value: Optional[core_defs.IntegralScalar]
     #: The values of the table as an array that can be computed on now, possibly of another
     #: library, for domain inference. A creator sets them for a buffer that is a tracer; they
@@ -493,7 +493,7 @@ class NdArrayConnectivityField(
         cls,
         data: npt.ArrayLike | core_defs.NDArrayObject,
         /,
-        codomain: common.DimT,
+        codomain: type[common.DimT],
         *,
         domain: common.DomainLike,
         dtype: Optional[core_defs.DTypeLike] = None,
@@ -504,11 +504,11 @@ class NdArrayConnectivityField(
 
         assert issubclass(array_ops.of(array).scalar_type(array.dtype), core_defs.INTEGRAL_TYPES)
 
-        assert all(isinstance(d, common.Dimension) for d in domain.dims), domain
+        assert all(isinstance(d, common.DimensionMeta) for d in domain.dims), domain
         assert len(domain) == array.ndim
         assert all(len(r) == s or s == 1 for r, s in zip(domain.ranges, array.shape))
 
-        assert isinstance(codomain, common.Dimension)
+        assert isinstance(codomain, common.DimensionMeta)
 
         return cls(domain, array, codomain, _skip_value=skip_value)
 
@@ -517,7 +517,7 @@ class NdArrayConnectivityField(
         raise NotImplementedError()
 
     @property
-    def codomain(self) -> common.DimT:  # type: ignore[override] # TODO(havogt): instead of inheriting from NdArrayField, steal implementation or common base
+    def codomain(self) -> type[common.DimT]:  # type: ignore[override] # TODO(havogt): instead of inheriting from NdArrayField, steal implementation or common base
         return self._codomain
 
     @property
@@ -703,9 +703,9 @@ def _gather_premap(data: NdArrayField, *connectivities: common.GatherConnectivit
 
 def _lay_out(
     array: core_defs.NDArrayObject,
-    dims: Sequence[common.Dimension],
+    dims: Sequence[type[common.Dimension]],
     domain: common.Domain,
-    target_dims: Sequence[common.Dimension],
+    target_dims: Sequence[type[common.Dimension]],
     xp: ModuleType,
 ) -> core_defs.NDArrayObject:
     """`array` over `dims` laid out over `target_dims` of `domain`, with size-1 axes for the others."""
@@ -734,7 +734,7 @@ def _aligned_connectivity_table(
 
 def _identity_index_array(
     domain: common.Domain,
-    dim: common.Dimension,
+    dim: type[common.Dimension],
     ops: array_ops.ArrayOps,
     *,
     like: core_defs.NDArrayObject,
@@ -850,7 +850,7 @@ def _to_field(value: common.Field | core_defs.Scalar, like: NdArrayField) -> com
 
 def _intersect_fields(
     *fields: common.Field | core_defs.Scalar,
-    ignore_dims: Optional[common.Dimension | tuple[common.Dimension, ...]] = None,
+    ignore_dims: Optional[type[common.Dimension] | tuple[type[common.Dimension], ...]] = None,
 ) -> tuple[common.Field, ...]:
     # TODO(havogt): this function could be moved to common, but then requires a broadcast implementation for all field implementations;
     # currently blocked, because requiring the `_to_field` function, see comment there.
@@ -874,7 +874,7 @@ def _intersect_fields(
     )
 
 
-def _stack_domains(*domains: common.Domain, dim: common.Dimension) -> common.Domain:
+def _stack_domains(*domains: common.Domain, dim: type[common.Dimension]) -> common.Domain:
     if not domains:
         return common.Domain()
     dim_start = domains[0][dim].value.start
@@ -882,7 +882,7 @@ def _stack_domains(*domains: common.Domain, dim: common.Dimension) -> common.Dom
     return domains[0].replace(dim, common.IndexRange(dim, common.UnitRange(dim_start, dim_stop)))
 
 
-def _concat(*fields: common.Field, dim: common.Dimension) -> common.Field:
+def _concat(*fields: common.Field, dim: type[common.Dimension]) -> common.Field:
     # TODO(havogt): this function could be extended to a general concat
     # currently only concatenate along the given dimension
     sorted_fields = sorted(fields, key=lambda f: f.domain[dim].value.start)
@@ -930,7 +930,7 @@ def _invert_domain(domain: common.Domain) -> tuple[common.Domain, ...]:
 
 
 def _size0_field(
-    like: NdArrayField, dims: tuple[common.Dimension, ...], dtype: core_defs.DType
+    like: NdArrayField, dims: tuple[type[common.Dimension], ...], dtype: core_defs.DType
 ) -> NdArrayField:
     ops = array_ops.of(like._ndarray)
     return NdArrayField.from_array(
@@ -982,11 +982,11 @@ _register_builtin(experimental.concat_where, _concat_where)
 
 def _as_offset(offset: fbuiltins.FieldOffset, offset_field: NdArrayField) -> common.Connectivity:
     if not fbuiltins.is_cartesian_offset(offset):
-        target_dims = ", ".join(d.value for d in offset.target)
+        target_dims = ", ".join(d.__qualname__ for d in offset.target)
         raise ValueError(
             f"'as_offset' is only supported for Cartesian offsets "
             f"(single target dimension equal to source dimension); "
-            f"got source '{offset.source.value}' and target ({target_dims})."
+            f"got source '{offset.source.__qualname__}' and target ({target_dims})."
         )
     source_dim = offset.source
     coords = _identity_index_array(
@@ -1010,7 +1010,7 @@ def _make_reduction(
     initial_value_op: Callable,
 ) -> Callable[..., NdArrayField[common.DimsT, core_defs.ScalarT]]:
     def _builtin_op(
-        field: NdArrayField[common.DimsT, core_defs.ScalarT], axis: common.Dimension
+        field: NdArrayField[common.DimsT, core_defs.ScalarT], axis: type[common.Dimension]
     ) -> NdArrayField[common.DimsT, core_defs.ScalarT]:
         ops = array_ops.of(field._ndarray)
 
@@ -1024,9 +1024,8 @@ def _make_reduction(
             )
         current_offset_provider = embedded_context.get_offset_provider(None)
         assert current_offset_provider is not None
-        offset_definition = common.get_offset(
-            current_offset_provider, axis.value
-        )  # assumes offset and local dimension have same name
+        # the offset provider is keyed by the local dimension's tag
+        offset_definition = common.get_offset(current_offset_provider, axis.tag)
         assert common.is_neighbor_table(offset_definition)
 
         assert isinstance(offset_definition, common.GatherConnectivity)
@@ -1120,7 +1119,7 @@ def _field_from_array(
 def _connectivity_from_array(
     data: Any,
     /,
-    codomain: common.Dimension,
+    codomain: type[common.Dimension],
     *,
     domain: Optional[common.DomainLike] = None,
     dtype: Optional[core_defs.DType] = None,
@@ -1138,7 +1137,9 @@ common._field.register(object, _field_from_array)
 common._connectivity.register(object, _connectivity_from_array)
 
 
-def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) -> common.Field:
+def _broadcast(
+    field: common.Field, new_dimensions: Sequence[type[common.Dimension]]
+) -> common.Field:
     if field.domain.dims == new_dimensions:
         return field
     domain_slice: list[slice | None] = []
@@ -1148,13 +1149,13 @@ def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) 
             domain_slice.append(slice(None))
             index_ranges.append(common.IndexRange(dim, field.domain[pos].value))
         else:
-            domain_slice.append(None)
+            domain_slice.append(None)  # np.newaxis
             index_ranges.append(common.IndexRange(dim, common.UnitRange.infinite()))
     return common._field(field.ndarray[tuple(domain_slice)], domain=common.Domain(*index_ranges))
 
 
 def _builtins_broadcast(
-    field: common.Field | core_defs.Scalar, new_dimensions: tuple[common.Dimension, ...]
+    field: common.Field | core_defs.Scalar, new_dimensions: tuple[type[common.Dimension], ...]
 ) -> common.Field:  # separated for typing reasons
     if isinstance(field, common.Field):
         return _broadcast(field, new_dimensions)
@@ -1198,8 +1199,7 @@ def _get_slices_from_domain_slice(
 
     for pos_old, (dim, _) in enumerate(domain):
         if (pos := embedded_common._find_index_of_dim(dim, domain_slice)) is not None:
-            _, index_or_range = domain_slice[pos]
-            slice_indices.append(_compute_slice(index_or_range, domain, pos_old))
+            slice_indices.append(_compute_slice(domain_slice[pos].value, domain, pos_old))
         else:
             slice_indices.append(slice(None))
     return tuple(slice_indices)

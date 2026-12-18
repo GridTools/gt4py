@@ -98,7 +98,7 @@ __all__ = [  # noqa: RUF022 [unsorted-dunder-all] # type: ignore[attr-defined]
 PYTHON_TYPE_BUILTINS = [bool, int, float, tuple]
 PYTHON_TYPE_BUILTIN_NAMES = [t.__name__ for t in PYTHON_TYPE_BUILTINS]
 
-TYPE_BUILTINS = [
+TYPE_BUILTINS: list[Any] = [
     common.Field,
     common.Dimension,
     int8,
@@ -129,7 +129,7 @@ _R = TypeVar("_R")
 def _type_conversion_helper(t: type) -> type[ts.TypeSpec] | tuple[type[ts.TypeSpec], ...]:
     if t is common.Field:
         return ts.FieldType
-    elif t is common.Dimension:
+    elif t == type[common.Dimension]:
         return ts.DimensionType
     elif t is FieldOffset:
         return ts.OffsetType
@@ -270,23 +270,23 @@ class WhereBuiltinFunction(
 
 
 @BuiltInFunction
-def neighbor_sum(field: common.Field, /, axis: common.Dimension) -> common.Field:
+def neighbor_sum(field: common.Field, /, axis: type[common.Dimension]) -> common.Field:
     raise NotImplementedError()
 
 
 @BuiltInFunction
-def max_over(field: common.Field, /, axis: common.Dimension) -> common.Field:
+def max_over(field: common.Field, /, axis: type[common.Dimension]) -> common.Field:
     raise NotImplementedError()
 
 
 @BuiltInFunction
-def min_over(field: common.Field, /, axis: common.Dimension) -> common.Field:
+def min_over(field: common.Field, /, axis: type[common.Dimension]) -> common.Field:
     raise NotImplementedError()
 
 
 @BuiltInFunction
 def broadcast(
-    field: common.Field | core_defs.ScalarT, dims: tuple[common.Dimension, ...], /
+    field: common.Field | core_defs.ScalarT, dims: tuple[type[common.Dimension], ...], /
 ) -> common.Field:
     assert array_ops.is_scalar_like(
         field
@@ -306,7 +306,7 @@ def scan(
     scan_pass: Callable,
     /,
     *,
-    axis: common.Dimension,
+    axis: type[common.Dimension],
     forward: bool = True,
     init: core_defs.Scalar | Tuple = 0.0,
 ) -> Callable[..., common.Field | Tuple]:
@@ -502,8 +502,8 @@ assert (diff := actual_export - should_export) == set(), (
 class FieldOffset(runtime.Offset):
     #: The tag, i.e. the offset-provider key.
     value: str
-    source: common.Dimension
-    target: tuple[common.Dimension] | tuple[common.Dimension, common.Dimension]
+    source: type[common.Dimension]
+    target: tuple[type[common.Dimension]] | tuple[type[common.Dimension], type[common.Dimension]]
 
     def __post_init__(self) -> None:
         if len(self.target) == 2 and self.target[1].kind != common.DimensionKind.LOCAL:
@@ -520,7 +520,7 @@ class FieldOffset(runtime.Offset):
         offset_definition = common.get_offset(current_offset_provider, self.value)
 
         assert common.is_neighbor_table(offset_definition)
-        named_index = common.Index(self.target[-1], offset)
+        named_index = self.target[-1](offset)
         connectivity = offset_definition[named_index]
 
         return connectivity

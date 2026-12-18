@@ -27,10 +27,15 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class ConnectivityType:  # TODO(havogt): would better live in type_specifications but would have to solve a circular import
-    domain: tuple[dimensions.Dimension, ...]
-    codomain: dimensions.Dimension
+    domain: tuple[type[dimensions.Dimension], ...]
+    codomain: type[dimensions.Dimension]
     skip_value: Optional[core_defs.IntegralScalar]
     dtype: core_defs.DType
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "domain", tuple(self.domain))
+        for dim in (*self.domain, self.codomain):
+            dimensions.check_dimension(dim)
 
     @property
     def has_skip_values(self) -> bool:
@@ -43,11 +48,11 @@ class NeighborConnectivityType(ConnectivityType):
     max_neighbors: int
 
     @property
-    def source_dim(self) -> dimensions.Dimension:
+    def source_dim(self) -> type[dimensions.Dimension]:
         return self.domain[0]
 
     @property
-    def neighbor_dim(self) -> dimensions.Dimension:
+    def neighbor_dim(self) -> type[dimensions.Dimension]:
         return self.domain[1]
 
 
@@ -58,7 +63,7 @@ class Connectivity(
 ):
     @property
     @abc.abstractmethod
-    def codomain(self) -> dimensions.DimT_co:
+    def codomain(self) -> type[dimensions.DimT_co]:
         """
         The `codomain` is the set of all indices in a certain `Dimension`.
 
@@ -204,7 +209,7 @@ def _field(
 def _connectivity(
     definition: Any,
     /,
-    codomain: dimensions.Dimension,
+    codomain: type[dimensions.Dimension],
     *,
     domain: Optional[domains.DomainLike] = None,
     dtype: Optional[core_defs.DType] = None,
@@ -245,16 +250,16 @@ _DEFAULT_SKIP_VALUE: Final[int] = -1
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT], dimensions.DimT]):
-    domain_dim: dimensions.DomainDimT
-    codomain: dimensions.DimT
+    domain_dim: type[dimensions.DomainDimT]
+    codomain: type[dimensions.DimT]
     offset: int = 0
 
     def __init__(
         self,
-        domain_dim: dimensions.DomainDimT,
+        domain_dim: type[dimensions.DomainDimT],
         offset: int = 0,
         *,
-        codomain: Optional[dimensions.DimT] = None,
+        codomain: Optional[type[dimensions.DimT]] = None,
     ) -> None:
         object.__setattr__(self, "domain_dim", domain_dim)
         object.__setattr__(self, "codomain", codomain if codomain is not None else domain_dim)
@@ -291,7 +296,7 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
     if not TYPE_CHECKING:
 
         @functools.cached_property
-        def codomain(self) -> dimensions.DimT:
+        def codomain(self) -> type[dimensions.DimT]:
             raise RuntimeError("This property should be always set in the constructor.")
 
     @property
@@ -300,7 +305,7 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
 
     @classmethod
     def for_translation(
-        cls, dimension: dimensions.DomainDimT, offset: int
+        cls, dimension: type[dimensions.DomainDimT], offset: int
     ) -> CartesianConnectivity[dimensions.DomainDimT, dimensions.DomainDimT]:
         return cast(
             CartesianConnectivity[dimensions.DomainDimT, dimensions.DomainDimT],
@@ -309,7 +314,7 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
 
     @classmethod
     def for_relocation(
-        cls, old: dimensions.DimT, new: dimensions.DomainDimT
+        cls, old: type[dimensions.DimT], new: type[dimensions.DomainDimT]
     ) -> CartesianConnectivity[dimensions.DomainDimT, dimensions.DimT]:
         return cls(new, codomain=old)
 
@@ -332,7 +337,7 @@ class CartesianConnectivity(Connectivity[dimensions.Dims[dimensions.DomainDimT],
 
 
 def connectivity_for_cartesian_shift(
-    dim: dimensions.Dimension, offset: int | float
+    dim: type[dimensions.Dimension], offset: int | float
 ) -> CartesianConnectivity:
     """
     Build the connectivity that shifts `dim` by `offset`.

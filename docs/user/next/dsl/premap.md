@@ -46,7 +46,7 @@ import gt4py.next as gtx
 `i + 1`:
 
 ```{code-cell} ipython3
-I = gtx.Dimension("I")
+class I(gtx.CartesianDimension): ...
 IField = gtx.Field[gtx.Dims[I], gtx.float64]
 
 a = gtx.as_field({I: 6}, np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0]))
@@ -75,7 +75,9 @@ a(I + 1)(J - 1)  # diagonal neighbor of a field over I, J
 (a * b)(K - 1)  # value of the product at the previous K level
 ```
 
-The offset must be a literal: `a(I + n)` with a variable `n` is not supported.
+The offset must be a literal or an `int32` value fixed at compile time, such as a
+[static parameter](../python/running.md#static-parameters): `a(I + n)` with a
+runtime `n` is not supported. A half-integer offset must be a literal.
 
 ### Premap and domains
 
@@ -172,13 +174,13 @@ dimensions, the offsets `E2C` (the cells of every edge) and `C2E` (the edges of
 every cell), and the connectivity tables behind them.
 
 ```{code-cell} ipython3
-Cell = gtx.Dimension("Cell")
-Edge = gtx.Dimension("Edge")
-E2CDim = gtx.Dimension("E2C", kind=gtx.DimensionKind.LOCAL)
-C2EDim = gtx.Dimension("C2E", kind=gtx.DimensionKind.LOCAL)
+class Cell(gtx.Dimension): ...
+class Edge(gtx.Dimension): ...
+class E2CDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
+class C2EDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
 
-E2C = gtx.FieldOffset("E2C", source=Cell, target=(Edge, E2CDim))
-C2E = gtx.FieldOffset("C2E", source=Edge, target=(Cell, C2EDim))
+E2C = gtx.FieldOffset(E2CDim.tag, source=Cell, target=(Edge, E2CDim))
+C2E = gtx.FieldOffset(C2EDim.tag, source=Edge, target=(Cell, C2EDim))
 
 edge_to_cell_table = np.array(
     [[0, -1], [2, -1], [2, -1], [3, -1], [4, -1], [5, -1],
@@ -189,8 +191,8 @@ cell_to_edge_table = np.array(
 )
 
 offset_provider = {
-    "E2C": gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table),
-    "C2E": gtx.as_connectivity([Cell, C2EDim], codomain=Edge, data=cell_to_edge_table),
+    E2CDim.tag: gtx.as_connectivity([Edge, E2CDim], codomain=Cell, data=edge_to_cell_table),
+    C2EDim.tag: gtx.as_connectivity([Cell, C2EDim], codomain=Edge, data=cell_to_edge_table),
 }
 
 CellField = gtx.Field[gtx.Dims[Cell], gtx.float64]
@@ -299,41 +301,55 @@ change.
 ```
 
 Many discretizations on Cartesian grids place some quantities at the centers of
-the cells and others, like fluxes, at the interfaces between them. Such
-interfaces are described by the **staggered** counterpart of a dimension:
+cells and others, like fluxes, at the interfaces between them. The interfaces
+are a dimension of their own, the **staggered** counterpart of the cell
+dimension. Both are declared together, as a **staggered pair**: a
+`gtx.CartesianAxisPoint` and a `gtx.CartesianAxisEdge`, each naming the other.
+The member declared first names the other by a string, since the other class
+does not exist yet:
 
 ```{code-cell} ipython3
-IHalf = gtx.flip_staggered(I)
+class XHalf(gtx.CartesianAxisEdge["X"]): ...
+class X(gtx.CartesianAxisPoint[XHalf]): ...
 
-IHalfField = gtx.Field[gtx.Dims[IHalf], gtx.float64]
+
+XField = gtx.Field[gtx.Dims[X], gtx.float64]
+XHalfField = gtx.Field[gtx.Dims[XHalf], gtx.float64]
+
+x = gtx.as_field({X: 6}, np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0]))
 ```
 
-The point `i` of `IHalf` is located half a cell _before_ the point `i` of `I`,
+Both dimensions of a pair are declared in the same scope, with the same module
+and kind. Each one is the `staggered` dimension of the other: `X.staggered` is
+`XHalf` and `XHalf.staggered` is `X`. A `gtx.CartesianDimension` outside a
+staggered pair, such as `I`, has integer offsets only.
+
+The point `i` of `XHalf` is located half a cell _before_ the point `i` of `X`,
 that is, between the cells `i - 1` and `i`. Offsets of half a point move from
 one dimension to the other. The dimension written in the offset is the one of
 the **result**:
 
 ```{code-cell} ipython3
 @gtx.field_operator
-def gradient(a: IField) -> IHalfField:
+def gradient(a: XField) -> XHalfField:
     # at every interface: the cell after it minus the cell before it
-    return a(IHalf + 0.5) - a(IHalf - 0.5)
+    return a(XHalf + 0.5) - a(XHalf - 0.5)
 
 
 @gtx.field_operator
-def divergence(flux: IHalfField) -> IField:
+def divergence(flux: XHalfField) -> XField:
     # at every cell: the interface after it minus the interface before it
-    return flux(I + 0.5) - flux(I - 0.5)
+    return flux(X + 0.5) - flux(X - 0.5)
 
 
 @gtx.field_operator
-def laplacian(a: IField) -> IField:
+def laplacian(a: XField) -> XField:
     return divergence(gradient(a))
 
 
-result = gtx.zeros({I: 6})
+result = gtx.zeros({X: 6})
 
-laplacian(a, out=result, domain={I: (1, 5)})
+laplacian(x, out=result, domain={X: (1, 5)})
 print(result.asnumpy())
 ```
 

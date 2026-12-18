@@ -41,8 +41,10 @@ if TYPE_CHECKING:
     from pytest_benchmark import fixture as ptb_fixture
 
 
-Cell = gtx.Dimension("Cell")
-IDim = gtx.Dimension("IDim")
+class Cell(gtx.Dimension): ...
+
+
+class IDim(gtx.CartesianDimension): ...
 
 
 @pytest.mark.parametrize("backend", BACKENDS, ids=lambda b: b.name)

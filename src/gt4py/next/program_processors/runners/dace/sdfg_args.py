@@ -9,13 +9,14 @@
 from __future__ import annotations
 
 import re
-from typing import Final, Literal
+from typing import Final, Literal, Optional
 
 import dace
 
 from gt4py.next import common as gtx_common
 from gt4py.next.iterator import builtins as gtir_builtins
 from gt4py.next.iterator.ir_utils import ir_makers as im
+from gt4py.next.otf import codegen_utils
 from gt4py.next.program_processors.runners.dace.lowering import gtir_python_codegen
 from gt4py.next.type_system import type_specifications as ts
 
@@ -53,35 +54,45 @@ def as_itir_type(dtype: dace.typeclass) -> ts.ScalarType:
     return ts.ScalarType(kind)
 
 
-def connectivity_identifier(name: str) -> str:
-    return f"{CONNECTIVITY_INDENTIFIER_PREFIX}{name}"
+def connectivity_identifier(offset: str) -> str:
+    """Name of the SDFG array holding the connectivity of an offset-provider key."""
+    return f"{CONNECTIVITY_INDENTIFIER_PREFIX}{codegen_utils.codegen_name(offset)}"
+
+
+def _connectivity_offset(
+    name: str, offset_provider_type: gtx_common.OffsetProviderType
+) -> Optional[str]:
+    """The offset-provider key whose connectivity array is called `name`, if any."""
+    if not name.startswith(CONNECTIVITY_INDENTIFIER_PREFIX):
+        return None
+    return next(
+        (offset for offset in offset_provider_type if connectivity_identifier(offset) == name),
+        None,
+    )
 
 
 def is_connectivity_identifier(
     name: str, offset_provider_type: gtx_common.OffsetProviderType | None = None
 ) -> bool:
-    if (m := CONNECTIVITY_INDENTIFIER_RE.match(name)) is None:
-        return False
-    elif offset_provider_type is None:
+    if offset_provider_type is None:
         # If no offset provider type is provided, we assume there is a connectivity identifier
         # that matches the CONNECTIVITY_INDENTIFIER_RE.
-        return True
-    else:
-        return gtx_common.has_offset(offset_provider_type, m[1])
+        return CONNECTIVITY_INDENTIFIER_RE.match(name) is not None
+    return _connectivity_offset(name, offset_provider_type) is not None
 
 
 def _field_symbol(
     field_name: str,
-    dim: gtx_common.Dimension,
+    dim: type[gtx_common.Dimension],
     sym: Literal["size", "stride"],
     offset_provider_type: gtx_common.OffsetProviderType | None,
 ) -> dace.symbol:
-    if (m := CONNECTIVITY_INDENTIFIER_RE.match(field_name)) is None:
-        name = f"__{field_name}_{dim.value}_{sym}"
+    if CONNECTIVITY_INDENTIFIER_RE.match(field_name) is None:
+        name = f"__{field_name}_{codegen_utils.codegen_name(dim.tag)}_{sym}"
     else:  # a connectivity field
         assert offset_provider_type is not None
-        assert m[1] in offset_provider_type
-        offset = m[1]
+        offset = _connectivity_offset(field_name, offset_provider_type)
+        assert offset is not None
         conn_type = offset_provider_type[offset]
         assert isinstance(conn_type, gtx_common.NeighborConnectivityType)
         if dim == conn_type.source_dim:
@@ -95,7 +106,7 @@ def _field_symbol(
 
 def field_size_symbol(
     field_name: str,
-    dim: gtx_common.Dimension,
+    dim: type[gtx_common.Dimension],
     offset_provider_type: gtx_common.OffsetProviderType,
 ) -> dace.symbol:
     return _field_symbol(field_name, dim, "size", offset_provider_type)
@@ -103,28 +114,27 @@ def field_size_symbol(
 
 def field_stride_symbol(
     field_name: str,
-    dim: gtx_common.Dimension,
+    dim: type[gtx_common.Dimension],
     offset_provider_type: gtx_common.OffsetProviderType | None = None,
 ) -> dace.symbol:
     return _field_symbol(field_name, dim, "stride", offset_provider_type)
 
 
-def _range_symbol_name(field_name: str, axis: str) -> str:
+def _range_symbol_name(field_name: str, dim: type[gtx_common.Dimension]) -> str:
     """Common part of the name for the range start/stop symbols."""
-    dim = gtx_common.Dimension(axis)
     field_range = im.call("get_domain_range")(field_name, dim)
     return gtir_python_codegen.get_source(field_range)
 
 
-def range_start_symbol(field_name: str, dim: gtx_common.Dimension) -> dace.symbol:
+def range_start_symbol(field_name: str, dim: type[gtx_common.Dimension]) -> dace.symbol:
     """Format name of the start symbol for domain range."""
-    name = f"{_range_symbol_name(field_name, dim.value)}_0"
+    name = f"{_range_symbol_name(field_name, dim)}_0"
     return dace.symbol(name, FIELD_SYMBOL_DTYPE)
 
 
-def range_stop_symbol(field_name: str, dim: gtx_common.Dimension) -> dace.symbol:
+def range_stop_symbol(field_name: str, dim: type[gtx_common.Dimension]) -> dace.symbol:
     """Format name of the stop symbol for domain range."""
-    name = f"{_range_symbol_name(field_name, dim.value)}_1"
+    name = f"{_range_symbol_name(field_name, dim)}_1"
     return dace.symbol(name, FIELD_SYMBOL_DTYPE)
 
 

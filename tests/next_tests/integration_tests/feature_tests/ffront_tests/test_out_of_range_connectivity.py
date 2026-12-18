@@ -16,12 +16,20 @@ from next_tests import definitions as test_definitions
 from next_tests.integration_tests.cases_utils import exec_alloc_descriptor
 
 
-Cell = gtx.Dimension("Cell")
-Edge = gtx.Dimension("Edge")
-E2CDim = gtx.Dimension("E2C", kind=gtx.DimensionKind.LOCAL)
-C2EDim = gtx.Dimension("C2E", kind=gtx.DimensionKind.LOCAL)
-E2C = gtx.FieldOffset("E2C", source=Cell, target=(Edge, E2CDim))
-C2E = gtx.FieldOffset("C2E", source=Edge, target=(Cell, C2EDim))
+class Cell(gtx.Dimension): ...
+
+
+class Edge(gtx.Dimension): ...
+
+
+class E2CDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
+
+
+class C2EDim(gtx.Dimension, kind=gtx.DimensionKind.LOCAL): ...
+
+
+E2C = gtx.FieldOffset(E2CDim.tag, source=Cell, target=(Edge, E2CDim))
+C2E = gtx.FieldOffset(C2EDim.tag, source=Edge, target=(Cell, C2EDim))
 
 # edges 0, 1 are boundary edges (one skip neighbor); cells 0, 1 each own one of them
 E2C_TABLE = np.asarray(
@@ -64,10 +72,12 @@ def _run_nabla(exec_alloc_descriptor):
         gtx.as_field([Cell, C2EDim], GEOFAC, allocator=allocator),
         out,
         offset_provider={
-            "E2C": gtx.as_connectivity(
+            E2CDim.tag: gtx.as_connectivity(
                 [Edge, E2CDim], Cell, data=E2C_TABLE, skip_value=-1, allocator=allocator
             ),
-            "C2E": gtx.as_connectivity([Cell, C2EDim], Edge, data=C2E_TABLE, allocator=allocator),
+            C2EDim.tag: gtx.as_connectivity(
+                [Cell, C2EDim], Edge, data=C2E_TABLE, allocator=allocator
+            ),
         },
     )
     return out.asnumpy()
@@ -119,7 +129,7 @@ def test_skip_values_only(exec_alloc_descriptor):
         z,
         out,
         offset_provider={
-            "C2E": gtx.as_connectivity(
+            C2EDim.tag: gtx.as_connectivity(
                 [Cell, C2EDim], Edge, data=table, skip_value=-1, allocator=allocator
             )
         },

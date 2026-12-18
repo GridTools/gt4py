@@ -6,7 +6,8 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-from typing import Union
+from collections.abc import Mapping
+from typing import Optional, Union
 
 from lark import (
     exceptions as lark_exceptions,
@@ -16,19 +17,32 @@ from lark import (
     visitors as lark_visitors,
 )
 
+from gt4py.next import common
 from gt4py.next.iterator import ir, pretty_printer
 from gt4py.next.type_system import type_specifications as ts
 
 
 _AXIS_KIND_FROM_SUFFIX = {v: k for k, v in pretty_printer.AXIS_KIND_SUFFIX.items()}
+# longest first: `ᵃ` is a prefix of the suffixes of the staggered pair members
+_CARTESIAN_FROM_SUFFIX = dict(
+    sorted(
+        ((v, k) for k, v in pretty_printer.CARTESIAN_SUFFIX.items()),
+        key=lambda item: -len(item[0]),
+    )
+)
 
+# The identifier rule of dimension tags, see `common.dimensions`.
+_IDENTIFIER = common.dimensions._IDENTIFIER
+_QUALNAME = rf"{_IDENTIFIER}(?:\.(?:{_IDENTIFIER}|<locals>))*"
+# A tag `module:qualname`, or a short name, which has no module.
+_TAG = rf"(?:{_QUALNAME}:)?{_QUALNAME}"
 
-# `_UNICODE_NAME`, the name in an axis or offset literal, is that of a dimension or offset: a
-# Python identifier, Unicode included (a letter or `_`, then word characters). The suffixes are
-# word characters too, but each literal is a single terminal, so its regular expression backtracks
-# and leaves the last character to the suffix.
+# `dim_decl` is a header entry giving a short dimension name its full spelling (see
+# `pretty_printer`). `TAG` is the name in an axis or offset literal; it starts with a letter, so it
+# is not a number. The literal regexes backtrack to leave the suffix characters to the suffix.
 GRAMMAR = r"""
-    start: fencil_definition
+    start: dim_decl* _root
+    _root: fencil_definition
         | function_definition
         | declaration
         | stencil_closure
@@ -37,14 +51,16 @@ GRAMMAR = r"""
         | program
         | prec0
 
+    dim_decl: "dim" TAG "=" AXIS_LITERAL ";"
+
     SYM: CNAME
     SYM_REF: CNAME
     TYPE_LITERAL: CNAME
     INT_LITERAL: SIGNED_INT
     FLOAT_LITERAL: SIGNED_FLOAT
-    _UNICODE_NAME: /[^\W\d]\w*/
-    OFFSET_LITERAL: _UNICODE_NAME "ₒ"
-    AXIS_LITERAL: _UNICODE_NAME ("ᵥ" | "ₕ" | "ₗ")
+    TAG: /__TAG__/
+    OFFSET_LITERAL: TAG "ₒ"
+    AXIS_LITERAL: TAG ("ᵥ" | "ₕ" | "ₗ") ("ᵃ" (("ᵖ" | "ᵉ") "⇄" /__IDENTIFIER__/)?)?
     INFINITY_LITERAL: "∞" | "-∞"
     _literal: INT_LITERAL | FLOAT_LITERAL | OFFSET_LITERAL | AXIS_LITERAL | INFINITY_LITERAL
     ID_NAME: CNAME
@@ -56,7 +72,7 @@ GRAMMAR = r"""
         | "if" prec1 "then" prec1 "else" prec1 -> ifthenelse
 
     ?prec2: prec3
-        | prec2 "∨" prec3 -> bool_or  
+        | prec2 "∨" prec3 -> bool_or
 
     ?prec3: prec4
         | prec3 "∧" prec4 -> bool_and
@@ -117,7 +133,30 @@ GRAMMAR = r"""
 
     %import common (CNAME, SIGNED_FLOAT, SIGNED_INT, WS)
     %ignore WS
-"""  # noqa: RUF001 [ambiguous-unicode-character-string]
+""".replace("__TAG__", _TAG).replace("__IDENTIFIER__", _IDENTIFIER)  # noqa: RUF001 [ambiguous-unicode-character-string]
+
+
+def _split_axis_literal(
+    text: str,
+) -> tuple[str, common.DimensionKind, Optional[common.CartesianAxis], Optional[str]]:
+    """
+    Split an axis literal into the arguments of `common.get_dimension`.
+
+    For a short literal, the returned tag is the short name.
+    """
+    name, _, staggered = text.partition(pretty_printer.STAGGERED_SEPARATOR)
+    cartesian = None
+    for suffix, value in _CARTESIAN_FROM_SUFFIX.items():
+        if name.endswith(suffix):
+            cartesian, name = value, name.removesuffix(suffix)
+            break
+    tag, kind = name[:-1], _AXIS_KIND_FROM_SUFFIX[name[-1]]
+    return (tag, kind, cartesian, staggered or None)
+
+
+def _is_full_tag(name: str) -> bool:
+    # Only a full tag has a module part; a short name is a (dotted) qualname.
+    return ":" in name
 
 
 def _bare_literal(value: str) -> ir.Literal:
@@ -127,6 +166,14 @@ def _bare_literal(value: str) -> ir.Literal:
 
 @lark_visitors.v_args(inline=True)
 class ToIrTransformer(lark_visitors.Transformer):
+    def __init__(self, dimensions: Mapping[str, type[common.Dimension]]) -> None:
+        """
+        Args:
+            dimensions: The short dimension names the header declares.
+        """
+        super().__init__(visit_tokens=True)
+        self.dimensions = dimensions
+
     def SYM(self, value: lark_lexer.Token) -> ir.Sym:
         return ir.Sym(id=value.value)
 
@@ -175,8 +222,29 @@ class ToIrTransformer(lark_visitors.Transformer):
         return ir.InfinityLiteral.POSITIVE
 
     def AXIS_LITERAL(self, value: lark_lexer.Token) -> ir.AxisLiteral:
-        name, suffix = value.value[:-1], value.value[-1]
-        return ir.AxisLiteral(value=name, kind=_AXIS_KIND_FROM_SUFFIX[suffix])
+        spelled = _split_axis_literal(value.value)
+        tag, kind, cartesian, staggered = spelled
+        if _is_full_tag(tag):
+            return ir.AxisLiteral(dim=common.get_dimension(*spelled))
+        if (dim := self.dimensions.get(tag)) is None:
+            raise ValueError(
+                f"Dimension '{tag}' is not declared. A short dimension name needs a header"
+                f" entry '{pretty_printer.DIMENSION_HEADER_KEYWORD} {tag} = <module>:<qualname>"
+                "<suffixes>;'; otherwise spell the full tag 'module:qualname' in place."
+            )
+        # a short literal may leave out the Cartesian suffix, a spelled one must match
+        if dim.kind != kind or (
+            cartesian is not None and (dim.tag, kind, cartesian, staggered) != dim.as_tuple()
+        ):
+            raise ValueError(
+                f"'{value.value}' does not match the declaration of '{tag}':"
+                f" '{pretty_printer.format_full_axis_literal(dim)}'."
+            )
+        return ir.AxisLiteral(dim=dim)
+
+    def dim_decl(self, *args: object) -> None:
+        # Header entries are read by `pparse`; the transformer drops them.
+        return None
 
     def lam(self, *args: ir.Node) -> ir.Lambda:
         *params, expr = args
@@ -324,14 +392,43 @@ class ToIrTransformer(lark_visitors.Transformer):
             declarations=declarations,
         )
 
-    def start(self, arg: ir.Node) -> ir.Node:
-        return arg
+    def start(self, *args: ir.Node | None) -> ir.Node:
+        *_header, root = args
+        assert root is not None
+        return root
+
+
+def _dimension_header(tree: lark_tree.Tree) -> dict[str, type[common.Dimension]]:
+    dimensions: dict[str, type[common.Dimension]] = {}
+    for decl in tree.children:
+        if not (isinstance(decl, lark_tree.Tree) and decl.data == "dim_decl"):
+            continue
+        name, literal = (str(token) for token in decl.children)
+        if _is_full_tag(name):
+            raise ValueError(f"Invalid short dimension name '{name}': it has a module part.")
+        spelled = _split_axis_literal(literal)
+        if not _is_full_tag(spelled[0]):
+            raise ValueError(
+                f"The declaration of '{name}' must spell the full tag, got '{literal}'."
+            )
+        if name in dimensions:
+            raise ValueError(f"Dimension '{name}' is declared twice.")
+        dimensions[name] = common.get_dimension(*spelled)
+    return dimensions
 
 
 def pparse(pretty_str: str) -> ir.Node:
+    """
+    Parse IR text, as printed by `pretty_printer.pformat`, into an IR node.
+
+    Dimension names are read as `pretty_printer` describes; nothing is imported.
+
+    Raises:
+        ValueError: If a dimension is malformed, undeclared or does not match its declaration.
+    """
     parser = lark.Lark(GRAMMAR, parser="earley")
     tree = parser.parse(pretty_str)
     try:
-        return ToIrTransformer(visit_tokens=True).transform(tree)
+        return ToIrTransformer(_dimension_header(tree)).transform(tree)
     except lark_exceptions.VisitError as e:
         raise e.orig_exc from None

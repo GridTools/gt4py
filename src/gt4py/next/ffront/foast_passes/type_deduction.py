@@ -14,7 +14,7 @@ import gt4py.next.ffront.field_operator_ast as foast
 from gt4py import eve
 from gt4py.eve import NodeTranslator, NodeVisitor, traits
 from gt4py.next import common, errors
-from gt4py.next.common import Dimension, DimensionKind, promote_dims
+from gt4py.next.common import DimensionKind, promote_dims
 from gt4py.next.ffront import (
     dialect_ast_enums,
     experimental,
@@ -43,9 +43,8 @@ def with_altered_scalar_kind(
     >>> print(with_altered_scalar_kind(scalar_t, ts.ScalarKind.BOOL))
     bool
 
-    >>> field_t = ts.FieldType(
-    ...     dims=[Dimension(value="I")], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
-    ... )
+    >>> class I(common.CartesianDimension): ...
+    >>> field_t = ts.FieldType(dims=[I], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64))
     >>> print(with_altered_scalar_kind(field_t, ts.ScalarKind.FLOAT32))
     Field[[I], float32]
     """
@@ -267,7 +266,8 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     >>> from gt4py.next import Field
     >>> from gt4py.next.ffront.source_utils import SourceDefinition, get_closure_vars_from_function
     >>> from gt4py.next.ffront.func_to_foast import FieldOperatorParser
-    >>> IDim = Dimension("IDim")
+    >>> from gt4py.next.common import CartesianDimension
+    >>> class IDim(CartesianDimension): ...
     >>> def example(a: "Field[[IDim], float]", b: "Field[[IDim], float]"):
     ...     return a + b
 
@@ -589,7 +589,9 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                                 " choose one."
                             )
                         ],
-                        hints=[f"Write the displacement directly, e.g. '{source.value} + 1'."],
+                        hints=[
+                            f"Write the displacement directly, e.g. '{source.__qualname__} + 1'."
+                        ],
                     )
                 new_type = new_value.type
             case ts.FieldType(dims=dims, dtype=dtype):
@@ -804,6 +806,18 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
             and type_info.is_arithmetic(right.type)
         ):
             # e.g. `IDim+1` or `IDim+0.5`
+            if left.type.dim.cartesian is None:
+                raise errors.DSLError(
+                    left.location,
+                    f"'{left.type.dim.__qualname__}' is not a Cartesian axis, so it has no index "
+                    f"arithmetic and '{node.op}' cannot shift along it.",
+                    hints=[
+                        (
+                            "Declare a Cartesian axis as 'class IDim(gtx.CartesianDimension): ...';"
+                            " shift along a mesh location with a connectivity instead."
+                        )
+                    ],
+                )
             if not isinstance(right, foast.Constant):
                 # e.g. `IDim+m`: for a float `m`, whether the shift goes to the staggered dimension
                 # would depend on its value, so only the index type is allowed, as in `IDim > m`.
@@ -829,7 +843,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                 raise errors.DSLError(
                     right.location,
                     f"Invalid offset '{right.value}' for a Cartesian shift of dimension "
-                    f"'{left.type.dim.value}'.",
+                    f"'{left.type.dim.__qualname__}'.",
                     hints=[
                         (
                             "Use an integer offset to shift within the dimension, or a half-integer "
@@ -837,7 +851,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                         )
                     ],
                 )
-            _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            try:
+                # e.g. a half-integer offset on an axis outside a staggered pair
+                _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            except TypeError as ex:
+                raise errors.DSLError(right.location, str(ex)) from ex
             return ts.OffsetType(source=codomain, target=(left.type.dim,))
         else:
             raise errors.DSLError(node.location, err_msg)
@@ -1134,12 +1152,12 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
         assert isinstance(arg_0, ts.OffsetType)
         assert isinstance(arg_1, ts.FieldType)
         if not fbuiltins.is_cartesian_offset(arg_0):
-            target_dims = ", ".join(d.value for d in arg_0.target)
+            target_dims = ", ".join(d.__qualname__ for d in arg_0.target)
             raise errors.DSLError(
                 node.location,
                 f"'as_offset' is only supported for Cartesian offsets "
                 f"(single target dimension equal to source dimension); "
-                f"got source '{arg_0.source.value}' and target ({target_dims}).",
+                f"got source '{arg_0.source.__qualname__}' and target ({target_dims}).",
             )
         if not type_info.is_integral(arg_1):
             raise errors.DSLError(
@@ -1164,7 +1182,7 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
     def _deduce_where_return_type(
         self,
         func_name: str,
-        cond_dims: Sequence[Dimension],
+        cond_dims: Sequence[type[common.Dimension]],
         true_branch: ts.FieldType | ts.TupleType | ts.NamedCollectionType,
         false_branch: ts.FieldType | ts.TupleType | ts.NamedCollectionType,
         location: eve.SourceLocation,

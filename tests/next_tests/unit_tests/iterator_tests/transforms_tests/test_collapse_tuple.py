@@ -13,6 +13,7 @@ from gt4py.next.iterator.transforms import inline_lambdas
 from gt4py.next.iterator.transforms.collapse_tuple import CollapseTuple
 from gt4py.next.iterator.type_system import type_specifications as it_ts
 from gt4py.next.type_system import type_specifications as ts
+
 from next_tests.integration_tests.cases_utils import KDim
 
 

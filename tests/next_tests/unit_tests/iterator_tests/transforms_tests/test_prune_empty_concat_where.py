@@ -19,7 +19,9 @@ from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, domain_u
 from gt4py.next.type_system import type_info, type_specifications as ts
 from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
-K = common.Dimension(value="K", kind=common.DimensionKind.VERTICAL)
+
+class K(common.CartesianDimension, kind=common.DimensionKind.VERTICAL): ...
+
 
 float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
 vertex_k_field = ts.FieldType(dims=[Vertex, K], dtype=float64)
@@ -30,7 +32,7 @@ edge_field = ts.FieldType(dims=[Edge], dtype=float64)
 
 def _infer(
     testee: itir.Expr,
-    accessed_domain: dict[common.Dimension, tuple],
+    accessed_domain: dict[type[common.Dimension], tuple],
     offset_provider: common.OffsetProvider | None = None,
 ) -> itir.Expr:
     testee = canonicalize_domain_argument(testee)
@@ -244,13 +246,13 @@ def test_prune_equal_branches_containing_unstructured_shift():
     failing on the `V2E` translation during the re-inference).
     """
     offset_provider = {
-        "V2E": constructors.as_connectivity(
+        V2EDim.tag: constructors.as_connectivity(
             domain={Vertex: 1, V2EDim: 2},
             codomain=Edge,
             data=np.array([[0, 1]], dtype=np.int32),
         )
     }
-    stencil = im.lambda_("it")(im.deref(im.shift("V2E", 0)("it")))
+    stencil = im.lambda_("it")(im.deref(im.shift(V2EDim.tag, 0)("it")))
     branch = im.as_fieldop(stencil)(im.ref("e", edge_field))
     accessed_domain = {Vertex: (0, 1), K: (0, 10)}
 

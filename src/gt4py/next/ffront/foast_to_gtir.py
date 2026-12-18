@@ -70,7 +70,7 @@ def _lower_scan(
     param_names: list[str],
     forward: itir.Expr,
     init: itir.Expr,
-    axis: common.Dimension,
+    axis: type[common.Dimension],
     args: list[itir.Expr],
 ) -> itir.Expr:
     """Lower to `as_fieldop(scan(...))(*args)`, `param_names` being the carry and the arguments."""
@@ -96,7 +96,8 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
     >>> from gt4py.next.ffront.func_to_foast import FieldOperatorParser
     >>> from gt4py.next import Field, Dimension, float64
     >>>
-    >>> IDim = Dimension("IDim")
+    >>> from gt4py.next.common import CartesianDimension
+    >>> class IDim(CartesianDimension): ...
     >>> def fieldop(inp: Field[[IDim], "float64"]):
     ...     return inp
     >>>
@@ -245,12 +246,12 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
 
     def visit_Name(self, node: foast.Name, **kwargs: Any) -> itir.SymRef | itir.AxisLiteral:
         if isinstance(node.type, ts.DimensionType):
-            return itir.AxisLiteral(value=node.type.dim.value, kind=node.type.dim.kind)
+            return itir.AxisLiteral(dim=node.type.dim)
         return im.ref(node.id)
 
     def visit_Attribute(self, node: foast.Attribute, **kwargs: Any) -> itir.AxisLiteral:
         if isinstance(node.type, ts.DimensionType):
-            return itir.AxisLiteral(value=node.type.dim.value, kind=node.type.dim.kind)
+            return itir.AxisLiteral(dim=node.type.dim)
 
         if isinstance(named_tup_type := node.value.type, ts.NamedCollectionType):
             ind = named_tup_type.keys.index(node.attr)
@@ -322,11 +323,14 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     current_expr = im.as_fieldop(
                         im.lambda_("__it")(im.deref(im.shift(offset_tag, new_index)("__it")))
                     )(current_expr)
-                # `field(Dim + idx)`: a literal `idx` is an integer or half integer, any other
-                # `idx` is integral and its value known at compile time
+                # `field(Dim + idx)`: a literal `idx` is an integer or half integer and fixes the
+                # codomain; any other `idx` is of index type, known at compile time, and shifts
+                # within `Dim`
                 case foast.BinOp(
                     op=dialect_ast_enums.BinaryOperator.ADD | dialect_ast_enums.BinaryOperator.SUB,
-                    left=foast.LocatedNode(type=ts.DimensionType(dim=common.Dimension() as dim)),
+                    left=foast.LocatedNode(
+                        type=ts.DimensionType(dim=common.DimensionMeta() as dim)
+                    ),
                     right=right,
                 ):
                     is_sub = arg.op == dialect_ast_enums.BinaryOperator.SUB

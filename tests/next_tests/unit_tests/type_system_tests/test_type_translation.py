@@ -262,7 +262,9 @@ def test_generic_variadic_dims(value, expected_dims):
         with pytest.raises(ValueError, match="Invalid field dimension definition"):
             type_translation.from_type_hint(gtx.Field[value, np.int32])
     else:
-        assert type_translation.from_type_hint(gtx.Field[value, np.int32]).dims == expected_dims
+        assert type_translation.from_type_hint(gtx.Field[value, np.int32]).dims == list(
+            expected_dims
+        )
 
 
 @pytest.mark.parametrize(
@@ -393,6 +395,12 @@ _FIELD = constructors.empty({cnc.TDim: 1}, gtx.float32)
 )
 def test_from_value(value, expected):
     assert type_translation.from_value(value) == expected
+
+
+@pytest.mark.parametrize("value", [IDim(3), IDim[0:3]])
+def test_from_value_rejects_index_and_index_range(value):
+    with pytest.raises(ValueError, match=f"Type '{type(value).__name__}' .* is not supported"):
+        type_translation.from_value(value)
 
 
 def test_from_value_namespace_proxy():

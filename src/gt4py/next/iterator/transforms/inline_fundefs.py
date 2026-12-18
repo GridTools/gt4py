@@ -71,7 +71,7 @@ def inline_fundefs(program: itir.Program) -> itir.Program:
     >>> from gt4py.next.iterator.ir_utils import ir_makers as im
     >>> fun1 = itir.FunctionDefinition(id="fun1", params=[im.sym("a")], expr=im.deref("a"))
     >>> fun2 = itir.FunctionDefinition(id="fun2", params=[im.sym("a")], expr=im.call("fun1")("a"))
-    >>> IDim = common.Dimension(value="IDim", kind=common.DimensionKind.HORIZONTAL)
+    >>> class IDim(common.CartesianDimension, kind=common.DimensionKind.HORIZONTAL): ...
     >>> program = itir.Program(
     ...     id="testee",
     ...     function_definitions=[fun2, fun1],

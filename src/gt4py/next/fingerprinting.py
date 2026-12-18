@@ -49,13 +49,13 @@ import struct
 import sys
 import types
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import Any, Final, Optional, TypeAlias, TypeVar
+from typing import Any, Final, Optional, TypeAlias, TypeVar, cast
 from unittest import mock
 
 import xxhash
 
 from gt4py.eve import concepts, datamodels, utils as eve_utils
-from gt4py.next import utils as next_utils
+from gt4py.next import common, utils as next_utils
 
 
 _T = TypeVar("_T")
@@ -326,8 +326,26 @@ def object_deconstruct_fallback(obj: Any) -> Deconstruction:
     )
 
 
+def _dimension_deconstruction(obj: common.DimensionMeta) -> Deconstruction:
+    # NOTE: hash the id (`as_tuple()`) without resolving the name: a class in a compile worker may
+    # be synthesized. Two dimensions with the same tag and different ids (e.g. another kind) must
+    # not share cached artifacts.
+    if common.dimensions.is_abstract_dimension(obj):
+        # not a dimension (e.g. `CartesianDimension` in an annotation): a class like any other
+        return EmptyDeconstruction.from_reference(obj)
+    tag, kind, cartesian, staggered = cast(type[common.Dimension], obj).as_tuple()
+    return Deconstruction.from_pieces(
+        tag,
+        kind.value,
+        cartesian.value if cartesian is not None else None,
+        staggered,
+        state=b"dimension",
+    )
+
+
 #: Strict deconstructors map used by `strict_fingerprinter`
 STRICT_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = _COMMON_DECONSTRUCTORS | {
+    common.DimensionMeta: _dimension_deconstruction,
     type: EmptyDeconstruction.from_reference,
     types.FunctionType: EmptyDeconstruction.from_reference,
     types.BuiltinFunctionType: EmptyDeconstruction.from_reference,
@@ -387,6 +405,7 @@ _lenient_reference = functools.partial(Deconstruction.from_reference, strict=Fal
 
 #: Tolerant deconstructors map used by `lenient_fingerprinter`
 LENIENT_DECONSTRUCTORS: Final[dict[type, Deconstructor]] = {
+    common.DimensionMeta: _dimension_deconstruction,
     types.FunctionType: _lenient_function_deconstruction,
     types.BuiltinFunctionType: _lenient_reference,
     types.ModuleType: _lenient_reference,
