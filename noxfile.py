@@ -47,6 +47,9 @@ nox.options.sessions = [
     "test_cartesian-3.13(dace, cpu)",
     "test_cartesian-3.14(internal, cpu)",
     "test_cartesian-3.14(dace, cpu)",
+    "test_core-3.12(cpu)",
+    "test_core-3.13(cpu)",
+    "test_core-3.14(cpu)",
     "test_eve-3.12",
     "test_eve-3.13",
     "test_eve-3.14",
@@ -233,7 +236,25 @@ def test_cartesian(
 
     install_session_venv(session, extras=extras, groups=groups)
 
-    markers = " and ".join(codegen_settings["markers"] + device_settings["markers"])
+    # CI splits this session in two jobs by setting `GT4PY_TEST_CARTESIAN_SHARD`:
+    # 'code-generation' runs only the tests marked as `cartesian_code_generation`
+    # and 'other' runs everything else (including the doctests).
+    # An environment variable instead of a session parameter keeps the session
+    # IDs unchanged (e.g. in CSCS-CI, which does not split this session).
+    shard = os.environ.get("GT4PY_TEST_CARTESIAN_SHARD") or None
+    shard_markers = {
+        None: [],
+        "code-generation": ["cartesian_code_generation"],
+        "other": ["not cartesian_code_generation"],
+    }
+    if shard not in shard_markers:
+        session.error(
+            f"Invalid GT4PY_TEST_CARTESIAN_SHARD value '{shard}': use 'code-generation' or 'other'."
+        )
+
+    markers = " and ".join(
+        codegen_settings["markers"] + device_settings["markers"] + shard_markers[shard]
+    )
 
     session.run(
         *"pytest --cache-clear -sv -n auto --dist loadgroup".split(),
@@ -245,9 +266,41 @@ def test_cartesian(
         str(pathlib.Path("tests") / "cartesian_tests"),
         *session.posargs,
     )
+    if shard != "code-generation":
+        session.run(
+            *"pytest --doctest-modules --doctest-ignore-import-errors -sv".split(),
+            str(pathlib.Path("src") / "gt4py" / "cartesian"),
+        )
+
+
+@nox.session(python=PYTHON_VERSIONS, tags=["cartesian", "next"])
+@nox.parametrize("device", [*DeviceNoxParam.values()])
+def test_core(
+    session: nox.Session,
+    device: DeviceOption,
+) -> None:
+    """Run selected 'gt4py._core' tests."""
+
+    device_settings = DeviceTestSettings[device]
+    extras = ["standard", "testing", *device_settings["extras"]]
+    markers = list(device_settings["markers"])
+    if device == "cpu":
+        extras.append("jax")
+        if _session_runs_torch(session, device):
+            extras.append("torch")
+    markers += [f"not requires_{extra}" for extra in ("jax", "torch") if extra not in extras]
+
+    install_session_venv(session, extras=extras, groups=["test"])
+
     session.run(
-        *"pytest --doctest-modules --doctest-ignore-import-errors -sv".split(),
-        str(pathlib.Path("src") / "gt4py" / "cartesian"),
+        *"pytest --cache-clear -sv -n auto --dist loadgroup".split(),
+        # An unmet `requires_*` marker means a broken environment. Fail loudly
+        # instead of skipping all tests due to the auto-skip in 'tests/conftest.py'.
+        # Applies to every `requires_*`: install the extra, or exclude the marker.
+        "--require-optional-deps",
+        *("-m", " and ".join(markers)),
+        str(pathlib.Path("tests") / "core_tests"),
+        *session.posargs,
     )
 
 

@@ -133,6 +133,13 @@ def implied_literal_type(value: str) -> ts.ScalarType:
 DEFAULT_INDENT: Final = 2
 DEFAULT_WIDTH: Final = 100
 
+#: Suffix of an axis literal giving the kind of its dimension.
+AXIS_KIND_SUFFIX: Final = {
+    ir.DimensionKind.HORIZONTAL: "ₕ",
+    ir.DimensionKind.VERTICAL: "ᵥ",
+    ir.DimensionKind.LOCAL: "ₗ",
+}
+
 
 class PrettyPrinter(NodeTranslator):
     def __init__(
@@ -217,7 +224,7 @@ class PrettyPrinter(NodeTranslator):
         raise AssertionError()
 
     def visit_OffsetLiteral(self, node: ir.OffsetLiteral, *, prec: int) -> list[str]:
-        return [str(node.value) + "ₒ"]
+        return [node.value + "ₒ"]
 
     def visit_CartesianOffset(self, node: ir.CartesianOffset, *, prec: int) -> list[str]:
         (domain,) = self.visit(node.domain, prec=0)
@@ -225,12 +232,7 @@ class PrettyPrinter(NodeTranslator):
         return [f"{domain}→{codomain}"]
 
     def visit_AxisLiteral(self, node: ir.AxisLiteral, *, prec: int) -> list[str]:
-        kind = ""
-        if node.kind == ir.DimensionKind.HORIZONTAL:
-            kind = "ₕ"
-        elif node.kind == ir.DimensionKind.VERTICAL:
-            kind = "ᵥ"
-        return [str(node.value) + kind]
+        return [str(node.value) + AXIS_KIND_SUFFIX[node.kind]]
 
     def visit_SymRef(self, node: ir.SymRef, *, prec: int) -> list[str]:
         return [node.id]

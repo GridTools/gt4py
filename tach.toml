@@ -3,9 +3,27 @@ source_roots = [
     "src",
 ]
 exact = true
-# forbid_circular_dependencies = true
-# TODO(egparedes): try to solve the circular dependencies between
-#   gt4py.cartesian and gt4py.storage
+# The submodules of `gt4py.next.common`, highest first: a layer can only import lower ones
+layers = [
+    "common",
+    "common_offset_providers",
+    "common_connectivities",
+    "common_fields",
+    "common_domains",
+    "common_dimensions",
+    "common_ranges",
+]
+forbid_circular_dependencies = true
+# Code outside the modules below belongs to `<root>`: it can only import what
+# `<root>` declares, and no module can depend on it
+root_module = "dependenciesonly"
+
+[[modules]]
+path = "<root>"
+depends_on = [
+    { path = "gt4py.eve" },
+    { path = "gt4py.storage" },
+]
 
 [[modules]]
 path = "gt4py._core"
@@ -37,6 +55,7 @@ path = "gt4py.next"
 depends_on = [
     { path = "gt4py._core" },
     { path = "gt4py.eve" },
+    { path = "gt4py.next.common" },
     { path = "gt4py.storage" },
 ]
 
@@ -45,4 +64,55 @@ path = "gt4py.storage"
 depends_on = [
     { path = "gt4py._core" },
     { path = "gt4py.eve" },
+]
+
+[[modules]]
+path = "gt4py.next.common"
+layer = "common"
+depends_on = [
+    { path = "gt4py._core" },
+]
+
+[[modules]]
+path = "gt4py.next.common.ranges"
+layer = "common_ranges"
+depends_on = [
+    { path = "gt4py._core" },
+]
+
+[[modules]]
+path = "gt4py.next.common.dimensions"
+layer = "common_dimensions"
+depends_on = [
+    { path = "gt4py._core" },
+    { path = "gt4py.eve" },
+]
+
+[[modules]]
+path = "gt4py.next.common.domains"
+layer = "common_domains"
+depends_on = [
+    { path = "gt4py._core" },
+    { path = "gt4py.eve" },
+]
+
+[[modules]]
+path = "gt4py.next.common.fields"
+layer = "common_fields"
+depends_on = [
+    { path = "gt4py._core" },
+    { path = "gt4py.eve" },
+]
+
+[[modules]]
+path = "gt4py.next.common.connectivities"
+layer = "common_connectivities"
+depends_on = [
+    { path = "gt4py._core" },
+]
+
+[[modules]]
+path = "gt4py.next.common.offset_providers"
+layer = "common_offset_providers"
+depends_on = [
 ]

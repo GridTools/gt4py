@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionKind, NamedIndex
+from gt4py.next.common import Dimension, DimensionKind, Index
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import experimental, fbuiltins
 
@@ -215,7 +215,7 @@ def test_torch_compile_premap_with_restricted_connectivity_argument(device):
     field_domain = common.domain({V: (0, 4)})
 
     def premap_first_neighbor(field, conn):
-        return field.premap(conn[NamedIndex(E2VDim, 0)])
+        return field.premap(conn[Index(E2VDim, 0)])
 
     field = _field(np.arange(4.0), field_domain, device)
     conn = _connectivity(table, device, skip_value=-1)
@@ -285,7 +285,7 @@ def _chain(error: BaseException) -> str:
     return "\n".join(messages)
 
 
-def test_torch_compile_premap_non_contiguous_inverse_image_raises(device):
+def test_torch_compile_premap_interior_out_of_range_entry(device):
     conn = _connectivity(
         np.asarray([0, 5, 1], dtype=np.int32), device, domain=common.domain({E: (0, 3)})
     )
@@ -293,9 +293,10 @@ def test_torch_compile_premap_non_contiguous_inverse_image_raises(device):
 
     compiled, _ = _compile(lambda f, c: f.premap(c))
 
-    with pytest.raises(Exception) as excinfo:
-        compiled(field, conn)
-    assert "non-contiguous" in _chain(excinfo.value)
+    result = compiled(field, conn)
+
+    assert result.domain == common.domain({E: (0, 3)})
+    np.testing.assert_array_equal(result.asnumpy()[[0, 2]], [0.0, 1.0])
 
 
 @pytest.mark.parametrize("create", ["restrict", "from_array"])
@@ -402,7 +403,7 @@ def test_torch_compile_as_scalar_of_traced_field(device):
     field = _field(np.arange(3.0), common.domain({D0: 3}), device)
 
     def element_times_field(f):
-        return f[NamedIndex(D0, 2)].as_scalar() * f
+        return f[Index(D0, 2)].as_scalar() * f
 
     compiled, _ = _compile(element_times_field)
 

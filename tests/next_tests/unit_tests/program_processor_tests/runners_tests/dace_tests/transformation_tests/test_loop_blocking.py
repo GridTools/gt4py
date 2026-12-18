@@ -16,7 +16,9 @@ import pytest
 
 from dace.sdfg import nodes as dace_nodes, propagation as dace_propagation
 
+from gt4py.next import common as gtx_common
 from gt4py.next.program_processors.runners.dace import (
+    lowering as gtx_dace_lowering,
     transformations as gtx_transformations,
 )
 
@@ -1943,3 +1945,21 @@ def test_loop_blocking_sdfg_with_everything(
         promote_independent_memlets=promote_independent_memlets,
         independent_node_threshold=independent_node_threshold,
     )
+
+
+_KDim = gtx_common.Dimension("K", kind=gtx_common.DimensionKind.VERTICAL)
+
+
+@pytest.mark.parametrize(
+    "blocking_parameters, expected",
+    [
+        ("i_j", ["i_j"]),  # a single name, not its characters
+        (_KDim, [gtx_dace_lowering.get_map_variable(_KDim)]),
+        (["j", _KDim], ["j", gtx_dace_lowering.get_map_variable(_KDim)]),
+    ],
+)
+def test_loop_blocking_parameters(blocking_parameters, expected):
+    transformation = gtx_transformations.LoopBlocking(
+        blocking_size=10, blocking_parameters=blocking_parameters
+    )
+    assert list(transformation.blocking_parameters) == expected

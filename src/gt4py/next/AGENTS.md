@@ -19,7 +19,7 @@ field operators / programs (ffront)
 
 ## Module map (capabilities, not paths)
 
-- `common` / `common.py` — the core data model: `Field`, `Dimension`,
+- `common/` — the core data model: `Field`, `Dimension`,
   `Domain`, `UnitRange`, `Connectivity`, `GridType`.
 - `ffront/` — the declarative frontend: `@field_operator`, `@program`,
   `@scan_operator`, `fbuiltins`, and lowering to FOAST/PAST.

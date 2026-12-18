@@ -190,6 +190,13 @@ def _not_compiled(*args: Any, **kwargs: Any) -> Any:
     raise RuntimeError("An embedded backend runs programs embedded; it does not compile them.")
 
 
+#: added to a tracing compiler's error when a traced argument decides a value needed at compile time
+TRACED_ARGUMENT_NOTE = (
+    "A value that is needed at compile time, e.g. a shift distance or a domain bound, depends on "
+    "a traced argument. Make the argument a static parameter, e.g. with 'with_static_params'."
+)
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class EmbeddedBackend(Backend):
     """
@@ -255,10 +262,25 @@ class ToolchainConfig:
     cache_lifetime: config.BuildCacheLifetime = dataclasses.field(
         default_factory=lambda: config.BUILD_CACHE_LIFETIME
     )
-    #: Assume unit stride in the horizontal dimension of unstructured fields.
-    unstructured_horizontal_has_unit_stride: bool = dataclasses.field(
-        default_factory=lambda: config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE
-    )
+    #: Assume that all field and connectivity arguments have the memory layout
+    #: of the toolchain's allocator, and specialize the generated code for it
+    #: (e.g. static unit strides), see `layout_mapper`. Arguments with a
+    #: different layout are rejected at call time.
+    use_backend_allocator_layout: bool = True
+
+    @property
+    def layout_mapper(self) -> next_allocators.FieldLayoutMapper | None:
+        """
+        Memory layout the compiled code can assume for its arguments.
+
+        This is the layout mapper of the allocator returned by `make_allocator()`
+        if `use_backend_allocator_layout` is set, otherwise `None` (no assumption).
+        It is a plain function, so the toolchain steps can store it and stay
+        picklable and hashable.
+        """
+        if not self.use_backend_allocator_layout:
+            return None
+        return next_allocators.get_layout_mapper(self.make_allocator())
 
     @property
     def device_type(self) -> core_defs.DeviceType:
