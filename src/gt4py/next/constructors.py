@@ -77,6 +77,7 @@ class FieldConstructor:
             # Currently we use optimized CPU layout, but possibly we could also use standard numpy allocation
             allocator = next_allocators.device_allocators[device.device_type]
         requested = allocator
+        self._context_device = device
         if next_allocators.is_field_allocator_factory(allocator):
             allocator = allocator.__gt_allocator__
 
@@ -96,6 +97,8 @@ class FieldConstructor:
             self._array_constructor = _ArrayAPIArrayConstructor(
                 array_ns=allocator, device=translated_device
             )
+            if not array_api_compat.is_cupy_namespace(allocator):
+                self._context_device = None
         elif next_allocators.is_field_allocator(allocator):
             if device is not None and allocator.__gt_device_type__ != device.device_type:
                 raise ValueError(
@@ -117,7 +120,8 @@ class FieldConstructor:
     ) -> nd_array_field.NdArrayField:
         domain = common.domain(domain)
         dtype = core_defs.dtype(dtype)
-        res = common._field(ndarray_constructor(domain, dtype=dtype), domain=domain)
+        with core_ndarray_utils.device_context(self._context_device):
+            res = common._field(ndarray_constructor(domain, dtype=dtype), domain=domain)
         assert isinstance(res, nd_array_field.NdArrayField)
         return res
 
