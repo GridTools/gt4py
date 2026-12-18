@@ -9,12 +9,16 @@
 import dataclasses
 import sys
 from collections.abc import Callable
-from typing import Any, Final, Iterable, Literal, Optional
+from typing import Any, Final, Iterable, Literal, Optional, TypeAlias
 
 from gt4py import eve
 from gt4py.eve import NodeTranslator, PreserveLocationVisitor
 from gt4py.next.iterator import builtins, ir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
+from gt4py.next.type_system import type_info
+
+
+ShiftTuple: TypeAlias = tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]
 
 
 class ValidateRecordedShiftsAnnex(eve.NodeVisitor):
@@ -53,16 +57,12 @@ class Sentinel(eve.StrEnum):
 
 @dataclasses.dataclass(frozen=True)
 class ShiftRecorder:
-    recorded_shifts: dict[int, set[tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]]] = (
-        dataclasses.field(default_factory=dict)
-    )
+    recorded_shifts: dict[int, set[ShiftTuple]] = dataclasses.field(default_factory=dict)
 
     def register_node(self, inp: ir.Expr | ir.Sym) -> None:
         self.recorded_shifts.setdefault(id(inp), set())
 
-    def __call__(
-        self, inp: ir.Expr | ir.Sym, offsets: tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]
-    ) -> None:
+    def __call__(self, inp: ir.Expr | ir.Sym, offsets: ShiftTuple) -> None:
         self.recorded_shifts[id(inp)].add(offsets)
 
 
@@ -71,9 +71,7 @@ class ForwardingShiftRecorder:
     wrapped_tracer: Any
     shift_recorder: ShiftRecorder
 
-    def __call__(
-        self, inp: ir.Expr | ir.Sym, offsets: tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]
-    ):
+    def __call__(self, inp: ir.Expr | ir.Sym, offsets: ShiftTuple):
         self.shift_recorder(inp, offsets)
         # Forward shift to wrapped tracer such it can record the shifts of the parent nodes
         self.wrapped_tracer.shift(offsets).deref()
@@ -84,7 +82,7 @@ class Tracer:
     def deref(self):
         raise NotImplementedError()
 
-    def shift(self, offsets: tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]):
+    def shift(self, offsets: ShiftTuple):
         raise NotImplementedError()
 
 
@@ -92,9 +90,9 @@ class Tracer:
 class ArgTracer(Tracer):
     arg: ir.Expr | ir.Sym
     shift_recorder: ShiftRecorder | ForwardingShiftRecorder
-    offsets: tuple[ir.OffsetLiteral | ir.CartesianOffset, ...] = ()
+    offsets: ShiftTuple = ()
 
-    def shift(self, offsets: tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]):
+    def shift(self, offsets: ShiftTuple):
         return ArgTracer(
             arg=self.arg, shift_recorder=self.shift_recorder, offsets=self.offsets + tuple(offsets)
         )
@@ -110,7 +108,7 @@ class ArgTracer(Tracer):
 class CombinedTracer(Tracer):
     its: tuple[Tracer, ...]
 
-    def shift(self, offsets: tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]):
+    def shift(self, offsets: ShiftTuple):
         return CombinedTracer(tuple(_shift(*offsets)(it) for it in self.its))
 
     def deref(self):
@@ -120,12 +118,13 @@ class CombinedTracer(Tracer):
         return Sentinel.VALUE
 
 
+def _is_value(val) -> bool:
+    """A value is `Sentinel.VALUE` or a static value, i.e. an integral `Literal`."""
+    return val is Sentinel.VALUE or isinstance(val, ir.Literal)
+
+
 def _combine(*values):
-    # `OffsetLiteral`s may occur in `list_get` calls
-    if not all(
-        val in [Sentinel.VALUE, Sentinel.TYPE] or isinstance(val, ir.OffsetLiteral)
-        for val in values
-    ):
+    if not all(_is_value(val) or val is Sentinel.TYPE for val in values):
         raise AssertionError("All arguments must be values or types.")
     return Sentinel.VALUE
 
@@ -141,7 +140,7 @@ def _can_deref(x):
 
 def _shift(*offsets):
     assert all(
-        isinstance(offset, (ir.OffsetLiteral, ir.CartesianOffset))
+        isinstance(offset, (ir.OffsetLiteral, ir.Literal, ir.CartesianOffset))
         or offset in [Sentinel.ALL_NEIGHBORS, Sentinel.VALUE]
         for offset in offsets
     )
@@ -210,16 +209,16 @@ def _primitive_constituents(
         raise ValueError()
 
 
-def _if(cond: Literal[Sentinel.VALUE], true_branch, false_branch):
-    assert cond is Sentinel.VALUE
+def _if(cond, true_branch, false_branch):
+    assert _is_value(cond)
     if any(isinstance(branch, tuple) for branch in (false_branch, true_branch)):
         # Broadcast branches to tuple of same length. This is required for cases like:
         #  `if_(cond, deref(iterator_of_tuples), make_tuple(...))`.
         if not isinstance(true_branch, tuple):
-            assert all(el == Sentinel.VALUE for el in false_branch)
+            assert all(_is_value(el) for el in false_branch)
             true_branch = (true_branch,) * len(false_branch)
         if not isinstance(false_branch, tuple):
-            assert all(el == Sentinel.VALUE for el in true_branch)
+            assert all(_is_value(el) for el in true_branch)
             false_branch = (false_branch,) * len(true_branch)
 
         result = []
@@ -232,7 +231,7 @@ def _if(cond: Literal[Sentinel.VALUE], true_branch, false_branch):
     if is_iterator_arg == (False, True, True):
         return CombinedTracer((true_branch, false_branch))
     assert is_iterator_arg == (False, False, False) and all(
-        arg in [Sentinel.VALUE, Sentinel.TYPE] for arg in (cond, true_branch, false_branch)
+        _is_value(arg) or arg is Sentinel.TYPE for arg in (cond, true_branch, false_branch)
     )
     return Sentinel.VALUE
 
@@ -276,7 +275,10 @@ _START_CTX: Final = {
 class TraceShifts(PreserveLocationVisitor, NodeTranslator):
     shift_recorder: ShiftRecorder = dataclasses.field(default_factory=ShiftRecorder)
 
-    def visit_Literal(self, node: ir.SymRef, *, ctx: dict[str, Any]) -> Any:
+    def visit_Literal(self, node: ir.Literal, *, ctx: dict[str, Any]) -> Any:
+        # The value of an integral literal is kept, so that a shift by it is recorded as static.
+        if type_info.is_integral_scalar(node.type):
+            return node
         return Sentinel.VALUE
 
     def visit_InfinityLiteral(self, node: ir.InfinityLiteral, *, ctx: dict[str, Any]):
@@ -336,7 +338,7 @@ class TraceShifts(PreserveLocationVisitor, NodeTranslator):
     @classmethod
     def trace_stencil(
         cls, stencil: ir.Expr, *, num_args: Optional[int] = None, save_to_annex: bool = False
-    ) -> list[set[tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]]]:
+    ) -> list[set[ShiftTuple]]:
         # If we get a lambda we can deduce the number of arguments.
         if isinstance(stencil, ir.Lambda):
             assert num_args is None or num_args == len(stencil.params)
@@ -383,7 +385,7 @@ trace_stencil = TraceShifts.trace_stencil
 
 def _save_to_annex(
     node: ir.Node,
-    recorded_shifts: dict[int, set[tuple[ir.OffsetLiteral | ir.CartesianOffset, ...]]],
+    recorded_shifts: dict[int, set[ShiftTuple]],
 ) -> None:
     for child_node in node.pre_walk_values():
         if id(child_node) in recorded_shifts:

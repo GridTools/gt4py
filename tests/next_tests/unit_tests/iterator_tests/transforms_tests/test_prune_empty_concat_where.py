@@ -17,10 +17,8 @@ from gt4py.next.iterator.transforms.infer_domain import infer_expr
 from gt4py.next.iterator.transforms.inline_lambdas import InlineLambdas
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, domain_utils
 from gt4py.next.type_system import type_info, type_specifications as ts
+from next_tests.toy_connectivity import Edge, V2EDim, Vertex
 
-Vertex = common.Dimension(value="Vertex", kind=common.DimensionKind.HORIZONTAL)
-Edge = common.Dimension(value="Edge", kind=common.DimensionKind.HORIZONTAL)
-V2EDim = common.Dimension(value="V2E", kind=common.DimensionKind.LOCAL)
 K = common.Dimension(value="K", kind=common.DimensionKind.VERTICAL)
 
 float64 = ts.ScalarType(kind=ts.ScalarKind.FLOAT64)

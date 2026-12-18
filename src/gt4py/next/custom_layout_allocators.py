@@ -26,11 +26,24 @@ FieldLayoutMapper: TypeAlias = Callable[
 
 
 class FieldBufferAllocatorProtocol(Protocol[core_defs.DeviceTypeT]):
-    """Protocol for buffer allocators used to allocate memory for fields with a given domain."""
+    """Protocol for buffer allocators used to allocate memory for fields with a given domain.
+
+    Besides allocating, an allocator reports the memory layout of the buffers it
+    allocates as a `FieldLayoutMapper`. Compiled toolchains can use it to
+    specialize the generated code for the strides of the fields allocated by
+    this allocator, see `unit_stride_dimension()`. The layout is reported as a
+    mapper rather than through a method of the allocator, because toolchains
+    store it in their (picklable and hashable) configuration, while allocators
+    may hold unpicklable state (e.g. modules).
+    """
 
     @property
     @abc.abstractmethod
     def __gt_device_type__(self) -> core_defs.DeviceTypeT: ...
+
+    @property
+    @abc.abstractmethod
+    def __gt_layout_mapper__(self) -> FieldLayoutMapper: ...
 
     @abc.abstractmethod
     def __gt_allocate__(
@@ -38,18 +51,33 @@ class FieldBufferAllocatorProtocol(Protocol[core_defs.DeviceTypeT]):
         domain: common.Domain,
         dtype: core_defs.DType[core_defs.ScalarT],
         device_id: int = 0,
-        aligned_index: Optional[Sequence[common.NamedIndex]] = None,  # absolute position
+        aligned_index: Optional[Sequence[common.Index]] = None,  # absolute position
     ) -> core_allocators.TensorBuffer[core_defs.DeviceTypeT, core_defs.ScalarT]: ...
 
 
 def is_field_allocator(obj: Any) -> TypeIs[FieldBufferAllocatorProtocol]:
-    return hasattr(obj, "__gt_device_type__") and hasattr(obj, "__gt_allocate__")
+    return (
+        hasattr(obj, "__gt_device_type__")
+        and hasattr(obj, "__gt_layout_mapper__")
+        and hasattr(obj, "__gt_allocate__")
+    )
 
 
 def is_field_allocator_for(
     obj: Any, device: core_defs.DeviceTypeT
 ) -> TypeIs[FieldBufferAllocatorProtocol[core_defs.DeviceTypeT]]:
     return is_field_allocator(obj) and obj.__gt_device_type__ is device
+
+
+def get_layout_mapper(obj: Any) -> Optional[FieldLayoutMapper]:
+    """Return the layout mapper of an allocator or allocator factory (e.g. a backend).
+
+    Returns `None` if `obj` is not a field allocator, e.g. for an array namespace
+    used as allocator, whose layout is not known.
+    """
+    if is_field_allocator_factory(obj):
+        obj = obj.__gt_allocator__
+    return obj.__gt_layout_mapper__ if is_field_allocator(obj) else None
 
 
 class FieldBufferAllocatorFactoryProtocol(Protocol[core_defs.DeviceTypeT]):
@@ -91,7 +119,7 @@ def is_field_allocation_tool_for(
 
 
 def _absolute_to_relative_index(
-    indices: Sequence[common.NamedIndex], domain: common.Domain
+    indices: Sequence[common.Index], domain: common.Domain
 ) -> Sequence[int]:
     """Convert absolute indices to relative indices based on the domain's dimensions.
 
@@ -101,15 +129,15 @@ def _absolute_to_relative_index(
 
     dim_to_index = {named_idx.dim: int(named_idx.value) for named_idx in indices}
     result = []
-    for named_range in domain:
-        dim = named_range.dim
-        abs_idx = dim_to_index.get(dim, named_range.unit_range.start)
-        if abs_idx < named_range.unit_range.start or abs_idx >= named_range.unit_range.stop:
+    for dim_range in domain:
+        dim = dim_range.dim
+        abs_idx = dim_to_index.get(dim, dim_range.value.start)
+        if abs_idx < dim_range.value.start or abs_idx >= dim_range.value.stop:
             raise ValueError(
                 f"Absolute index for dimension '{dim}' is {abs_idx}, "
-                f"which is outside the domain range [{named_range.unit_range.start}, {named_range.unit_range.stop})."
+                f"which is outside the domain range [{dim_range.value.start}, {dim_range.value.stop})."
             )
-        result.append(abs_idx - named_range.unit_range.start)
+        result.append(abs_idx - dim_range.value.start)
     return result
 
 
@@ -130,12 +158,16 @@ class BaseFieldBufferAllocator(FieldBufferAllocatorProtocol[core_defs.DeviceType
     def __gt_device_type__(self) -> core_defs.DeviceTypeT:
         return self.device_type
 
+    @property
+    def __gt_layout_mapper__(self) -> FieldLayoutMapper:
+        return self.layout_mapper
+
     def __gt_allocate__(
         self,
         domain: common.Domain,
         dtype: core_defs.DType[core_defs.ScalarT],
         device_id: int = 0,
-        aligned_index: Optional[Sequence[common.NamedIndex]] = None,  # absolute position
+        aligned_index: Optional[Sequence[common.Index]] = None,  # absolute position
     ) -> core_allocators.TensorBuffer[core_defs.DeviceTypeT, core_defs.ScalarT]:
         shape = domain.shape
         layout_map = self.layout_mapper(domain.dims)
@@ -186,6 +218,36 @@ if TYPE_CHECKING:
     __horizontal_first_layout_mapper: FieldLayoutMapper = horizontal_first_layout_mapper
 
 
+def unit_stride_dimension(
+    layout_mapper: Optional[FieldLayoutMapper], dims: Sequence[common.Dimension], /
+) -> Optional[common.Dimension]:
+    """Find the dimension with unit stride in the layout given by `layout_mapper`.
+
+    Args:
+        layout_mapper: The layout mapper of an allocator, see `get_layout_mapper()`,
+            or `None` if the layout is unknown.
+        dims: The dimensions of a field, in the order given by its type.
+
+    Returns:
+        The innermost dimension of the layout of `dims`, or `None` if `dims` is
+        empty or the layout is unknown.
+
+    Raises:
+        ValueError: If `layout_mapper` does not return a valid layout map for `dims`.
+    """
+    if layout_mapper is None or not dims:
+        return None
+    layout_map = layout_mapper(dims)
+    if len(layout_map) != len(dims) or not core_allocators.is_valid_layout_map(layout_map):
+        raise ValueError(
+            f"Layout mapper '{layout_mapper}' returned an invalid layout map {tuple(layout_map)}"
+            f" for dimensions {list(dims)}: expected a permutation of 0..{len(dims) - 1}."
+        )
+    innermost = len(dims) - 1
+    # The layout map is a valid permutation, so exactly one dimension is innermost.
+    return next(dim for dim, pos in zip(dims, layout_map) if pos == innermost)
+
+
 #: Registry of default allocators for each device type.
 device_allocators: dict[core_defs.DeviceType, FieldBufferAllocatorProtocol] = {}
 
@@ -219,12 +281,18 @@ class InvalidFieldBufferAllocator(FieldBufferAllocatorProtocol[core_defs.DeviceT
     def __gt_device_type__(self) -> core_defs.DeviceTypeT:
         return self.device_type
 
+    @property
+    def __gt_layout_mapper__(self) -> FieldLayoutMapper:
+        # Nothing is ever allocated, so any layout is correct: report the one of
+        # the standard allocators, so that toolchains can still be built.
+        return horizontal_first_layout_mapper
+
     def __gt_allocate__(
         self,
         domain: common.Domain,
         dtype: core_defs.DType[core_defs.ScalarT],
         device_id: int = 0,
-        aligned_index: Optional[Sequence[common.NamedIndex]] = None,  # absolute position
+        aligned_index: Optional[Sequence[common.Index]] = None,  # absolute position
     ) -> core_allocators.TensorBuffer[core_defs.DeviceTypeT, core_defs.ScalarT]:
         raise self.exception
 

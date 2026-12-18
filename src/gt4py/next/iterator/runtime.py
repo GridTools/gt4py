@@ -12,7 +12,7 @@ import dataclasses
 import functools
 import types
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Optional, Union
+from typing import TYPE_CHECKING, Callable, Optional
 
 import devtools
 
@@ -34,7 +34,7 @@ __all__ = ["fendef", "fundef", "if_stmt", "offset", "set_at"]
 
 @dataclass(frozen=True)
 class Offset:
-    value: Union[int, str]
+    value: str
 
 
 def offset(value):

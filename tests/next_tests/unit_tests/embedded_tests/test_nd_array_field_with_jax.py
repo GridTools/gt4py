@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from gt4py.next import common
-from gt4py.next.common import Dimension, DimensionKind, NamedIndex
+from gt4py.next.common import Dimension, DimensionKind, Index
 from gt4py.next.embedded import context as embedded_context, nd_array_field
 from gt4py.next.ffront import fbuiltins
 
@@ -226,8 +226,8 @@ def test_jax_jit_premap_with_unsupported_connectivity_is_not_wrong():
         # closed over by the trace
         (lambda: jax.jit(lambda f: f.premap(conn_a))(field), lambda: field.premap(conn_a)),
         (
-            lambda: jax.jit(lambda f: f.premap(conn_2d[NamedIndex(E2VDim, 1)]))(field),
-            lambda: field.premap(conn_2d[NamedIndex(E2VDim, 1)]),
+            lambda: jax.jit(lambda f: f.premap(conn_2d[Index(E2VDim, 1)]))(field),
+            lambda: field.premap(conn_2d[Index(E2VDim, 1)]),
         ),
         # built from another tracer, directly and behind a pytree boundary
         (
@@ -370,7 +370,7 @@ def test_jax_jit_retraces_per_connectivity_buffer():
 
 
 @pytest.mark.requires_jax
-def test_jax_jit_premap_non_contiguous_inverse_image_raises():
+def test_jax_jit_premap_interior_out_of_range_entry():
     import jax
 
     V = Dimension("V")
@@ -382,8 +382,10 @@ def test_jax_jit_premap_non_contiguous_inverse_image_raises():
     )
     field = common._field(jax.numpy.arange(3, dtype=np.float64), domain=common.domain({V: (0, 3)}))
 
-    with pytest.raises(ValueError, match="non-contiguous"):
-        jax.jit(lambda field, conn: field.premap(conn))(field, conn)
+    result = jax.jit(lambda field, conn: field.premap(conn))(field, conn)
+
+    assert result.domain == common.domain({E: (0, 3)})
+    np.testing.assert_array_equal(result.asnumpy()[[0, 2]], [0.0, 1.0])
 
 
 @pytest.mark.requires_jax
@@ -398,7 +400,7 @@ def test_jax_jit_premap_with_restricted_connectivity_argument():
     field_domain = common.domain({V: (0, 4)})
 
     def premap_first_neighbor(field, conn):
-        return field.premap(conn[NamedIndex(E2VDim, 0)])
+        return field.premap(conn[Index(E2VDim, 0)])
 
     expected = premap_first_neighbor(
         common._field(np.arange(4, dtype=np.float64), domain=field_domain),
@@ -700,7 +702,7 @@ def test_jax_jit_as_scalar_of_traced_field():
 
     field = common._field(jax.numpy.arange(3.0), domain=common.domain({D0: 3}))
 
-    result = jax.jit(lambda f: f[NamedIndex(D0, 2)].as_scalar() * 2.0)(field)
+    result = jax.jit(lambda f: f[Index(D0, 2)].as_scalar() * 2.0)(field)
 
     assert float(result) == 4.0
 

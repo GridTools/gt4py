@@ -106,7 +106,14 @@ class JaxJitBackend(next_backend.EmbeddedBackend):
 
         def run(*args: Any, **kwargs: Any) -> None:
             args, kwargs = _mark_aliases((args, kwargs))
-            new_buffers = jitted(*args, **kwargs)
+            try:
+                new_buffers = jitted(*args, **kwargs)
+            except (
+                jax.errors.ConcretizationTypeError,
+                jax.errors.TracerIntegerConversionError,
+            ) as error:
+                error.add_note(next_backend.TRACED_ARGUMENT_NOTE)
+                raise
             for field, buffer in zip(_assignable_fields((args, kwargs)), new_buffers, strict=True):
                 if buffer is not None:
                     field._set_buffer(buffer)
