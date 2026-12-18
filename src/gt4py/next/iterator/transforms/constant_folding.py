@@ -15,6 +15,7 @@ import operator
 from typing import Optional
 
 from gt4py import eve
+from gt4py.next import visitors
 from gt4py.next.iterator import builtins, embedded, ir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -22,10 +23,9 @@ from gt4py.next.iterator.ir_utils import (
     misc as ir_misc,
 )
 from gt4py.next.iterator.transforms import fixed_point_transformation
-from gt4py.next.type_system import node_translator
 
 
-class UndoCanonicalizeMinus(node_translator.TypeSpecPreservingTranslator):
+class UndoCanonicalizeMinus(visitors.ImmutableLeafSharingTranslator):
     PRESERVED_ANNEX_ATTRS = (
         "type",
         "domain",

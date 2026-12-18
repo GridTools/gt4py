@@ -12,10 +12,10 @@ from typing import Callable, ClassVar, Optional
 
 import gt4py.eve as eve
 from gt4py.eve import traits
+from gt4py.next import visitors
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms.inline_lambdas import inline_lambda
-from gt4py.next.type_system import node_translator
 
 
 def _generate_unique_symbol(
@@ -109,7 +109,7 @@ def _transform_and_extract_lift_args(
 class InlineLifts(
     traits.PreserveLocationVisitor,
     traits.VisitorWithSymbolTableTrait,
-    node_translator.TypeSpecPreservingTranslator,
+    visitors.ImmutableLeafSharingTranslator,
 ):
     """Inline lifted function calls.
 

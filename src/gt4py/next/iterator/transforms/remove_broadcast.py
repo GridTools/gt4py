@@ -8,17 +8,17 @@
 import dataclasses
 
 from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     domain_utils,
     ir_makers as im,
 )
-from gt4py.next.type_system import node_translator
 
 
 @dataclasses.dataclass
-class RemoveBroadcast(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class RemoveBroadcast(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     """
     Transforms calls to 'broadcast' into calls to 'as_fieldop' with 'deref'
     and the respective domain from node.annex.

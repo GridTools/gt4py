@@ -18,8 +18,9 @@ import types as _types
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Final
 
+from gt4py.next import visitors
 from gt4py.next.iterator import ir
-from gt4py.next.type_system import node_translator, type_specifications as ts, type_translation
+from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
 # replacements for builtin binary operations
@@ -140,7 +141,7 @@ AXIS_KIND_SUFFIX: Final = {
 }
 
 
-class PrettyPrinter(node_translator.TypeSpecPreservingTranslator):
+class PrettyPrinter(visitors.ImmutableLeafSharingTranslator):
     def __init__(
         self,
         indent: int = DEFAULT_INDENT,

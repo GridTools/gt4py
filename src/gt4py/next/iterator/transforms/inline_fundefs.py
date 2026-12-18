@@ -11,10 +11,10 @@ import graphlib
 from typing import Callable
 
 from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms import symbol_ref_utils
-from gt4py.next.type_system import node_translator
 
 
 def _dependencies(
@@ -33,7 +33,7 @@ def _dependencies(
 
 
 @dataclasses.dataclass(frozen=True)
-class _WrapExpressions(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class _WrapExpressions(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     """Replace every expression a statement or declaration is made of by `wrap` applied to it."""
 
     wrap: Callable[[itir.Expr], itir.Expr]

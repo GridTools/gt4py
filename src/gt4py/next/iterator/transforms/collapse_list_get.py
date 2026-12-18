@@ -7,12 +7,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 from gt4py import eve
+from gt4py.next import visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
-from gt4py.next.type_system import node_translator
 
 
-class CollapseListGet(eve.PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class CollapseListGet(eve.PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     """Simplifies expressions containing `list_get`.
 
     Examples

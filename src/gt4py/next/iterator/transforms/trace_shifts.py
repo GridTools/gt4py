@@ -13,9 +13,10 @@ from typing import Any, Final, Iterable, Literal, Optional, TypeAlias
 
 from gt4py import eve
 from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import visitors
 from gt4py.next.iterator import builtins, ir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
-from gt4py.next.type_system import node_translator, type_info
+from gt4py.next.type_system import type_info
 
 
 ShiftTuple: TypeAlias = tuple[ir.OffsetLiteral | ir.Literal | ir.CartesianOffset, ...]
@@ -272,7 +273,7 @@ _START_CTX: Final = {
 # TODO(tehrengruber): This pass is unnecessarily very inefficient and easily exceeds the default
 #  recursion limit.
 @dataclasses.dataclass(frozen=True)
-class TraceShifts(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class TraceShifts(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     shift_recorder: ShiftRecorder = dataclasses.field(default_factory=ShiftRecorder)
 
     def visit_Literal(self, node: ir.Literal, *, ctx: dict[str, Any]) -> Any:

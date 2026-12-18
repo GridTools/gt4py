@@ -8,7 +8,7 @@
 import dataclasses
 
 from gt4py.eve import PreserveLocationVisitor
-from gt4py.next import common
+from gt4py.next import common, visitors
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -17,11 +17,11 @@ from gt4py.next.iterator.ir_utils import (
     misc as ir_misc,
 )
 from gt4py.next.iterator.type_system import inference
-from gt4py.next.type_system import node_translator, type_specifications as ts
+from gt4py.next.type_system import type_specifications as ts
 
 
 @dataclasses.dataclass
-class InferDomainOps(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class InferDomainOps(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     grid_type: common.GridType
 
     @classmethod

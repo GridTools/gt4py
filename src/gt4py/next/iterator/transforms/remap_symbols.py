@@ -9,12 +9,12 @@
 from typing import Any, Dict, Optional, Set
 
 from gt4py.eve import PreserveLocationVisitor, SymbolTableTrait
+from gt4py.next import visitors
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.type_system import inference as type_inference
-from gt4py.next.type_system import node_translator
 
 
-class RemapSymbolRefs(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class RemapSymbolRefs(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     # This pass preserves, but doesn't use the `type`, `recorded_shifts`, `domain` annex.
     PRESERVED_ANNEX_ATTRS = ("type", "recorded_shifts", "domain")
 
@@ -33,7 +33,7 @@ class RemapSymbolRefs(PreserveLocationVisitor, node_translator.TypeSpecPreservin
         return super().generic_visit(node, **kwargs)
 
 
-class RenameSymbols(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class RenameSymbols(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     # This pass preserves, but doesn't use the `type`, `recorded_shifts`, `domain` annex.
     PRESERVED_ANNEX_ATTRS = ("type", "recorded_shifts", "domain")
 

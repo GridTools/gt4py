@@ -11,12 +11,13 @@ from typing import Any
 
 import gt4py.next.ffront.field_operator_ast as foast
 from gt4py.eve import traits
-from gt4py.next.type_system import node_translator, type_translation
+from gt4py.next import visitors
+from gt4py.next.type_system import type_translation
 
 
 @dataclass(frozen=True)
 class ClosureVarTypeDeduction(
-    node_translator.TypeSpecPreservingTranslator, traits.VisitorWithSymbolTableTrait
+    visitors.ImmutableLeafSharingTranslator, traits.VisitorWithSymbolTableTrait
 ):
     """
     Deduce the type of all closure variable declarations.

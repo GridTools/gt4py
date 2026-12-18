@@ -8,14 +8,14 @@
 
 from gt4py import eve
 from gt4py.next.iterator.ir_utils import ir_makers as im
-from gt4py.next.type_system import node_translator
+from gt4py.next import visitors
 
 
 def test_type_specs_are_shared():
     expr = im.call(im.ref("f", "float64"))(im.ref("a", "float64"))
     expr.type = im.ensure_type("float64")
 
-    translated = node_translator.TypeSpecPreservingTranslator().visit(expr)
+    translated = visitors.ImmutableLeafSharingTranslator().visit(expr)
     copied = eve.NodeTranslator().visit(expr)
 
     assert translated == expr

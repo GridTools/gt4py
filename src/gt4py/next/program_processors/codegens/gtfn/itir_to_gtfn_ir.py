@@ -14,7 +14,7 @@ from ordered_set import OrderedSet
 
 import gt4py.eve as eve
 from gt4py.eve.concepts import SymbolName
-from gt4py.next import common, utils
+from gt4py.next import common, utils, visitors
 from gt4py.next.iterator import builtins as itir_builtins, ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -53,7 +53,7 @@ from gt4py.next.program_processors.codegens.gtfn.gtfn_ir import (
     UnaryExpr,
     UnstructuredDomain,
 )
-from gt4py.next.type_system import node_translator, type_info, type_specifications as ts
+from gt4py.next.type_system import type_info, type_specifications as ts
 
 
 _vertical_dimension = "gtfn::unstructured::dim::vertical"
@@ -157,7 +157,7 @@ def _bool_from_literal(node: itir.Node) -> bool:
     return node.value == "True"
 
 
-class _CannonicalizeUnstructuredDomain(node_translator.TypeSpecPreservingTranslator):
+class _CannonicalizeUnstructuredDomain(visitors.ImmutableLeafSharingTranslator):
     def visit_FunCall(self, node: itir.FunCall) -> itir.FunCall:
         if node.fun == itir.SymRef(id="unstructured_domain"):
             # for no good reason, the domain arguments for unstructured need to be in order (horizontal, vertical)

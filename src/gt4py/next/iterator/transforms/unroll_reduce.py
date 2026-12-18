@@ -11,11 +11,11 @@ from collections.abc import Iterable, Iterator
 from typing import TypeGuard
 
 from gt4py.eve import PreserveLocationVisitor
-from gt4py.next import common, utils
+from gt4py.next import common, utils, visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_lift
-from gt4py.next.type_system import node_translator, type_specifications as ts
+from gt4py.next.type_system import type_specifications as ts
 
 
 def _is_neighbors(arg: itir.Expr) -> TypeGuard[itir.FunCall]:
@@ -76,7 +76,7 @@ def _get_connectivity(
 
 
 @dataclasses.dataclass(frozen=True)
-class UnrollReduce(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
+class UnrollReduce(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     # we use one UID generator per instance such that the generated ids are
     # stable across multiple runs (required for caching to properly work)
     uids: utils.IDGeneratorPool = dataclasses.field(repr=False)

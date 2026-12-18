@@ -15,7 +15,7 @@ from typing import Any, Optional, Sequence, cast
 import devtools
 
 from gt4py.eve import traits
-from gt4py.next import common, config, errors, utils
+from gt4py.next import common, config, errors, utils, visitors
 from gt4py.next.ffront import (
     fbuiltins,
     gtcallable,
@@ -30,7 +30,7 @@ from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms import remap_symbols, replace_get_domain_range_with_constants
 from gt4py.next.otf import arguments, stages, workflow
-from gt4py.next.type_system import node_translator, type_info, type_specifications as ts
+from gt4py.next.type_system import type_info, type_specifications as ts
 
 
 def past_to_gtir(inp: ConcretePASTProgramDef) -> stages.CompilableProgramDef:
@@ -204,7 +204,7 @@ def _unwrap_tuple_expr(expr: past.Expr, path: tuple[int, ...]) -> tuple[past.Exp
 class ProgramLowering(
     traits.PreserveLocationVisitor,
     traits.VisitorWithSymbolTableTrait,
-    node_translator.TypeSpecPreservingTranslator,
+    visitors.ImmutableLeafSharingTranslator,
 ):
     """
     Lower Program AST (PAST) to Iterator IR (ITIR).

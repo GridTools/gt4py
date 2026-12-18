@@ -10,11 +10,11 @@ from typing import Sequence, TypeGuard
 
 from gt4py import eve
 from gt4py.eve import traits
+from gt4py.next import visitors
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.transforms import symbol_ref_utils
 from gt4py.next.iterator.transforms.inline_lambdas import inline_lambda
 from gt4py.next.iterator.transforms.inline_lifts import InlineLifts
-from gt4py.next.type_system import node_translator
 
 
 def _is_scan(node: ir.Node) -> TypeGuard[ir.FunCall]:
@@ -51,7 +51,7 @@ def _lambda_and_lift_inliner(node: ir.FunCall) -> ir.FunCall:
 class InlineIntoScan(
     traits.PreserveLocationVisitor,
     traits.VisitorWithSymbolTableTrait,
-    node_translator.TypeSpecPreservingTranslator,
+    visitors.ImmutableLeafSharingTranslator,
 ):
     """
     Inline non-SymRef arguments into the scan.
