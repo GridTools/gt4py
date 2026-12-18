@@ -7,7 +7,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from typing import Any, Optional, cast
 
-from gt4py.eve import NodeTranslator, traits
+from gt4py.eve import traits
 from gt4py.next import errors
 from gt4py.next.ffront import (
     dialect_ast_enums,
@@ -15,7 +15,7 @@ from gt4py.next.ffront import (
     type_info as ffront_type_info,
     type_specifications as ts_ffront,
 )
-from gt4py.next.type_system import type_info, type_specifications as ts
+from gt4py.next.type_system import node_translator, type_info, type_specifications as ts
 
 
 def _ensure_no_sliced_field(entry: past.Expr) -> None:
@@ -109,7 +109,9 @@ def _validate_operator_call(new_func: past.Name, new_kwargs: dict) -> None:
         _validate_domain_out(domain, out.type)
 
 
-class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
+class ProgramTypeDeduction(
+    traits.VisitorWithSymbolTableTrait, node_translator.TypeSpecPreservingTranslator
+):
     @classmethod
     def apply(cls, node: past.Program) -> past.Program:
         return cls().visit(node)

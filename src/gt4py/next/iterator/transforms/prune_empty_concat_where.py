@@ -8,7 +8,7 @@
 import dataclasses
 from typing import Optional, Self, TypeVar
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
+from gt4py.eve import PreserveLocationVisitor
 from gt4py.next import common
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import (
@@ -18,7 +18,7 @@ from gt4py.next.iterator.ir_utils import (
 )
 from gt4py.next.iterator.transforms import infer_domain
 from gt4py.next.iterator.type_system import inference as type_inference
-from gt4py.next.type_system import type_info, type_specifications as ts
+from gt4py.next.type_system import node_translator, type_info, type_specifications as ts
 
 
 PRG = TypeVar("PRG", bound=itir.Program | itir.Expr)
@@ -69,7 +69,7 @@ def _concat_where_with_explicit_broadcast(
 
 
 @dataclasses.dataclass
-class _PruneEmptyConcatWhere(PreserveLocationVisitor, NodeTranslator):
+class _PruneEmptyConcatWhere(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
     """
     Prune `concat_where` expressions with one branch never being selected.
 

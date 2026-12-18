@@ -9,13 +9,13 @@
 import dataclasses
 from typing import ClassVar, TypeVar
 
-from gt4py import eve
 from gt4py.next import utils
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.transforms import trace_shifts
 from gt4py.next.iterator.transforms.inline_lambdas import inline_lambda
 from gt4py.next.iterator.transforms.inline_lifts import InlineLifts
+from gt4py.next.type_system import node_translator
 
 
 def is_center_derefed_only(node: itir.Node) -> bool:
@@ -26,7 +26,7 @@ T = TypeVar("T", bound=itir.Node)
 
 
 @dataclasses.dataclass
-class InlineCenterDerefLiftVars(eve.NodeTranslator):
+class InlineCenterDerefLiftVars(node_translator.TypeSpecPreservingTranslator):
     """
     Inline all variables which are derefed in the center only (i.e. unshifted).
 

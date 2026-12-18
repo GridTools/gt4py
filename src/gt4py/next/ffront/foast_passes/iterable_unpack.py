@@ -9,12 +9,14 @@
 from typing import Any
 
 import gt4py.next.ffront.field_operator_ast as foast
-from gt4py.eve import NodeTranslator, traits
+from gt4py.eve import traits
 from gt4py.next.ffront.foast_passes.utils import compute_assign_indices
-from gt4py.next.type_system import type_specifications as ts
+from gt4py.next.type_system import node_translator, type_specifications as ts
 
 
-class UnpackedAssignPass(NodeTranslator, traits.VisitorWithSymbolTableTrait):
+class UnpackedAssignPass(
+    node_translator.TypeSpecPreservingTranslator, traits.VisitorWithSymbolTableTrait
+):
     """
     Explicitly unpack assignments.
 

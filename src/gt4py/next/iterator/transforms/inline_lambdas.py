@@ -9,13 +9,14 @@
 import dataclasses
 from typing import Mapping, Optional, TypeVar
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
+from gt4py.eve import PreserveLocationVisitor
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im, misc as ir_misc
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_lift
 from gt4py.next.iterator.transforms.remap_symbols import RemapSymbolRefs, RenameSymbols
 from gt4py.next.iterator.transforms.symbol_ref_utils import CountSymbolRefs
 from gt4py.next.iterator.type_system import inference as itir_inference
+from gt4py.next.type_system import node_translator
 
 
 # TODO(tehrengruber): Reduce complexity of the function by removing the different options here
@@ -128,7 +129,7 @@ def rename_symbols(node: T, rename_map: Mapping[str, str | ir.SymRef]) -> T:
 
 
 @dataclasses.dataclass
-class InlineLambdas(PreserveLocationVisitor, NodeTranslator):
+class InlineLambdas(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
     """
     Inline lambda calls by substituting every argument by its value.
 

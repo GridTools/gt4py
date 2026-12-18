@@ -10,9 +10,12 @@ from typing import Any
 
 import gt4py.next.ffront.field_operator_ast as foast
 from gt4py import eve
+from gt4py.next.type_system import node_translator
 
 
-class DeadClosureVarElimination(eve.NodeTranslator, eve.traits.VisitorWithSymbolTableTrait):
+class DeadClosureVarElimination(
+    node_translator.TypeSpecPreservingTranslator, eve.traits.VisitorWithSymbolTableTrait
+):
     """Remove closure variable symbols that are not referenced in the AST."""
 
     _referenced_symbols: list[foast.Symbol]

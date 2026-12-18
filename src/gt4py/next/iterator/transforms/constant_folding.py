@@ -22,9 +22,10 @@ from gt4py.next.iterator.ir_utils import (
     misc as ir_misc,
 )
 from gt4py.next.iterator.transforms import fixed_point_transformation
+from gt4py.next.type_system import node_translator
 
 
-class UndoCanonicalizeMinus(eve.NodeTranslator):
+class UndoCanonicalizeMinus(node_translator.TypeSpecPreservingTranslator):
     PRESERVED_ANNEX_ATTRS = (
         "type",
         "domain",

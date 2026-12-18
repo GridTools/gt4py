@@ -10,18 +10,17 @@ import dataclasses
 from collections import ChainMap
 from typing import Callable, Iterable, TypeVar, cast
 
-from gt4py import eve
 from gt4py._core import definitions as core_defs
 from gt4py.eve import utils as eve_utils
 from gt4py.next import common
 from gt4py.next.iterator import embedded, ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.transforms import inline_lambdas
-from gt4py.next.type_system import type_specifications as ts
+from gt4py.next.type_system import node_translator, type_specifications as ts
 
 
 @dataclasses.dataclass(frozen=True)
-class CannonicalizeBoundSymbolNames(eve.NodeTranslator):
+class CannonicalizeBoundSymbolNames(node_translator.TypeSpecPreservingTranslator):
     """
     Given an iterator expression cannonicalize all bound symbol names.
 

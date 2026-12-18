@@ -11,13 +11,15 @@ import enum
 from typing import Any
 
 import gt4py.next.ffront.field_operator_ast as foast
-from gt4py.eve import NodeTranslator, traits
+from gt4py.eve import traits
 from gt4py.next import errors
-from gt4py.next.type_system import type_translation
+from gt4py.next.type_system import node_translator, type_translation
 
 
 @dataclasses.dataclass
-class ClosureVarFolding(NodeTranslator, traits.VisitorWithSymbolTableTrait):
+class ClosureVarFolding(
+    node_translator.TypeSpecPreservingTranslator, traits.VisitorWithSymbolTableTrait
+):
     """
     Replace references to closure variables or their attributes with constants.
 

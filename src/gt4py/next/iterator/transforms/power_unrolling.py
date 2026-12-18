@@ -9,10 +9,10 @@
 import dataclasses
 import math
 
-from gt4py.eve import NodeTranslator
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms.inline_lambdas import InlineLambdas
+from gt4py.next.type_system import node_translator
 
 
 def _is_power_call(node: ir.FunCall) -> bool:
@@ -31,7 +31,7 @@ def _compute_integer_power_of_two(exp: int) -> int:
 
 
 @dataclasses.dataclass
-class PowerUnrolling(NodeTranslator):
+class PowerUnrolling(node_translator.TypeSpecPreservingTranslator):
     max_unroll: int
 
     @classmethod

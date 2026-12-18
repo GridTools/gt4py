@@ -21,7 +21,7 @@ from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_as_fieldop, is_call_to
 from gt4py.next.iterator.transforms import symbol_ref_utils, trace_shifts
 from gt4py.next.iterator.type_system import type_specifications as it_ts, type_synthesizer
-from gt4py.next.type_system import type_info, type_specifications as ts
+from gt4py.next.type_system import node_translator, type_info, type_specifications as ts
 from gt4py.next.type_system.type_info import primitive_constituents
 
 
@@ -211,7 +211,7 @@ def _type_synthesizer_from_function_type(fun_type: ts.FunctionType):
     )
 
 
-class SanitizeTypes(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
+class SanitizeTypes(node_translator.TypeSpecPreservingTranslator, eve.VisitorWithSymbolTableTrait):
     PRESERVED_ANNEX_ATTRS = ("domain",)
 
     def visit_Node(self, node: itir.Node, *, symtable: dict[str, itir.Node]) -> itir.Node:
@@ -239,7 +239,7 @@ _INITIAL_CONTEXT = {
 
 
 @dataclasses.dataclass
-class ITIRTypeInference(eve.NodeTranslator):
+class ITIRTypeInference(node_translator.TypeSpecPreservingTranslator):
     """
     ITIR type inference algorithm.
 

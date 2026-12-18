@@ -15,7 +15,6 @@ from typing import Callable, Iterable, TypeVar, Union, cast
 
 import gt4py.next.iterator.ir_utils.ir_makers as im
 from gt4py.eve import (
-    NodeTranslator,
     NodeVisitor,
     PreserveLocationVisitor,
     SymbolTableTrait,
@@ -27,7 +26,7 @@ from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm
 from gt4py.next.iterator.transforms.inline_lambdas import inline_lambda
 from gt4py.next.iterator.type_system import inference as itir_type_inference
-from gt4py.next.type_system import type_info, type_specifications as ts
+from gt4py.next.type_system import node_translator, type_info, type_specifications as ts
 
 
 def _is_literal_expr(node: itir.Node) -> bool:
@@ -57,7 +56,7 @@ def _is_trivial_tuple_expr(node: itir.Expr):
 
 
 @dataclasses.dataclass
-class _NodeReplacer(PreserveLocationVisitor, NodeTranslator):
+class _NodeReplacer(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
     PRESERVED_ANNEX_ATTRS = ("type", "domain")
 
     expr_map: dict[int, itir.SymRef]
@@ -431,7 +430,9 @@ ProgramOrExpr = TypeVar("ProgramOrExpr", bound=itir.Program | itir.Expr)
 
 
 @dataclasses.dataclass(frozen=True)
-class CommonSubexpressionElimination(PreserveLocationVisitor, NodeTranslator):
+class CommonSubexpressionElimination(
+    PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator
+):
     """
     Perform common subexpression elimination.
 

@@ -10,9 +10,10 @@ from typing import ClassVar
 import gt4py.eve as eve
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.transforms.symbol_ref_utils import CountSymbolRefs
+from gt4py.next.type_system import node_translator
 
 
-class MergeLet(eve.PreserveLocationVisitor, eve.NodeTranslator):
+class MergeLet(eve.PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
     """
     Merge let-like statements.
 

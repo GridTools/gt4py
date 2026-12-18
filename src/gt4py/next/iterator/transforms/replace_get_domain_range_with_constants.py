@@ -9,7 +9,7 @@
 import dataclasses
 
 from gt4py._core import definitions as core_defs
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
+from gt4py.eve import PreserveLocationVisitor
 from gt4py.eve.xtyping import MaybeNestedInTuple
 from gt4py.next import common
 from gt4py.next.iterator import ir as itir
@@ -18,12 +18,13 @@ from gt4py.next.iterator.ir_utils import (
     ir_makers as im,
     misc as ir_misc,
 )
+from gt4py.next.type_system import node_translator
 
 
 DomainOrTupleThereof = tuple["DomainOrTupleThereof", ...] | common.Domain
 
 
-class _DomainDeduction(NodeTranslator):
+class _DomainDeduction(node_translator.TypeSpecPreservingTranslator):
     def visit_Node(self, node: itir.Node, **kwargs):
         return None  # means we could not deduce the domain
 
@@ -48,7 +49,9 @@ class _DomainDeduction(NodeTranslator):
 
 
 @dataclasses.dataclass(frozen=True)
-class ReplaceGetDomainRangeWithConstants(PreserveLocationVisitor, NodeTranslator):
+class ReplaceGetDomainRangeWithConstants(
+    PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator
+):
     """
     Replace `get_domain` calls into a tuple containing start and stop.
 

@@ -14,6 +14,7 @@ from gt4py.next import common, utils
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.transforms import fuse_as_fieldop, inline_lambdas, trace_shifts
 from gt4py.next.iterator.transforms.symbol_ref_utils import collect_symbol_refs
+from gt4py.next.type_system import node_translator
 
 
 def _dynamic_shift_args(node: itir.Expr) -> list[bool] | None:
@@ -32,7 +33,9 @@ def _dynamic_shift_args(node: itir.Expr) -> list[bool] | None:
 
 
 @dataclasses.dataclass
-class InlineDynamicShifts(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
+class InlineDynamicShifts(
+    node_translator.TypeSpecPreservingTranslator, eve.VisitorWithSymbolTableTrait
+):
     offset_provider_type: common.OffsetProviderType
     uids: utils.IDGeneratorPool
 

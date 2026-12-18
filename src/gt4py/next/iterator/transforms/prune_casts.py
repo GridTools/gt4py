@@ -6,13 +6,12 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-from gt4py import eve
 from gt4py.next.iterator import builtins, ir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm
-from gt4py.next.type_system import type_specifications as ts
+from gt4py.next.type_system import node_translator, type_specifications as ts
 
 
-class PruneCasts(eve.NodeTranslator):
+class PruneCasts(node_translator.TypeSpecPreservingTranslator):
     """
     Removes cast expressions where the argument is already in the target type.
 

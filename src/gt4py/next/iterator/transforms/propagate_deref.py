@@ -6,9 +6,10 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
+from gt4py.eve import PreserveLocationVisitor
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
+from gt4py.next.type_system import node_translator
 
 
 # TODO(tehrengruber): This pass can be generalized to all builtins, e.g.
@@ -16,7 +17,7 @@ from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_maker
 #  `(λ(...) → plus(multiplies(...), ...))(...)`.
 
 
-class PropagateDeref(PreserveLocationVisitor, NodeTranslator):
+class PropagateDeref(PreserveLocationVisitor, node_translator.TypeSpecPreservingTranslator):
     @classmethod
     def apply(cls, node: ir.Node):
         """

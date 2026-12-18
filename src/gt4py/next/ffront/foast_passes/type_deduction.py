@@ -12,7 +12,7 @@ from typing import Any, Optional, Sequence, TypeAlias, TypeVar, cast
 
 import gt4py.next.ffront.field_operator_ast as foast
 from gt4py import eve
-from gt4py.eve import NodeTranslator, NodeVisitor, traits
+from gt4py.eve import NodeVisitor, traits
 from gt4py.next import common, errors
 from gt4py.next.common import Dimension, DimensionKind, promote_dims
 from gt4py.next.ffront import (
@@ -25,7 +25,12 @@ from gt4py.next.ffront import (
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
 from gt4py.next.ffront.foast_passes import utils as foast_utils
 from gt4py.next.iterator import builtins
-from gt4py.next.type_system import type_info, type_specifications as ts, type_translation
+from gt4py.next.type_system import (
+    node_translator,
+    type_info,
+    type_specifications as ts,
+    type_translation,
+)
 
 
 OperatorNodeT = TypeVar("OperatorNodeT", bound=foast.LocatedNode)
@@ -256,7 +261,9 @@ def _check_scan_args(
         )
 
 
-class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
+class FieldOperatorTypeDeduction(
+    traits.VisitorWithSymbolTableTrait, node_translator.TypeSpecPreservingTranslator
+):
     """
     Deduce and check types of FOAST expressions and symbols.
 
