@@ -15,7 +15,7 @@ from ordered_set import OrderedSet
 import gt4py.eve as eve
 from gt4py.eve.concepts import SymbolName
 from gt4py.next import common, utils
-from gt4py.next.iterator import ir as itir
+from gt4py.next.iterator import builtins as itir_builtins, ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
     ir_makers as im,
@@ -81,126 +81,44 @@ def _is_tuple_of_ref_or_literal(expr: itir.Expr) -> bool:
     return False
 
 
-def _get_domains(nodes: Iterable[itir.Stmt]) -> Iterable[itir.FunCall]:
-    # Ordered, here and in the collectors below: this order ends up in the generated code.
-    result: OrderedSet[itir.FunCall] = OrderedSet()
-    for node in nodes:
-        result.update(node.walk_values().if_isinstance(itir.SetAt).getattr("domain").to_list())
-    return result
+def _dimension_tag(dim: common.Dimension, grid_type: common.GridType) -> TagDefinition:
+    alias = None
+    if grid_type == common.GridType.UNSTRUCTURED:
+        alias = {
+            common.DimensionKind.HORIZONTAL: _horizontal_dimension,
+            common.DimensionKind.VERTICAL: _vertical_dimension,
+        }.get(dim.kind)
+    return TagDefinition(name=Sym(id=cpp_utils.dimension_tag(dim.value)), alias=alias)
 
 
-def _name_from_named_range(named_range_call: itir.FunCall) -> str:
-    assert isinstance(named_range_call, itir.FunCall) and named_range_call.fun == itir.SymRef(
-        id="named_range"
-    )
-    assert isinstance(named_range_call.args[0], itir.AxisLiteral)
-    return named_range_call.args[0].value
-
-
-def _collect_dimensions_from_domain(
-    body: Iterable[itir.Stmt],
-) -> dict[str, TagDefinition]:
-    domains = _get_domains(body)
-    offset_definitions = {}
-    for domain in domains:
-        if domain.fun == itir.SymRef(id="cartesian_domain"):
-            for nr in domain.args:
-                assert isinstance(nr, itir.FunCall)
-                dim_name = _name_from_named_range(nr)
-                offset_definitions[dim_name] = TagDefinition(name=Sym(id=dim_name))
-        elif domain.fun == itir.SymRef(id="unstructured_domain"):
-            if len(domain.args) > 2:
-                raise ValueError("Unstructured_domain must not have more than 2 arguments.")
-            if len(domain.args) > 0:
-                horizontal_range = domain.args[0]
-                assert isinstance(horizontal_range, itir.FunCall)
-                horizontal_name = _name_from_named_range(horizontal_range)
-                offset_definitions[horizontal_name] = TagDefinition(
-                    name=Sym(id=horizontal_name), alias=_horizontal_dimension
-                )
-            if len(domain.args) > 1:
-                vertical_range = domain.args[1]
-                assert isinstance(vertical_range, itir.FunCall)
-                vertical_name = _name_from_named_range(vertical_range)
-                offset_definitions[vertical_name] = TagDefinition(
-                    name=Sym(id=vertical_name), alias=_vertical_dimension
-                )
-        else:
-            raise AssertionError(
-                "Expected either a call to 'cartesian_domain' or to 'unstructured_domain'."
-            )
-    return offset_definitions
-
-
-def _collect_dimensions_from_params(
-    params: Iterable[itir.Sym], grid_type: common.GridType
-) -> dict[str, TagDefinition]:
-    # gtfn references `generated::<dim>_t` for every parameter field dimension; declare a tag
-    # for each here so that dimensions appearing only in argument types (not in any domain or
-    # offset) are still defined. Restricted to cartesian: unstructured dimension tags need the
-    # horizontal/vertical aliases that the domain and connectivity collection provide.
-    offset_definitions: dict[str, TagDefinition] = {}
-    if grid_type != common.GridType.CARTESIAN:
-        return offset_definitions
-    for param in params:
-        if param.type is None:
-            continue
-        for type_ in type_info.primitive_constituents(param.type):
-            if isinstance(type_, ts.FieldType):
-                for dim in type_.dims:
-                    offset_definitions[dim.value] = TagDefinition(name=Sym(id=dim.value))
-    return offset_definitions
-
-
-def _collect_offset_definitions(
-    node: itir.Node,
+def _collect_tag_definitions(
+    node: itir.Program,
     grid_type: common.GridType,
     offset_provider_type: common.OffsetProviderType,
 ) -> dict[str, TagDefinition]:
-    offset_definitions = {}
-    offset_provider_type = {**offset_provider_type}
-
-    cartesian_offsets: OrderedSet[itir.CartesianOffset] = OrderedSet(
-        node.walk_values().if_isinstance(itir.CartesianOffset).to_list()
+    """Collect dimension and offset tags from parameters, domains, shifts and connectivities."""
+    dims: OrderedSet[common.Dimension] = OrderedSet()
+    for param in node.params:
+        if param.type is not None:
+            for type_ in type_info.primitive_constituents(param.type):
+                if isinstance(type_, ts.FieldType):
+                    dims.update(type_.dims)
+    dims.update(
+        node.pre_walk_values()
+        .if_isinstance(itir.AxisLiteral)
+        .map(ir_utils_misc.dim_from_axis_literal)
+        .to_list()
     )
-    for cart_offset in cartesian_offsets:
-        dims = [
-            ir_utils_misc.dim_from_axis_literal(v)
-            for v in (cart_offset.domain, cart_offset.codomain)
-        ]
-        for dim in dims:
-            if grid_type == common.GridType.CARTESIAN:
-                offset_definitions[dim.value] = TagDefinition(name=Sym(id=dim.value))
-            else:
-                assert grid_type == common.GridType.UNSTRUCTURED
-                if dim.kind != common.DimensionKind.VERTICAL:
-                    raise ValueError(
-                        "Mapping an offset to a horizontal dimension in unstructured is not allowed."
-                    )
-                offset_definitions[dim.value] = TagDefinition(
-                    name=Sym(id=dim.value), alias=_vertical_dimension
-                )
-
-    for offset_name, connectivity_type in offset_provider_type.items():
-        if isinstance(connectivity_type, common.NeighborConnectivityType):
-            assert grid_type == common.GridType.UNSTRUCTURED
-            offset_definitions[offset_name] = TagDefinition(name=Sym(id=offset_name))
-            if offset_name != connectivity_type.neighbor_dim.value:
-                offset_definitions[connectivity_type.neighbor_dim.value] = TagDefinition(
-                    name=Sym(id=connectivity_type.neighbor_dim.value)
-                )
-
-            for dim in [connectivity_type.source_dim, connectivity_type.codomain]:
-                if dim.kind != common.DimensionKind.HORIZONTAL:
-                    raise NotImplementedError()
-                offset_definitions[dim.value] = TagDefinition(
-                    name=Sym(id=dim.value), alias=_horizontal_dimension
-                )
-        else:
-            raise AssertionError(
-                "Elements of the offset provider type need to be a 'NeighborConnectivityType'."
-            )
-    return offset_definitions
+    for connectivity_type in offset_provider_type.values():
+        assert isinstance(connectivity_type, common.NeighborConnectivityType)
+        dims.update([*connectivity_type.domain, connectivity_type.codomain])
+    return {
+        **{dim.value: _dimension_tag(dim, grid_type) for dim in dims},
+        **{
+            name: TagDefinition(name=Sym(id=cpp_utils.dimension_tag(name)))
+            for name in offset_provider_type
+        },
+    }
 
 
 def _add_staggered_aliases(
@@ -213,14 +131,18 @@ def _add_staggered_aliases(
         if tag_def.alias is None and common.is_staggered(common.Dimension(value=name)):
             base_name = common.as_non_staggered(common.Dimension(value=name)).value
             # ensure the base tag exists (as alias target and loop dimension) in this position
-            result.setdefault(base_name, TagDefinition(name=Sym(id=base_name)))
-            aliases[name] = TagDefinition(name=Sym(id=name), alias=SymRef(id=base_name))
+            base_tag = cpp_utils.dimension_tag(base_name)
+            result.setdefault(base_name, TagDefinition(name=Sym(id=base_tag)))
+            aliases[name] = TagDefinition(
+                name=Sym(id=cpp_utils.dimension_tag(name)), alias=SymRef(id=base_tag)
+            )
         else:
             result[name] = tag_def
     return {**result, **aliases}
 
 
 def _literal_as_integral_constant(node: itir.Literal) -> IntegralConstant:
+    assert isinstance(node, itir.Literal)
     assert type_info.is_integral_scalar(node.type)
     return IntegralConstant(value=int(node.value))
 
@@ -323,7 +245,6 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
     _unary_op_map: ClassVar[dict[str, str]] = {"not_": "!"}
 
     offset_provider_type: common.OffsetProviderType
-    column_axis: Optional[common.Dimension]
     grid_type: common.GridType
 
     # we use one UID generator per instance such that the generated ids are
@@ -338,7 +259,6 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         node: itir.Program,
         *,
         offset_provider_type: common.OffsetProviderType,
-        column_axis: Optional[common.Dimension],
     ) -> Program:
         if not isinstance(node, itir.Program):
             raise TypeError(f"Expected a 'Program', got '{type(node).__name__}'.")
@@ -347,12 +267,10 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         grid_type = ir_utils_misc.grid_type_from_program(node)
         if grid_type == common.GridType.UNSTRUCTURED:
             node = _CannonicalizeUnstructuredDomain.apply(node)
-        return cls(
-            offset_provider_type=offset_provider_type, column_axis=column_axis, grid_type=grid_type
-        ).visit(node)
+        return cls(offset_provider_type=offset_provider_type, grid_type=grid_type).visit(node)
 
     def visit_Sym(self, node: itir.Sym, **kwargs: Any) -> Sym:
-        return Sym(id=node.id)
+        return Sym(id=cpp_utils.cpp_name(node.id))
 
     def visit_SymRef(
         self,
@@ -371,7 +289,9 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             )
             extracted_functions.append(fun_def)
             return SymRef(id=fun_id)
-        return SymRef(id=node.id)
+        if node.id in itir_builtins.BUILTINS and node.id not in kwargs["symtable"]:
+            return SymRef(id=node.id)
+        return SymRef(id=cpp_utils.cpp_name(node.id))
 
     def visit_Lambda(
         self,
@@ -399,14 +319,14 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         return Literal(value=node.value, type=node.type.kind.name.lower())
 
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> OffsetLiteral:
-        return OffsetLiteral(value=node.value)
+        return OffsetLiteral(value=cpp_utils.dimension_tag(node.value))
 
     def visit_CartesianOffset(self, node: itir.CartesianOffset, **kwargs: Any) -> Literal:
         return self.visit(node.codomain, **kwargs)
 
     def visit_AxisLiteral(self, node: itir.AxisLiteral, **kwargs: Any) -> Literal:
         assert isinstance(node.type, ts.DimensionType)
-        return Literal(value=node.type.dim.value, type="axis_literal")
+        return Literal(value=cpp_utils.dimension_tag(node.type.dim.value), type="axis_literal")
 
     def _make_domain(self, node: itir.FunCall) -> tuple[TaggedValues, TaggedValues]:
         tags = []
@@ -435,13 +355,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
             tree = [tree]
         result: OrderedSet[str] = OrderedSet()
         for n in tree:
-            result.update(
-                n.pre_walk_values()
-                .if_isinstance(node_type)
-                .getattr("value")
-                .if_isinstance(str)
-                .to_list()
-            )
+            result.update(n.pre_walk_values().if_isinstance(node_type).getattr("value").to_list())
         return result
 
     def _visit_if_(self, node: itir.FunCall, **kwargs: Any) -> Node:
@@ -471,9 +385,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         tuple_idx = (
             _literal_as_integral_constant(node.args[0])
             if isinstance(node.args[0], itir.Literal)
-            else self.visit(
-                node.args[0]
-            )  # from unroll_reduce we get a `SymRef` which is refering to an `OffsetLiteral` which is lowered to integral_constant
+            else self.visit(node.args[0])
         )
         return FunCall(fun=SymRef(id="tuple_get"), args=[tuple_idx, self.visit(node.args[1])])
 
@@ -491,7 +403,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                     common.get_offset_type(self.offset_provider_type, o),
                     common.NeighborConnectivityType,
                 ):
-                    connectivities.append(SymRef(id=o))
+                    connectivities.append(SymRef(id=cpp_utils.dimension_tag(o)))
         return UnstructuredDomain(
             tagged_sizes=sizes, tagged_offsets=domain_offsets, connectivities=connectivities
         )
@@ -528,9 +440,16 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         if isinstance(node.fun, itir.FunCall):
             if node.fun.fun == itir.SymRef(id="shift"):
                 assert len(node.args) == 1
+                # unstructured shifts require the neighbor index as compile-time constant
+                offsets = [
+                    _literal_as_integral_constant(arg)
+                    if isinstance(arg, itir.Literal)
+                    else self.visit(arg, **kwargs)
+                    for arg in node.fun.args
+                ]
                 return FunCall(
                     fun=self.visit(node.fun.fun, **kwargs),
-                    args=self.visit(node.args, **kwargs) + self.visit(node.fun.args, **kwargs),
+                    args=self.visit(node.args, **kwargs) + offsets,
                 )
         return FunCall(fun=self.visit(node.fun, **kwargs), args=self.visit(node.args, **kwargs))
 
@@ -538,7 +457,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         self, node: itir.FunctionDefinition, **kwargs: Any
     ) -> FunctionDefinition:
         return FunctionDefinition(
-            id=node.id,
+            id=cpp_utils.cpp_name(node.id),
             params=self.visit(node.params, **kwargs),
             expr=self.visit(node.expr, **kwargs),
         )
@@ -601,6 +520,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 isinstance(execution, ScanExecution)
                 and isinstance(res[-1], ScanExecution)
                 and execution.backend == res[-1].backend
+                and execution.axis == res[-1].axis
             ):
                 res[-1] = merge(res[-1], execution)
             else:
@@ -672,13 +592,13 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
                 inputs=[i + 1 for i, _ in enumerate(inputs)],
                 init=self.visit(stencil.args[2], **kwargs),
             )
-            column_axis = self.column_axis
-            assert isinstance(column_axis, common.Dimension)
+            axis = stencil.args[3]
+            assert isinstance(axis, itir.AxisLiteral)
             return ScanExecution(
                 backend=backend,
                 scans=[scan],
                 args=[self._visit_output_argument(node.target), *lowered_inputs],
-                axis=SymRef(id=column_axis.value),
+                axis=SymRef(id=cpp_utils.dimension_tag(axis.value)),
             )
         assert projector is None  # only scans have projectors
         return StencilExecution(
@@ -698,14 +618,11 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
         executions = self.visit(node.body, extracted_functions=extracted_functions)
         executions = self._merge_scans(executions)
         function_definitions = self.visit(node.function_definitions) + extracted_functions
-        offset_definitions = {
-            **_collect_dimensions_from_params(node.params, self.grid_type),
-            **_collect_dimensions_from_domain(node.body),
-            **_collect_offset_definitions(node, self.grid_type, self.offset_provider_type),
-        }
-        offset_definitions = _add_staggered_aliases(offset_definitions)
+        offset_definitions = _add_staggered_aliases(
+            _collect_tag_definitions(node, self.grid_type, self.offset_provider_type)
+        )
         return Program(
-            id=SymbolName(node.id),
+            id=SymbolName(cpp_utils.cpp_name(node.id)),
             params=self.visit(node.params),
             executions=executions,
             grid_type=self.grid_type,
@@ -728,5 +645,7 @@ class GTFN_lowering(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
 
         assert node.dtype
         return TemporaryAllocation(
-            id=node.id, dtype=dtype_to_cpp(node.dtype), domain=self.visit(node.domain, **kwargs)
+            id=SymbolName(cpp_utils.cpp_name(node.id)),
+            dtype=dtype_to_cpp(node.dtype),
+            domain=self.visit(node.domain, **kwargs),
         )

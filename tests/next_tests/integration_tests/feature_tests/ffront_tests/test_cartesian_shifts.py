@@ -50,7 +50,36 @@ def test_fold_shifts(cartesian_case):
     b = cases.allocate(cartesian_case, testee, "b").extend({cases.IDim: (0, 2)})()
     out = cases.allocate(cartesian_case, testee, cases.RETURN)()
 
-    cases.verify(cartesian_case, testee, a, b, out=out, ref=a.ndarray[1:] + b.ndarray[2:])
+    cases.verify(cartesian_case, testee, a, b, out=out, ref=a.asnumpy()[1:] + b.asnumpy()[2:])
+
+
+@gtx.field_operator
+def _shift_by_scalar(a: cases.IJKField, m: gtx.int32) -> cases.IJKField:
+    return a(IDim + m) + a(IDim - (m - 1))
+
+
+@gtx.program
+def _shift_by_scalar_program(a: cases.IJKField, m: gtx.int32, out: cases.IJKField):
+    _shift_by_scalar(a, m, out=out)
+
+
+@pytest.mark.uses_cartesian_shift
+def test_shift_by_static_scalar(cartesian_case):
+    program = _shift_by_scalar_program.with_static_params("m")
+    size = cartesian_case.default_sizes[IDim]
+    for m in (2, 3):
+        a = cases.allocate(cartesian_case, program, "a").extend({IDim: (m - 1, m)})()
+        out = cases.allocate(cartesian_case, program, "out")()
+
+        cases.verify(
+            cartesian_case,
+            program,
+            a,
+            gtx.int32(m),
+            out,
+            inout=out,
+            ref=a.asnumpy()[2 * m - 1 :] + a.asnumpy()[:size],
+        )
 
 
 @pytest.mark.uses_cartesian_shift

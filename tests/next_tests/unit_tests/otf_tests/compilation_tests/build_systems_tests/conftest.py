@@ -13,7 +13,6 @@ import pytest
 
 import gt4py.next as gtx
 import gt4py.next.type_system.type_specifications as ts
-from gt4py.next import config
 from gt4py.next.otf import artifacts
 from gt4py.next.otf.binding import cpp_interface, interface, nanobind
 from gt4py.next.otf.compilation import cache
@@ -52,9 +51,9 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
     func = cpp_interface.render_function_declaration(
         entry_point,
         """\
-        const auto xdim = gridtools::at_key<generated::I_t>(sid_get_upper_bounds(buf));
-        const auto ydim = gridtools::at_key<generated::J_t>(sid_get_upper_bounds(buf));
-        return xdim * ydim * sc;\
+        const auto xdim = gridtools::at_key<generated::_gt_dt_I_t>(sid_get_upper_bounds(_gt_p_buf));
+        const auto ydim = gridtools::at_key<generated::_gt_dt_J_t>(sid_get_upper_bounds(_gt_p_buf));
+        return xdim * ydim * _gt_p_sc;\
         """,
     )
     src = jinja2.Template(
@@ -62,8 +61,8 @@ def make_program_source(name: str) -> artifacts.ProgramSource:
         #include <gridtools/fn/cartesian.hpp>
         #include <gridtools/fn/unstructured.hpp>
         namespace generated {
-        struct I_t {} constexpr inline I;
-        struct J_t {} constexpr inline J;
+        struct _gt_dt_I_t {} constexpr inline _gt_d_I;
+        struct _gt_dt_J_t {} constexpr inline _gt_d_J;
         }
         {{func}}\
         """
@@ -91,7 +90,5 @@ def program_source_example():
 def extension_source_example(program_source_example):
     return artifacts.ExtensionSource(
         program_source=program_source_example,
-        binding_source=nanobind.create_bindings(
-            program_source_example, config.UNSTRUCTURED_HORIZONTAL_HAS_UNIT_STRIDE
-        ),
+        binding_source=nanobind.create_bindings(program_source_example, None),
     )

@@ -8,14 +8,44 @@
 import functools
 import inspect
 from collections.abc import Callable, Iterable
-from typing import Any, Iterator, Sequence, cast
+from typing import Any, Iterator, Optional, Sequence, cast
 
 import gt4py.next.ffront.type_specifications as ts_ffront
 import gt4py.next.type_system.type_specifications as ts
-from gt4py.eve import datamodels
-from gt4py.next import common, utils
+from gt4py.eve import SourceLocation, datamodels
+from gt4py.next import common, errors, utils
 from gt4py.next.ffront.type_specifications import ProgramType
 from gt4py.next.type_system import type_info
+
+
+def tuple_element_type(
+    tuple_type: ts.TupleType,
+    index: Any,
+    *,
+    location: Optional[SourceLocation],
+    index_repr: str,
+) -> ts.TypeSpec:
+    """
+    Return the type of the element of a tuple at `index`, with negative indices counting from the end.
+
+    Args:
+        tuple_type: The type of the subscripted tuple.
+        index: The value of the index, `None` if it is not a literal.
+        location: Location of the subscript, used for the error.
+        index_repr: The index as written, used for the error.
+
+    Raises:
+        DSLError: If `index` is not a literal integer within the bounds of the tuple.
+    """
+    size = len(tuple_type.types)
+    # `type(...) is int` rejects `bool`
+    if type(index) is not int or not -size <= index < size:
+        raise errors.DSLError(
+            location,
+            f"Tuples need to be indexed with literal integers in [-{size}, {size}), "
+            f"got '{index_repr}'.",
+        )
+    return tuple_type.types[index]
 
 
 named_collections_to_tuple_types = cast(
@@ -391,13 +421,13 @@ def type_in_program_context(callable_type: ts.CallableType) -> ProgramType | ts.
     return callable_type
 
 
-def _signature_from_callable_in_program_context(
+def signature_in_program_context(
     callable_type: ts.CallableType,
 ) -> inspect.Signature:
     if isinstance(callable_type, ts_ffront.ProgramType):
-        return _signature_from_callable_in_program_context(callable_type.definition)
+        return signature_in_program_context(callable_type.definition)
     elif isinstance(callable_type, ts_ffront.FieldOperatorType | ts_ffront.ScanOperatorType):
-        operator_signature = _signature_from_callable_in_program_context(callable_type.definition)
+        operator_signature = signature_in_program_context(callable_type.definition)
         params = list(operator_signature.parameters.values())
         if isinstance(callable_type, ts_ffront.ScanOperatorType):
             params = params[1:]  # Remove the carry state arg
@@ -435,6 +465,4 @@ def make_args_canonicalizer(
 
     See :ref:`utils.make_args_canonicalizer`.
     """
-    return utils.make_args_canonicalizer(
-        _signature_from_callable_in_program_context(callable_type), **kwargs
-    )
+    return utils.make_args_canonicalizer(signature_in_program_context(callable_type), **kwargs)

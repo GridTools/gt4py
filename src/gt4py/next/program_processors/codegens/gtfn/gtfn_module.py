@@ -20,12 +20,13 @@ from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.transforms import pass_manager
 from gt4py.next.otf import artifacts, stages, workflow
 from gt4py.next.otf.binding import cpp_interface, interface
+from gt4py.next.otf.cpp_utils import cpp_name, dimension_tag_type
 from gt4py.next.program_processors.codegens.gtfn.codegen import GTFNCodegen
 from gt4py.next.program_processors.codegens.gtfn.itir_to_gtfn_ir import GTFN_lowering
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
 
-GENERATED_CONNECTIVITY_PARAM_PREFIX = "gt_conn_"
+GENERATED_CONNECTIVITY_PARAM_PREFIX = "_gt_conn_"
 
 
 def get_param_description(name: str, type_: Any) -> interface.Parameter:
@@ -77,7 +78,8 @@ class GTFNTranslationStep(
             parameter = get_param_description(program_param.id, arg_type)
             parameters.append(parameter)
 
-            arg = f"std::forward<decltype({parameter.name})>({parameter.name})"
+            param_name = cpp_name(parameter.name)
+            arg = f"std::forward<decltype({param_name})>({param_name})"
 
             if isinstance(parameter.type_, ts.FieldType):
                 for dim in parameter.type_.dims:
@@ -92,7 +94,7 @@ class GTFNTranslationStep(
                         connectivity = common.get_offset_type(offset_provider_type, dim_name)
                         assert isinstance(connectivity, common.NeighborConnectivityType)
                         size = connectivity.max_neighbors
-                        arg = f"gridtools::sid::dimension_to_tuple_like<generated::{dim_name}_t, {size}>({arg})"
+                        arg = f"gridtools::sid::dimension_to_tuple_like<generated::{dimension_tag_type(dim_name)}, {size}>({arg})"
             arg_exprs.append(arg)
         return parameters, arg_exprs
 
@@ -110,9 +112,10 @@ class GTFNTranslationStep(
                     )
 
                 # parameter
+                param_name = GENERATED_CONNECTIVITY_PARAM_PREFIX + name
                 parameters.append(
                     interface.Parameter(
-                        name=GENERATED_CONNECTIVITY_PARAM_PREFIX + name.lower(),
+                        name=param_name,
                         type_=ts.FieldType(
                             dims=list(connectivity_type.domain),
                             dtype=type_translation.from_dtype(connectivity_type.dtype),
@@ -123,13 +126,13 @@ class GTFNTranslationStep(
                 # connectivity argument expression
                 nbtbl = (
                     f"gridtools::fn::sid_neighbor_table::as_neighbor_table<"
-                    f"generated::{connectivity_type.domain[0].value}_t, "
-                    f"generated::{connectivity_type.domain[1].value}_t, "
+                    f"generated::{dimension_tag_type(connectivity_type.domain[0].value)}, "
+                    f"generated::{dimension_tag_type(connectivity_type.domain[1].value)}, "
                     f"{connectivity_type.max_neighbors}"
-                    f">(std::forward<decltype({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name.lower()})>({GENERATED_CONNECTIVITY_PARAM_PREFIX}{name.lower()}))"
+                    f">(std::forward<decltype({cpp_name(param_name)})>({cpp_name(param_name)}))"
                 )
                 arg_exprs.append(
-                    f"gridtools::hymap::keys<generated::{name}_t>::make_values({nbtbl})"
+                    f"gridtools::hymap::keys<generated::{dimension_tag_type(name)}>::make_values({nbtbl})"
                 )
             else:
                 raise AssertionError(
@@ -157,7 +160,6 @@ class GTFNTranslationStep(
         self,
         program: itir.Program,
         offset_provider: common.OffsetProvider | common.OffsetProviderType,
-        column_axis: Optional[common.Dimension],
     ) -> str:
         if self.enable_itir_transforms:
             new_program = self._preprocess_program(program, offset_provider)
@@ -168,7 +170,6 @@ class GTFNTranslationStep(
         gtfn_ir = GTFN_lowering.apply(
             new_program,
             offset_provider_type=common.offset_provider_to_type(offset_provider),
-            column_axis=column_axis,
         )
 
         return GTFNCodegen.apply(gtfn_ir)
@@ -192,6 +193,13 @@ class GTFNTranslationStep(
             inp.args.offset_provider_type
         )
 
+        if clashes := {p.name for p in regular_parameters} & {
+            p.name for p in connectivity_parameters
+        }:
+            raise ValueError(
+                f"Program parameters {sorted(clashes)} clash with the names of generated connectivity parameters."
+            )
+
         # combine into a format that is aligned with what the backend expects
         parameters: list[interface.Parameter] = regular_parameters + connectivity_parameters
         backend_arg = self._backend_type()
@@ -199,15 +207,11 @@ class GTFNTranslationStep(
 
         function = interface.Function(program.id, tuple(parameters))
         decl_body = (
-            f"return generated::{function.name}("
+            f"return generated::{cpp_name(program.id)}("
             f"{', '.join(connectivity_args_expr)})({', '.join(args_expr)});"
         )
         decl_src = cpp_interface.render_function_declaration(function, body=decl_body)
-        stencil_src = self.generate_stencil_source(
-            program,
-            inp.args.offset_provider,
-            inp.args.column_axis,
-        )
+        stencil_src = self.generate_stencil_source(program, inp.args.offset_provider)
         source_code = "\n".join(
             [
                 f"#include <{self._backend_header()}>",

@@ -31,14 +31,8 @@ class CollapseListGet(eve.PreserveLocationVisitor, eve.NodeTranslator):
                     self.visit(im.list_get(list_idx, false_val)),
                 )
             if cpm.is_call_to(node.args[1], "neighbors"):
+                offset_index = node.args[0]
                 offset_tag = node.args[1].args[0]
-                offset_index = (
-                    itir.OffsetLiteral(value=int(node.args[0].value))
-                    if isinstance(node.args[0], itir.Literal)
-                    else node.args[
-                        0
-                    ]  # else-branch: e.g. SymRef from unroll_reduce, TODO(havogt): remove when we replace unroll_reduce by list support in gtfn
-                )
                 it = node.args[1].args[1]
                 return im.deref(im.shift(offset_tag, offset_index)(it))
             if cpm.is_call_to(node.args[1], "make_const_list"):

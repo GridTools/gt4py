@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from gt4py import eve
 
 from .. import definitions
@@ -98,3 +100,135 @@ def test_immutable_leaf_types_are_shared():
     assert translated_node == node
     for name, value in node.iter_children_items():
         assert getattr(translated_node, str(name)) is value
+
+
+def make_leaves() -> Leaves:
+    location = eve.SourceLocation(line=1, column=1, filename="source.py")
+    return Leaves(
+        string="value",
+        symbol=eve.SymbolName("name"),
+        enum_value=definitions.StrKind.FOO,
+        location=location,
+        locations=eve.SourceLocationGroup(location),
+    )
+
+
+def test_leaf_visitor_methods_are_dispatched():
+    node = make_leaves()
+
+    class Collector(eve.NodeVisitor):
+        def __init__(self):
+            self.collected = []
+
+        def visit_SymbolName(self, value):
+            self.collected.append(value)
+
+        def visit_StrKind(self, value):
+            self.collected.append(value)
+
+    for _ in range(2):
+        collector = Collector()
+        collector.visit([node])
+        assert collector.collected == [node.symbol, node.enum_value]
+
+    class Renamer(eve.NodeTranslator):
+        def visit_SymbolName(self, value):
+            return eve.SymbolName("new_name")
+
+    for _ in range(2):
+        assert Renamer().visit(node).symbol == "new_name"
+
+
+@pytest.mark.parametrize("base", [eve.NodeVisitor, eve.NodeTranslator])
+def test_leaves_without_visitor_method_are_not_dispatched(base):
+    node = make_leaves()
+
+    class Recorder(base):
+        def __init__(self):
+            self.visited = []
+
+        def visit(self, node, **kwargs):
+            self.visited.append(node)
+            return super().visit(node, **kwargs)
+
+        def visit_SymbolName(self, value):
+            return value
+
+    Recorder().visit(node)
+    recorder = Recorder()
+    result = recorder.visit(node)
+
+    assert recorder.visited == [node, node.symbol]
+    assert result == (node if base is eve.NodeTranslator else None)
+
+
+class MutableLeaf:
+    def __init__(self, value):
+        self.value = value
+
+    def __eq__(self, other):
+        return isinstance(other, MutableLeaf) and self.value == other.value
+
+
+class NodeWithMutableLeaf(eve.Node):
+    leaf: MutableLeaf
+
+
+def test_mutable_leaves_are_copied():
+    node = NodeWithMutableLeaf(leaf=MutableLeaf([1]))
+
+    for _ in range(2):
+        translated_node = eve.NodeTranslator().visit(node)
+
+        assert translated_node.leaf == node.leaf
+        assert translated_node.leaf is not node.leaf
+
+
+class IntCollector(eve.NodeVisitor):
+    def __init__(self):
+        self.collected = []
+
+    def visit_int(self, value):
+        self.collected.append(value)
+
+    @classmethod
+    def apply(cls, tree):
+        collector = cls()
+        collector.visit(tree)
+        return collector.collected
+
+
+def test_registered_tree_likes_are_traversed():
+    class Box:
+        def __init__(self, content):
+            self.content = content
+
+    assert IntCollector.apply([Box(1)]) == []
+
+    # first as a leaf, then with children
+    for values_fn in (lambda box: iter(()), lambda box: iter([box.content])):
+        eve.trees.register_tree_like(
+            Box,
+            iter_values_fn=values_fn,
+            iter_items_fn=lambda box: (("content", value) for value in values_fn(box)),
+        )
+    assert IntCollector.apply([Box(1), Box(Box(2))]) == [1, 2]
+
+
+def test_disabled_visitor_cache_sees_new_leaf_visitor_methods():
+    class Visitor(eve.NodeVisitor):
+        pass
+
+    class Uncached(eve.NodeVisitor):
+        _node_visitor_cache_ = None
+
+    for visitor in (eve.NodeVisitor(), Uncached(), Visitor()):
+        visitor.visit(["a"])
+        visitor.visit(["a"])
+        visitor.__class__._node_visitor_cache_ = None
+
+        collected = []
+        visitor.visit_str = collected.append
+        visitor.visit(["a"])
+
+        assert collected == ["a"]

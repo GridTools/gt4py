@@ -46,6 +46,10 @@ from cartesian_tests.integration_tests.multi_feature_tests.stencil_definitions i
 )
 
 
+# These tests take about half of the time of the whole cartesian test suite,
+# so CI runs them in a separate job (see the `test_cartesian` session in 'noxfile.py').
+pytestmark = pytest.mark.cartesian_code_generation
+
 rng = np.random.default_rng(1337)
 
 
@@ -1814,18 +1818,7 @@ def test_reset_mask_2d(backend: str) -> None:
     [
         "debug",
         pytest.param("dace:cpu", marks=[pytest.mark.uses_dace]),
-        pytest.param(
-            "dace:gpu",
-            marks=[
-                pytest.mark.uses_dace,
-                pytest.mark.requires_gpu,
-                pytest.mark.xfail(
-                    condition=core_defs.CUPY_DEVICE_TYPE == core_defs.DeviceType.ROCM,
-                    raises=SystemExit,
-                    reason="DaCe issue: Missing `_gbar` symbol for global sync inside nested SDFG.",
-                ),
-            ],
-        ),
+        pytest.param("dace:gpu", marks=[pytest.mark.uses_dace, pytest.mark.requires_gpu]),
         pytest.param("gt:gpu", marks=[pytest.mark.requires_gpu]),
     ],
 )
