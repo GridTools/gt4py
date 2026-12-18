@@ -26,6 +26,9 @@ variables:  # Default values for base variables (can be overridden in jobs defin
   ROCM_VERSION: '7.1.1'
   UBUNTU_VERSION: '24.04'
   UV_VERSION: '0.11.2'
+  # The test sessions' venvs symlink to the uv cache in the image instead of copying
+  # gigabytes of wheels into the container's writable rootfs (fuse-overlayfs on tmpfs).
+  UV_LINK_MODE: 'symlink'
 
 stages:
   - build
