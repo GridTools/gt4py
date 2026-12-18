@@ -98,3 +98,21 @@ def test_immutable_leaf_types_are_shared():
     assert translated_node == node
     for name, value in node.iter_children_items():
         assert getattr(translated_node, str(name)) is value
+
+
+class MutableLeaf:
+    pass
+
+
+class NodeWithMutableLeaf(eve.Node):
+    leaf: MutableLeaf
+
+
+def test_extended_immutable_leaf_types_are_shared():
+    class SharingTranslator(eve.NodeTranslator):
+        IMMUTABLE_LEAF_TYPES = (*eve.NodeTranslator.IMMUTABLE_LEAF_TYPES, MutableLeaf)
+
+    node = NodeWithMutableLeaf(leaf=MutableLeaf())
+
+    assert SharingTranslator().visit(node).leaf is node.leaf
+    assert eve.NodeTranslator().visit(node).leaf is not node.leaf

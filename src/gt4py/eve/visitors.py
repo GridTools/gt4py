@@ -176,6 +176,11 @@ class NodeTranslator(NodeVisitor):
     you must either transform the child nodes yourself or call the
     :meth:`generic_visit` method for the node first.
 
+    Leaves that are instances of `IMMUTABLE_LEAF_TYPES` are returned as-is
+    instead of being deep-copied. Subclasses can extend it with other types
+    whose instances are never mutated in place, e.g.
+    `IMMUTABLE_LEAF_TYPES = (*NodeTranslator.IMMUTABLE_LEAF_TYPES, MyFrozenType)`.
+
     Usually you use a NodeTranslator like this::
 
        output_node = YourTranslator.apply(input_node)
@@ -186,6 +191,7 @@ class NodeTranslator(NodeVisitor):
     """
 
     PRESERVED_ANNEX_ATTRS: ClassVar[tuple[str, ...]] = ()
+    IMMUTABLE_LEAF_TYPES: ClassVar[tuple[type, ...]] = _IMMUTABLE_LEAF_TYPES
 
     def generic_visit(self, node: concepts.RootNode, **kwargs: Any) -> Any:
         memo = kwargs.get("__memo__", None)
@@ -203,7 +209,7 @@ class NodeTranslator(NodeVisitor):
 
             return new_node
 
-        if isinstance(node, _IMMUTABLE_LEAF_TYPES):
+        if isinstance(node, self.IMMUTABLE_LEAF_TYPES):
             # A `deepcopy` of these would only produce an equal object.
             return node
 
