@@ -7,9 +7,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 
+import re
 from typing import Final
 
-from gt4py.eve import utils as eve_utils
 from gt4py.next import common
 from gt4py.next.type_system import type_specifications as ts
 
@@ -36,10 +36,10 @@ def pytype_to_cpptype(t: ts.ScalarType | str) -> str:
         raise TypeError(f"Unsupported type '{t}'.") from None
 
 
-# Escape letters by character; the underscore is escaped too, which makes the mapping injective.
-_CODEGEN_NAME_ESCAPER: Final = eve_utils.strings.CharEscaper(
-    {"u": "_", "d": ".", "c": ":", "a": "<", "b": ">"}
-)
+# `_` is escaped too, so every `_` in a result starts an escape: the mapping is injective.
+_ESCAPES: Final = {"_": "u", ".": "d", ":": "c", "<": "a", ">": "b"}
+_TO_NAME: Final = str.maketrans({char: "_" + letter for char, letter in _ESCAPES.items()})
+_FROM_NAME: Final = {letter: char for char, letter in _ESCAPES.items()}
 
 
 def codegen_name(tag: common.Tag) -> str:
@@ -63,7 +63,7 @@ def codegen_name(tag: common.Tag) -> str:
         >>> codegen_name("a_b.c")
         'a_ub_dc'
     """
-    return _CODEGEN_NAME_ESCAPER.escape(tag)
+    return tag.translate(_TO_NAME)
 
 
 def tag_from_codegen_name(name: str) -> common.Tag:
@@ -77,6 +77,6 @@ def tag_from_codegen_name(name: str) -> common.Tag:
         'a_b.c'
     """
     try:
-        return _CODEGEN_NAME_ESCAPER.unescape(name)
-    except ValueError:
+        return re.sub(r"_(.?)", lambda m: _FROM_NAME[m[1]], name, flags=re.DOTALL)
+    except KeyError:
         raise ValueError(f"'{name}' is not a mangled dimension or offset tag.") from None

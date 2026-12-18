@@ -421,10 +421,7 @@ def pparse(pretty_str: str) -> ir.Node:
     """
     Parse IR text, as printed by `pretty_printer.pformat`, into an IR node.
 
-    A dimension is either spelled in full in place (`module:qualname` with its kind and Cartesian
-    axis suffixes, e.g. `my.dims:IDimₕᵃ`) or by a short name with its kind suffix (`IDimₕ`)
-    declared in the header (`dim IDim = my.dims:IDimₕᵃ;`). A short name that the header does not
-    declare is an error: nothing is imported to guess it.
+    Dimension names are read as `pretty_printer` describes; nothing is imported.
 
     Raises:
         ValueError: If a dimension is malformed, undeclared or does not match its declaration.

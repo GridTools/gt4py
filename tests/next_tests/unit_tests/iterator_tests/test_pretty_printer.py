@@ -336,51 +336,29 @@ def _horizontal_dimension(
     return common.get_dimension(f"{module}:{qualname}", kind, cartesian, staggered)
 
 
-def test_colliding_short_names_get_the_shortest_distinguishing_module_suffix():
-    dims = [
-        _horizontal_dimension("pkg.x.dims", "Vertex"),
-        _horizontal_dimension("pkg.y.dims", "Vertex"),
-        _horizontal_dimension("dims", "Vertex"),
-    ]
-    names = pretty_printer.short_dimension_names(dims)
-    assert names == {
-        _horizontal_dimension("dims", "Vertex"): "dims.Vertex",
-        _horizontal_dimension("pkg.x.dims", "Vertex"): "x.dims.Vertex",
-        _horizontal_dimension("pkg.y.dims", "Vertex"): "y.dims.Vertex",
-    }
-    # deterministic: independent of the order the dimensions are met in
-    assert pretty_printer.short_dimension_names(reversed(dims)) == names
-
-
-def test_colliding_staggered_short_names_are_told_apart_by_their_module():
-    vertical = common.DimensionKind.VERTICAL
-    k1, k2 = (
-        _horizontal_dimension(module, "K", vertical, is_cartesian_axis=True, staggered="KHalf")
-        for module in ("pkg.one", "pkg.two")
-    )
-    k1_half, k2_half = (common.flip_staggered(k) for k in (k1, k2))
-    testee = im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in (k1, k2, k1_half, k2_half)))
-    assert pformat(testee).splitlines()[-1] == ("{one.Kᵥ, two.Kᵥ, one.KHalfᵥ, two.KHalfᵥ}")
-
-
-def test_colliding_short_names_in_the_header():
-    testee = im.make_tuple(
-        ir.AxisLiteral(dim=_horizontal_dimension("pkg.dims", "I")),
-        ir.AxisLiteral(dim=_horizontal_dimension("other.dims", "I")),
-    )
-    assert pformat(testee) == (
-        "dim other.dims.I = other.dims:Iₕ;\ndim pkg.dims.I = pkg.dims:Iₕ;\n"
-        "{pkg.dims.Iₕ, other.dims.Iₕ}"
-    )
-    assert str(testee) == "{pkg.dims.Iₕ, other.dims.Iₕ}"
-
-
-def test_dimensions_sharing_their_tag_are_printed_in_full():
-    # equal tags, different kinds: no short name tells them apart
-    horizontal = _horizontal_dimension("pkg", "X")
-    vertical = _horizontal_dimension("pkg", "X", common.DimensionKind.VERTICAL)
-    testee = im.make_tuple(ir.AxisLiteral(dim=horizontal), ir.AxisLiteral(dim=vertical))
-    assert pformat(testee) == "{pkg:Xₕ, pkg:Xᵥ}"
+@pytest.mark.parametrize(
+    "dims, expected",
+    [
+        (
+            (
+                _horizontal_dimension("pkg", "X"),
+                _horizontal_dimension("pkg", "X", common.DimensionKind.VERTICAL),
+            ),
+            "{pkg:Xₕ, pkg:Xᵥ}",
+        ),
+        (
+            (
+                _horizontal_dimension("pkg.x.dims", "Vertex"),
+                _horizontal_dimension("pkg.y.dims", "Vertex"),
+            ),
+            "{pkg.x.dims:Vertexₕ, pkg.y.dims:Vertexₕ}",
+        ),
+    ],
+)
+def test_dimensions_without_a_short_name_are_printed_in_full(dims, expected):
+    testee = im.make_tuple(*(ir.AxisLiteral(dim=dim) for dim in dims))
+    assert pformat(testee) == expected
+    assert str(testee) == expected
 
 
 def test_str_displays_short_names_without_header():

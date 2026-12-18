@@ -340,7 +340,7 @@ def callable_type_info_cases():
             {},
             [
                 r"Expected argument 'a' to be of type 'tuple\[Field\[\[IDim, JDim, KDim\], int64\], "
-                r"Field\[\[\.\.\.\], int64\]\]', got 'tuple\[Field\[\[IDim, JDim, KDim\], int64\]\]'."
+                r"Field\[\[_UnknownDim\], int64\]\]', got 'tuple\[Field\[\[IDim, JDim, KDim\], int64\]\]'."
             ],
             ts.FieldType(dims=[IDim, JDim, KDim], dtype=float_type),
         ),

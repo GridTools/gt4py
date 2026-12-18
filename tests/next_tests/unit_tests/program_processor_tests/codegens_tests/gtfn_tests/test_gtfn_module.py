@@ -219,7 +219,7 @@ def test_connectivity_parameters_differing_in_case_are_distinct():
 def test_symbolic_domain_sizes_are_keyed_by_tag():
     step = gtfn_module.GTFNTranslationStep(
         device_type=gtx_definitions.DeviceType.CPU,
-        symbolic_domain_sizes={Edge: "n_edges", Vertex.tag: "n_vertices"},
+        symbolic_domain_sizes={Edge.tag: "n_edges", Vertex.tag: "n_vertices"},
     )
     assert step.symbolic_domain_sizes == {Edge.tag: "n_edges", Vertex.tag: "n_vertices"}
     # a step made from another one keeps them
@@ -227,7 +227,7 @@ def test_symbolic_domain_sizes_are_keyed_by_tag():
 
 
 def test_symbolic_domain_sizes_with_a_key_that_never_matches_are_rejected():
-    with pytest.raises(ValueError, match="never match"):
+    with pytest.raises(ValueError, match="must be dimension tags"):
         gtfn_module.GTFNTranslationStep(
             device_type=gtx_definitions.DeviceType.CPU, symbolic_domain_sizes={"Cell": "n_cells"}
         )

@@ -34,12 +34,6 @@ class TestCodegenName:
     def test_known_values(self, tag, expected):
         assert codegen_utils.codegen_name(tag) == expected
 
-    def test_injective_on_escape_lookalikes(self):
-        """Tags that look like the escape sequences themselves must still be told apart."""
-        tags = ["_u", "_d", "_c", "_a", "_b", "a_ud.b", "_ud_du", "..", "__", "<>", "a<b.c>"]
-        tags += ["_a<_b>", "a:_c", "u", ".", "_"]
-        assert len({codegen_utils.codegen_name(tag) for tag in tags}) == len(tags)
-
     def test_output_is_an_identifier_for_the_tag_of_a_dimension(self):
         for tag in ["mod:V2E.Local", "a.b_c", "_CONST_DIM", "pkg:sub.Dim", "mod:f.<locals>.K"]:
             assert re.fullmatch(r"[A-Za-z_]\w*", codegen_utils.codegen_name(tag)), tag
@@ -66,17 +60,26 @@ class TestCodegenName:
                 seen[mangled] = tag
         assert len(seen) == sum(len(alphabet) ** n for n in range(1, 5))
 
-    @pytest.mark.parametrize("tag", ["IDim", "a_b.c", "mod:V2E.Local", "pkg:Owner[pkg:K]", ""])
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "IDim",
+            "a_b.c",
+            "mod:V2E.Local",
+            "pkg:Owner[pkg:K]",
+            "",
+            "a_ud.b",
+            "_ud_du",
+            "a<b.c>",
+            "_a<_b>",
+            "__main__:make.<locals>.L",
+            "ä_ö.ß",
+        ],
+    )
     def test_tag_round_trip(self, tag):
         assert codegen_utils.tag_from_codegen_name(codegen_utils.codegen_name(tag)) == tag
 
-    def test_function_local_dimension_tag_round_trip(self):
-        tag = "__main__:make.<locals>.L"
-        generated = codegen_utils.codegen_name(tag)
-        assert generated.isidentifier()
-        assert codegen_utils.tag_from_codegen_name(generated) == tag
-
-    @pytest.mark.parametrize("name", ["a_", "a_x", "a__b"])
+    @pytest.mark.parametrize("name", ["a_", "a_x", "a__b", "a_\nb"])
     def test_tag_from_an_unmangled_name(self, name):
         with pytest.raises(ValueError, match=f"'{name}' is not a mangled dimension or offset tag"):
             codegen_utils.tag_from_codegen_name(name)

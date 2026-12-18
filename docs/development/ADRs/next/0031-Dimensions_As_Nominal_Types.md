@@ -78,8 +78,8 @@ domain indexing and annotation caches work by id. `==` with an integer still bui
 
 ### Declaration rules
 
-- The class body is empty, apart from a docstring and `kind`: the id holds everything a
-  declaration says.
+- The class body is empty, apart from a docstring: the id holds everything a declaration
+  says.
 
 - A concrete dimension derives from exactly one of `Dimension`, `CartesianDimension`,
   `CartesianAxisPoint` and `CartesianAxisEdge`, not from another concrete dimension, and its
@@ -114,25 +114,15 @@ holds a dimension rejects non-dimensions and abstract dimensions, with `check_di
 
 `common.get_dimension` returns a class for an id. It reads the namespaces of already loaded
 modules and classes statically, without importing a module or running user code, and returns a
-declaration only when its id matches exactly. Otherwise it synthesizes a class of the right base
-class and kind, without the docstring. A synthesized class compares and hashes equal to every
-declaration of that id. Function-local classes take this path, since `<locals>` cannot be looked
-up. Their tags print and parse as IR literals, and
-`gt4py.next.otf.codegen_utils.codegen_name` escapes the angle brackets in generated identifiers.
+declaration only when its id matches exactly. Otherwise it synthesizes an equal class, as for
+function-local declarations, which cannot be looked up.
 
-`.staggered` returns the loaded declaration whose id is the expected one: same module, enclosing
-scope and kind, the opposite pair member, naming this dimension back. Any other object at that
-name, including `None`, raises `TypeError`. If no declaration is loaded, it returns a class from
-`get_dimension`, cached on the dimension, so `.staggered` works before the other member is
-declared and in a worker without the declaration.
+`.staggered` returns the loaded declaration of the other member, after checking that it names
+this dimension back, or synthesizes it with `get_dimension` when none is loaded.
 
-Dimensions are pickled through `copyreg` as the id, a plain tuple in which enum members are
-replaced by their values. `copyreg` is needed because pickle handles a class as a global
-reference before consulting `__reduce__`; the reducers are registered for the exact
-`DimensionMeta` and `CartesianDimensionMeta`. Loading calls `get_dimension`, so notebooks, the
-REPL, `python -c` and compile workers exchange classes without importing their declaring modules.
-A dimension declared in a script keeps its tag in `multiprocessing` spawn workers, since
-`__mp_main__` is normalized to `__main__`. Abstract dimensions are pickled by reference.
+Dimensions are pickled as their id, and loading calls `get_dimension`, so notebooks, the REPL,
+`python -c` and compile workers exchange classes without importing their declaring modules.
+Abstract dimensions are pickled by reference.
 
 The IR printer writes the tag, kind, Cartesian axis and staggered name explicitly. For example:
 
@@ -175,6 +165,10 @@ The signature names the other member `X`, but knows the argument's own dimension
 from one field would need a second type parameter for the class itself
 (`CartesianAxisPoint["K", KHalf]`), which is not adopted: every declaration would repeat its own
 name.
+
+In the gtfn backend, both members of a pair are emitted as the same C++ type: the edge tag is
+aliased to the point tag. `Domain` does not run `check_dims`, which rejects the members of a
+staggered pair appearing together.
 
 ### Indices and ranges are values on a dimension
 

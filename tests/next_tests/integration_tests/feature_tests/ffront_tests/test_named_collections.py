@@ -318,7 +318,7 @@ def scan_dataclass(
 
 @gtx.field_operator
 def scan_dataclass_wrapper(inp: gtx.Field[[KDim], gtx.float32]) -> gtx.Field[[KDim], gtx.float32]:
-    # Note: `scan_dataclass(inp)` is of a (implicit) type `StateDataclass` with `gtx.float32` replaced by `gtx.Field[[...], gtx.float32]`.
+    # Note: `scan_dataclass(inp)` is of a (implicit) type `StateDataclass` with `gtx.float32` replaced by `gtx.Field[[_UnknownDim], gtx.float32]`.
     # Consequently, we need to extract the `value` field as we cannot properly annotate the return type.
     return scan_dataclass(inp).value
 
@@ -333,7 +333,7 @@ def scan_named_tuple(
 
 @gtx.field_operator
 def scan_named_tuple_wrapper(inp: gtx.Field[[KDim], gtx.float32]) -> gtx.Field[[KDim], gtx.float32]:
-    # Note: `scan_named_tuple(inp)` is of a (implicit) type `StateNamedTuple` with `gtx.float32` replaced by `gtx.Field[[...], gtx.float32]`.
+    # Note: `scan_named_tuple(inp)` is of a (implicit) type `StateNamedTuple` with `gtx.float32` replaced by `gtx.Field[[_UnknownDim], gtx.float32]`.
     # Consequently, we need to extract the `value` field as we cannot properly annotate the return type.
     return scan_named_tuple(inp).value
 

@@ -460,8 +460,6 @@ def infer_expr(
     Keyword Arguments:
     - symbolic_domain_sizes: A dictionary mapping dimension tags (`module:qualname`, e.g.
       `IDim.tag`) to a symbol name or expression that evaluates to the length of that axis.
-      Only tags are accepted here; `common.normalize_symbolic_domain_sizes` converts dimension
-      classes to tags.
     - allow_uninferred: Allow `as_fieldop` expressions whose domain is either unknown (e.g.
       because of a dynamic shift) or never accessed.
     - keep_existing_domains: If `True`, keep existing domains in `as_fieldop` expressions and

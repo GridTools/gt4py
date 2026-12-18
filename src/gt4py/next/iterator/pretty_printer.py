@@ -20,8 +20,6 @@ without importing any module:
     dim KHalfDim = my.model.dims:KHalfDimᵥᵃᵉ⇄KDim;
     c⟨ IDimₕ: [0, 10[, KHalfDimᵥ: [0, 81[ ⟩
 
-Short names follow `short_dimension_names`.
-
 `pformat` prints the header, so its output parses back. `str(node)` omits the header and is for
 display only.
 """
@@ -177,45 +175,14 @@ def format_full_axis_literal(dim: type[common.Dimension]) -> str:
     return tag + AXIS_KIND_SUFFIX[kind] + cartesian_suffix + staggered_suffix
 
 
-def _module_depth(dim: type[common.Dimension]) -> int:
-    return dim.__module__.count(".") + 1
-
-
-def _short_name(dim: type[common.Dimension], depth: int) -> str:
-    """The qualname, prefixed by the last `depth` components of the module path."""
-    module_suffix = dim.__module__.split(".")[-depth:] if depth else []
-    return ".".join([*module_suffix, dim.__qualname__])
-
-
 def short_dimension_names(
     dims: Iterable[type[common.Dimension]],
 ) -> dict[type[common.Dimension], str]:
-    """
-    Assign each of `dims` a distinct short name for printing.
-
-    The short name is the qualname. Where several dimensions would share one, each of them is
-    prefixed by one more component of its module path, until the names differ or the module
-    paths are exhausted. Dimensions that still share a name (their tags are equal, they differ
-    in the suffixes only) get none.
-
-    Returns:
-        The short name of each dimension that has one; deterministic for a given set of `dims`.
-    """
-    unique = sorted(set(dims), key=format_full_axis_literal)
-    depths = dict.fromkeys(unique, 0)
-    while True:
-        groups: dict[str, list[type[common.Dimension]]] = {}
-        for dim in unique:
-            groups.setdefault(_short_name(dim, depths[dim]), []).append(dim)
-        deepened = False
-        for group in groups.values():
-            if len(group) > 1:
-                for dim in group:
-                    if depths[dim] < _module_depth(dim):
-                        depths[dim] += 1
-                        deepened = True
-        if not deepened:
-            return {group[0]: name for name, group in groups.items() if len(group) == 1}
+    """Name each of `dims` by its qualname, unless another one has the same qualname."""
+    groups: dict[str, list[type[common.Dimension]]] = {}
+    for dim in set(dims):
+        groups.setdefault(dim.__qualname__, []).append(dim)
+    return {group[0]: name for name, group in groups.items() if len(group) == 1}
 
 
 class PrettyPrinter(NodeTranslator):
@@ -530,7 +497,5 @@ def pprint(
     x: ir.Node,
     indent: int = DEFAULT_INDENT,
     width: int = DEFAULT_WIDTH,
-    *,
-    dimension_header: bool = True,
 ) -> None:
-    print(pformat(x, indent, width, dimension_header=dimension_header))
+    print(pformat(x, indent, width))

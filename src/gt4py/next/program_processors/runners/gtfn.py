@@ -9,7 +9,7 @@
 import dataclasses
 import functools
 import pathlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any, TypeAlias
 
 import numpy as np
@@ -143,7 +143,7 @@ def make_gtfn_translation(
     /,
     *,
     enable_itir_transforms: bool = True,
-    symbolic_domain_sizes: Mapping[str | type[common.Dimension], itir.Expr] | None = None,
+    symbolic_domain_sizes: dict[str, itir.Expr] | None = None,
     use_max_domain_range_on_unstructured_shift: bool | None = None,
 ) -> gtfn_module.GTFNTranslationStep:
     """
@@ -153,7 +153,7 @@ def make_gtfn_translation(
         cfg: The toolchain configuration.
         enable_itir_transforms: Run the GTIR transformation passes before code
             generation.
-        symbolic_domain_sizes: Symbolic sizes of the domains, by dimension tag or dimension class.
+        symbolic_domain_sizes: Symbolic sizes of the domains, by dimension tag.
         use_max_domain_range_on_unstructured_shift: See `GTFNTranslationStep`.
 
     Returns:

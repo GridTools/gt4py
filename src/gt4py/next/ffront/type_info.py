@@ -194,15 +194,7 @@ def _tree_map_type_constructor_drop_python_type(
 
 
 class _UnknownDim(common.Dimension):
-    """
-    Placeholder for a dimension that cannot be determined, shown only in a diagnostic.
-
-    Displays as `...` so the resulting error reads `Field[[...], <dtype>]`. It is never lowered
-    or resolved, so the unimportable qualname this gives its `tag` is harmless.
-    """
-
-    # NOTE: in the body: the metaclass reads `__qualname__` when the class is declared.
-    __qualname__ = "..."
+    """Placeholder for a dimension that cannot be determined."""
 
 
 def _scan_param_promotion(
