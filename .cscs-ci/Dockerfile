@@ -50,8 +50,8 @@ ENV VIRTUAL_ENV=${UV_PROJECT_ENVIRONMENT}
 RUN uv venv -p ${PY_VERSION} --link-mode copy ${VIRTUAL_ENV}
 ENV PATH="${VIRTUAL_ENV}/bin:$PATH"
 
-# Install python packages using uv just to fill the uv cache,
-# since nox will create other test session venvs anyway
+# Install python packages using uv to fill the uv cache with every package
+# the nox test sessions need: their venvs link to it (`UV_LINK_MODE` in base.yml)
 ARG EXTRA_UV_ENV_VARS="" 
 ARG EXTRA_UV_PIP_ARGS=""
 ARG EXTRA_UV_SYNC_ARGS=""
@@ -67,6 +67,7 @@ uv sync --compile-bytecode --frozen --no-install-project \
     --extra standard \
     --extra jax \
     --extra testing \
+    --extra torch \
     ${EXTRA_UV_SYNC_ARGS}
 if [ ! -z "${EXTRA_UV_PIP_ARGS}" ]; then
     uv pip install --compile-bytecode ${EXTRA_UV_PIP_ARGS}
