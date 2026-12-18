@@ -105,8 +105,7 @@ test_cscs_gh200:
         SLURM_TIMELIMIT: "00:15:00"
     - if: $SUBPACKAGE == 'next' && $VARIANT == 'internal' && $SUBVARIANT == 'cuda13'
       variables:
-        # 16 or more workers run the node out of host memory; with 12 the whole
-        # session can stall in compilation (all workers at once)
+        # 12 or more workers run the node out of host memory
         PYTEST_XDIST_AUTO_NUM_WORKERS: 8
         SLURM_TIMELIMIT: "00:15:00"
     - if: $SUBPACKAGE == 'next' && $VARIANT == 'internal' && $DETAIL == 'nomesh'
