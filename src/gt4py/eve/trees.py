@@ -13,7 +13,7 @@ from __future__ import annotations
 import abc
 import collections.abc
 import functools
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Any, Optional, TypeVar, Union
 
 from typing_extensions import Protocol
@@ -98,20 +98,46 @@ class TraversalOrder(Enum):
     BFS_ORDER = "bfs"
 
 
+# The walks keep a stack of child iterators instead of recursing: nested generators pass every
+# item through all the levels above it and are limited by the recursion limit.
+def _pre_walk(root: _T, children: Callable[[_T], Iterable[_T]]) -> Iterator[_T]:
+    yield root
+    stack = [iter(children(root))]
+    while stack:
+        for item in stack[-1]:
+            yield item
+            stack.append(iter(children(item)))
+            break
+        else:
+            stack.pop()
+
+
+def _post_walk(root: _T, children: Callable[[_T], Iterable[_T]]) -> Iterator[_T]:
+    stack = [(root, iter(children(root)))]
+    while stack:
+        item, item_children = stack[-1]
+        for child in item_children:
+            stack.append((child, iter(children(child))))
+            break
+        else:
+            stack.pop()
+            yield item
+
+
+def _item_children(item: tuple[Optional[TreeKey], Any]) -> Iterable[tuple[TreeKey, Any]]:
+    return iter_children_items(item[1])
+
+
 def _pre_walk_items(
     node: TreeLike, *, __key__: Optional[TreeKey] = None
 ) -> Iterable[tuple[Optional[TreeKey], Any]]:
     """Create a pre-order tree traversal iterator of (key, value) pairs."""
-    yield __key__, node
-    for key, child in iter_children_items(node):
-        yield from _pre_walk_items(child, __key__=key)
+    return _pre_walk((__key__, node), _item_children)
 
 
 def _pre_walk_values(node: TreeLike) -> Iterable:
     """Create a pre-order tree traversal iterator of values."""
-    yield node
-    for child in iter_children_values(node):
-        yield from _pre_walk_values(child)
+    return _pre_walk(node, iter_children_values)
 
 
 pre_walk_items = utils.as_xiter(_pre_walk_items)
@@ -122,17 +148,15 @@ def _post_walk_items(
     node: TreeLike, *, __key__: Optional[TreeKey] = None
 ) -> Iterable[tuple[Optional[TreeKey], Any]]:
     """Create a post-order tree traversal iterator of (key, value) pairs."""
-    for key, child in iter_children_items(node):
-        yield from _post_walk_items(child, __key__=key)
-    yield __key__, node
+    return _post_walk((__key__, node), _item_children)
 
 
 def _post_walk_values(node: TreeLike) -> Iterable:
     """Create a post-order tree traversal iterator of values."""
-    if (iter_children_values := getattr(node, "iter_children_values", None)) is not None:
-        for child in iter_children_values():
-            yield from _post_walk_values(child)
-    yield node
+    return _post_walk(
+        node,
+        lambda node: node.iter_children_values() if hasattr(node, "iter_children_values") else (),
+    )
 
 
 post_walk_items = utils.as_xiter(_post_walk_items)
