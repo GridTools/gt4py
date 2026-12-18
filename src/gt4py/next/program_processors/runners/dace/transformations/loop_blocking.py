@@ -58,7 +58,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
 
     Args:
         blocking_size: The size of the block, denoted as `B` above. Must be either
-            a positive integer or `LoopBlocking.FULL_BLOCKING`. In the
+            a positive non-zero integer or `LoopBlocking.FULL_BLOCKING`. In the
             latter case the whole range of the blocked dimension forms a single
             block, i.e. `B` is the size `N` of that range.
         blocking_parameters: On which parameter should we block. Priority based on the order of the passed dimensions.

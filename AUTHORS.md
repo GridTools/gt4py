@@ -19,7 +19,7 @@
 - Gopal, Abishek. ETH Zurich - EXCLAIM
 - Groner, Linus. ETH Zurich - CSCS
 - Häuselmann, Rico. ETH Zurich - CSCS
-- Herz, Amos. ETH Zurich
+- Herz, Amos. ETH Zurich - DYNAMO
 - Kardos, Péter. ETH Zurich - EXCLAIM
 - Kellerhals, Samuel. ETH Zurich - EXCLAIM
 - Kotsalos, Christos. ETH Zurich - CSCS

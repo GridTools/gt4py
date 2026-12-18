@@ -1427,11 +1427,9 @@ def test_full_blocking(k_start, k_stop):
 def test_invalid_negative_blocking_size(blocking_size):
     sdfg, _ = _make_full_blocking_sdfg("0:M")
     with pytest.raises(ValueError, match="Invalid blocking size"):
-        sdfg.apply_transformations_repeated(
-            gtx_transformations.LoopBlocking(
-                blocking_size=blocking_size,
-                blocking_parameters=["k"],
-            ),
+        _ = gtx_transformations.LoopBlocking(
+            blocking_size=blocking_size,
+            blocking_parameters=["k"],
         )
 
 
