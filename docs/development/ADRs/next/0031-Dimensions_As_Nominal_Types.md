@@ -18,10 +18,10 @@ class Cell(gtx.Dimension): ...  # a mesh location: not a Cartesian axis
 class I(gtx.CartesianDimension): ...
 
 
-class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
+class KHalf(gtx.Dual["K"], kind=gtx.DimensionKind.VERTICAL, edge=True): ...
 
 
-class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+class K(gtx.Dual[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
 
 
 Cell  # annotated `type[gtx.Dimension]`
@@ -81,12 +81,11 @@ domain indexing and annotation caches work by id. `==` with an integer still bui
 - The class body is empty, apart from a docstring: the id holds everything a declaration
   says.
 
-- A concrete dimension derives from exactly one of `Dimension`, `CartesianDimension`,
-  `CartesianAxisPoint` and `CartesianAxisEdge`, not from another concrete dimension, and its
-  metaclass is exactly `DimensionMeta` or `CartesianDimensionMeta`. Those four classes and
-  `StaggeredWith` are **abstract dimensions**: they exist only to be subclassed and are not
-  dimensions themselves. They compare and hash as ordinary classes and have no `tag`,
-  `cartesian`, `staggered_dim_name` or `staggered`.
+- A concrete dimension derives from exactly one of `Dimension`, `CartesianDimension` and `Dual`,
+  not from another concrete dimension, and has the metaclass of its base. Those three are
+  **abstract dimensions**: they exist only to be subclassed and are not dimensions themselves.
+  They compare and hash as ordinary classes and have no `tag`, `cartesian`, `staggered_dim_name`
+  or `staggered`.
 
 - The tag is validated at declaration: the class needs a `__module__`, and the module and each
   part of the qualified name must be identifiers (or `<locals>`); otherwise `TypeError`.
@@ -133,38 +132,34 @@ dim KHalf = model.dims:KHalfᵥᵃᵉ⇄K;
 
 ### Cartesian axes and staggered pairs
 
-A `CartesianDimension` has integer shifts only. A `CartesianAxisPoint` and a
-`CartesianAxisEdge` additionally support half-integer shifts between each other. Mesh locations
-have no such shifts; their neighbors come from connectivity tables.
+A `CartesianDimension` has integer shifts only. The two members of a `Dual` pair additionally
+support half-integer shifts between each other. Mesh locations have no such shifts; their
+neighbors come from connectivity tables.
 
-`StaggeredWith[X]` is the abstract base of a dimension staggered with `X`: its `.staggered` is
-typed `type[X]`. `StaggeredWith[Any]` is either member of any pair. The hierarchy is:
+`Dual[X]` is the abstract base of a dimension staggered with `X`: its `.staggered` is typed
+`type[X]`. `Dual[Any]` is either member of any pair. The hierarchy is:
 
 ```
 Dimension
 ├── CartesianDimension                # integer shifts; a direct subclass has no staggered pair
-│   └── StaggeredWith[X]              # a pair member whose `.staggered` is `X`
-│       ├── CartesianAxisPoint[X]     # full levels or cells
-│       └── CartesianAxisEdge[X]      # half levels or faces, the staggered member
+│   └── Dual[X]                       # a point or edge member whose `.staggered` is `X`
 └── (direct subclasses)               # mesh locations or index spaces without geometry
 ```
 
-The staggered dimension of `K` is the class `K.staggered`, typed `type[KHalf]`. Annotations
-cannot compute it from a type variable, so a generic signature binds it as the argument of
-`StaggeredWith`:
+`edge=True` declares the edge member; the default is the point member. Pairing one point with one
+edge is checked at runtime, not by the type checker. The staggered dimension of `K` is the class
+`K.staggered`, typed `type[KHalf]`. Annotations cannot compute it from a type variable, so a
+generic signature binds it as the argument of `Dual`:
 
 ```python
-def flip[X: StaggeredWith[Any]](
-    field: Field[Dims[StaggeredWith[X]], float],
+def flip[X: Dual[Any]](
+    field: Field[Dims[Dual[X]], float],
 ) -> Field[Dims[X], float]: ...
 ```
 
 A field on `K` gives a field on `KHalf` and the reverse; a field on an unpaired axis is rejected.
-The signature names the other member `X`, but knows the argument's own dimension only as
-`StaggeredWith[X]`. A function that needs both takes the two classes as arguments. Naming both
-from one field would need a second type parameter for the class itself
-(`CartesianAxisPoint["K", KHalf]`), which is not adopted: every declaration would repeat its own
-name.
+The signature names the other member `X`, but knows the argument's own dimension only as `Dual[X]`.
+A function that needs both takes the two classes as arguments.
 
 In the gtfn backend, both members of a pair are emitted as the same C++ type: the edge tag is
 aliased to the point tag. `Domain` does not run `check_dims`, which rejects the members of a

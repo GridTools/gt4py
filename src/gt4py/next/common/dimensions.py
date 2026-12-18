@@ -148,8 +148,7 @@ def is_abstract_dimension(dim: DimensionMeta) -> bool:
     """
     Whether `dim` is an abstract dimension: a class that exists only to be subclassed, not a dimension.
 
-    The abstract dimensions are `Dimension`, `CartesianDimension`, `StaggeredWith`,
-    `CartesianAxisPoint` and `CartesianAxisEdge`.
+    The abstract dimensions are `Dimension`, `CartesianDimension` and `Dual`.
     """
     # NOTE: read from the class, not from `dim.__dict__`: `Domain.__init__` calls this, and
     # `torch.compile` cannot build the `__dict__` of a class it has no source for.
@@ -222,17 +221,15 @@ def get_dimension(
         if dim.as_tuple() == (tag, kind, cartesian, staggered):
             return cast("type[Dimension]", dim)
     base: Any
-    if cartesian is CartesianAxis.POINT:
-        base = types.GenericAlias(CartesianAxisPoint, staggered)
-    elif cartesian is CartesianAxis.EDGE:
-        base = types.GenericAlias(CartesianAxisEdge, staggered)
+    if cartesian in (CartesianAxis.POINT, CartesianAxis.EDGE):
+        base = types.GenericAlias(Dual, staggered)
     else:
         base = Dimension if cartesian is None else CartesianDimension
     # `__init_subclass__` validates the rest, e.g. a local Cartesian axis
     return types.new_class(
         qualname.rpartition(".")[2],
         (base,),
-        {"kind": kind},
+        {"kind": kind, "edge": cartesian is CartesianAxis.EDGE},
         lambda ns: ns.update(__module__=module, __qualname__=qualname),
     )
 
@@ -264,6 +261,7 @@ class DimensionMeta(type):
     # Whether this is an abstract dimension. `__new__` sets it on every class, so that a concrete
     # dimension does not inherit it from its base.
     _gt_is_abstract_dimension_: bool
+    _gt_dimension_edge_: bool
 
     # NOTE: `__getitem__` takes integers, which would make a dimension iterable through the
     # sequence protocol (indices 0, 1, 2, ...): `list(I)` would never end.
@@ -356,7 +354,7 @@ class DimensionMeta(type):
         def __add__(cls, offset: Any) -> NoReturn:
             raise TypeError(
                 f"'{cls.__qualname__}' is not a Cartesian axis: only a dimension declared as"
-                " 'CartesianDimension', 'CartesianAxisPoint' or 'CartesianAxisEdge' has index"
+                " 'CartesianDimension' or 'Dual' has index"
                 " arithmetic."
             )
 
@@ -495,7 +493,7 @@ class CartesianDimensionMeta(DimensionMeta):
         def __add__(cls, offset: int) -> connectivities.Connectivity: ...
         @overload
         def __add__(  # type: ignore[misc]
-            cls: type[StaggeredWith[Any]], offset: float
+            cls: type[Dual[Any]], offset: float
         ) -> connectivities.Connectivity: ...
         def __add__(cls, offset: int | float) -> connectivities.Connectivity: ...
 
@@ -503,7 +501,7 @@ class CartesianDimensionMeta(DimensionMeta):
         def __sub__(cls, offset: int) -> connectivities.Connectivity: ...
         @overload
         def __sub__(  # type: ignore[misc]
-            cls: type[StaggeredWith[Any]], offset: float
+            cls: type[Dual[Any]], offset: float
         ) -> connectivities.Connectivity: ...
         def __sub__(cls, offset: int | float) -> connectivities.Connectivity: ...
 
@@ -513,7 +511,7 @@ class CartesianDimensionMeta(DimensionMeta):
         if is_abstract_dimension(cls):
             raise TypeError(
                 f"'{cls.__qualname__}' is not a Cartesian axis: only a dimension declared as"
-                " 'CartesianDimension', 'CartesianAxisPoint' or 'CartesianAxisEdge' has index"
+                " 'CartesianDimension' or 'Dual' has index"
                 " arithmetic."
             )
         return connectivities.connectivity_for_cartesian_shift(cls, offset)
@@ -575,8 +573,19 @@ class Dimension(metaclass=DimensionMeta):
             f"'{cls.__qualname__}' is a base class for declaring dimensions, not a dimension."
         )
 
-    def __init_subclass__(cls, /, kind: Optional[DimensionKind] = None, **kwargs: Any) -> None:
+    def __init_subclass__(
+        cls,
+        /,
+        kind: Optional[DimensionKind] = None,
+        edge: bool = False,
+        **kwargs: Any,
+    ) -> None:
         super().__init_subclass__(**kwargs)
+        if not isinstance(edge, bool):
+            raise TypeError(f"The 'edge' class keyword must be a 'bool', got {edge!r}.")
+        if edge and not issubclass(cls, Dual):
+            raise TypeError(f"'{cls.__qualname__}' uses 'edge=True' but is not a 'Dual' subclass.")
+        type.__setattr__(cls, "_gt_dimension_edge_", edge)
         if cls.__module__ == "__mp_main__":
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
             # fingerprint must be the same as in the parent process.
@@ -587,15 +596,13 @@ class Dimension(metaclass=DimensionMeta):
         # Set here and not checked in `__new__`, since creating an index is a hot path.
         type.__setattr__(cls, "__new__", staticmethod(_new_index))
         if not (
-            len(cls.__bases__) == 1
-            and cls.__bases__[0]
-            in (Dimension, CartesianDimension, CartesianAxisPoint, CartesianAxisEdge)
+            len(cls.__bases__) == 1 and cls.__bases__[0] in (Dimension, CartesianDimension, Dual)
         ):
             # The id holds everything a dimension declares, so a base class could only add state
             # the id lacks.
             raise TypeError(
                 f"'{cls.__qualname__}' must subclass exactly one of 'Dimension',"
-                " 'CartesianDimension', 'CartesianAxisPoint' and 'CartesianAxisEdge': a dimension"
+                " 'CartesianDimension' and 'Dual': a dimension"
                 " cannot derive from another dimension or from other classes."
             )
         if type(cls) is not type(cls.__bases__[0]):
@@ -614,8 +621,7 @@ class CartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
     A dimension on a Cartesian axis: integer index arithmetic.
 
     Mesh locations (vertices, edges, cells) and index spaces without geometry subclass
-    `Dimension` directly. Half-integer shifts require a staggered pair declared by
-    `CartesianAxisPoint` and `CartesianAxisEdge`.
+    `Dimension` directly. Half-integer shifts require a staggered pair declared with `Dual`.
 
     Examples:
         >>> class I(CartesianDimension): ...
@@ -642,7 +648,7 @@ class CartesianDimension(Dimension, metaclass=CartesianDimensionMeta):
 class _StaggeredClassDescriptor:
     """Class-level descriptor returning the other member of a staggered pair."""
 
-    def __get__[X: StaggeredWith[Any]](self, obj: object, owner: type[StaggeredWith[X]]) -> type[X]:
+    def __get__[X: Dual[Any]](self, obj: object, owner: type[Dual[X]]) -> type[X]:
         if is_abstract_dimension(owner):
             raise AttributeError(
                 f"'{owner.__qualname__}' is a base class for declaring dimensions, not a dimension."
@@ -683,15 +689,22 @@ class _StaggeredClassDescriptor:
         return cast("type[X]", cached)
 
 
-class StaggeredWith[X: StaggeredWith[Any]](CartesianDimension):
+class Dual[X: Dual[Any]](CartesianDimension):
     """
     A member of a staggered pair on a Cartesian axis, whose `.staggered` is the dimension `X`.
 
-    `StaggeredWith[Any]` is either member of any pair. In a generic signature, `X` names the
-    other member of the argument's pair.
+    The class keyword `edge=False` declares the point member and `edge=True` the edge member.
+    `Dual[Any]` is either member of any pair. In a generic signature, `X` names the other member
+    of the argument's pair. The edge with index `i` sits half a cell below the matching point.
 
     Examples:
-        >>> def flip[X: StaggeredWith[Any]](dim: type[StaggeredWith[X]]) -> type[X]:
+        >>> class KHalf(Dual["K"], kind=DimensionKind.VERTICAL, edge=True): ...
+        >>> class K(Dual[KHalf], kind=DimensionKind.VERTICAL): ...
+        >>> K.staggered == KHalf and KHalf.staggered == K
+        True
+        >>> (K + 0.5).codomain == KHalf
+        True
+        >>> def flip[X: Dual[Any]](dim: type[Dual[X]]) -> type[X]:
         ...     return dim.staggered
     """
 
@@ -701,45 +714,13 @@ class StaggeredWith[X: StaggeredWith[Any]](CartesianDimension):
     staggered = _StaggeredClassDescriptor()
 
 
-class CartesianAxisPoint[X: CartesianAxisEdge[Any]](StaggeredWith[X]):
-    """
-    The points (cells, or full levels) of a Cartesian axis staggered with the edge dimension `X`.
-
-    The edge with index `i` sits half a cell below the point with index `i` (see ADR 0026).
-
-    Examples:
-        >>> class KHalf(CartesianAxisEdge["K"], kind=DimensionKind.VERTICAL): ...
-        >>> class K(CartesianAxisPoint[KHalf], kind=DimensionKind.VERTICAL): ...
-        >>> K.staggered == KHalf and KHalf.staggered == K
-        True
-        >>> (K + 0.5).codomain == KHalf
-        True
-    """
-
-    _gt_is_abstract_dimension_: ClassVar[bool] = True
-
-
-class CartesianAxisEdge[X: CartesianAxisPoint[Any]](StaggeredWith[X]):
-    """
-    The edges (faces, or half levels) of a Cartesian axis staggered with the point dimension `X`.
-
-    The edge with index `i` sits half a cell below the point with index `i` (see ADR 0026).
-    """
-
-    _gt_is_abstract_dimension_: ClassVar[bool] = True
-
-
 def _declare_staggered_attrs(
     cls: DimensionMeta,
 ) -> tuple[Optional[CartesianAxis], Optional[str]]:
     """Return the pair member and the name of the staggered dimension declared in `cls`'s base."""
-    class_base: type[StaggeredWith[Any]]
-    if issubclass(cls, CartesianAxisPoint):
-        member, class_base = CartesianAxis.POINT, CartesianAxisEdge
-    elif issubclass(cls, CartesianAxisEdge):
-        member, class_base = CartesianAxis.EDGE, CartesianAxisPoint
-    else:
+    if not issubclass(cls, Dual):
         return None, None
+    member = CartesianAxis.EDGE if cls._gt_dimension_edge_ else CartesianAxis.POINT
     orig_bases = cast("Any", cls).__dict__.get("__orig_bases__", ())
     args = cast("Any", orig_bases[0].__args__ if orig_bases else ())
     if len(args) != 1 or (isinstance(args[0], str) and not re.fullmatch(_IDENTIFIER, args[0])):
@@ -755,11 +736,13 @@ def _declare_staggered_attrs(
     if (
         not isinstance(arg, DimensionMeta)
         or is_abstract_dimension(arg)
-        or not issubclass(arg, class_base)
+        or not issubclass(arg, Dual)
+        or arg.cartesian is member
     ):
         raise TypeError(
-            f"'{cls.__qualname__}' must name a '{class_base.__name__}' dimension as its staggered"
-            f" dimension, got {arg!r}."
+            f"'{cls.__qualname__}' must name a concrete 'Dual' dimension of the opposite role as"
+            f" its staggered dimension, got {arg!r}: the members of a staggered pair must be one"
+            " point and one edge ('edge=True')."
         )
     if arg.__module__ != cls.__module__:
         raise TypeError(
@@ -878,9 +861,9 @@ def flip_staggered(dim: type[Dimension]) -> type[Dimension]:
     if dim.staggered_dim_name is None:
         raise TypeError(
             f"'{dim.__qualname__}' is not part of a staggered pair and cannot be staggered:"
-            " only a dimension declared as 'CartesianAxisPoint' or 'CartesianAxisEdge' is."
+            " only a dimension declared as 'Dual' is."
         )
-    return cast("type[StaggeredWith[Any]]", dim).staggered
+    return cast("type[Dual[Any]]", dim).staggered
 
 
 def as_non_staggered(dim: type[Dimension]) -> type[Dimension]:
@@ -909,8 +892,8 @@ def cartesian_shift(dim: type[Dimension], offset: int | float) -> tuple[int, typ
         TypeError: If `offset` is a half-integer and `dim` is not part of a staggered pair.
 
     Examples:
-        >>> class IHalf(CartesianAxisEdge["I"]): ...
-        >>> class I(CartesianAxisPoint[IHalf]): ...
+        >>> class IHalf(Dual["I"], edge=True): ...
+        >>> class I(Dual[IHalf]): ...
         >>> cartesian_shift(I, 2) == (2, I)
         True
         >>> cartesian_shift(I, 0.5) == (1, flip_staggered(I))

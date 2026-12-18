@@ -19,8 +19,7 @@ import pytest
 from gt4py._core import definitions as core_defs
 from gt4py.next import common, constructors
 from gt4py.next.common import (
-    CartesianAxisEdge,
-    CartesianAxisPoint,
+    Dual,
     CartesianDimension,
     Dimension,
     DimensionKind,
@@ -49,10 +48,10 @@ from next_tests.unit_tests.conftest import (
 )
 
 
-class IHalf(CartesianAxisEdge["I"]): ...
+class IHalf(Dual["I"], edge=True): ...
 
 
-class I(CartesianAxisPoint[IHalf]): ...
+class I(Dual[IHalf]): ...
 
 
 class J(CartesianDimension): ...

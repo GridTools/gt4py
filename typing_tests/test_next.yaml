@@ -278,29 +278,25 @@
 
   - case: cartesian_axis_levels
     main: |
-      from typing import Any
       from gt4py import next as gtx
 
       class K(gtx.CartesianDimension, kind=gtx.DimensionKind.VERTICAL): ...
-      class KHalf(gtx.CartesianAxisEdge["KFull"], kind=gtx.DimensionKind.VERTICAL): ...
-      class KFull(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+      class KHalf(gtx.Dual["KFull"], kind=gtx.DimensionKind.VERTICAL, edge=True): ...
+      class KFull(gtx.Dual[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
       class I(gtx.CartesianDimension): ...
       class C(gtx.Dimension): ...
 
       def any_dimension(d: type[gtx.Dimension]) -> None: ...
       def any_axis(d: type[gtx.CartesianDimension]) -> None: ...
-      def any_point(d: type[gtx.CartesianAxisPoint[Any]]) -> None: ...
 
       any_dimension(KHalf)
       any_axis(KHalf)
-      any_point(KFull)
       ok_dims: gtx.Field[gtx.Dims[C, KHalf], float] | None = None
       ok_shift = K + 1
       ok_half = KHalf - 0.5
       ok_half_point = KFull + 0.5
       ok_int_on_pair = KFull + 1
       any_axis(C)
-      any_point(KHalf)
       bad_shift = C + 1
       bad_shift_back = C - 1
       bad_half = C + 0.5
@@ -312,21 +308,20 @@
           bad_half_back = I - 0.5
           bad_float = I + x
     out: |
-      main:22:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[CartesianDimension]"  [arg-type]
-      main:23:11: error: Argument 1 to "any_point" has incompatible type "type[KHalf]"; expected "type[CartesianAxisPoint[Any]]"  [arg-type]
-      main:24:13: error: Unsupported operand types for + ("type[C]" and "int")  [operator]
-      main:25:18: error: Unsupported operand types for - ("type[C]" and "int")  [operator]
-      main:26:12: error: Unsupported operand types for + ("type[C]" and "float")  [operator]
-      main:31:20: error: Unsupported operand types for + ("type[I]" and "float")  [operator]
-      main:32:25: error: Unsupported operand types for - ("type[I]" and "float")  [operator]
-      main:33:21: error: Unsupported operand types for + ("type[I]" and "float")  [operator]
+      main:19:10: error: Argument 1 to "any_axis" has incompatible type "type[C]"; expected "type[CartesianDimension]"  [arg-type]
+      main:20:13: error: Unsupported operand types for + ("type[C]" and "int")  [operator]
+      main:21:18: error: Unsupported operand types for - ("type[C]" and "int")  [operator]
+      main:22:12: error: Unsupported operand types for + ("type[C]" and "float")  [operator]
+      main:27:20: error: Unsupported operand types for + ("type[I]" and "float")  [operator]
+      main:28:25: error: Unsupported operand types for - ("type[I]" and "float")  [operator]
+      main:29:21: error: Unsupported operand types for + ("type[I]" and "float")  [operator]
 
   - case: staggered_pairs
     main: |
       from gt4py import next as gtx
 
-      class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
-      class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+      class KHalf(gtx.Dual["K"], kind=gtx.DimensionKind.VERTICAL, edge=True): ...
+      class K(gtx.Dual[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
       class I(gtx.CartesianDimension): ...
       class C(gtx.Dimension): ...
 
@@ -353,14 +348,13 @@
       from typing import Any
 
       from gt4py import next as gtx
-      from gt4py.next.common import StaggeredWith
 
-      class KHalf(gtx.CartesianAxisEdge["K"], kind=gtx.DimensionKind.VERTICAL): ...
-      class K(gtx.CartesianAxisPoint[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
+      class KHalf(gtx.Dual["K"], kind=gtx.DimensionKind.VERTICAL, edge=True): ...
+      class K(gtx.Dual[KHalf], kind=gtx.DimensionKind.VERTICAL): ...
       class I(gtx.CartesianDimension): ...
 
-      def flip[X: StaggeredWith[Any]](
-          field: gtx.Field[gtx.Dims[StaggeredWith[X]], float],
+      def flip[X: gtx.Dual[Any]](
+          field: gtx.Field[gtx.Dims[gtx.Dual[X]], float],
       ) -> gtx.Field[gtx.Dims[X], float]:
           raise NotImplementedError
 
@@ -373,8 +367,8 @@
           to_k: gtx.Field[gtx.Dims[K], float] = flip(on_khalf)
           flip(on_i)
     out: |
-      main:22:10: error: Argument 1 to "flip" has incompatible type "Field[Dims[I], float]"; expected "Field[Dims[StaggeredWith[Never]], float]"  [arg-type]
-      main:22:10: note: "Field[Dims[StaggeredWith[Never]], float].__call__" has type "def __call__(self, index_field: Connectivity[Any, Any] | FieldOffset, *args: Connectivity[Any, Any] | FieldOffset) -> Field[Any, Any]"
+      main:21:10: error: Argument 1 to "flip" has incompatible type "Field[Dims[I], float]"; expected "Field[Dims[Dual[Never]], float]"  [arg-type]
+      main:21:10: note: "Field[Dims[Dual[Never]], float].__call__" has type "def __call__(self, index_field: Connectivity[Any, Any] | FieldOffset, *args: Connectivity[Any, Any] | FieldOffset) -> Field[Any, Any]"
 
   - case: index_and_index_range
     main: |

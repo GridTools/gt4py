@@ -11,7 +11,7 @@ tags: []
 
 > The declaration and serialization follow
 > [ADR 0031](0031-Dimensions_As_Nominal_Types.md), which supersedes the *Encoding*
-> section below: a staggered dimension is the `CartesianAxisEdge` member of a declared
+> section below: a staggered dimension is the `Dual` member declared with `edge=True` in a
 > staggered pair, and gtfn aliases the pair's two tags as described there.
 
 A **staggered dimension** is a dimension sitting at the **half-integer**
