@@ -193,6 +193,7 @@ USES_UNSTRUCTURED_SHIFT = "uses_unstructured_shift"
 USES_MAX_OVER = "uses_max_over"
 USES_MATH_OUTSIDE_ARRAY_API = "uses_math_outside_array_api"
 USES_MESH_WITH_SKIP_VALUES = "uses_mesh_with_skip_values"
+USES_NEIGHBOR_LIST_OF_ONLY_SKIP_VALUES = "uses_neighbor_list_of_only_skip_values"
 USES_PROGRAM_METRICS = "uses_program_metrics"
 USES_SCALAR_IN_DOMAIN_AND_FO = "uses_scalar_in_domain_and_fo"
 USES_CONCAT_WHERE = "uses_concat_where"
@@ -328,6 +329,11 @@ GTIR_EMBEDDED_SKIP_LIST = ROUNDTRIP_SKIP_LIST + [
         OFFSET_TAG_DIFFERING_FROM_LOCAL_DIM_MESSAGE,
     ),
     (USES_SCAN_WITH_UNSTRUCTURED_SHIFT, XFAIL, UNSUPPORTED_MESSAGE),
+    (
+        USES_NEIGHBOR_LIST_OF_ONLY_SKIP_VALUES,
+        XFAIL,
+        "'{backend}' cannot type an empty neighbor list",
+    ),
 ]
 GTFN_SKIP_TEST_LIST = (
     COMMON_SKIP_TEST_LIST

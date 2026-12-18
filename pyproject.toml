@@ -245,6 +245,7 @@ module = 'gt4py.next.iterator.runtime'
 [tool.pytest.ini_options]
 markers = [
   'all: special marker that skips all tests',
+  'cartesian_code_generation: code generation tests of `gt4py.cartesian` for every backend, which CI runs in a separate job',
   'requires_atlas: tests that require `atlas4py` bindings package',
   'requires_gpu: tests that require a NVidia GPU (`cupy` and `cudatoolkit` are required)',
   'requires_jax: tests that require `jax` package',
@@ -286,6 +287,7 @@ markers = [
   'uses_unstructured_shift: tests that use a unstructured connectivity',
   'uses_max_over: tests that use the max_over builtin',
   'uses_mesh_with_skip_values: tests that use a mesh with skip values',
+  'uses_neighbor_list_of_only_skip_values: tests with a neighbor list that has skip values only',
   'uses_concat_where: tests that use the concat_where builtin',
   'embedded_concat_where_infinite_domain: tests with concat_where resulting in an infinite domain',
   'embedded_concat_where_non_contiguous_domain: tests with concat_where on non-contiguous domains',
