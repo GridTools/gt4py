@@ -66,6 +66,10 @@ class NodeVisitor:
     ``visit()`` and adds extra pre and post visit logic. Check :mod:`eve.traits`
     for further information.
 
+    The default ``generic_visit()`` does not call ``visit()`` for children
+    which are immutable leaves (e.g. `None`, strings, numbers or enums) without
+    a ``visit_LEAF_CLASS_NAME()`` method.
+
     Note that return values are not forwarded to the caller in the default
     :meth:`generic_visit` implementation. If you want to return a value from
     a nested node in the tree, make sure all the intermediate nodes explicitly
@@ -145,6 +149,9 @@ class NodeVisitor:
                             break
                         if base_class is concepts.Node:
                             break
+                elif isinstance(node, _IMMUTABLE_LEAF_TYPES):
+                    # Marks the children that `generic_visit` does not need to dispatch.
+                    visitor_name = "_visit_leaf"
 
             assert hasattr(self, visitor_name)
             if cache is not None:
@@ -154,9 +161,14 @@ class NodeVisitor:
 
         return visitor(node, **kwargs)
 
+    def _visit_leaf(self, node: concepts.RootNode, **kwargs: Any) -> Any:
+        return self.generic_visit(node, **kwargs)
+
     def generic_visit(self, node: concepts.RootNode, **kwargs: Any) -> Any:
+        visitor_names = self.__class__._node_visitor_cache_ or {}
         for child in trees.iter_children_values(node):
-            self.visit(child, **kwargs)
+            if visitor_names.get(child.__class__) != "_visit_leaf":
+                self.visit(child, **kwargs)
 
         return None
 
@@ -197,11 +209,17 @@ class NodeTranslator(NodeVisitor):
         memo = kwargs.get("__memo__", None)
 
         if isinstance(node, concepts.Node):
+            visitor_names = self.__class__._node_visitor_cache_ or {}
             new_node = node.__class__(  # type: ignore
                 **{
                     name: new_child
                     for name, child in node.iter_children_items()
-                    if (new_child := self.visit(child, **kwargs)) is not NOTHING
+                    if (
+                        new_child := child
+                        if visitor_names.get(child.__class__) == "_visit_leaf"
+                        else self.visit(child, **kwargs)
+                    )
+                    is not NOTHING
                 }
             )
             if self.PRESERVED_ANNEX_ATTRS and getattr(node, "__node_annex__", None):
