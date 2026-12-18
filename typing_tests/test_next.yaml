@@ -308,7 +308,7 @@
       main:22:18: error: Unsupported operand types for - ("type[C]" and "int")  [operator]
       main:23:12: error: Unsupported operand types for + ("type[C]" and "float")  [operator]
 
-  - case: half_shifts_need_a_dual_pair
+  - case: half_shifts_need_a_staggered_pair
     main: |
       from gt4py import next as gtx
 
@@ -331,7 +331,7 @@
       main:15:25: error: Unsupported operand types for - ("type[I]" and "float")  [operator]
       main:16:21: error: Unsupported operand types for + ("type[I]" and "float")  [operator]
 
-  - case: dual_pairs
+  - case: staggered_pairs
     main: |
       from gt4py import next as gtx
 
@@ -342,21 +342,21 @@
 
       # all line numbers of the output below have two digits, which keeps them in order
       def check() -> None:
-          reveal_type(K.dual)
-          reveal_type(KHalf.dual)
-          reveal_type(K.dual.dual)
-          edge: type[KHalf] = K.dual
-          point: gtx.Index[KHalf] = K.dual(3)
-          rng: gtx.common.IndexRange[K] = KHalf.dual[3:5]
+          reveal_type(K.staggered)
+          reveal_type(KHalf.staggered)
+          reveal_type(K.staggered.staggered)
+          edge: type[KHalf] = K.staggered
+          point: gtx.Index[KHalf] = K.staggered(3)
+          rng: gtx.common.IndexRange[K] = KHalf.staggered[3:5]
           half_shift = K + 0.5
-          I.dual
-          C.dual
+          I.staggered
+          C.staggered
     out: |
       main:10:17: note: Revealed type is "type[main.KHalf]"
       main:11:17: note: Revealed type is "type[main.K]"
       main:12:17: note: Revealed type is "type[main.K]"
-      main:17:5: error: "type[I]" has no attribute "dual"  [attr-defined]
-      main:18:5: error: "type[C]" has no attribute "dual"  [attr-defined]
+      main:17:5: error: "type[I]" has no attribute "staggered"  [attr-defined]
+      main:18:5: error: "type[C]" has no attribute "staggered"  [attr-defined]
 
   - case: index_and_index_range
     main: |

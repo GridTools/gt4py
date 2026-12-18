@@ -12,6 +12,7 @@ from __future__ import annotations
 import copyreg
 import enum
 import functools
+import re
 import sys
 import types
 from collections.abc import Iterable, Sequence
@@ -95,38 +96,51 @@ class CartesianAxis(enum.IntEnum):
 _DIM_KIND_ORDER = {DimensionKind.HORIZONTAL: 0, DimensionKind.LOCAL: 1, DimensionKind.VERTICAL: 2}
 
 
+# A Python identifier, Unicode included: a letter or `_`, then word characters. The IR parser uses
+# the same rule, so a declared tag always parses back.
+_IDENTIFIER = r"[^\W\d]\w*"
+# Marks a name that is not bound; `None` can be bound.
+_MISSING: Final = object()
+
+
 def is_valid_tag(tag: Tag) -> bool:
     """Return whether `tag` has the shape `module:qualname` of a dimension."""
     module, sep, qualname = tag.partition(":")
     return bool(
         sep
         and module
-        and all(part.isidentifier() for part in module.split("."))
+        and all(re.fullmatch(_IDENTIFIER, part) for part in module.split("."))
         and qualname
         and ":" not in qualname
-        and all(part == "<locals>" or part.isidentifier() for part in qualname.split("."))
+        and all(
+            part == "<locals>" or re.fullmatch(_IDENTIFIER, part) for part in qualname.split(".")
+        )
     )
 
 
 def _find_dimension_symbol(tag: Tag) -> Any:
     """
-    Return the object a dimension tag resolves to among loaded modules, or `None`.
+    Return the object that `tag` names in the loaded modules, or `_MISSING`.
 
-    Unlike `pkgutil.resolve_name`, it never imports a module and accepts `<locals>` in the
-    qualified name.
+    Names are read from the namespaces of modules and classes (`vars`), so no module is imported
+    and no user code runs. A `<locals>` part never resolves.
     """
     module, _, qualname = tag.partition(":")
-    obj = sys.modules.get(module)
-    if obj is not None:
+    obj = sys.modules.get(module, _MISSING)
+    if obj is not _MISSING:
         for name in qualname.split("."):
-            if (obj := getattr(obj, name, None)) is None:
+            if name == "<locals>":
+                return _MISSING
+            if not isinstance(obj, (types.ModuleType, type)):
+                break
+            obj = vars(obj).get(name, _MISSING)
+            if obj is _MISSING:
                 break
 
     return obj
 
 
-# Name of the attribute that the abstract dimensions set to `True` in their own body.
-# `DimensionMeta.__new__` sets it to `False` on every other class.
+# See `DimensionMeta._gt_is_abstract_dimension_`.
 _ABSTRACT_DIMENSION_ATTR: Final = "_gt_is_abstract_dimension_"
 
 
@@ -137,9 +151,8 @@ def is_abstract_dimension(dim: DimensionMeta) -> bool:
     The abstract dimensions are `Dimension`, `CartesianDimension`, `Staggered`,
     `CartesianAxisPoint` and `CartesianAxisEdge`.
     """
-    # NOTE: every class has its own value, see `DimensionMeta.__new__`. Not looked up in
-    # `dim.__dict__`: `Domain.__init__` calls this, and `torch.compile` traces it when it unflattens
-    # a field, but cannot build the `__dict__` of a class it has no source of.
+    # NOTE: read from the class, not from `dim.__dict__`: `Domain.__init__` calls this, and
+    # `torch.compile` cannot build the `__dict__` of a class it has no source for.
     return dim._gt_is_abstract_dimension_
 
 
@@ -165,8 +178,6 @@ The id of a dimension: `(tag, kind, cartesian, staggered)`.
 
 - `cartesian` is `None` for a dimension that is not on a Cartesian axis.
 - `staggered` is the unqualified name of the other member of a staggered pair, or `None`.
-
-The toolchain carries dimension classes, not ids. `I.as_tuple()` is the id of `I`.
 """
 
 
@@ -179,13 +190,16 @@ def get_dimension(
     """
     Return a dimension class with the given id, without importing its module.
 
-    The parameters are the items of `DimDataTuple`, so `get_dimension(*I.as_tuple())` works.
-
     If the qualified name resolves to a dimension with the same id in an already loaded module,
     return it. Otherwise, synthesize a class with the base class implied by the id.
 
-    The values are validated, since they can come from IR text or from a pickle (see
-    `_reduce_dimension`): `kind` may be a string and `cartesian` an `int`.
+    Arguments from IR text or a pickle are validated and coerced (`kind` from a string,
+    `cartesian` from an `int`).
+
+    Raises:
+        TypeError: If `tag` or `staggered` is not a string.
+        ValueError: If an argument is invalid, e.g. a malformed tag, or a `staggered` name
+            inconsistent with `cartesian`.
 
     Examples:
         >>> class I(CartesianDimension): ...
@@ -205,7 +219,7 @@ def get_dimension(
     if staggered is not None:
         if not isinstance(staggered, str):
             raise TypeError(f"A staggered name must be a 'str', got {staggered!r}.")
-        if not staggered.isidentifier():
+        if not re.fullmatch(_IDENTIFIER, staggered):
             raise ValueError(f"'{staggered}' is not a valid identifier for a staggered dimension.")
     module, _, qualname = tag.partition(":")
     if not is_valid_tag(tag):
@@ -232,11 +246,12 @@ def get_dimension(
 
 class DimensionMeta(type):
     """
-    Metaclass of all dimension classes: the operators of a dimension, e.g. `I + 1` or `I[0:5]`.
+    Metaclass of all dimension classes.
 
-    A concrete dimension is identified by its tag, kind, Cartesian axis and staggered name.
-    Dimension classes with the same id compare and hash equal. With an integer, the ordering
-    operators and `==` build a `Domain`, and `!=` raises `NotImplementedError`.
+    Dimension classes with the same id compare and hash equal. `I[0:5]` makes a range. With an
+    integer, the ordering operators and `==` build a `Domain`, and `!=` raises
+    `NotImplementedError`. An abstract dimension has no `tag`, `cartesian`, `staggered_dim_name`
+    or `description`.
     """
 
     kind: DimensionKind
@@ -249,7 +264,7 @@ class DimensionMeta(type):
     staggered_dim_name: Optional[str]
     #: A one-line description for diagnostics: qualname, kind, Cartesian axis and pair.
     description: str
-    #: `None` for an abstract dimension, which is not a dimension.
+    # `None` for an abstract dimension.
     _gt_dimension_data_: Optional[DimDataTuple]
     _gt_dimension_hash_: int
 
@@ -272,8 +287,9 @@ class DimensionMeta(type):
         # `False` unless the body sets it. `type.__new__` calls the `__new__` of a more derived
         # metaclass of the bases again with this namespace, so the flag may already be there.
         namespace = {_ABSTRACT_DIMENSION_ATTR: False, **namespace}
-        # NOTE: a dimension is what its tag, kind, Cartesian axis and staggered name hold, and a
-        # class rebuilt from the id has nothing else.
+        if not namespace[_ABSTRACT_DIMENSION_ATTR] and "__module__" not in namespace:
+            raise TypeError(f"Dimension '{name}' needs a '__module__': its tag is built from it.")
+        # NOTE: the id holds everything a declaration says, so the body has nothing else.
         extra = namespace.keys() - _DECLARATION_NAMES
         if namespace[_ABSTRACT_DIMENSION_ATTR] is False:
             extra.discard(_ABSTRACT_DIMENSION_ATTR)
@@ -292,6 +308,9 @@ class DimensionMeta(type):
             if cartesian is None and issubclass(cls, CartesianDimension):
                 cartesian = CartesianAxis.AXIS
             tag = f"{cls.__module__}:{cls.__qualname__}"
+            # `...` names the placeholder dimension that diagnostics display (`_UnknownDim`).
+            if cls.__qualname__ != "..." and not is_valid_tag(tag):
+                raise TypeError(f"'{tag}' is not a dimension tag ('module:qualname').")
             data = (tag, cls.kind, cartesian, staggered)
             hash_ = hash(data)
             axis = ", Cartesian axis" if cartesian is not None else ""
@@ -311,12 +330,12 @@ class DimensionMeta(type):
         return cls
 
     def __setattr__(cls, name: str, value: Any) -> None:
-        if cls.__dict__.get("_gt_dimension_data_") is not None:
+        if "_gt_dimension_data_" in cls.__dict__:
             raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__setattr__(name, value)
 
     def __delattr__(cls, name: str) -> None:
-        if cls.__dict__.get("_gt_dimension_data_") is not None:
+        if "_gt_dimension_data_" in cls.__dict__:
             raise AttributeError(f"Dimension '{cls.__qualname__}' is immutable.")
         super().__delattr__(name)
 
@@ -326,7 +345,7 @@ class DimensionMeta(type):
         return f"{cls.tag}[{cls.kind}]"
 
     def __str__(cls) -> str:
-        # the unqualified name, for readable diagnostics; `repr` has the full tag
+        # the qualname, for readable diagnostics; `repr` has the full tag
         if is_abstract_dimension(cls):
             return type.__repr__(cls)
         return f"{cls.__qualname__}[{cls.kind}]"
@@ -339,7 +358,7 @@ class DimensionMeta(type):
                     f"'{cls.__qualname__}' is a base class for declaring dimensions, not a dimension."
                 )
             else:
-                raise RuntimeError(f"Unexpected error accessing data in {cls}.")
+                raise RuntimeError(f"Internal error: '{cls.__qualname__}' has no dimension data.")
 
         return cls._gt_dimension_data_
 
@@ -368,8 +387,8 @@ class DimensionMeta(type):
         bound is an absolute coordinate, not counted from the end.
 
         Raises:
-            TypeError: If the key is not an integer or a slice of integers or `None` without a
-                step, or if this is an abstract dimension.
+            TypeError: If the key is not an integer, or a slice with integer or `None` bounds and
+                no step, or if this is an abstract dimension.
 
         Examples:
             >>> class I(CartesianDimension): ...
@@ -483,8 +502,7 @@ class CartesianDimensionMeta(DimensionMeta):
 
     if TYPE_CHECKING:
         # An integer shift on any Cartesian axis, a half shift only on a member of a staggered pair.
-        # The self-types are not supertypes of the metaclass: mypy applies them at the call sites,
-        # but rejects the definitions, hence the suppressions.
+        # Self-types as in `DimensionMeta.__getitem__`.
         @overload
         def __add__(cls, offset: int) -> connectivities.Connectivity: ...
         @overload
@@ -547,19 +565,9 @@ class Dimension(metaclass=DimensionMeta):
         >>> I
         gt4py.next.common.dimensions:I[horizontal]
 
-        >>> I(0)
-        I=0
-        >>> I(0).dim is I, I(0).value
-        (True, 0)
-        >>> print(I[0:5])
-        I=(0:5)
+        Declaring a dimension again, e.g. in a re-run notebook cell, makes an equal but distinct
+        class:
 
-        A dimension is identified by its qualified name, kind, Cartesian axis and staggered name.
-        Declaring it again, e.g. in a re-run notebook cell, returns an equal but distinct class:
-
-        >>> class I2(CartesianDimension): ...
-        >>> I == I, I == I2
-        (True, False)
         >>> old_I = I
         >>> class I(CartesianDimension): ...
         >>> old_I == I, old_I is I
@@ -588,6 +596,14 @@ class Dimension(metaclass=DimensionMeta):
             # The name of a script's `__main__` in a `multiprocessing` spawn worker: the tag and
             # fingerprint must be the same as in the parent process.
             type.__setattr__(cls, "__module__", "__main__")
+        if not is_abstract_dimension(cls) and type(cls) not in (
+            DimensionMeta,
+            CartesianDimensionMeta,
+        ):
+            raise TypeError(
+                f"'{cls.__qualname__}' must have exactly the metaclass 'DimensionMeta' or"
+                " 'CartesianDimensionMeta', not a subclass of them."
+            )
         if not is_abstract_dimension(cls) and isinstance(cls, CartesianDimensionMeta) != issubclass(
             cls, CartesianDimension
         ):
@@ -600,7 +616,8 @@ class Dimension(metaclass=DimensionMeta):
             and cls.__bases__[0]
             in (Dimension, CartesianDimension, CartesianAxisPoint, CartesianAxisEdge)
         ):
-            # A dimensional value has no room for additional declaration data.
+            # The id holds everything a dimension declares, so a base class could only add state
+            # the id lacks.
             raise TypeError(
                 f"'{cls.__qualname__}' must subclass exactly one of 'Dimension',"
                 " 'CartesianDimension', 'CartesianAxisPoint' and 'CartesianAxisEdge': a dimension"
@@ -653,6 +670,10 @@ class _StaggeredClassDescriptor:
     def __get__[X: CartesianAxisPoint[Any] | CartesianAxisEdge[Any]](
         self, obj: object, owner: type[Staggered[X]]
     ) -> type[X]:
+        if is_abstract_dimension(owner):
+            raise AttributeError(
+                f"'{owner.__qualname__}' is a base class for declaring dimensions, not a dimension."
+            )
         tag, kind, cartesian, staggered = owner.as_tuple()
         assert staggered is not None  # only concrete pair members have this descriptor
         module, _, qualname = tag.partition(":")
@@ -665,7 +686,7 @@ class _StaggeredClassDescriptor:
             owner.__name__,
         )
         found = _find_dimension_symbol(staggered_tag)
-        if found is not None:
+        if found is not _MISSING:
             if (
                 not isinstance(found, DimensionMeta)
                 or is_abstract_dimension(found)
@@ -719,6 +740,8 @@ class CartesianAxisPoint[X: CartesianAxisEdge[Any]](Staggered[X]):
 class CartesianAxisEdge[X: CartesianAxisPoint[Any]](Staggered[X]):
     """
     The edges (faces, or half levels) of a Cartesian axis staggered with the point dimension `X`.
+
+    The edge with index `i` sits half a cell below the point with index `i` (see ADR 0026).
     """
 
     _gt_is_abstract_dimension_: ClassVar[bool] = True
@@ -737,13 +760,15 @@ def _declare_staggered_attrs(
         return None, None
     orig_bases = cast("Any", cls).__dict__.get("__orig_bases__", ())
     args = cast("Any", orig_bases[0].__args__ if orig_bases else ())
-    if len(args) != 1 or (isinstance(args[0], str) and not args[0].isidentifier()):
+    if len(args) != 1 or (isinstance(args[0], str) and not re.fullmatch(_IDENTIFIER, args[0])):
         raise TypeError(
             f"'{cls.__qualname__}' must name its staggered dimension with exactly one identifier,"
             f" got {args!r}."
         )
     arg = args[0]
     if isinstance(arg, str):
+        if arg == cls.__name__:
+            raise TypeError(f"'{cls.__qualname__}' cannot name itself as its staggered dimension.")
         return member, arg
     if (
         not isinstance(arg, DimensionMeta)
@@ -775,20 +800,37 @@ def _declare_staggered_attrs(
     return member, arg.__name__
 
 
+def _index_eq(self: Index | IndexRange, other: object) -> bool:
+    # Equal only to a 2-tuple of an equal dimension and an equal value. Tuple equality would
+    # compare a dimension with an integer item by building a (truthy) `Domain`.
+    return (
+        isinstance(other, tuple)
+        and len(other) == 2
+        and isinstance(other[0], DimensionMeta)
+        and self.dim == other[0]
+        and self.value == other[1]
+    )
+
+
 class Index(NamedTuple, Generic[DimT_co]):
     """
     A point on one dimension, in absolute coordinates: `I(3)`.
 
-    A tuple `(dim, value)`, like its range counterpart `IndexRange`: both are an
-    `IndexSelection`, and both compare and hash by value.
+    A tuple `(dim, value)` that equals only a 2-tuple of an equal dimension and an equal value,
+    and hashes like it.
 
-    `value` is an `int`. Creating an index is a hot path, so `I(3)` keeps what it is given, without
-    checking or converting it, and the type of `I(...)` is `int`. A range, `I[3]` or `I[3:5]`,
-    converts NumPy integers to `int`.
+    `I(3)` does not validate or convert `value`, because creating an index is a hot path; `I[3]`
+    and `I[3:5]` convert NumPy integers to `int`.
     """
 
     dim: type[DimT_co]
     value: int
+
+    def __eq__(self, other: object) -> bool:
+        return _index_eq(self, other)
+
+    def __ne__(self, other: object) -> bool:
+        return not _index_eq(self, other)
 
     def __repr__(self) -> str:
         return f"{self.dim.__qualname__}={self.value}"
@@ -798,12 +840,17 @@ class IndexRange(NamedTuple, Generic[DimT_co]):
     """
     A range on one dimension, in absolute coordinates: `I[0:10]`.
 
-    The range counterpart of an `Index`, which is a point on its dimension: both are an
-    `IndexSelection`.
+    The range counterpart of an `Index`, with the same equality and hash.
     """
 
     dim: type[DimT_co]
     value: ranges.UnitRange
+
+    def __eq__(self, other: object) -> bool:
+        return _index_eq(self, other)
+
+    def __ne__(self, other: object) -> bool:
+        return not _index_eq(self, other)
 
     def __repr__(self) -> str:
         # the same short form as a point (`I=3`)
@@ -820,8 +867,9 @@ def _reduce_dimension(cls: DimensionMeta) -> Any:
     """
     Pickle a dimension class by its id, so it need not be importable where it is loaded.
 
-    Loading gives a class with these properties in the loading process, see
-    `get_dimension`. The base classes declared in this module are pickled by reference.
+    Loading calls `get_dimension`, which returns the declaration with this id if its module is
+    already loaded and otherwise synthesizes an equal class. Abstract dimensions are pickled by
+    reference.
     """
     if is_abstract_dimension(cls):
         return cls.__qualname__
@@ -878,6 +926,10 @@ def cartesian_shift(dim: type[Dimension], offset: int | float) -> tuple[int, typ
     dimension does not, e.g. `I + 0.5` maps `I(i)` to `IHalf(i+1)` (position `i+½`) while
     `IHalf + 0.5` maps `IHalf(i)` to `I(i)`.
 
+    Raises:
+        ValueError: If `offset` is neither an integer nor a half-integer.
+        TypeError: If `offset` is a half-integer and `dim` is not part of a staggered pair.
+
     Examples:
         >>> class IHalf(CartesianAxisEdge["I"]): ...
         >>> class I(CartesianAxisPoint[IHalf]): ...
@@ -894,7 +946,8 @@ def cartesian_shift(dim: type[Dimension], offset: int | float) -> tuple[int, typ
             integral_offset += 1
         return int(integral_offset), flip_staggered(dim)
     else:
-        assert staggered_offset == 0
+        if staggered_offset != 0:
+            raise ValueError("A Cartesian offset must be an integer or a half-integer.")
         return int(integral_offset), dim
 
 
@@ -915,6 +968,7 @@ def _dimension_order_key(dim: type[Dimension]) -> tuple[int, str, str]:
 
 def order_dimensions(dims: Iterable[type[Dimension]]) -> list[type[Dimension]]:
     """Find the canonical ordering of the dimensions in `dims`."""
+    dims = tuple(dims)
     if sum(1 for dim in dims if dim.kind == DimensionKind.LOCAL) > 1:
         raise ValueError("There are more than one dimension with DimensionKind 'LOCAL'.")
     return sorted(dims, key=_dimension_order_key)
@@ -944,6 +998,10 @@ def _check_dims(dims: tuple[type[Dimension], ...]) -> None:
     for dim in dims:
         base = as_non_staggered(dim)
         if base in seen:
+            if dim == seen[base]:
+                raise ValueError(
+                    f"Dimension '{dim.__qualname__}' appears twice in the same field or domain."
+                )
             raise ValueError(
                 f"Dimensions '{seen[base]}' and '{dim}' cannot be combined: the members of a"
                 " staggered pair must not appear together in the same field or domain."
@@ -959,9 +1017,9 @@ def promote_dims(*dims_list: Sequence[type[Dimension]]) -> list[type[Dimension]]
     """
     Find an ordering of multiple lists of dimensions.
 
-    The resulting list contains all unique dimensions from the input lists,
-    sorted first by dims_kind_order, i.e., `Dimension.kind` (`HORIZONTAL` < `LOCAL` < `VERTICAL`) and then
-    lexicographically by their unqualified name.
+    The resulting list contains all unique dimensions from the input lists, sorted by
+    `Dimension.kind` (`HORIZONTAL` < `LOCAL` < `VERTICAL`), then by qualified class name
+    (`__qualname__`), then by tag.
 
     Examples:
         >>> class I(CartesianDimension, kind=DimensionKind.HORIZONTAL): ...

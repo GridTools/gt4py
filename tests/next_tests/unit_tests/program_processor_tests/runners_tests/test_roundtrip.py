@@ -115,3 +115,27 @@ def test_program_on_dimensions_that_cannot_be_imported():
     artifact.load()(out, offset_provider={})
 
     assert out.asnumpy().tolist() == [0, 1]
+
+
+def test_offset_named_common_does_not_shadow_dimension_support():
+    domain = im.domain(common.GridType.CARTESIAN, {D: (0, 1)})
+    program = itir.Program(
+        id="testee",
+        function_definitions=[
+            itir.FunctionDefinition(id="unused", params=[], expr=itir.OffsetLiteral(value="common"))
+        ],
+        params=[itir.Sym(id="out")],
+        declarations=[],
+        body=[itir.SetAt(expr=im.as_fieldop("deref")(), domain=domain, target=im.ref("out"))],
+    )
+    source_code, _ = roundtrip._generate_source(
+        program,
+        debug=False,
+        use_embedded=True,
+        offset_provider={},
+        transforms=lambda ir, *, offset_provider: ir,
+    )
+
+    assert 'common = offset("common")' in source_code
+    assert "from gt4py.next import common as _common" in source_code
+    roundtrip._load_module(source_code, debug=False)

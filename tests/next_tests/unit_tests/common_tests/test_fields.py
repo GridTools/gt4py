@@ -21,3 +21,13 @@ def test_gt_dims_are_unqualified_names():
     """
     field = gtx.as_field([IDim, JDim], np.zeros((2, 3)))
     assert field.__gt_dims__ == ("IDim", "JDim")
+
+
+def test_gt_dims_use_the_name_for_nested_and_local_dimensions():
+    class Grid:
+        class Inner(gtx.Dimension): ...
+
+    class Local(gtx.Dimension): ...
+
+    field = gtx.as_field([Grid.Inner, Local], np.zeros((2, 3)))
+    assert field.__gt_dims__ == ("Inner", "Local")

@@ -31,17 +31,15 @@ _CARTESIAN_FROM_SUFFIX = dict(
     )
 )
 
-# A Python identifier, Unicode included: a letter or `_`, then word characters.
-_IDENTIFIER = r"[^\W\d]\w*"
+# The identifier rule of dimension tags, see `common.dimensions`.
+_IDENTIFIER = common.dimensions._IDENTIFIER
 _QUALNAME = rf"{_IDENTIFIER}(?:\.(?:{_IDENTIFIER}|<locals>))*"
-# A dimension tag `module:qualname`, or a short dimension name or offset name without a module.
+# A tag `module:qualname`, or a short name, which has no module.
 _TAG = rf"(?:{_QUALNAME}:)?{_QUALNAME}"
 
 # `dim_decl` is a header entry giving a short dimension name its full spelling (see
-# `pretty_printer`). `TAG` is the name in an axis or offset literal. It cannot be mistaken for a
-# number: a tag starts with a letter. The suffixes of a literal are word characters too, but each
-# literal is a single terminal, so its regular expression backtracks and leaves the last character
-# to the suffix.
+# `pretty_printer`). `TAG` is the name in an axis or offset literal; it starts with a letter, so it
+# is not a number. The literal regexes backtrack to leave the suffix characters to the suffix.
 GRAMMAR = r"""
     start: dim_decl* _root
     _root: fencil_definition
@@ -144,7 +142,7 @@ def _split_axis_literal(
     """
     Split an axis literal into the arguments of `common.get_dimension`.
 
-    The tag is the short name for a literal that is not spelled in full.
+    For a short literal, the returned tag is the short name.
     """
     name, _, staggered = text.partition(pretty_printer.STAGGERED_SEPARATOR)
     cartesian = None
@@ -245,7 +243,8 @@ class ToIrTransformer(lark_visitors.Transformer):
         return ir.AxisLiteral(dim=dim)
 
     def dim_decl(self, *args: object) -> None:
-        return None  # read by `pparse` before the transformation
+        # Header entries are read by `pparse`; the transformer drops them.
+        return None
 
     def lam(self, *args: ir.Node) -> ir.Lambda:
         *params, expr = args
@@ -420,12 +419,12 @@ def _dimension_header(tree: lark_tree.Tree) -> dict[str, type[common.Dimension]]
 
 def pparse(pretty_str: str) -> ir.Node:
     """
-    Parse the text `pretty_printer.pformat` prints back to the IR node.
+    Parse IR text, as printed by `pretty_printer.pformat`, into an IR node.
 
-    A dimension is either spelled in full in place (`module:qualname` with its kind and
-    Cartesian axis suffixes, e.g. `my.dims:IDimₕᵃ`), which keeps hand-written IR easy, or by a
-    short name with its kind suffix (`IDimₕ`) declared in the header (`dim IDim = my.dims:IDimₕᵃ;`).
-    A short name that the header does not declare is an error: nothing is imported to guess it.
+    A dimension is either spelled in full in place (`module:qualname` with its kind and Cartesian
+    axis suffixes, e.g. `my.dims:IDimₕᵃ`) or by a short name with its kind suffix (`IDimₕ`)
+    declared in the header (`dim IDim = my.dims:IDimₕᵃ;`). A short name that the header does not
+    declare is an error: nothing is imported to guess it.
 
     Raises:
         ValueError: If a dimension is malformed, undeclared or does not match its declaration.

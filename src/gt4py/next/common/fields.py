@@ -61,10 +61,9 @@ class GTFieldInterface(core_defs.GTDimsInterface, core_defs.GTOriginInterface, P
 
     @property
     def __gt_dims__(self) -> tuple[str, ...]:
-        # NOTE: the unqualified name, not the `tag`. This is the interop protocol with
-        # `gt4py.cartesian`, which identifies axes by their bare names (`"I"`, `"J"`, `"K"`); a
-        # qualified tag would not match and the axes would be transposed wrongly (ADR 0031).
-        return tuple(d.__qualname__ for d in self.__gt_domain__.dims)
+        # NOTE: `__name__`, not the `tag`: `gt4py.cartesian` identifies axes by bare names (`"I"`,
+        # `"J"`, `"K"`), and a tag would not match, transposing the axes.
+        return tuple(d.__name__ for d in self.__gt_domain__.dims)
 
 
 @runtime_checkable

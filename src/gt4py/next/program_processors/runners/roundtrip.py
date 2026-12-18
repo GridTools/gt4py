@@ -60,9 +60,8 @@ class EmbeddedDSL(codegen.TemplatedGenerator):
                 return f"np.{dtype}(np.nan)"
         return node.value
 
-    # NOTE: a tag is a qualified Python name, which is not a valid Python *identifier*, so the
-    # emitted program refers to each axis and offset through its mangled name, which the lines
-    # after the header bind.
+    # NOTE: tags are not identifiers, so the program uses mangled names, bound after the header
+    # (see `_generate_source`).
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs: Any) -> str:
         return codegen_utils.codegen_name(node.value)
 
@@ -119,9 +118,9 @@ def ${id}(${','.join(params)}):
 def _dimension_source(dim: common.DimensionMeta) -> str:
     """Return source that rebuilds `dim` without importing its declaring module."""
     tag, kind, cartesian, staggered = dim.as_tuple()
-    cartesian_source = f"common.CartesianAxis.{cartesian.name}" if cartesian is not None else None
+    cartesian_source = f"_common.CartesianAxis.{cartesian.name}" if cartesian is not None else None
     return (
-        f"common.get_dimension({tag!r}, common.DimensionKind.{kind.name}, {cartesian_source},"
+        f"_common.get_dimension({tag!r}, _common.DimensionKind.{kind.name}, {cartesian_source},"
         f" {staggered!r})"
     )
 
@@ -175,7 +174,7 @@ def _generate_source(
         f"""
         import numpy as np
         import gt4py.next as gtx
-        from gt4py.next import common
+        from gt4py.next import common as _common
         {builtins_import}
         from gt4py.next.iterator.runtime import *
         """

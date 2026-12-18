@@ -851,7 +851,11 @@ class FieldOperatorTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTransla
                         )
                     ],
                 )
-            _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            try:
+                # e.g. a half-integer offset on an axis outside a staggered pair
+                _, codomain = common.cartesian_shift(left.type.dim, offset_index)
+            except TypeError as ex:
+                raise errors.DSLError(right.location, str(ex)) from ex
             return ts.OffsetType(source=codomain, target=(left.type.dim,))
         else:
             raise errors.DSLError(node.location, err_msg)

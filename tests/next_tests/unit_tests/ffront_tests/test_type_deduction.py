@@ -574,6 +574,15 @@ def test_cartesian_shift_off_an_axis(offset):
         _ = FieldOperatorParser.apply_to_function(shift_along_mesh_location)
 
 
+def test_cartesian_half_shift_requires_a_staggered_pair():
+    def shift_plain_axis(a: Field[[X], float]):
+        return a(X + 0.5)
+
+    with pytest.raises(errors.DSLError, match="not part of a staggered pair") as error:
+        _ = FieldOperatorParser.apply_to_function(shift_plain_axis)
+    assert error.value.location is not None
+
+
 vpfloat: TypeAlias = float32
 wpfloat: TypeAlias = float64
 
