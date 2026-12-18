@@ -9,7 +9,8 @@ tags: []
 - **Created**: 2026-09-18
 - **Updated**: 2026-12-18
 
-A concrete dimension is a **class** that is never instantiated. Calling the class makes an index on it, and subscripting it makes a range on it:
+A dimension is a **class**, declared by subclassing one of three bases, and never instantiated:
+calling it makes an index and subscripting it a range.
 
 ```python
 class Cell(gtx.Dimension): ...  # a mesh location: not a Cartesian axis
@@ -28,127 +29,58 @@ Cell  # annotated `type[gtx.Dimension]`
 I  # annotated `type[gtx.CartesianDimension]`
 I(0)  # an `Index[I]`
 I[0:10]  # an `IndexRange[I]`
+gtx.Field[gtx.Dims[I, K], gtx.float64]  # an ordinary static type
 ```
-
-This makes `gtx.Field[gtx.Dims[I], gtx.float64]` valid for any PEP 484 checker, with no GT4Py Next
-mypy plugin for dimensions.
-
-A dimension is identified by its **id**, the tuple `(tag, kind, cartesian, staggered)` returned
-by `dim.as_tuple()`:
-
-- `tag`: the qualified Python name, `f"{cls.__module__}:{cls.__qualname__}"`. The same class
-  name in another module is another dimension, as for any Python symbol.
-- `kind`: its `DimensionKind`.
-- `cartesian`: how it lies on a Cartesian axis (see *Cartesian axes* below): `CartesianAxis.AXIS`
-  alone, `CartesianAxis.POINT` or `CartesianAxis.EDGE` as a member of a staggered pair, or `None`
-  for a dimension that is not on a Cartesian axis.
-- `staggered`: the unqualified class name of the other member of a staggered pair, in the same
-  enclosing scope, or `None` for a dimension outside a staggered pair.
-
-The staggered name is present exactly for `POINT` and `EDGE`. The id items are also class
-attributes: `dim.tag`, `dim.kind`, `dim.cartesian` and `dim.staggered_dim_name`.
 
 ## Context
 
-**Dimensions need to be usable as types.** A frozen dataclass instance cannot make field
-annotations static: `Field[[IDim], float64]` requires a dedicated mypy plugin that substitutes
-dimension placeholders. Type variables over dimensions are then impossible, and other checkers
-cannot check the annotations (see #2503).
+GT4Py Next used to declare dimensions as instances, `IDim = gtx.Dimension("I")`. Two problems
+motivate a change:
 
-**Names need to agree in too many places.** A neighbor connectivity is spread over four
-independently authored strings that must match: the `FieldOffset` tag, the Python variable it is
-bound to, the local `Dimension` name, and the `offset_provider` key. Inferring these names from a
-qualified Python type lets a declaration define them once.
-
-A **staggered dimension** (ADR 0026) sits at the half-integer positions of a point dimension.
-ADR 0026 encoded it as a name prefix; here both members of the pair are declared classes.
+- **Dimensions were not types.** Annotations such as `Field[[IDim], float64]` needed a dedicated
+  mypy plugin, other type checkers could not check them, and no type variable could range over
+  dimensions.
+- **Names have to agree in too many places.** A neighbor connectivity is spread over four
+  independently written strings: the `FieldOffset` tag, the Python variable bound to it, the
+  name of its local dimension and the `offset_provider` key. Inferring these names from a
+  qualified Python type would let a declaration define them once.
 
 ## Decision
 
-### Dimension classes are value objects
+### A dimension is a class with value semantics
 
-Two dimensions are the same exactly when their ids are equal. A declaration always creates a new
-class, so two declarations of one dimension (a re-executed notebook cell, `importlib.reload`) are
-equal and hash equal, but not identical. No global class state exists.
+A dimension is identified by its **id**, `dim.as_tuple()`:
 
-Concrete dimension classes are frozen: `tag`, `kind`, Cartesian axis and staggered name cannot
-change after declaration. `==`, `!=` and `hash` use the id, so dict and set membership, promotion,
-domain indexing and annotation caches work by id. `==` with an integer still builds a `Domain`.
-`isinstance` and `issubclass` keep Python semantics.
+- `tag`: the qualified Python name, `module:qualname`. A class of the same name in another
+  module is another dimension.
+- `kind`: its `DimensionKind`, horizontal by default.
+- `cartesian`: whether it lies on a Cartesian axis alone (`AXIS`), as the point or edge member
+  of a staggered pair (`POINT`, `EDGE`), or not at all (`None`).
+- `staggered`: the class name of the other member of its staggered pair, or `None`.
 
-### Declaration rules
+Two dimensions are equal, and hash equal, exactly when their ids are. Declaring a dimension
+again (a re-run notebook cell, `importlib.reload`) gives an equal class, not the same object;
+there is no global registry. Dimension classes are immutable and their body is empty apart from
+a docstring: the id holds everything a declaration says.
 
-- The class body is empty, apart from a docstring: the id holds everything a declaration
-  says.
+### Three declaration bases
 
-- A concrete dimension derives from exactly one of `Dimension`, `CartesianDimension` and `StaggeredWith`,
-  not from another concrete dimension, and has the metaclass of its base. Those three are
-  **abstract dimensions**: they exist only to be subclassed and are not dimensions themselves.
-  They compare and hash as ordinary classes and have no `tag`, `cartesian`, `staggered_dim_name`
-  or `staggered`.
+- **`Dimension`**: no Cartesian geometry, e.g. a mesh location or a local dimension. Neighbors
+  come from connectivity tables.
+- **`CartesianDimension`**: a Cartesian axis, with integer shifts (`I + 1`).
+- **`StaggeredWith[X]`**: a member of a staggered pair (ADR 0026), with integer shifts and
+  half-integer shifts to the other member `X` (`K + 0.5`). `edge=True` declares the edge
+  member; the default is the point member.
 
-- The tag is validated at declaration: the class needs a `__module__`, and the module and each
-  part of the qualified name must be identifiers (or `<locals>`); otherwise `TypeError`.
+A dimension derives directly from exactly one base, never from another dimension; `kind=` sets
+its kind. The members of a pair name each other, the first declared by a string. They must share
+module, enclosing scope and kind, and be one point and one edge. This is checked at declaration
+when the second names the first as a class, and otherwise when `.staggered` is used.
 
-- Nested and function-local dimensions are valid, and their qualified names include their
-  enclosing scopes. Inside a field operator or program, a dimension nested in a class must be
-  referred to through a module-level or closure name (`I = Grid.I`); `Grid.I` is not supported.
+### Typing of staggered pairs
 
-- An axis outside a staggered pair is a `CartesianDimension`; half-integer shifts require a
-  staggered pair, declared as in the example above. The member declared first names the other by
-  a string; the member declared second may use a string or the class object. Both members have
-  the same module, enclosing scope and kind, and neither may name itself. A class object is
-  checked at declaration for the opposite pair member, module, kind and mutual naming. A string
-  is checked only when `.staggered` is used, since its class may not exist yet.
-
-- Changing the kind, Cartesian axis or staggered name in a redeclaration changes the id. A program
-  using two dimensions with the same tag but different ids is rejected at lowering.
-
-### One level: classes from user code to the backends
-
-A dimension is represented by its class everywhere: user code, embedded execution, type
-specifications, IR and backends. Code reads the id from the class. A field type or IR node that
-holds a dimension rejects non-dimensions and abstract dimensions, with `check_dimension`;
-`dim.as_tuple()` also raises for an abstract dimension. Fingerprints contain the complete id.
-
-`common.get_dimension` returns a class for an id. It reads the namespaces of already loaded
-modules and classes statically, without importing a module or running user code, and returns a
-declaration only when its id matches exactly. Otherwise it synthesizes an equal class, as for
-function-local declarations, which cannot be looked up.
-
-`.staggered` returns the loaded declaration of the other member, after checking that it names
-this dimension back, or synthesizes it with `get_dimension` when none is loaded.
-
-Dimensions are pickled as their id, and loading calls `get_dimension`, so notebooks, the REPL,
-`python -c` and compile workers exchange classes without importing their declaring modules.
-Abstract dimensions are pickled by reference.
-
-The IR printer writes the tag, kind, Cartesian axis and staggered name explicitly. For example:
-
-```text
-dim K = model.dims:Kᵥᵃᵖ⇄KHalf;
-dim KHalf = model.dims:KHalfᵥᵃᵉ⇄K;
-```
-
-### Cartesian axes and staggered pairs
-
-A `CartesianDimension` has integer shifts only. The two members of a `StaggeredWith` pair additionally
-support half-integer shifts between each other. Mesh locations have no such shifts; their
-neighbors come from connectivity tables.
-
-`StaggeredWith[X]` is the abstract base of a dimension staggered with `X`: its `.staggered` is typed
-`type[X]`. `StaggeredWith[Any]` is either member of any pair. The hierarchy is:
-
-```
-Dimension
-├── CartesianDimension                # integer shifts; a direct subclass has no staggered pair
-│   └── StaggeredWith[X]                       # a point or edge member whose `.staggered` is `X`
-└── (direct subclasses)               # mesh locations or index spaces without geometry
-```
-
-`edge=True` declares the edge member; the default is the point member. Pairing one point with one
-edge is checked at runtime, not by the type checker. The staggered dimension of `K` is the class
-`K.staggered`, typed `type[KHalf]`. Annotations cannot compute it from a type variable, so a
+`K.staggered` is `KHalf`, typed `type[KHalf]`, and the reverse. `StaggeredWith[Any]` is either
+member of any pair. An annotation cannot compute the other member from a type variable, so a
 generic signature binds it as the argument of `StaggeredWith`:
 
 ```python
@@ -157,65 +89,56 @@ def flip[X: StaggeredWith[Any]](
 ) -> Field[Dims[X], float]: ...
 ```
 
-A field on `K` gives a field on `KHalf` and the reverse; a field on an unpaired axis is rejected.
-The signature names the other member `X`, but knows the argument's own dimension only as `StaggeredWith[X]`.
-A function that needs both takes the two classes as arguments.
+A type checker such as mypy accepts a field on `K` or `KHalf` and rejects one on an axis
+outside a pair. A function that needs both concrete dimensions takes the two classes as
+arguments. That a pair is one point and one edge is checked at runtime only.
 
-In the gtfn backend, both members of a pair are emitted as the same C++ type: the edge tag is
-aliased to the point tag. `Domain` does not run `check_dims`, which rejects the members of a
-staggered pair appearing together.
+### One representation, from user code to the backends
 
-### Indices and ranges are values on a dimension
+The class is used everywhere: user code, embedded execution, type specifications, IR and
+backends, with no separate value object to convert to. The textual IR spells the full id, so it
+parses back to equal classes:
 
-`Index` and `IndexRange` are generic tuples `(dim, value)`, immutable, hashed by value and equal
-only to a 2-tuple of an equal dimension and an equal value. `IndexSelection[D]` is the alias of
-`Index[D] | IndexRange[D]`.
+```text
+dim K = model.dims:Kᵥᵃᵖ⇄KHalf;
+dim KHalf = model.dims:KHalfᵥᵃᵉ⇄K;
+```
 
-`I(3)` is an `Index[I]`. `I[3]` and `I[3:5]` are an `IndexRange[I]` over `[3, 4)` and `[3, 5)`, in
-absolute coordinates; a missing bound is open (`I[3:]`, `I[:5]`, `I[:]`). A step, a non-integer
-bound and `bool` are rejected. `I == 5` builds a `Domain` for `concat_where`; `I != 5` raises
-`NotImplementedError`, since it would describe two unconnected ranges.
-
-### Display
-
-The tag is identity and IR spelling, not a display name. User-facing diagnostics use
-`cls.__qualname__`: `str(I)` is `I[horizontal]`, an index prints as `I=3` and a domain as
-`Domain(I=(0:4))`. `repr(I)` has the full tag and kind, and `I.description` adds the Cartesian
-axis and staggered pair for diagnostics.
+Dimensions are pickled by id, and fingerprints include the id. Loading an id
+(`common.get_dimension`) returns the declared class if its module is loaded, and otherwise
+synthesizes an equal class without importing anything. Notebooks, function-local declarations
+and compile workers therefore need no importable declaring module.
 
 ## Consequences
 
-- **Identity is not equality.** Reexecuting a declaration gives a new class that is equal by id,
-  not identical. Code must use `==` or `!=` instead of comparing class objects with `is`.
-- **Comparisons and hashes execute Python-level metaclass methods.** In the microbenchmark used
-  for this design, a dimension-keyed dictionary lookup costs about **33 ns instead of 9 ns**, and
-  comparing different dimensions costs about **51 ns instead of 33 ns**. Small embedded field
-  operations on a **4×4×4** domain are **3–12% slower**. An identity fast path and an id hash
-  stored on each class keep the other costs bounded.
-- **Moving a declaration to another module changes its tag**, so compiled artifacts are rebuilt.
-- **Generated identifiers need injective mangling.** Backends and bindings use `codegen_name`,
-  which maps distinct tags to distinct identifiers.
+- **Identity is not equality.** Compare dimensions with `==`, not `is`.
+- **Comparisons and hashes run in Python.** A dictionary lookup keyed by a dimension is about
+  three times slower than one keyed by an ordinary class.
+- **Moving a declaration to another module changes its tag**, and thus generated identifiers
+  and fingerprints, so compiled artifacts are rebuilt.
+- **Two different dimensions with the same tag cannot meet in one program**, e.g. after a
+  notebook cell is re-run with another `kind`: lowering rejects the program.
+- **The members of a staggered pair cannot appear together in a field type.** They lie on the
+  same axis, and gtfn emits both as one C++ type on Cartesian grids, so field type specifications and dimension
+  promotion reject them together. An embedded `Domain` does not check this.
+- **A dimension nested in a class** must be bound to a plain name (`I = Grid.I`) before a field
+  operator or program uses it; `Grid.I` is not supported there.
 
 ## Alternatives considered
 
-- **A process-wide registry with one class per id.** This provides identical classes and cheap
-  comparisons by object identity, at the cost of global mutable lifetime and synchronization
-  between declaration, synthesis and reloading. Declared pairs also require state to keep two
-  registrations coherent.
-- **Plain value objects throughout the toolchain, with classes only as user handles.** This
-  duplicates the concept in two forms and needs twin accessors and conversions at every boundary.
-  Keeping classes throughout gives fields, type specifications, IR and backends one common value.
-- **An index as an instance of its dimension class** (`I(3)` an `I`, as members of
-  `enum.Enum`). The dimension class then holds per-index state and instance methods, and `I`
-  annotates both a dimension (`type[I]`) and an index on it. A separate `Index[I]` keeps the class
-  free of per-index state.
-- **Equality on the unqualified `(name, kind)`, with an interning registry.** That would merge
-  independent declarations from different modules. The full tag and enclosing scope retain their
-  Python identity.
+- **A process-wide registry with one class per id.** Identical classes and cheap comparisons,
+  at the cost of global mutable state that declaration, synthesis, reloading and both members
+  of each pair must keep consistent.
+- **Value objects in the toolchain, classes only as user handles.** Two forms of one concept,
+  with conversions at every boundary.
+- **An index as an instance of its dimension class** (like `enum.Enum` members). `I` would
+  annotate both a dimension and an index, and the class would hold per-index state.
+- **Equality on the unqualified `(name, kind)`.** This merges independent declarations from
+  different modules.
 
 ## References
 
-- Supersedes the `_Staggered` name-prefix encoding of
-  [ADR 0026](0026-Staggered_Dimensions.md); its indexing convention remains.
+- Supersedes the name-prefix encoding of [ADR 0026](0026-Staggered_Dimensions.md); its indexing
+  convention remains.
 - Affects the build cache of [ADR 0023](0023-Fingerprinting.md) and the compile workers of
   [ADR 0024](0024-Compilation-Runners.md), which receive dimensions by id.
