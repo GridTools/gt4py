@@ -22,10 +22,9 @@ from gt4py.next.iterator.transforms import (
     collapse_tuple as ct,
 )
 from gt4py.next.type_system import type_specifications as ts
+from next_tests.integration_tests.cases_utils import IDim, JDim
 
 
-IDim = common.Dimension("IDim")
-JDim = common.Dimension("JDim")
 field_type = ts.FieldType(dims=[IDim], dtype=ts.ScalarType(kind=ts.ScalarKind.INT32))
 IOff = im.cartesian_offset(IDim, IDim)
 
@@ -381,7 +380,7 @@ def test_inline_as_fieldop_with_list_dtype(uids: utils.IDGeneratorPool):
 
 def test_inline_into_scan(uids: utils.IDGeneratorPool):
     d = im.domain("cartesian_domain", {IDim: (0, 1)})
-    scan = im.call("scan")(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0)
+    scan = im.scan(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0, IDim)
     testee = im.as_fieldop(scan, d)(im.as_fieldop("deref")(im.ref("a", field_type)))
     expected = im.as_fieldop(scan, d)(im.ref("a", field_type))
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(
@@ -392,9 +391,7 @@ def test_inline_into_scan(uids: utils.IDGeneratorPool):
 
 def test_no_inline_into_scan(uids: utils.IDGeneratorPool):
     d = im.domain("cartesian_domain", {IDim: (0, 1)})
-    scan_stencil = im.call("scan")(
-        im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0
-    )
+    scan_stencil = im.scan(im.lambda_("state", "a")(im.plus("state", im.deref("a"))), True, 0, IDim)
     scan = im.as_fieldop(scan_stencil, d)(im.ref("a", field_type))
     testee = im.as_fieldop(im.lambda_("arg")(im.deref("arg")), d)(scan)
     actual = fuse_as_fieldop.FuseAsFieldOp.apply(

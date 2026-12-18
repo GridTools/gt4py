@@ -30,7 +30,6 @@ def transform_program_args(
             args=rewritten_args,
             kwargs=rewritten_kwargs,
             offset_provider=inp.args.offset_provider,
-            column_axis=inp.args.column_axis,
             argument_descriptor_contexts=inp.args.argument_descriptor_contexts,
         ),
     )
