@@ -59,8 +59,7 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
     Args:
         blocking_size: The size of the block, denoted as `B` above. Must be either
             a positive non-zero integer or `LoopBlocking.FULL_BLOCKING`. In the
-            latter case the whole range of the blocked dimension forms a single
-            block, i.e. `B` is the size `N` of that range.
+            latter case only a single block for the blocked dimension is created, i.e. `B` is the size `N` of that range.
         blocking_parameters: On which parameter should we block. Priority based on the order of the passed dimensions.
             A single dimension or map variable name is accepted as well.
         require_independent_nodes: If `True` only apply loop blocking if the Map
@@ -229,7 +228,6 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
         #                    For example: if we want to have grid_size[block_var_idx] > 5, block_var_range = 35
         #                    and block_size = 8, then the blocking_size should be lowered to 7 instead of disabling
         #                    the transformation.
-        # When full blocking the block is the whole range, so we only require that there is more than one iteration.
         min_range_size = 1 if self._is_full_blocking() else self.blocking_size
         if (map_range_size[block_var_idx] <= min_range_size) == True:  # noqa: E712 [true-false-comparison]  # SymPy Fancy comparison.
             return False
@@ -303,12 +301,15 @@ class LoopBlocking(dace_transformation.SingleStateTransformation):
             sdfg=sdfg,
         )
 
-        # NOTE: When full blocking we never unroll
         if not self._is_full_blocking():
             # TODO(iomaganaris): By default unroll the inner loop with the blocking size,
             # but it might be interesting to have this as a separate parameter.
             inner_entry.map.unroll = True
             inner_entry.map.unroll_factor = self.blocking_size
+        else:
+            # For full blocking, we don't want the `#pragma unroll`,
+            # the C++ compiler can decide itself what to do with the loop.
+            inner_entry.map.unroll = False
 
         self._independent_nodes = None
         self._dependent_nodes = None
