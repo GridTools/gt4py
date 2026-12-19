@@ -53,12 +53,12 @@ nox.options.sessions = [
     "test_eve-3.12",
     "test_eve-3.13",
     "test_eve-3.14",
-    "test_next-3.12(internal, cpu, nomesh)",
-    "test_next-3.12(dace, cpu, nomesh)",
-    "test_next-3.13(internal, cpu, nomesh)",
-    "test_next-3.13(dace, cpu, nomesh)",
-    "test_next-3.14(internal, cpu, nomesh)",
-    "test_next-3.14(dace, cpu, nomesh)",
+    "test_next-3.12(internal, cpu)",
+    "test_next-3.12(dace, cpu)",
+    "test_next-3.13(internal, cpu)",
+    "test_next-3.13(dace, cpu)",
+    "test_next-3.14(internal, cpu)",
+    "test_next-3.14(dace, cpu)",
     "test_package-3.12",
     "test_package-3.13",
     "test_package-3.14",
@@ -351,20 +351,12 @@ def test_examples(session: nox.Session) -> None:
 
 
 @nox.session(python=PYTHON_VERSIONS, tags=["next"])
-@nox.parametrize(
-    "meshlib",
-    [
-        nox.param("nomesh", id="nomesh", tags=["nomesh"]),
-        nox.param("atlas", id="atlas", tags=["atlas"]),
-    ],
-)
 @nox.parametrize("device", [*DeviceNoxParam.values()])
 @nox.parametrize("codegen", [*CodeGenNoxParam.values()])
 def test_next(
     session: nox.Session,
     codegen: CodeGenOption,
     device: DeviceOption,
-    meshlib: Literal["nomesh", "atlas"],
 ) -> None:
     """Run selected 'gt4py.next' tests."""
 
@@ -377,14 +369,6 @@ def test_next(
         *device_settings.get("extras", []),
     ]
     groups = ["test", *codegen_settings.get("groups", []), *device_settings.get("groups", [])]
-    mesh_markers: list[str] = []
-
-    match meshlib:
-        case "nomesh":
-            mesh_markers.append("not requires_atlas")
-        case "atlas":
-            mesh_markers.append("requires_atlas")
-            groups.append("frameworks")
 
     torch_markers: list[str] = []
     if codegen == "internal" and _session_runs_torch(session, device):
@@ -394,9 +378,7 @@ def test_next(
 
     install_session_venv(session, extras=extras, groups=groups)
 
-    markers = " and ".join(
-        codegen_settings["markers"] + device_settings["markers"] + mesh_markers + torch_markers
-    )
+    markers = " and ".join(codegen_settings["markers"] + device_settings["markers"] + torch_markers)
 
     session.run(
         *"pytest --cache-clear -sv -n auto --dist loadgroup".split(),
@@ -511,18 +493,10 @@ def test_typing_exports(session: nox.Session) -> None:
 
 
 @nox.session(python=PYTHON_VERSIONS, tags=["next", "dace", "determinism"])
-@nox.parametrize(
-    "meshlib",
-    [
-        nox.param("nomesh", id="nomesh", tags=["nomesh"]),
-        nox.param("atlas", id="atlas", tags=["atlas"]),
-    ],
-)
 @nox.parametrize("device", [*DeviceNoxParam.values()])
 def test_next_dace_determinism(
     session: nox.Session,
     device: DeviceOption,
-    meshlib: Literal["nomesh", "atlas"],
 ) -> None:
     """Run selected 'gt4py.next' DaCe tests twice and verify codegen
     is byte-identical between the two runs."""
@@ -536,19 +510,11 @@ def test_next_dace_determinism(
         *device_settings.get("extras", []),
     ]
     groups = ["test", *codegen_settings.get("groups", []), *device_settings.get("groups", [])]
-    mesh_markers: list[str] = []
-
-    match meshlib:
-        case "nomesh":
-            mesh_markers.append("not requires_atlas")
-        case "atlas":
-            mesh_markers.append("requires_atlas")
-            groups.append("frameworks")
 
     # The `scripts` group provides `typer`, needed by the dace-determinism CLI.
     install_session_venv(session, extras=extras, groups=[*groups, "scripts"])
 
-    markers = " and ".join(codegen_settings["markers"] + device_settings["markers"] + mesh_markers)
+    markers = " and ".join(codegen_settings["markers"] + device_settings["markers"])
 
     # Execute the determinism script with the session venv's own python (resolved
     # by nox from "python"); the script runs the pytest selection twice via

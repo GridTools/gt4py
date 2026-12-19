@@ -12,7 +12,6 @@ import pytest
 
 import gt4py.next as gtx
 from gt4py.next.iterator import library, embedded
-from gt4py.next.iterator.atlas_utils import AtlasTable
 from gt4py.next.iterator.builtins import (
     deref,
     eq,
@@ -105,7 +104,6 @@ def nabla(n_nodes, out, pp, S_MXX, S_MYY, sign, vol):
 
 
 @pytest.mark.uses_unstructured_shift
-@pytest.mark.requires_atlas
 def test_compute_zavgS(program_processor):
     program_processor, validate = program_processor
     setup = nabla_setup(allocator=None)
@@ -150,7 +148,6 @@ def compute_zavgS2_fencil(n_edges, out, pp, S_M):
 @pytest.mark.uses_tuple_args
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_tuple_iterator
-@pytest.mark.requires_atlas
 def test_compute_zavgS2(program_processor):
     program_processor, validate = program_processor
     setup = nabla_setup(allocator=None)
@@ -181,7 +178,6 @@ def test_compute_zavgS2(program_processor):
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_tuple_iterator
-@pytest.mark.requires_atlas
 def test_nabla(program_processor):
     program_processor, validate = program_processor
 
@@ -225,7 +221,6 @@ def nabla2(n_nodes, out, pp, S, sign, vol):
 @pytest.mark.uses_tuple_args
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_tuple_iterator
-@pytest.mark.requires_atlas
 def test_nabla2(program_processor):
     program_processor, validate = program_processor
     setup = nabla_setup(allocator=None)
@@ -296,7 +291,6 @@ def nabla_sign(n_nodes, out_MXX, out_MYY, pp, S_MXX, S_MYY, vol, node_index, is_
 
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.uses_tuple_iterator
-@pytest.mark.requires_atlas
 def test_nabla_sign(program_processor):
     program_processor, validate = program_processor
 

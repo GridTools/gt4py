@@ -192,26 +192,6 @@ wheels = [
 ]
 
 [[package]]
-name = "atlas4py"
-version = "0.41.1.dev4"
-source = { registry = "https://test.pypi.org/simple" }
-sdist = { url = "https://test-files.pythonhosted.org/packages/98/09/7327412633ea23e98bf5297059e786eee6f22d8fc901812771e9a7db5c9b/atlas4py-0.41.1.dev4.tar.gz", hash = "sha256:61fd7a8a86a709f5795cedddc457cf79c8695c73f26f6900daa53769587e44b2", size = 26988, upload-time = "2026-07-01T09:05:13.617Z" }
-wheels = [
-    { url = "https://test-files.pythonhosted.org/packages/68/aa/abac3c2beff93f88229cfbd8820cf737eb404a67a556f72534bf604110b3/atlas4py-0.41.1.dev4-cp312-cp312-macosx_15_0_x86_64.whl", hash = "sha256:9c6f2086fac1b0e9f681a7a12dad5176cd31f29c3745721a203eeac34429cdff", size = 7614440, upload-time = "2026-07-01T09:04:51.691Z" },
-    { url = "https://test-files.pythonhosted.org/packages/95/17/13320e15d7e2ab58a96fe764e7f479b72d2678582db4ff0be1dc95c0d463/atlas4py-0.41.1.dev4-cp312-cp312-macosx_26_0_arm64.whl", hash = "sha256:61fdbf0519455c631bd3e2af56fe1a4bbdfc1ab6f6214db524941954e358dcbd", size = 6663551, upload-time = "2026-07-01T09:04:53.116Z" },
-    { url = "https://test-files.pythonhosted.org/packages/11/d1/ae6b592896e4892616669ec9046ebf6a877bfee51a252ea8703fe7045647/atlas4py-0.41.1.dev4-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:be3c08259be25b759238e884edce10b6d20d36f1dd5a90377fba6183235c9b18", size = 9163493, upload-time = "2026-07-01T09:04:54.385Z" },
-    { url = "https://test-files.pythonhosted.org/packages/d8/55/26835a7c8abd3525402a0cf71e3a9987c4ba47e60c9c94f6b8dbf2de4820/atlas4py-0.41.1.dev4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:da2f8f93308644afa40f1e594e7eff8ef6c6d5912d6a54a86a08f3a5edd8cf11", size = 9938280, upload-time = "2026-07-01T09:04:56.614Z" },
-    { url = "https://test-files.pythonhosted.org/packages/b0/cf/59ffc13f6dd35cf88ec08c10f5856142161436bf1ef58613c193eb0b0dfa/atlas4py-0.41.1.dev4-cp313-cp313-macosx_15_0_arm64.whl", hash = "sha256:5c64df48a8daa99311c7aebfdac036cf67f23c7fc0f2afde4aecf3bcef81dc3a", size = 6582045, upload-time = "2026-07-01T09:04:58.425Z" },
-    { url = "https://test-files.pythonhosted.org/packages/10/99/52bb608e0193336aaab719b25fbd5fdf6f392f3f3a9f1eeab7718d2c293e/atlas4py-0.41.1.dev4-cp313-cp313-macosx_15_0_x86_64.whl", hash = "sha256:102f25eabfcf754afa349d7b368e3b19b8c4e234ad0415ac8b18fd5533b9573b", size = 7614376, upload-time = "2026-07-01T09:05:00.089Z" },
-    { url = "https://test-files.pythonhosted.org/packages/b9/7f/40232c923d9972a5b2fb0569750483842cf23249931b5e119e08a624e117/atlas4py-0.41.1.dev4-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c78878f43cebec3441e772ebce8c44f949be7e89e29164f002584e1205cf6a14", size = 9163432, upload-time = "2026-07-01T09:05:01.57Z" },
-    { url = "https://test-files.pythonhosted.org/packages/dc/13/16a7170ad3eead58067417121b9e9398314b02fd8b7caf1f817176df4a00/atlas4py-0.41.1.dev4-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:854ae28cd2e89307bff2d5678f26c778ec1d80dc59f9c08332a0fa9b1ff3c887", size = 9938229, upload-time = "2026-07-01T09:05:03.721Z" },
-    { url = "https://test-files.pythonhosted.org/packages/a0/98/c10322f6396ac641dad8c1f8f45eecc28a28d221f4a343a3c70185250a43/atlas4py-0.41.1.dev4-cp314-cp314-macosx_15_0_arm64.whl", hash = "sha256:f25c75ade8fb497bd9f756213c2e740bab39d7a4b176c73ca82749a49e5b50f0", size = 6582147, upload-time = "2026-07-01T09:05:06.042Z" },
-    { url = "https://test-files.pythonhosted.org/packages/fa/51/3d3053feb754cf7fe01b5eea6e1d1cfffef42bfb9df47fb2c2414915ac89/atlas4py-0.41.1.dev4-cp314-cp314-macosx_15_0_x86_64.whl", hash = "sha256:b4bd4632dd0ef3d32f01a3af3814f0f700441248bb3de35f81b66e1816e3c671", size = 7614460, upload-time = "2026-07-01T09:05:07.449Z" },
-    { url = "https://test-files.pythonhosted.org/packages/a8/ea/cae2a06ccad482733d629dcec97cd36a24c1738d3ca9994d5ea5ee990a41/atlas4py-0.41.1.dev4-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1d05aabada3318edb2718e0e1c98ee036d557d06f66d8346f973db3acc7f8e78", size = 9163701, upload-time = "2026-07-01T09:05:09.327Z" },
-    { url = "https://test-files.pythonhosted.org/packages/15/54/30160b76c67275c3e55729f9d54903ca2a146366bfd09fce5d4d3112e514/atlas4py-0.41.1.dev4-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9310c06c4708eb55a7ddc11df57791ad418ba09825252f838d293f520c7fbb09", size = 9938264, upload-time = "2026-07-01T09:05:11.429Z" },
-]
-
-[[package]]
 name = "attrs"
 version = "26.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1470,7 +1450,6 @@ build = [
 ]
 dev = [
     { name = "array-api-strict" },
-    { name = "atlas4py" },
     { name = "black" },
     { name = "clang-format" },
     { name = "cython" },
@@ -1526,9 +1505,6 @@ docs = [
     { name = "sphinx", version = "9.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13'" },
     { name = "sphinx-design" },
     { name = "sphinx-toolbox" },
-]
-frameworks = [
-    { name = "atlas4py" },
 ]
 lint = [
     { name = "pre-commit" },
@@ -1641,7 +1617,6 @@ build = [
 ]
 dev = [
     { name = "array-api-strict", specifier = ">=2.5" },
-    { name = "atlas4py", specifier = ">=0.41", index = "https://test.pypi.org/simple" },
     { name = "black", specifier = ">=25.11" },
     { name = "clang-format", specifier = ">=18.1" },
     { name = "cython", specifier = ">=3.0.0" },
@@ -1698,7 +1673,6 @@ docs = [
     { name = "sphinx-design", specifier = ">=0.8.0" },
     { name = "sphinx-toolbox", specifier = ">=3.8.1" },
 ]
-frameworks = [{ name = "atlas4py", specifier = ">=0.41", index = "https://test.pypi.org/simple" }]
 lint = [
     { name = "pre-commit", specifier = ">=4.0.1" },
     { name = "ruff", specifier = ">=0.8.0" },

@@ -73,7 +73,6 @@ build_cscs_amd_rocm:
     matrix:
       - SUBPACKAGE: [next]
         SUBVARIANT: ['cuda13', 'rocm7', 'cpu']
-        DETAIL: ["nomesh"]
         PY_VERSION: *test_python_versions
   rules: &exclude_variants_rules
     - if: '$SUBVARIANT == "cpu" && ($TEST_VARIANTS !~ /(^|\s)cpu(\s|$)/)'
@@ -86,7 +85,7 @@ build_cscs_amd_rocm:
   script:
     - mkdir -p "${WORKDIR}/gt4py" && git clone --depth 1 "${CSCS_CI_ORIG_CLONE_URL}" "${WORKDIR}/gt4py"
     - cd "${WORKDIR}/gt4py" && git fetch --depth 1 origin "${CI_COMMIT_SHA}" && git checkout "${CI_COMMIT_SHA}"
-    - export NOX_SESSION_ARGS="(${SUBVARIANT}${DETAIL:+, $DETAIL})"
+    - export NOX_SESSION_ARGS="(${SUBVARIANT})"
     - |
       cd "${WORKDIR}/gt4py"
       nox_rc=0
@@ -110,7 +109,7 @@ dace_determinism_cscs_gh200:
     PYTEST_XDIST_AUTO_NUM_WORKERS: 32
   rules:
     - *exclude_variants_rules
-    - if: $SUBPACKAGE == 'next' && $DETAIL == 'nomesh'
+    - if: $SUBPACKAGE == 'next'
       variables:
         # TODO: investigate why the dace tests seem to hang with multiple jobs
         GT4PY_BUILD_JOBS: 1
