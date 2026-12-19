@@ -8,8 +8,8 @@
 import dataclasses
 from typing import Optional, Self, TypeVar
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
-from gt4py.next import common
+from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import common, visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -69,7 +69,7 @@ def _concat_where_with_explicit_broadcast(
 
 
 @dataclasses.dataclass
-class _PruneEmptyConcatWhere(PreserveLocationVisitor, NodeTranslator):
+class _PruneEmptyConcatWhere(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     """
     Prune `concat_where` expressions with one branch never being selected.
 

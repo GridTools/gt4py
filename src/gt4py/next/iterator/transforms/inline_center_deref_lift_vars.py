@@ -9,8 +9,7 @@
 import dataclasses
 from typing import ClassVar, TypeVar
 
-from gt4py import eve
-from gt4py.next import utils
+from gt4py.next import utils, visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.transforms import trace_shifts
@@ -26,7 +25,7 @@ T = TypeVar("T", bound=itir.Node)
 
 
 @dataclasses.dataclass
-class InlineCenterDerefLiftVars(eve.NodeTranslator):
+class InlineCenterDerefLiftVars(visitors.ImmutableLeafSharingTranslator):
     """
     Inline all variables which are derefed in the center only (i.e. unshifted).
 
