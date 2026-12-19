@@ -310,6 +310,19 @@ def _scalar_index(in_field: _InField, out: _InField, s: gtx.int32):
     _identity(in_field, out=out, domain={IDim: (0, s[0])})
 
 
+class _SpecialKeys(NamedTuple):
+    types: gtx.int32
+    keys: gtx.int64
+
+
+def _unknown_attribute(in_field: _InField, out: _InField, d: _SpecialKeys):
+    _identity(in_field, out=out, domain={IDim: (d.types, d.upper)})
+
+
+def _sliced_input(in_field: _InField, out: _InField):
+    _identity(in_field[1:3], out=out)
+
+
 @pytest.mark.parametrize(
     "program, message",
     [
@@ -319,6 +332,8 @@ def _scalar_index(in_field: _InField, out: _InField, s: gtx.int32):
         (_negative_out_of_range_index, "Tuples need to be indexed with literal integers"),
         (_named_collection_index, "access the fields of named collections by name: lower, upper"),
         (_bool_index, "Tuples need to be indexed with literal integers"),
+        (_unknown_attribute, "has no attribute 'upper'"),
+        (_sliced_input, "Only the 'out' argument can be sliced"),
     ],
 )
 def test_invalid_collection_element_access(program, message):
@@ -329,6 +344,17 @@ def test_invalid_collection_element_access(program, message):
 def test_negative_tuple_subscript_type():
     def program(in_field: _InField, out: _InField, t: tuple[gtx.int32, gtx.int64]):
         _identity(in_field, out=out, domain={IDim: (t[-2], t[-1])})
+
+    past_node = ProgramParser.apply_to_function(program)
+
+    lower, upper = past_node.body[0].kwargs["domain"].values_[0].elts
+    assert lower.type == ts.ScalarType(kind=ts.ScalarKind.INT32)
+    assert upper.type == ts.ScalarType(kind=ts.ScalarKind.INT64)
+
+
+def test_named_tuple_attributes_named_like_type_spec_fields():
+    def program(in_field: _InField, out: _InField, d: _SpecialKeys):
+        _identity(in_field, out=out, domain={IDim: (d.types, d.keys)})
 
     past_node = ProgramParser.apply_to_function(program)
 
