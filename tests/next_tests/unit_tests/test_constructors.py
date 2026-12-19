@@ -350,3 +350,13 @@ def test_torch_allocator_follows_default_device():
 
     assert field.ndarray.device.type == "cuda"
     assert zeros.ndarray.device.type == "cuda"
+
+
+@pytest.mark.requires_gpu
+def test_cupy_allocator_rejects_a_missing_device():
+    cupy = pytest.importorskip("cupy")
+    count = cupy.cuda.runtime.getDeviceCount()
+    device = core_defs.Device(core_defs.CUPY_DEVICE_TYPE, count)
+
+    with pytest.raises(ValueError, match=f"CuPy has no .* device {count}"):
+        gtx.zeros({I: 3}, allocator=cupy, device=device)
