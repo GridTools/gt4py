@@ -14,8 +14,8 @@ from typing import Any, Optional, Sequence, cast
 
 import devtools
 
-from gt4py.eve import traits
-from gt4py.next import common, config, errors, utils, visitors
+from gt4py.eve import NodeTranslator, traits
+from gt4py.next import common, config, errors, utils
 from gt4py.next.ffront import (
     fbuiltins,
     gtcallable,
@@ -167,7 +167,7 @@ def _compute_field_slice(node: past.Subscript) -> list[past.Slice]:
             "Unexpected 'out' argument, must be tuple of slices or slice expression."
         )
     node_dims = cast(ts.FieldType, node.type).dims
-    assert isinstance(node_dims, list)
+    assert isinstance(node_dims, tuple)
     if isinstance(node.type, ts.FieldType) and len(out_field_slice_) != len(node_dims):
         raise errors.DSLError(
             node.location,
@@ -202,9 +202,7 @@ def _unwrap_tuple_expr(expr: past.Expr, path: tuple[int, ...]) -> tuple[past.Exp
 
 @dataclasses.dataclass
 class ProgramLowering(
-    traits.PreserveLocationVisitor,
-    traits.VisitorWithSymbolTableTrait,
-    visitors.ImmutableLeafSharingTranslator,
+    traits.PreserveLocationVisitor, traits.VisitorWithSymbolTableTrait, NodeTranslator
 ):
     """
     Lower Program AST (PAST) to Iterator IR (ITIR).

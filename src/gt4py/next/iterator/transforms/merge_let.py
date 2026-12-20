@@ -8,12 +8,11 @@
 from typing import ClassVar
 
 import gt4py.eve as eve
-from gt4py.next import visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.transforms.symbol_ref_utils import CountSymbolRefs
 
 
-class MergeLet(eve.PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
+class MergeLet(eve.PreserveLocationVisitor, eve.NodeTranslator):
     """
     Merge let-like statements.
 

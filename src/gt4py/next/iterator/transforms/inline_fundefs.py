@@ -8,13 +8,12 @@
 
 from typing import Any, Dict
 
-from gt4py.eve import PreserveLocationVisitor
-from gt4py.next import visitors
+from gt4py.eve import NodeTranslator, PreserveLocationVisitor
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.transforms import symbol_ref_utils
 
 
-class InlineFundefs(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
+class InlineFundefs(PreserveLocationVisitor, NodeTranslator):
     def visit_SymRef(self, node: itir.SymRef, *, symtable: Dict[str, Any]):
         if node.id in symtable and isinstance(
             (symbol := symtable[node.id]), itir.FunctionDefinition

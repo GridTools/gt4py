@@ -176,7 +176,7 @@ def _construct_if_branch_output(
     assert isinstance(out_type, ts.FieldType)
     field_domain = gtir_domain.get_field_domain(domain)
     dims, origin, shape = gtir_domain.get_field_layout(field_domain)
-    assert dims == out_type.dims
+    assert dims == list(out_type.dims)
 
     if isinstance(out_type.dtype, ts.ScalarType):
         dtype = gtx_dace_args.as_dace_type(out_type.dtype)

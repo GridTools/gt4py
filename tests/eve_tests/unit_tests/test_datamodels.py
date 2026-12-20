@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 import enum
 import numbers
 import sys
@@ -37,6 +38,7 @@ from typing import (
 
 import devtools
 import factory
+import frozendict
 import pytest
 import pytest_factoryboy as pytfboy
 
@@ -1242,6 +1244,90 @@ class TestDatamodelOptions:
 
         model = StrictModel(values=(1, 2), inners=(StrictFrozenInner(value=1),))
         assert hash(model) == hash(StrictModel(values=(1, 2), inners=(StrictFrozenInner(value=1),)))
+
+    def test_strict_frozen_accepts_classes_and_frozendicts(self):
+        @datamodels.datamodel(frozen="strict")
+        class StrictModel:
+            kind: Type[int]
+            mapping: frozendict.frozendict[str, StrictFrozenInner]
+
+        model = StrictModel(int, frozendict.frozendict(a=StrictFrozenInner(value=1)))
+        assert hash(model) == hash(
+            StrictModel(int, frozendict.frozendict(a=StrictFrozenInner(value=1)))
+        )
+
+        with pytest.raises(exceptions.EveTypeError, match="strictly immutable"):
+
+            @datamodels.datamodel(frozen="strict")
+            class StrictModelWithMutableMapping:
+                mapping: frozendict.frozendict[str, List[int]]
+
+        with pytest.raises(exceptions.EveTypeError, match="strictly immutable"):
+
+            @datamodels.datamodel(frozen="strict")
+            class StrictModelWithUnparametrizedMapping:
+                mapping: frozendict.frozendict
+
+    def test_strict_frozen_is_inherited(self):
+        class Base(datamodels.DataModel, frozen="strict"):
+            value: int
+
+        class Derived(Base):
+            other: Tuple[int, ...]
+
+        assert Derived.__datamodel_params__.strict_frozen is True
+        with pytest.raises(exceptions.EveTypeError, match="strictly immutable"):
+
+            class DerivedWithList(Base):
+                other: List[int]
+
+    @pytest.mark.parametrize("frozen", [True, False])
+    def test_strict_frozen_cannot_be_downgraded(self, frozen):
+        class Base(datamodels.DataModel, frozen="strict"):
+            value: int
+
+        with pytest.raises(TypeError, match="frozen"):
+
+            class Derived(Base, frozen=frozen):
+                other: List[int]
+
+        @datamodels.datamodel(frozen="strict")
+        class DecoratedBase:
+            value: int
+
+        with pytest.raises(exceptions.EveTypeError, match="has to be 'frozen=\"strict\"' too"):
+
+            @datamodels.datamodel(frozen=frozen)
+            class DecoratedDerived(DecoratedBase):
+                other: int
+
+    def test_strict_frozen_instances_are_not_copied(self):
+        @datamodels.datamodel(frozen="strict", slots=True)
+        class SlottedStrictModel:
+            value: int
+            inner: Optional[StrictFrozenInner] = None
+
+        class StrictModel(datamodels.DataModel, frozen="strict"):
+            value: int
+            inner: Optional[StrictFrozenInner] = None
+
+        class DerivedStrictModel(StrictModel):
+            other: int = 0
+
+        for instance in (
+            SlottedStrictModel(1, StrictFrozenInner(value=2)),
+            StrictModel(1, StrictFrozenInner(value=2)),
+            DerivedStrictModel(1, StrictFrozenInner(value=2), 3),
+        ):
+            assert copy.copy(instance) is instance
+            assert copy.deepcopy(instance) is instance
+            assert copy.deepcopy([instance, instance])[0] is instance
+
+    def test_non_strict_frozen_instances_are_copied(self):
+        instance = PlainFrozenInner(values=[1])
+        assert copy.copy(instance) is not instance
+        assert copy.deepcopy(instance) is not instance
+        assert copy.deepcopy(instance).values is not instance.values
 
 
 # Test module functions

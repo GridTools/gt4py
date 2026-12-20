@@ -243,6 +243,9 @@ module = 'gt4py.next.iterator.runtime'
 [tool.pytest]
 
 [tool.pytest.ini_options]
+# Benchmarks (`benchmark_*.py`) only run once as smoke tests by default (e.g. in CI).
+# Use `pytest --benchmark-enable <path to benchmarks>` to actually measure them.
+addopts = ['--benchmark-disable']
 markers = [
   'all: special marker that skips all tests',
   'cartesian_code_generation: code generation tests of `gt4py.cartesian` for every backend, which CI runs in a separate job',

@@ -53,7 +53,8 @@ field names, since the symbolic checks cannot detect those aliases.
 
 from typing import Any, TypeGuard
 
-from gt4py.next import common, utils, visitors
+from gt4py import eve
+from gt4py.next import common, utils
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -73,7 +74,7 @@ class _UnsupportedScanInput(Exception):
     """Keep the original statement when a fused scan needs unsupported accesses."""
 
 
-class _LiftScanShifts(visitors.ImmutableLeafSharingTranslator):
+class _LiftScanShifts(eve.NodeTranslator):
     def visit_FunCall(self, node: ir.FunCall, **kwargs: Any) -> ir.FunCall:
         if not (cpm.is_applied_as_fieldop(node) and cpm.is_call_to(node.fun.args[0], "scan")):
             return self.generic_visit(node, **kwargs)
@@ -94,7 +95,7 @@ class _LiftScanShifts(visitors.ImmutableLeafSharingTranslator):
         }
         added: dict[str, tuple[str, ir.Expr]] = {}
 
-        class ReplaceShifts(visitors.ImmutableLeafSharingTranslator):
+        class ReplaceShifts(eve.NodeTranslator):
             def visit_FunCall(self, expr: ir.FunCall, **kwargs: Any) -> ir.Expr:
                 if not cpm.is_applied_shift(expr):
                     return self.generic_visit(expr, **kwargs)
@@ -180,7 +181,7 @@ def normalize_scan_producers(
             return all(is_local_arithmetic(arg) for arg in expr.args)
         return isinstance(expr.type, ts.ScalarType)
 
-    class NormalizeProducer(visitors.ImmutableLeafSharingTranslator):
+    class NormalizeProducer(eve.NodeTranslator):
         def visit_FunCall(self, node: ir.FunCall, **kwargs: Any) -> ir.Expr:
             if not cpm.is_applied_as_fieldop(node) or cpm.is_call_to(node.fun.args[0], "scan"):
                 return node
@@ -218,7 +219,7 @@ def normalize_scan_producers(
             if not (set(symbol_ref_utils.collect_symbol_refs(value)) & parameters)
         }
 
-    class PrepareCall(visitors.ImmutableLeafSharingTranslator):
+    class PrepareCall(eve.NodeTranslator):
         def visit_FunCall(self, node: ir.FunCall, **kwargs: Any) -> ir.Expr:
             bindings = kwargs.get("bindings", {})
             if cpm.is_let(node):
@@ -296,7 +297,7 @@ def fuse_scan_inputs(
             *(aliases.get(ref, {ref}) for ref in symbol_ref_utils.collect_symbol_refs(expr))
         )
 
-    class FuseStatements(visitors.ImmutableLeafSharingTranslator):
+    class FuseStatements(eve.NodeTranslator):
         def visit_SetAt(self, node: ir.SetAt, **kwargs: Any) -> ir.SetAt:
             targets = reads(node.target, {})
             return ir.SetAt(

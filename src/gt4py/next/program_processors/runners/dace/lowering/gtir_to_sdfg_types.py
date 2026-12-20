@@ -121,7 +121,7 @@ class FieldopData:
                 if dim != local_dim
             ]
         else:
-            all_dims = self.gt_type.dims
+            all_dims = list(self.gt_type.dims)
             globals_size = outer_desc.shape
 
         symbol_mapping: dict[str, dace.symbolic.SymbolicType] = {}

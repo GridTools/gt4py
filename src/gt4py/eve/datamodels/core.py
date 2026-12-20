@@ -23,6 +23,7 @@ import warnings
 
 import attr
 import attrs
+import frozendict
 
 
 try:
@@ -354,8 +355,13 @@ def datamodel(  # redefinition of unused symbol
             This emulates read-only frozen instances. The ``__setattr__()`` and
             ``__delattr__()`` methods should not be defined in the class.
             The special value ``"strict"`` additionally requires every field annotation
-            to stand for strictly immutable values (other ``frozen="strict"`` datamodels
-            or types defining a custom ``__hash__``), raising ``EveTypeError`` otherwise.
+            to stand for strictly immutable values (other ``frozen="strict"`` datamodels,
+            classes or types defining a custom ``__hash__``), raising ``EveTypeError``
+            otherwise. Instances of strict datamodels are considered fully immutable
+            and are thus never copied: ``copy.copy()`` and ``copy.deepcopy()`` return the
+            instance itself. Note that the immutability of values of types defining a
+            custom ``__hash__`` is only assumed, not verified. Strictness is inherited
+            by all subclasses, which cannot opt out of it.
         match_args: If ``True`` (default) and ``__match_args__`` is not already defined in the class,
             set ``__match_args__`` on the class to support PEP 634 (Structural Pattern Matching).
             It is a tuple of all positional-only ``__init__`` parameter names.
@@ -492,7 +498,12 @@ else:
             ]:
                 arg_value = locals_[arg_name]
                 if arg_value == "inherited":
-                    datamodel_kwargs[arg_name] = getattr(cls_params, arg_name, default_value)
+                    if arg_name == "frozen" and getattr(cls_params, "strict_frozen", False):
+                        # Strictness is part of the guarantees offered by the parent
+                        # (e.g. instances can be safely shared), so it is not lost.
+                        datamodel_kwargs[arg_name] = "strict"
+                    else:
+                        datamodel_kwargs[arg_name] = getattr(cls_params, arg_name, default_value)
                 else:
                     datamodel_kwargs[arg_name] = arg_value
 
@@ -1070,7 +1081,7 @@ _KNOWN_MUTABLE_TYPES: Final = (list, dict, set)
 #: Hashable container types folding the hashes of the items they hold into their own.
 #: Used unparametrized they say nothing about those items, so they are only accepted
 #: as the origin of a parametrized alias (``tuple[int, ...]``), never on their own.
-_ITEM_HASHING_CONTAINER_TYPES: Final = (tuple, frozenset)
+_ITEM_HASHING_CONTAINER_TYPES: Final = (tuple, frozenset, frozendict.frozendict)
 
 
 def _is_strictly_immutable_type(
@@ -1078,7 +1089,8 @@ def _is_strictly_immutable_type(
 ) -> bool:
     """Check whether an annotation only admits strictly immutable (hashable) values.
 
-    A datamodel qualifies only if it is itself defined with ``frozen="strict"``.
+    A datamodel qualifies only if it is itself defined with ``frozen="strict"``,
+    and a class object (``type[Foo]``) is always an immutable value.
     Any other plain type is judged by its ``__hash__``, which is the only signal
     the language gives here: a type that defines its own is claiming its values
     hash by content, which they can only do if they do not change, while the
@@ -1122,6 +1134,13 @@ def _is_strictly_immutable_type(
 
     origin_type = typing.get_origin(type_annotation)
     type_args = typing.get_args(type_annotation)
+
+    if origin_type is type or (
+        xtyping.is_actual_type(type_annotation) and issubclass(type_annotation, type)
+    ):
+        # Classes ('type', 'type[Foo]', annotations of metaclasses) are values whose
+        # identity is the only thing that matters, so they are always immutable here.
+        return True
 
     if origin_type is Literal:
         # 'Literal' arguments are values, not types.
@@ -1180,6 +1199,14 @@ def _is_strictly_immutable_type(
     return False
 
 
+def _strict_frozen_copy(self: _T) -> _T:
+    return self
+
+
+def _strict_frozen_deepcopy(self: _T, memo: dict[int, Any] | None = None) -> _T:
+    return self
+
+
 def _make_datamodel(
     cls: type[_T],
     *,
@@ -1210,6 +1237,18 @@ def _make_datamodel(
     annotations_with_extras = xtyping.get_partial_type_hints(cls, include_extras=True)
 
     frozen, strict_frozen = (True, True) if frozen == "strict" else (frozen, False)
+
+    if not strict_frozen:
+        strict_bases = [
+            base.__name__
+            for base in mro_bases
+            if getattr(getattr(base, MODEL_PARAM_DEFINITIONS_ATTR, None), "strict_frozen", False)
+        ]
+        if strict_bases:
+            raise exceptions.EveTypeError(
+                f"Datamodel '{cls.__name__}' derives from the 'frozen=\"strict\"' datamodel(s) "
+                f"{', '.join(f'{name!r}' for name in strict_bases)}, so it has to be 'frozen=\"strict\"' too."
+            )
 
     # Create attrib definitions with automatic type validators and converters
     # for the annotated fields. The keys in the original annotations are used for
@@ -1385,6 +1424,14 @@ def _make_datamodel(
                 f"Fields ({names}) of datamodel '{new_cls.__name__}' "
                 "can not be considered strictly immutable."
             )
+
+        # Instances are fully immutable, so there is nothing to protect by copying them.
+        for copy_method_name, copy_method in (
+            ("__copy__", _strict_frozen_copy),
+            ("__deepcopy__", _strict_frozen_deepcopy),
+        ):
+            if copy_method_name not in cls.__dict__:
+                setattr(new_cls, copy_method_name, copy_method)
 
     if "__attrs_init__" in new_cls.__dict__:
         assert "__auto_init__" not in cls.__dict__

@@ -173,6 +173,13 @@ class Node(datamodels.DataModel, Generic[_NodeParamsT], kw_only=True):  # type: 
 
     __slots__ = ("__node_annex__",)
 
+    def __init_subclass__(cls, /, **kwargs: Any) -> None:
+        if kwargs.get("frozen") == "strict":
+            # The mutable annex of a node is not a field, so a node can never be
+            # fully immutable (and instances of strict datamodels are not copied).
+            raise TypeError(f"Node '{cls.__name__}' cannot be 'frozen=\"strict\"'.")
+        super().__init_subclass__(**kwargs)
+
     @property
     def annex(self) -> utils.Namespace:
         if not hasattr(self, "__node_annex__"):
@@ -217,8 +224,8 @@ CollectionNode = Union[list[LeafNode], dict[Any, LeafNode], set[LeafNode]]
 RootNode = Union[NodeT, CollectionNode]
 
 
-class FrozenNode(Node, frozen=True): ...  # type: ignore[call-arg]
+class FrozenNode(Node, frozen=True): ...
 
 
-class GenericNode(datamodels.GenericDataModel, Node, kw_only=True):  # type: ignore[call-arg]
+class GenericNode(datamodels.GenericDataModel, Node, kw_only=True):
     pass

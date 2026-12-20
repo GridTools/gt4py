@@ -14,7 +14,7 @@ from ordered_set import OrderedSet
 
 import gt4py.eve as eve
 from gt4py.eve.concepts import SymbolName
-from gt4py.next import common, utils, visitors
+from gt4py.next import common, utils
 from gt4py.next.iterator import builtins as itir_builtins, ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -157,7 +157,7 @@ def _bool_from_literal(node: itir.Node) -> bool:
     return node.value == "True"
 
 
-class _CannonicalizeUnstructuredDomain(visitors.ImmutableLeafSharingTranslator):
+class _CannonicalizeUnstructuredDomain(eve.NodeTranslator):
     def visit_FunCall(self, node: itir.FunCall) -> itir.FunCall:
         if node.fun == itir.SymRef(id="unstructured_domain"):
             # for no good reason, the domain arguments for unstructured need to be in order (horizontal, vertical)

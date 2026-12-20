@@ -16,7 +16,7 @@ from typing import Any, Optional, TypeVar, Union
 
 from gt4py import eve
 from gt4py.eve import concepts
-from gt4py.next import common, visitors
+from gt4py.next import common
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_as_fieldop, is_call_to
 from gt4py.next.iterator.transforms import symbol_ref_utils, trace_shifts
@@ -211,7 +211,7 @@ def _type_synthesizer_from_function_type(fun_type: ts.FunctionType):
     )
 
 
-class SanitizeTypes(visitors.ImmutableLeafSharingTranslator, eve.VisitorWithSymbolTableTrait):
+class SanitizeTypes(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
     PRESERVED_ANNEX_ATTRS = ("domain",)
 
     def visit_Node(self, node: itir.Node, *, symtable: dict[str, itir.Node]) -> itir.Node:
@@ -239,7 +239,7 @@ _INITIAL_CONTEXT = {
 
 
 @dataclasses.dataclass
-class ITIRTypeInference(visitors.ImmutableLeafSharingTranslator):
+class ITIRTypeInference(eve.NodeTranslator):
     """
     ITIR type inference algorithm.
 

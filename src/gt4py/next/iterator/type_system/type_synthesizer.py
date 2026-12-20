@@ -12,7 +12,7 @@ import dataclasses
 import functools
 import inspect
 from collections.abc import Callable, Iterable
-from typing import Optional, TypeVar, Union, cast, overload
+from typing import Literal, Optional, TypeVar, Union, cast, overload
 
 from gt4py.eve import utils as eve_utils
 from gt4py.next import common, utils
@@ -338,11 +338,13 @@ def lift(stencil: TypeSynthesizer) -> TypeSynthesizer:
         stencil_return_type = stencil(*stencil_args, offset_provider_type=offset_provider_type)
         assert isinstance(stencil_return_type, ts.DataType)
 
-        position_dims = its[0].position_dims if its else []
+        position_dims: tuple[common.Dimension, ...] | Literal["unknown"] = (
+            its[0].position_dims if its else ()
+        )
         # we would need to look inside the stencil to find out where the resulting iterator
         # is defined, e.g. using trace shift, instead just use an empty list which means
         # everywhere
-        defined_dims: list[common.Dimension] = []
+        defined_dims: tuple[common.Dimension, ...] = ()
         return it_ts.IteratorType(
             position_dims=position_dims, defined_dims=defined_dims, element_type=stencil_return_type
         )
@@ -408,7 +410,7 @@ def _canonicalize_nb_fields(
     ...     dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64),
     ... )
     >>> _canonicalize_nb_fields(input_field)
-    FieldType(dims=[Dimension(value='Vertex', kind=<DimensionKind.HORIZONTAL: 'horizontal'>)], dtype=ListType(element_type=ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None), offset_type=Dimension(value='V2E', kind=<DimensionKind.LOCAL: 'local'>)))
+    FieldType(dims=(Dimension(value='Vertex', kind=<DimensionKind.HORIZONTAL: 'horizontal'>),), dtype=ListType(element_type=ScalarType(kind=<ScalarKind.FLOAT64: 11>, shape=None), offset_type=Dimension(value='V2E', kind=<DimensionKind.LOCAL: 'local'>)))
     """
     match input_:
         case tuple() | ts.TupleType():

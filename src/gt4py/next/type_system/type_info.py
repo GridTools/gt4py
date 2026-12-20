@@ -399,7 +399,7 @@ def extract_dims(symbol_type: ts.TypeSpec) -> list[common.Dimension]:
     if isinstance(symbol_type, ts.ScalarType):
         return []
     if isinstance(symbol_type, ts.FieldType):
-        return symbol_type.dims
+        return list(symbol_type.dims)
     raise ValueError(f"Can not extract dimensions from '{symbol_type}'.")
 
 
@@ -574,13 +574,13 @@ def promote(
     >>> promoted: ts.FieldType = promote(
     ...     ts.FieldType(dims=[I, J], dtype=dtype), ts.FieldType(dims=[I, J, K], dtype=dtype), dtype
     ... )
-    >>> promoted.dims == [I, J, K] and promoted.dtype == dtype
+    >>> promoted.dims == (I, J, K) and promoted.dtype == dtype
     True
 
     >>> promoted: ts.FieldType = promote(
     ...     ts.FieldType(dims=[I, J], dtype=dtype), ts.FieldType(dims=[K], dtype=dtype)
     ... )
-    >>> promoted.dims == [I, J, K] and promoted.dtype == dtype
+    >>> promoted.dims == (I, J, K) and promoted.dtype == dtype
     True
 
     >>> V2E = common.Dimension(value="V2E", kind=common.DimensionKind.LOCAL)

@@ -184,14 +184,82 @@ def test_mutable_leaves_are_copied():
         assert translated_node.leaf is not node.leaf
 
 
-def test_extended_immutable_leaf_types_are_shared():
-    class SharingTranslator(eve.NodeTranslator):
-        IMMUTABLE_LEAF_TYPES = (*eve.NodeTranslator.IMMUTABLE_LEAF_TYPES, MutableLeaf)
+class StrictLeaf(eve.datamodels.DataModel, frozen="strict"):
+    value: tuple[int, ...]
 
-    node = NodeWithMutableLeaf(leaf=MutableLeaf([1]))
+
+class DerivedStrictLeaf(StrictLeaf):
+    other: int = 0
+
+
+class FrozenLeaf(eve.datamodels.DataModel, frozen=True):
+    value: list[int]
+
+
+class NodeWithModelLeaves(eve.Node):
+    strict: StrictLeaf
+    derived: DerivedStrictLeaf
+    frozen: FrozenLeaf
+    strict_items: list[StrictLeaf]
+
+
+def test_strict_frozen_datamodel_leaves_are_shared():
+    node = NodeWithModelLeaves(
+        strict=StrictLeaf(value=(1,)),
+        derived=DerivedStrictLeaf(value=(2,), other=3),
+        frozen=FrozenLeaf(value=[3]),
+        strict_items=[StrictLeaf(value=(4,))],
+    )
+
+    for _ in range(2):  # the second visit exercises the visitor method cache
+        translated_node = eve.NodeTranslator().visit(node)
+
+        assert translated_node is not node
+        assert translated_node.strict is node.strict
+        assert translated_node.derived is node.derived
+        assert translated_node.strict_items[0] is node.strict_items[0]
+        assert translated_node.frozen == node.frozen
+        assert translated_node.frozen is not node.frozen
+        assert translated_node.frozen.value is not node.frozen.value
+
+
+def test_strict_frozen_datamodel_visitor_method_is_used():
+    class Translator(eve.NodeTranslator):
+        def visit_StrictLeaf(self, node: StrictLeaf):
+            return StrictLeaf(value=(*node.value, 0))
+
+    node = NodeWithModelLeaves(
+        strict=StrictLeaf(value=(1,)),
+        derived=DerivedStrictLeaf(value=(2,), other=3),
+        frozen=FrozenLeaf(value=[3]),
+        strict_items=[StrictLeaf(value=(4,))],
+    )
 
     for _ in range(2):
-        assert SharingTranslator().visit(node).leaf is node.leaf
+        translated_node = Translator().visit(node)
+        assert translated_node.strict.value == (1, 0)
+        assert translated_node.strict_items[0].value == (4, 0)
+        assert translated_node.derived is node.derived
+
+
+def test_strict_frozen_datamodel_leaves_are_dispatched_to_visitor_methods():
+    class Collector(eve.NodeVisitor):
+        def __init__(self):
+            self.values = []
+
+        def visit_StrictLeaf(self, node: StrictLeaf):
+            self.values.append(node.value)
+
+    node = NodeWithModelLeaves(
+        strict=StrictLeaf(value=(1,)),
+        derived=DerivedStrictLeaf(value=(2,), other=3),
+        frozen=FrozenLeaf(value=[3]),
+        strict_items=[StrictLeaf(value=(4,))],
+    )
+    for _ in range(2):
+        collector = Collector()
+        collector.visit(node)
+        assert collector.values == [(1,), (4,)]
 
 
 class IntCollector(eve.NodeVisitor):
