@@ -161,6 +161,7 @@ def gt_auto_optimize(
     scan_loop_unrolling: bool = False,
     scan_loop_unrolling_factor: int = 0,
     loop_cursors: bool = False,
+    expand_multidimensional_cpu_maps: bool = True,
     disable_splitting: bool = False,
     split_maps_with_nested_sdfg: bool = True,
     reuse_transients: bool = False,
@@ -228,6 +229,8 @@ def gt_auto_optimize(
         loop_cursors: Enable pointer incrementation for global-memory accesses inside
             loops, i.e. the scan loops and the sequential Maps, which are turned into
             loops. See `gt_assign_loop_cursors()` for more.
+        expand_multidimensional_cpu_maps: Expand multidimensional CPU parallel Maps
+            before assigning loop cursors. Has no effect if `loop_cursors` is `False`.
         disable_splitting: Disable the splitting transformations.
         split_maps_with_nested_sdfg: If `False` the Map range splitting
             transformations (used by `gt_vertical_map_split_fusion()` and
@@ -465,6 +468,7 @@ def gt_auto_optimize(
             #   to avoid that.
             reuse_transients=reuse_transients,
             loop_cursors=loop_cursors,
+            expand_multidimensional_cpu_maps=expand_multidimensional_cpu_maps,
             validate_all=validate_all,
         )
 
@@ -1025,6 +1029,7 @@ def _gt_auto_post_processing(
     transient_memory_mode: TransientMemoryMode,
     reuse_transients: bool,
     loop_cursors: bool,
+    expand_multidimensional_cpu_maps: bool,
     validate_all: bool,
 ) -> dace.SDFG:
     """Perform post processing on the SDFG.
@@ -1079,7 +1084,12 @@ def _gt_auto_post_processing(
     #   final, because the cursor steps are the strides and only global memory is
     #   considered.
     if loop_cursors:
-        gtx_transformations.gt_assign_loop_cursors(sdfg, gpu=gpu, validate_all=validate_all)
+        gtx_transformations.gt_assign_loop_cursors(
+            sdfg,
+            gpu=gpu,
+            validate_all=validate_all,
+            expand_multidimensional_cpu_maps=expand_multidimensional_cpu_maps,
+        )
 
     if validate_all:
         sdfg.validate()

@@ -164,6 +164,27 @@ def test_loop_cursors_on_multidimensional_cpu_map(
     assert np.allclose(res, 2.0 * (ref + 1.0))
 
 
+def test_loop_cursors_do_not_expand_multidimensional_cpu_map_when_disabled():
+    sdfg = _make_multidimensional_cpu_sdfg()
+
+    assigned = gtx_transformations.gt_assign_loop_cursors(
+        sdfg,
+        gpu=False,
+        validate_all=True,
+        expand_multidimensional_cpu_maps=False,
+    )
+    sdfg.validate()
+
+    assert assigned == 0
+    maps = [
+        node.map for node, _ in sdfg.all_nodes_recursive() if isinstance(node, dace_nodes.MapEntry)
+    ]
+    assert len(maps) == 1
+    assert maps[0].params == ["j", "i"]
+    assert maps[0].schedule == dace.ScheduleType.CPU_Multicore
+    assert all(p.is_default for ps in _policies(sdfg).values() for p in ps)
+
+
 def test_loop_cursors_do_not_expand_multidimensional_cpu_map_for_gpu():
     sdfg = _make_multidimensional_cpu_sdfg()
 

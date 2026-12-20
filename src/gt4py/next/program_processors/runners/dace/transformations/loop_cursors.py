@@ -38,10 +38,11 @@ def gt_assign_loop_cursors(
     sdfg: dace.SDFG,
     gpu: bool,
     validate_all: bool = False,
+    expand_multidimensional_cpu_maps: bool = True,
 ) -> int:
     """Enables pointer incrementation for global-memory accesses inside loops.
 
-    On CPU, the function first turns multidimensional parallel Maps into nested
+    On CPU, the function can first turn multidimensional parallel Maps into nested
     one-dimensional Maps using DaCe's `MapExpansion` transformation. The outer
     parallel Map is preserved and the inner Maps are sequential. Then it turns
     every sequential, one dimensional Map, for example the inner Map created by
@@ -61,14 +62,17 @@ def gt_assign_loop_cursors(
 
     Args:
         sdfg: The SDFG to process in place.
-        gpu: If `True`, only assign cursors inside GPU kernels, otherwise expand
-            multidimensional CPU parallel Maps and assign cursors inside any loop.
+        gpu: If `True`, only assign cursors inside GPU kernels, otherwise assign
+            cursors inside any loop.
         validate_all: Validate the SDFG after every conversion of a Map.
+        expand_multidimensional_cpu_maps: If `True`, expand multidimensional CPU
+            parallel Maps before converting sequential Maps into loops. Has no
+            effect if `gpu` is `True`.
 
     Returns:
         The number of memlets that got a loop cursor.
     """
-    if not gpu:
+    if not gpu and expand_multidimensional_cpu_maps:
         _gt_expand_multidimensional_cpu_maps(sdfg, validate_all)
     _gt_sequential_maps_to_loops(sdfg, validate_all, allow_dynamic_ranges=not gpu)
 
