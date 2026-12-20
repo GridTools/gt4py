@@ -1011,8 +1011,8 @@ wheels = [
 
 [[package]]
 name = "dace"
-version = "2.0.0b2"
-source = { git = "https://github.com/edopao/dace?branch=fix-staging#c2bc807a991a75cfd19870014c528918c1dd646a" }
+version = "2.0.0b3"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
@@ -1032,6 +1032,7 @@ dependencies = [
     { name = "sympy" },
     { name = "typing-extensions" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/d9/d1/5ed6d68999eb6f6fd141782d08b18896eebc5b334de46878242f41863cfd/dace-2.0.0b3.tar.gz", hash = "sha256:763f2e3f9a04c2644d8101d61f17d4b69915ed7877fa63f42a8bbd00489f654e", size = 7012102, upload-time = "2026-12-19T08:33:09.648Z" }
 
 [[package]]
 name = "debugpy"
@@ -1303,11 +1304,11 @@ wheels = [
 
 [[package]]
 name = "fparser"
-version = "0.2.4"
+version = "0.2.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/01/bf/3a2601ac8f426812bca2446af86735a85e2df7e088430322a1665578253e/fparser-0.2.4.tar.gz", hash = "sha256:1bdcfd757b739e0435e249a5b2735d672b45c39b3defa6f1065336b69e77ae0f", size = 449635, upload-time = "2026-06-26T09:14:30.79Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/93/9c/c401210d7545c539e7e7da1fc92069097e96b83d07ef0d56062a0fc41676/fparser-0.2.5.tar.gz", hash = "sha256:2bfdeb22a241a0455cb9a43d0eaacfae88f05bcc05ab136965c73fe1585a06b0", size = 453407, upload-time = "2026-09-01T12:12:48.28Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/31/1e/4c11c71d4a80e680ede45a2493cb1248e52da776e6f3cca841cc57a8f69c/fparser-0.2.4-py3-none-any.whl", hash = "sha256:a1bd198c07fdff55570b80a7b119aeafb588e9097c11e0a74ea67744a9a1a478", size = 661104, upload-time = "2026-06-26T09:14:28.899Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/0e/c83fdfdc62cecf2cab87c19b191b8a3f59f0ce6accf72c43434a0a8f2834/fparser-0.2.5-py3-none-any.whl", hash = "sha256:e250ffcbcd910ed6731df5eb6403076364818fcb2ea34e3b3ba286d5dd469050", size = 661183, upload-time = "2026-09-01T12:12:46.793Z" },
 ]
 
 [[package]]
@@ -1594,7 +1595,7 @@ requires-dist = [
     { name = "cupy-cuda13x", marker = "extra == 'cuda13'", specifier = ">=14.0" },
     { name = "cupy-rocm-7-0", marker = "extra == 'rocm7'", specifier = ">=14.0" },
     { name = "cytoolz", specifier = ">=1.0.1" },
-    { name = "dace", git = "https://github.com/edopao/dace?branch=fix-staging" },
+    { name = "dace", specifier = "==2.0.0b3" },
     { name = "deepdiff", specifier = ">=8.1.0" },
     { name = "devtools", specifier = ">=0.6" },
     { name = "filelock", specifier = ">=3.18.0,<3.30" },

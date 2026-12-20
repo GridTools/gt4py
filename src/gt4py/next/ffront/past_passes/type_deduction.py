@@ -7,8 +7,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 from typing import Any, Optional, cast
 
-from gt4py.eve import NodeTranslator, traits
-from gt4py.next import errors
+from gt4py.eve import traits
+from gt4py.next import errors, visitors
 from gt4py.next.ffront import (
     dialect_ast_enums,
     program_ast as past,
@@ -109,7 +109,9 @@ def _validate_operator_call(new_func: past.Name, new_kwargs: dict) -> None:
         _validate_domain_out(domain, out.type)
 
 
-class ProgramTypeDeduction(traits.VisitorWithSymbolTableTrait, NodeTranslator):
+class ProgramTypeDeduction(
+    traits.VisitorWithSymbolTableTrait, visitors.ImmutableLeafSharingTranslator
+):
     @classmethod
     def apply(cls, node: past.Program) -> past.Program:
         return cls().visit(node)

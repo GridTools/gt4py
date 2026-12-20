@@ -43,7 +43,7 @@ GRAMMAR = r"""
     INT_LITERAL: SIGNED_INT
     FLOAT_LITERAL: SIGNED_FLOAT
     _UNICODE_NAME: /[^\W\d]\w*/
-    OFFSET_LITERAL: ( INT_LITERAL | _UNICODE_NAME ) "ₒ"
+    OFFSET_LITERAL: _UNICODE_NAME "ₒ"
     AXIS_LITERAL: _UNICODE_NAME ("ᵥ" | "ₕ" | "ₗ")
     INFINITY_LITERAL: "∞" | "-∞"
     _literal: INT_LITERAL | FLOAT_LITERAL | OFFSET_LITERAL | AXIS_LITERAL | INFINITY_LITERAL
@@ -163,12 +163,7 @@ class ToIrTransformer(lark_visitors.Transformer):
         return ir.Literal(value=value.value, type=type_)
 
     def OFFSET_LITERAL(self, value: lark_lexer.Token) -> ir.OffsetLiteral:
-        v: Union[int, str] = value.value[:-1]
-        try:
-            v = int(v)
-        except ValueError:
-            pass
-        return ir.OffsetLiteral(value=v)
+        return ir.OffsetLiteral(value=value.value[:-1])
 
     def ID_NAME(self, value: lark_lexer.Token) -> str:
         return value.value

@@ -29,10 +29,13 @@ from next_tests.integration_tests.cases_utils import (
     mesh_descriptor,
 )
 
-pytestmark = pytest.mark.uses_concat_where
+_DYNAMIC_DOMAINS = pytest.param(False, marks=pytest.mark.uses_concat_where, id="dynamic_domains")
+_STATIC_DOMAINS = pytest.param(True, marks=pytest.mark.uses_concat_where, id="static_domains")
+# With static domains the empty branch is pruned before lowering: no `concat_where` reaches the backend.
+_STATIC_DOMAINS_PRUNED = pytest.param(True, id="static_domains")
 
 
-@pytest.fixture(params=[False, True], ids=["dynamic_domains", "static_domains"])
+@pytest.fixture(params=[_DYNAMIC_DOMAINS, _STATIC_DOMAINS])
 def static_domains(request) -> bool:
     """Fixture to select compilation with dynamic or statically known domain bounds."""
     return request.param
@@ -208,6 +211,7 @@ def test_boundary_single_layer_2d_bc(cartesian_case, static_domains: bool):
     )
 
 
+@pytest.mark.parametrize("static_domains", [_DYNAMIC_DOMAINS, _STATIC_DOMAINS_PRUNED])
 def test_boundary_single_layer_2d_bc_on_empty_branch(cartesian_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(interior: cases.IJKField, boundary: cases.IJField) -> cases.IJKField:
@@ -358,9 +362,12 @@ def test_dimension_two_conditions_or(cartesian_case, static_domains: bool):
         pytest.param(
             False,
             id="dynamic_domains",
-            marks=pytest.mark.uses_concat_where_non_contiguous_dynamic_domain,
+            marks=[
+                pytest.mark.uses_concat_where,
+                pytest.mark.uses_concat_where_non_contiguous_dynamic_domain,
+            ],
         ),
-        pytest.param(True, id="static_domains"),
+        _STATIC_DOMAINS,
     ],
 )
 def test_lap_like(cartesian_case, static_domains: bool):
@@ -508,6 +515,7 @@ def test_with_local_field_3d(unstructured_case_3d, static_domains: bool):
 
 
 @pytest.mark.uses_unstructured_shift
+@pytest.mark.uses_concat_where_mixed_local_dims
 def test_with_local_and_nonlocal_field(unstructured_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(a: cases.EField, b: cases.VField) -> cases.VField:
@@ -565,6 +573,7 @@ def test_with_tuples_of_local_fields(unstructured_case, static_domains: bool):
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.embedded_concat_where_infinite_domain
+@pytest.mark.uses_concat_where_mixed_local_dims
 def test_with_local_field_and_scalar(unstructured_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(a: cases.EField) -> tuple[cases.VField, cases.VField]:
@@ -598,6 +607,7 @@ def test_with_local_field_and_scalar(unstructured_case, static_domains: bool):
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_unstructured_shift
 @pytest.mark.embedded_concat_where_infinite_domain
+@pytest.mark.uses_concat_where_mixed_local_dims
 def test_with_tuples_of_local_and_nonlocal_leaves(unstructured_case, static_domains: bool):
     @gtx.field_operator(static_domains=static_domains)
     def testee(
@@ -675,6 +685,7 @@ def test_with_tuples_different_domain(cartesian_case, static_domains: bool):
     cases.verify_with_default_data(cartesian_case, testee, ref)
 
 
+@pytest.mark.parametrize("static_domains", [_DYNAMIC_DOMAINS, _STATIC_DOMAINS_PRUNED])
 def test_concat_where_field_broadcast_on_empty_branch(cartesian_case, static_domains: bool):
     """
     A field branch with fewer dimensions than the expression is implicitly broadcast.

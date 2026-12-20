@@ -9,7 +9,7 @@
 import dataclasses
 import math
 
-from gt4py.eve import NodeTranslator
+from gt4py.next import visitors
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.iterator.transforms.inline_lambdas import InlineLambdas
@@ -31,7 +31,7 @@ def _compute_integer_power_of_two(exp: int) -> int:
 
 
 @dataclasses.dataclass
-class PowerUnrolling(NodeTranslator):
+class PowerUnrolling(visitors.ImmutableLeafSharingTranslator):
     max_unroll: int
 
     @classmethod

@@ -936,7 +936,7 @@ class NDArrayLocatedFieldWrapper(MutableLocatedField):
             if isinstance(value, _List):
                 for i, v in enumerate(value):  # type:ignore[var-annotated, arg-type]
                     self._ndarrayfield[
-                        self._translate_named_indices({**named_indices, value.offset.value: i})  # type: ignore[dict-item]
+                        self._translate_named_indices({**named_indices, value.offset.value: i})
                     ] = v
             elif isinstance(value, _ConstList):
                 self._ndarrayfield[

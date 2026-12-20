@@ -10,8 +10,8 @@ import dataclasses
 from collections.abc import Iterable, Iterator
 from typing import TypeGuard
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
-from gt4py.next import common, utils
+from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import common, utils, visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_lift
@@ -76,7 +76,7 @@ def _get_connectivity(
 
 
 @dataclasses.dataclass(frozen=True)
-class UnrollReduce(PreserveLocationVisitor, NodeTranslator):
+class UnrollReduce(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     # we use one UID generator per instance such that the generated ids are
     # stable across multiple runs (required for caching to properly work)
     uids: utils.IDGeneratorPool = dataclasses.field(repr=False)
@@ -98,24 +98,23 @@ class UnrollReduce(PreserveLocationVisitor, NodeTranslator):
         has_skip_values = connectivity_type.has_skip_values
 
         acc: str = next(self.uids["_acc"])
-        offset: str = next(self.uids["_i"])
-        step: str = next(self.uids["_step"])
 
         assert isinstance(node.fun, itir.FunCall)
         fun, init = node.fun.args
 
-        elems = [im.list_get(offset, arg) for arg in node.args]
-        step_fun: itir.Expr = im.call(fun)(acc, *elems)
         if has_skip_values:
-            check_arg = next(_get_neighbors_args(node.args))
-            offset_tag, it = check_arg.args
-            can_deref = im.can_deref(im.shift(offset_tag, offset)(it))
-            step_fun = im.if_(can_deref, step_fun, acc)
-        step_fun = im.lambda_(acc, offset)(step_fun)
+            offset_tag, it = next(_get_neighbors_args(node.args)).args
+
+        # The neighbor index is substituted as a literal into each step, so that backends see it
+        # as a static shift offset. Note: this grows the tree, the reduction arguments and `fun`
+        # are copied `max_neighbors` times, multiplicatively for nested reductions.
         expr = init
         for i in range(max_neighbors):
-            expr = im.call(step)(expr, itir.OffsetLiteral(value=i))
-        expr = im.let(step, step_fun)(expr)
+            offset = im.ensure_offset_index(i)
+            step = im.call(fun)(acc, *(im.list_get(offset, arg) for arg in node.args))
+            if has_skip_values:
+                step = im.if_(im.can_deref(im.shift(offset_tag, offset)(it)), step, acc)
+            expr = im.let(acc, expr)(step)
 
         return expr
 

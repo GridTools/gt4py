@@ -45,16 +45,16 @@ def test_scalar_in_domain_spec_and_fo_call(cartesian_case):
 def test_single_value_field(cartesian_case):
     @gtx.field_operator
     def testee_fo(a: cases.IKField) -> cases.IKField:
-        return a
+        return a + 1
 
     @gtx.program
     def testee_prog(a: cases.IKField):
         testee_fo(a, out=a[1:2, 3:4])
 
     a = cases.allocate(cartesian_case, testee_prog, "a")()
-    ref = a[1, 3]
+    ref = a.asnumpy()[1:2, 3:4] + 1
 
-    cases.verify(cartesian_case, testee_prog, a, inout=a[1, 3], ref=ref)
+    cases.verify(cartesian_case, testee_prog, a, inout=a[1:2, 3:4], ref=ref)
 
 
 @pytest.mark.uses_scalar_in_domain

@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterable, Optional, TypeAlias, Union
 from gt4py._core import definitions as core_defs
 from gt4py.next import common
 from gt4py.next.iterator import builtins, ir as itir
-from gt4py.next.type_system import type_specifications as ts, type_translation
+from gt4py.next.type_system import type_info, type_specifications as ts, type_translation
 
 
 ExprLike: TypeAlias = Union[str, core_defs.Scalar, common.Dimension, itir.Expr]
@@ -96,9 +96,9 @@ def ensure_expr(expr_like: ExprLike) -> itir.Expr:
     return expr_like
 
 
-def ensure_offset(str_or_offset: Union[str, int, itir.OffsetLiteral]) -> itir.OffsetLiteral:
+def ensure_offset(str_or_offset: str | itir.Expr) -> itir.Expr:
     """
-    Convert Python literals into an OffsetLiteral and let OffsetLiterals pass unchanged.
+    Convert an offset tag into an OffsetLiteral and let OffsetLiterals pass unchanged.
 
     Examples
     --------
@@ -108,9 +108,29 @@ def ensure_offset(str_or_offset: Union[str, int, itir.OffsetLiteral]) -> itir.Of
     >>> ensure_offset(itir.OffsetLiteral(value="J"))
     OffsetLiteral(value='J')
     """
-    if isinstance(str_or_offset, (str, int)):
+    if isinstance(str_or_offset, str):
         return itir.OffsetLiteral(value=str_or_offset)
+    assert isinstance(str_or_offset, itir.Expr), str_or_offset
     return str_or_offset
+
+
+def ensure_offset_index(value: int | str | itir.Expr) -> itir.Expr:
+    """
+    Convert an integer (or integral literal) used as a shift or list index into a literal of the index type.
+
+    Examples
+    --------
+    >>> ensure_offset_index(1)
+    Literal(value='1', type=ScalarType(kind=<ScalarKind.INT32: 6>, shape=None))
+
+    >>> ensure_offset_index(literal("1", "int64"))
+    Literal(value='1', type=ScalarType(kind=<ScalarKind.INT32: 6>, shape=None))
+    """
+    if isinstance(value, int):
+        return literal(str(value), builtins.INTEGER_INDEX_BUILTIN)
+    if isinstance(value, itir.Literal) and type_info.is_integral_scalar(value.type):
+        return literal(str(int(value.value)), builtins.INTEGER_INDEX_BUILTIN)
+    return ensure_expr(value)
 
 
 def ensure_type(type_: str | ts.TypeSpec | None) -> ts.TypeSpec | None:
@@ -300,7 +320,7 @@ def shift(offset, value=None):
     Examples
     --------
     >>> shift("i", 0)("a")
-    FunCall(fun=FunCall(fun=SymRef(id=SymbolRef('shift')), args=[OffsetLiteral(value='i'), OffsetLiteral(value=0)]), args=[SymRef(id=SymbolRef('a'))])
+    FunCall(fun=FunCall(fun=SymRef(id=SymbolRef('shift')), args=[OffsetLiteral(value='i'), Literal(value='0', type=ScalarType(kind=<ScalarKind.INT32: 6>, shape=None))]), args=[SymRef(id=SymbolRef('a'))])
 
     >>> shift("V2E")("b")
     FunCall(fun=FunCall(fun=SymRef(id=SymbolRef('shift')), args=[OffsetLiteral(value='V2E')]), args=[SymRef(id=SymbolRef('b'))])
@@ -308,14 +328,7 @@ def shift(offset, value=None):
     offset = ensure_offset(offset)
     args = [offset]
     if value is not None:
-        if isinstance(value, int):
-            value = ensure_offset(value)
-        if isinstance(value, itir.Literal) and value.type.kind in (
-            ts.ScalarKind.INT32,
-            ts.ScalarKind.INT64,
-        ):
-            value = itir.OffsetLiteral(value=int(value.value))
-        args.append(value)
+        args.append(ensure_offset_index(value))
     return call(call("shift")(*args))
 
 

@@ -172,9 +172,9 @@ def test_bool_arithmetic():
 
 
 def test_shift():
-    testee = "⟪Iₒ, 1ₒ⟫"
+    testee = "⟪Iₒ, 1⟫"
     expected = ir.FunCall(
-        fun=ir.SymRef(id="shift"), args=[ir.OffsetLiteral(value="I"), ir.OffsetLiteral(value=1)]
+        fun=ir.SymRef(id="shift"), args=[ir.OffsetLiteral(value="I"), im.literal("1", "int32")]
     )
     actual = pparse(testee)
     assert actual == expected

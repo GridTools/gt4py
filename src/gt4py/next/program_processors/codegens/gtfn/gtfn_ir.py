@@ -61,7 +61,7 @@ class IntegralConstant(Expr):
 
 
 class OffsetLiteral(Expr):
-    value: Union[int, str]
+    value: str
 
 
 class SymRef(Expr):

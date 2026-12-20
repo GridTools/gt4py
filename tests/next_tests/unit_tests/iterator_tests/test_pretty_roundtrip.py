@@ -35,7 +35,6 @@ ROUNDTRIP_CASES = [
     pytest.param(im.ref("x"), id="symref"),
     pytest.param(im.lambda_("x")(im.ref("x")), id="lambda"),
     pytest.param(ir.OffsetLiteral(value="I"), id="offset_literal"),
-    pytest.param(ir.OffsetLiteral(value=1), id="offset_literal_int"),
     pytest.param(
         im.divides_(
             im.multiplies_(
@@ -61,7 +60,7 @@ ROUNDTRIP_CASES = [
         id="bool_arithmetic",
     ),
     pytest.param(
-        im.call("shift")(im.ensure_offset("I"), im.ensure_offset(1)),
+        im.call("shift")(im.ensure_offset("I"), im.ensure_offset_index(1)),
         id="shift",
     ),
     pytest.param(

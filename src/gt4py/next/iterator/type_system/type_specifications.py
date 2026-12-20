@@ -17,7 +17,7 @@ class NamedRangeType(ts.TypeSpec):
 
 
 class OffsetLiteralType(ts.TypeSpec):
-    value: ts.ScalarType | str
+    value: str
 
 
 class CartesianOffsetType(ts.TypeSpec):

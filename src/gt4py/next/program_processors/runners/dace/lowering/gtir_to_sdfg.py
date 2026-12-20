@@ -831,8 +831,12 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
                 # for local dimension, the size is taken from the associated connectivity type
                 shape.append(neighbor_table_types[dim.value].max_neighbors)
             elif gtx_dace_args.is_connectivity_identifier(name, self.offset_provider_type):
-                # we use symbolic size for the global dimension of a connectivity
-                shape.append(gtx_dace_args.field_size_symbol(name, dim, neighbor_table_types))
+                # we use symbolic size for the global dimension of a connectivity, which we assume is never zero
+                assert dim.kind == gtx_common.DimensionKind.HORIZONTAL
+                h_size = gtx_dace_args.field_size_symbol(
+                    name, dim, neighbor_table_types, positive=True
+                )
+                shape.append(h_size)
             else:
                 # the size of global dimensions for a regular field is the symbolic
                 # expression of domain range 'stop - start'
