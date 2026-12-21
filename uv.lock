@@ -1012,7 +1012,7 @@ wheels = [
 [[package]]
 name = "dace"
 version = "2.0.0b3"
-source = { git = "https://github.com/edopao/dace?branch=fix-fold-symbol-assumptions#3b05ecb97d08b9ed6837faeef62930694ec15442" }
+source = { git = "https://github.com/spcl/dace?branch=main#ace1a28841dafa1fa3fc56c1512b0d9cffcb4568" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
@@ -1584,7 +1584,7 @@ requires-dist = [
     { name = "cupy-cuda13x", marker = "extra == 'cuda13'", specifier = ">=14.0" },
     { name = "cupy-rocm-7-0", marker = "extra == 'rocm7'", specifier = ">=14.0" },
     { name = "cytoolz", specifier = ">=1.0.1" },
-    { name = "dace", git = "https://github.com/edopao/dace?branch=fix-fold-symbol-assumptions" },
+    { name = "dace", git = "https://github.com/spcl/dace?branch=main" },
     { name = "deepdiff", specifier = ">=8.1.0" },
     { name = "devtools", specifier = ">=0.6" },
     { name = "filelock", specifier = ">=3.18.0,<3.30" },
