@@ -177,7 +177,9 @@ class Node(datamodels.DataModel, Generic[_NodeParamsT], kw_only=True):  # type: 
         # The mutable annex of a node is not a field, so a node can never be
         # fully immutable (and instances of strict datamodels are not copied).
         if kwargs.get("frozen") == "strict" or any(
-            getattr(getattr(base, "__datamodel_params__", None), "strict_frozen", False)
+            getattr(
+                getattr(base, datamodels.MODEL_PARAM_DEFINITIONS_ATTR, None), "strict_frozen", False
+            )
             for base in cls.__mro__[1:]
         ):
             raise exceptions.EveTypeError(
