@@ -74,7 +74,7 @@ def extract_target_domain(node: gtir.Expr) -> TargetDomain:
     We use a visitor class to extract the tree-like structure for (nested) tuple of domains.
     """
 
-    class TargetDomainParser(eve.visitors.NodeTranslator):
+    class TargetDomainParser(eve.NodeTranslator):
         def visit_FunCall(self, node: gtir.FunCall) -> TargetDomain:
             if cpm.is_call_to(node, "make_tuple"):
                 return tuple(self.visit(arg) for arg in node.args)

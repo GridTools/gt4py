@@ -356,12 +356,15 @@ def datamodel(  # redefinition of unused symbol
             ``__delattr__()`` methods should not be defined in the class.
             The special value ``"strict"`` additionally requires every field annotation
             to stand for strictly immutable values (other ``frozen="strict"`` datamodels,
-            classes or types defining a custom ``__hash__``), raising ``EveTypeError``
-            otherwise. Instances of strict datamodels are considered fully immutable
-            and are thus never copied: ``copy.copy()`` and ``copy.deepcopy()`` return the
-            instance itself. Note that the immutability of values of types defining a
-            custom ``__hash__`` is only assumed, not verified. Strictness is inherited
-            by all subclasses, which cannot opt out of it.
+            classes, modules or types defining a custom ``__hash__``), raising
+            ``EveTypeError`` otherwise. Instances of strict datamodels are considered fully
+            immutable and are thus never copied: ``copy.copy()`` and ``copy.deepcopy()``
+            return the instance itself (unless the class or a base class defines custom
+            ``__copy__()`` or ``__deepcopy__()`` methods). Strictness is inherited by all
+            datamodel subclasses, which cannot opt out of it. Only the fields are checked:
+            the immutability of values of types defining a custom ``__hash__`` is only
+            assumed, and state stored outside the fields (e.g. by a ``cached_property``
+            or by a subclass which is not a datamodel) is not detected.
         match_args: If ``True`` (default) and ``__match_args__`` is not already defined in the class,
             set ``__match_args__`` on the class to support PEP 634 (Structural Pattern Matching).
             It is a tuple of all positional-only ``__init__`` parameter names.
@@ -1090,7 +1093,7 @@ def _is_strictly_immutable_type(
     """Check whether an annotation only admits strictly immutable (hashable) values.
 
     A datamodel qualifies only if it is itself defined with ``frozen="strict"``,
-    and a class object (``type[Foo]``) is always an immutable value.
+    and class objects (``type[Foo]``) and modules are always immutable values.
     Any other plain type is judged by its ``__hash__``, which is the only signal
     the language gives here: a type that defines its own is claiming its values
     hash by content, which they can only do if they do not change, while the
@@ -1136,10 +1139,12 @@ def _is_strictly_immutable_type(
     type_args = typing.get_args(type_annotation)
 
     if origin_type is type or (
-        xtyping.is_actual_type(type_annotation) and issubclass(type_annotation, type)
+        xtyping.is_actual_type(type_annotation)
+        and issubclass(type_annotation, (type, types.ModuleType))
     ):
-        # Classes ('type', 'type[Foo]', annotations of metaclasses) are values whose
-        # identity is the only thing that matters, so they are always immutable here.
+        # Classes ('type', 'type[Foo]', annotations of metaclasses) and modules are
+        # values whose identity is the only thing that matters (they compare and
+        # hash by identity), so they are always immutable here.
         return True
 
     if origin_type is Literal:
@@ -1312,7 +1317,9 @@ def _make_datamodel(
 
             else:
                 # The field contains the default value in the class dict
-                if isinstance(attr_value_in_cls, _KNOWN_MUTABLE_TYPES):
+                if isinstance(attr_value_in_cls, _KNOWN_MUTABLE_TYPES) and not isinstance(
+                    attr_value_in_cls, frozendict.frozendict
+                ):
                     warnings.warn(
                         f"'{attr_value_in_cls.__class__.__name__}' value used as default in '{cls.__name__}.{key}'.\n"
                         "Mutable types should not be used as field defaults (use 'default_factory' instead).",
@@ -1425,12 +1432,13 @@ def _make_datamodel(
                 "can not be considered strictly immutable."
             )
 
-        # Instances are fully immutable, so there is nothing to protect by copying them.
+        # Instances are fully immutable, so there is nothing to protect by copying them
+        # (custom copy methods, defined in the class or inherited, are kept).
         for copy_method_name, copy_method in (
             ("__copy__", _strict_frozen_copy),
             ("__deepcopy__", _strict_frozen_deepcopy),
         ):
-            if copy_method_name not in cls.__dict__:
+            if not hasattr(new_cls, copy_method_name):
                 setattr(new_cls, copy_method_name, copy_method)
 
     if "__attrs_init__" in new_cls.__dict__:

@@ -20,6 +20,7 @@ from gt4py.next import common, neighbor_sum
 from gt4py.next.iterator.transforms import apply_common_transforms
 from gt4py.next.iterator.type_system import inference
 
+
 if TYPE_CHECKING:
     from pytest_benchmark import fixture as ptb_fixture
 

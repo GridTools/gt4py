@@ -1323,6 +1323,37 @@ class TestDatamodelOptions:
             assert copy.deepcopy(instance) is instance
             assert copy.deepcopy([instance, instance])[0] is instance
 
+    def test_strict_frozen_keeps_custom_copy_methods(self):
+        class StrictModel(datamodels.DataModel, frozen="strict"):
+            value: int
+
+            def __copy__(self):
+                return type(self)(self.value)
+
+            def __deepcopy__(self, memo=None):
+                return type(self)(self.value)
+
+        class DerivedStrictModel(StrictModel):
+            pass
+
+        for instance in (StrictModel(1), DerivedStrictModel(1)):
+            assert copy.copy(instance) is not instance
+            assert copy.deepcopy(instance) is not instance
+
+    def test_strict_frozen_accepts_modules(self):
+        @datamodels.datamodel(frozen="strict")
+        class StrictModel:
+            module: types.ModuleType
+
+        assert copy.deepcopy(StrictModel(enum)).module is enum
+
+    def test_frozendict_default_is_not_mutable(self, recwarn):
+        @datamodels.datamodel(frozen="strict")
+        class StrictModel:
+            mapping: frozendict.frozendict[str, int] = frozendict.frozendict()  # noqa: RUF009
+
+        assert not [w for w in recwarn if "Mutable types" in str(w.message)]
+
     def test_non_strict_frozen_instances_are_copied(self):
         instance = PlainFrozenInner(values=[1])
         assert copy.copy(instance) is not instance

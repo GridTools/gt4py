@@ -17,7 +17,13 @@ from gt4py.eve import datamodels as eve_datamodels, type_definitions as eve_type
 from gt4py.next import common
 
 
-class TypeSpec(eve_datamodels.DataModel, kw_only=False, frozen="strict"): ...  # type: ignore[call-arg]
+class TypeSpec(eve_datamodels.DataModel, kw_only=False, frozen="strict"):  # type: ignore[call-arg]
+    """Base class of all type specifications.
+
+    Type specifications are strictly immutable, so they are shared instead of copied
+    (by `copy`, `deepcopy` and tree translators). Sequence fields are thus tuples and
+    mapping fields `frozendict`s (lists and dicts are converted on construction).
+    """
 
 
 class DataType(TypeSpec):

@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -16,6 +16,7 @@ from gt4py import eve
 from gt4py.eve import datamodels, visitors
 
 from .. import definitions
+
 
 if TYPE_CHECKING:
     from pytest_benchmark import fixture as ptb_fixture

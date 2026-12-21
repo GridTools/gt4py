@@ -283,20 +283,8 @@ ConstantPythonNamespaceObject: TypeAlias = eve_utils.FrozenNamespace | enum.Enum
 PythonNamespaceObject: TypeAlias = ConstantPythonNamespaceObject | types.ModuleType
 
 
-@dataclasses.dataclass(frozen=True)
-class _ModuleRef:
-    """Reference to a Python module, which is identified by its identity.
-
-    Modules are not immutable, but a type specification only refers to them and never
-    changes them. This wrapper makes that explicit, so that `NamespaceProxy` can
-    be a strictly immutable datamodel.
-    """
-
-    module: types.ModuleType
-
-
 class NamespaceProxy(ts.TypeSpec):
-    _object: ConstantPythonNamespaceObject | _ModuleRef
+    _object: PythonNamespaceObject
 
     def __getattr__(self, key: str) -> ts.TypeSpec:
         # `__getattr__` is called only when normal lookup fails. Two guards are
@@ -317,8 +305,6 @@ class NamespaceProxy(ts.TypeSpec):
             obj = object.__getattribute__(self, "_object")
         except AttributeError:
             raise AttributeError(key) from None
-        if isinstance(obj, _ModuleRef):
-            obj = obj.module
         return from_value(getattr(obj, key))
 
 
@@ -380,7 +366,7 @@ def from_value(value: Any, *, allow_deferred: bool = False) -> ts.TypeSpec:
         assert all(isinstance(elem, ts.DataType) for elem in elems)
         return ts.TupleType(types=elems)
     elif isinstance(value, PythonNamespaceObject):
-        return NamespaceProxy(_ModuleRef(value) if isinstance(value, types.ModuleType) else value)
+        return NamespaceProxy(value)
     else:
         type_ = xtyping.infer_type(value, annotate_callable_kwargs=True)
         symbol_type = from_type_hint(type_)
