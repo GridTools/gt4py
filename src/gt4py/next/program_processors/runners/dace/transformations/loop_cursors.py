@@ -74,7 +74,7 @@ def gt_assign_loop_cursors(
     """
     if not gpu and expand_multidimensional_cpu_maps:
         _gt_expand_multidimensional_cpu_maps(sdfg, validate_all)
-    _gt_sequential_maps_to_loops(sdfg, validate_all, allow_dynamic_ranges=not gpu)
+    _gt_sequential_maps_to_loops(sdfg, validate_all)
 
     AssignLoopCursors(
         scope="gpu" if gpu else "all",
@@ -121,10 +121,12 @@ def _gt_expand_multidimensional_cpu_maps(sdfg: dace.SDFG, validate_all: bool) ->
             sdfg.validate()
 
 
-def _gt_sequential_maps_to_loops(
-    sdfg: dace.SDFG, validate_all: bool, allow_dynamic_ranges: bool = False
-) -> None:
-    """Turns sequential, one dimensional Maps into `LoopRegion`s."""
+def _gt_sequential_maps_to_loops(sdfg: dace.SDFG, validate_all: bool) -> None:
+    """Turns sequential, one-dimensional Maps with static ranges into `LoopRegion`s.
+
+    Maps with dynamic ranges are left unchanged because `MapToForLoop` does not support
+    scalar range inputs.
+    """
     while True:
         candidate = next(
             (
@@ -134,10 +136,7 @@ def _gt_sequential_maps_to_loops(
                 and node.map.schedule == dace.ScheduleType.Sequential
                 and len(node.map.params) == 1
                 # Dynamic Map ranges are read through connectors not starting with `IN_`.
-                and (
-                    allow_dynamic_ranges
-                    or all(conn.startswith("IN_") for conn in node.in_connectors)
-                )
+                and all(conn.startswith("IN_") for conn in node.in_connectors)
             ),
             None,
         )

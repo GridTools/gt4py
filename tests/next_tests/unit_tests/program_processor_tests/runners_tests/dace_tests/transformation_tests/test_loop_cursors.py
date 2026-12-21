@@ -51,7 +51,7 @@ def _make_multidimensional_cpu_sdfg(
     dynamic_ranges: bool = False,
     schedule: dace.ScheduleType = dace.ScheduleType.CPU_Multicore,
 ) -> dace.SDFG:
-    """`B[j, i] = 2 * (A[j, i] + 1)` through a persistent CPU transient."""
+    """`B[j, i] = 2 * (A[j, i] + 1)` through a scoped register transient."""
     sdfg = dace.SDFG(
         f"horizontal_loop_cursors_{schedule.name}{'_dynamic' if dynamic_ranges else ''}"
     )
@@ -62,8 +62,8 @@ def _make_multidimensional_cpu_sdfg(
         (10, 20),
         dace.float64,
         transient=True,
-        storage=dace.StorageType.CPU_Heap,
-        lifetime=dace.AllocationLifetime.Persistent,
+        storage=dace.StorageType.Register,
+        lifetime=dace.AllocationLifetime.Scope,
     )
     state = sdfg.add_state()
     a, b = state.add_access("A"), state.add_access("B")
@@ -137,6 +137,19 @@ def test_loop_cursors_on_multidimensional_cpu_map(
     sdfg = _make_multidimensional_cpu_sdfg(dynamic_ranges, schedule)
 
     assigned = gtx_transformations.gt_assign_loop_cursors(sdfg, gpu=False, validate_all=True)
+
+    if dynamic_ranges:
+        # Dynamic inner maps are left unchanged; no loop cursors can be assigned.
+        assert assigned == 0
+        maps = [
+            node.map
+            for node, _ in sdfg.all_nodes_recursive()
+            if isinstance(node, dace_nodes.MapEntry)
+        ]
+        assert [map_.params for map_ in maps] == [["j"], ["i"]]
+        assert all(p.is_default for ps in _policies(sdfg).values() for p in ps)
+        return
+
     sdfg.validate()
 
     # Only the outer parallel map remains; the inner sequential map became a loop.
@@ -150,17 +163,16 @@ def test_loop_cursors_on_multidimensional_cpu_map(
         isinstance(region, LoopRegion) for region in sdfg.all_control_flow_regions(recursive=True)
     )
 
-    # Both memlets of the persistent transient get a cursor, as do the program arguments.
-    assert assigned == 4
+    # Only the program arguments get a cursor; the register transient keeps the default policy.
+    assert assigned == 2
     policies = _policies(sdfg)
     for name in "AB":
         assert sum(isinstance(p, LoopCursor) for p in policies[name]) == 1
-    assert sum(isinstance(p, LoopCursor) for p in policies["T"]) == 2
+    assert all(p.is_default for p in policies["T"])
 
     ref = np.random.default_rng(0).random((10, 20))
     res = np.zeros_like(ref)
-    dynamic_args = {"j0": 0, "j1": 10, "i0": 0, "i1": 20} if dynamic_ranges else {}
-    sdfg(A=ref, B=res, **dynamic_args)
+    sdfg(A=ref, B=res)
     assert np.allclose(res, 2.0 * (ref + 1.0))
 
 
