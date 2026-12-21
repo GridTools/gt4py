@@ -102,7 +102,7 @@ dependencies = [
   'click>=8.0.0',
   'cmake>=3.22',
   'cytoolz>=1.0.1',
-  'dace==2.0.0b2',
+  'dace==2.0.0b3',
   'deepdiff>=8.1.0',
   'devtools>=0.6',
   # filelock>=3.30 installs a Python audit hook on import, which slows every audited builtin (`id()`, ctypes calls) process-wide.
@@ -288,6 +288,7 @@ markers = [
   'uses_mesh_with_skip_values: tests that use a mesh with skip values',
   'uses_neighbor_list_of_only_skip_values: tests with a neighbor list that has skip values only',
   'uses_concat_where: tests that use the concat_where builtin',
+  'uses_concat_where_non_contiguous_dynamic_domain: tests that use concat_where with a non-contiguous dynamic domain',
   'uses_concat_where_mixed_local_dims: tests that use concat_where on branches with different local dimensions',
   'uses_parameter_named_like_dimension: tests with a program parameter named like a dimension',
   'uses_cpp_keywords_as_names: tests with symbol names that are C++ keywords',
