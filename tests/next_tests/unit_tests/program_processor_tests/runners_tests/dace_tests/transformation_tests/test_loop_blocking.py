@@ -1423,8 +1423,8 @@ def test_full_blocking(k_start, k_stop):
     assert np.allclose(ref, c)
 
 
-@pytest.mark.parametrize("blocking_size", [-2, -10])
-def test_invalid_negative_blocking_size(blocking_size):
+@pytest.mark.parametrize("blocking_size", [0, -2, -10])
+def test_invalid_blocking_size(blocking_size):
     sdfg, _ = _make_full_blocking_sdfg("0:M")
     with pytest.raises(ValueError, match="Invalid blocking size"):
         _ = gtx_transformations.LoopBlocking(
