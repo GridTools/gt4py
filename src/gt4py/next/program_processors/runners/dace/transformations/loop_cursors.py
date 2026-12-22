@@ -85,6 +85,7 @@ def gt_assign_loop_cursors(
     }
     # Refine the access policies of memlets that got a cursor.
     # Only memlets accessing global arrays keep the cursor and are counted.
+    # The rest are reverted to the default `CopyOnAccess` policy.
     assigned = 0
     for nsdfg in sdfg.all_sdfgs_recursive():
         for state in nsdfg.states():
