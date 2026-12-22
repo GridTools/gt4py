@@ -8,8 +8,8 @@
 
 import functools
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
-from gt4py.next import utils
+from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import utils, visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -38,7 +38,7 @@ def _in(pos: itir.Expr, domain: itir.Expr) -> itir.Expr:
     return functools.reduce(im.and_, ret)
 
 
-class _TransformToAsFieldop(PreserveLocationVisitor, NodeTranslator):
+class _TransformToAsFieldop(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     PRESERVED_ANNEX_ATTRS = (
         "type",
         "domain",

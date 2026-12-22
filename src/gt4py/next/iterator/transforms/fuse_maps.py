@@ -8,15 +8,19 @@
 
 import dataclasses
 
-from gt4py.eve import NodeTranslator, traits
-from gt4py.next import utils
+from gt4py.eve import traits
+from gt4py.next import utils, visitors
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm
 from gt4py.next.iterator.transforms import inline_lambdas
 
 
 @dataclasses.dataclass(frozen=True)
-class FuseMaps(traits.PreserveLocationVisitor, traits.VisitorWithSymbolTableTrait, NodeTranslator):
+class FuseMaps(
+    traits.PreserveLocationVisitor,
+    traits.VisitorWithSymbolTableTrait,
+    visitors.ImmutableLeafSharingTranslator,
+):
     """
     Fuses nested `map_list`s.
 

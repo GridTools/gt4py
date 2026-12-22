@@ -9,8 +9,7 @@ import dataclasses
 import functools
 from typing import Callable, TypeVar
 
-from gt4py import eve
-from gt4py.next import common, utils
+from gt4py.next import common, utils, visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.ir_utils import common_pattern_matcher as cpm, ir_makers as im
 from gt4py.next.iterator.type_system import inference as itir_inference
@@ -48,7 +47,7 @@ ProgramOrExpr = TypeVar("ProgramOrExpr", bound=itir.Program | itir.Expr)
 
 
 @dataclasses.dataclass
-class ExpandTupleMaps(eve.NodeTranslator):
+class ExpandTupleMaps(visitors.ImmutableLeafSharingTranslator):
     """Expand tuple-map ITIR builtins (`tree_map_tuple`, `map_tuple`) into `make_tuple`."""
 
     PRESERVED_ANNEX_ATTRS = ("domain",)
