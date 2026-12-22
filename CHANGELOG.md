@@ -29,7 +29,7 @@ Notable changes to this project will be documented in this file. The format is b
 
 #### Embedded
 
-- Accept out-of-range entries in connectivities, like the compiled backends.
+- Fix an error in embedded execution when a neighbor table contains indices outside the field's domain, even if the program never uses those neighbors.
 
 ## [1.2.7] - 2026-12-10
 
