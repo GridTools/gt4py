@@ -501,8 +501,8 @@ else:
             ]:
                 arg_value = locals_[arg_name]
                 if arg_value == "inherited":
-                    if arg_name == "frozen" and getattr(cls_params, "strict_frozen", False):
-                        # Strictness is part of the guarantees offered by the parent
+                    if arg_name == "frozen" and _strict_frozen_bases(cls):
+                        # Strictness is part of the guarantees offered by any of the parents
                         # (e.g. instances can be safely shared), so it is not lost.
                         datamodel_kwargs[arg_name] = "strict"
                     else:
@@ -1204,6 +1204,14 @@ def _is_strictly_immutable_type(
     return False
 
 
+def _strict_frozen_bases(cls: type) -> list[type]:
+    return [
+        base
+        for base in cls.__mro__[1:]
+        if getattr(getattr(base, MODEL_PARAM_DEFINITIONS_ATTR, None), "strict_frozen", False)
+    ]
+
+
 def _strict_frozen_copy(self: _T) -> _T:
     return self
 
@@ -1244,15 +1252,10 @@ def _make_datamodel(
     frozen, strict_frozen = (True, True) if frozen == "strict" else (frozen, False)
 
     if not strict_frozen:
-        strict_bases = [
-            base.__name__
-            for base in mro_bases
-            if getattr(getattr(base, MODEL_PARAM_DEFINITIONS_ATTR, None), "strict_frozen", False)
-        ]
-        if strict_bases:
+        if strict_bases := _strict_frozen_bases(cls):
             raise exceptions.EveTypeError(
                 f"Datamodel '{cls.__name__}' derives from the 'frozen=\"strict\"' datamodel(s) "
-                f"{', '.join(f'{name!r}' for name in strict_bases)}, so it has to be 'frozen=\"strict\"' too."
+                f"{', '.join(f'{base.__name__!r}' for base in strict_bases)}, so it has to be 'frozen=\"strict\"' too."
             )
 
     # Create attrib definitions with automatic type validators and converters

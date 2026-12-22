@@ -1282,6 +1282,35 @@ class TestDatamodelOptions:
                 other: List[int]
 
     @pytest.mark.parametrize("frozen", [True, False])
+    @pytest.mark.parametrize("strict_first", [True, False])
+    def test_strict_frozen_is_inherited_from_any_base(self, frozen, strict_first):
+        class Strict(datamodels.DataModel, frozen="strict"):
+            value: int = 0
+
+        class Other(datamodels.DataModel, frozen=frozen):
+            other: int = 0
+
+        class OtherWithList(datamodels.DataModel, frozen=frozen):
+            items: List[int] = datamodels.field(default_factory=list)
+
+        def ordered(*bases):
+            return bases if strict_first else bases[::-1]
+
+        class Derived(*ordered(Strict, Other)):
+            pass
+
+        assert Derived.__datamodel_params__.strict_frozen is True
+        model = Derived(value=1, other=2)
+        assert copy.deepcopy(model) is model
+        with pytest.raises(AttributeError):  # `FrozenInstanceError` of `attrs`
+            model.other = 3
+
+        with pytest.raises(exceptions.EveTypeError, match="strictly immutable"):
+
+            class DerivedWithList(*ordered(Strict, OtherWithList)):
+                pass
+
+    @pytest.mark.parametrize("frozen", [True, False])
     def test_strict_frozen_cannot_be_downgraded(self, frozen):
         class Base(datamodels.DataModel, frozen="strict"):
             value: int
