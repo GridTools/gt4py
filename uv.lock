@@ -1011,14 +1011,13 @@ wheels = [
 
 [[package]]
 name = "dace"
-version = "2.0.0b3"
+version = "2.0.0b4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
     { name = "cmake" },
     { name = "dill" },
-    { name = "fparser" },
     { name = "ml-dtypes" },
     { name = "networkx" },
     { name = "ninja" },
@@ -1032,7 +1031,7 @@ dependencies = [
     { name = "sympy" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d9/d1/5ed6d68999eb6f6fd141782d08b18896eebc5b334de46878242f41863cfd/dace-2.0.0b3.tar.gz", hash = "sha256:763f2e3f9a04c2644d8101d61f17d4b69915ed7877fa63f42a8bbd00489f654e", size = 7012102, upload-time = "2026-12-19T08:33:09.648Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b5/6d/504cb18a600c988e29e6ea29ee53bd260fe88ba4128410690849c2e0efe4/dace-2.0.0b4.tar.gz", hash = "sha256:8ef58979eeb37a303539f14c6372cb200839a2fdd12c16d598ae1a5f6ba58cd2", size = 7204531, upload-time = "2026-12-22T12:07:00.283Z" }
 
 [[package]]
 name = "debugpy"
@@ -1300,15 +1299,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/34/3b/214dcc19ee31d3d38fb5ad2755c11ef0514e5dc300bbaf41c0b69f393799/fonttools-4.63.0-cp314-cp314t-win32.whl", hash = "sha256:948428a275741f0b64b113c955425a953314f4b9ab9997f73a72c83e68e569c8", size = 2359326, upload-time = "2026-05-14T12:04:24.22Z" },
     { url = "https://files.pythonhosted.org/packages/dd/1e/3ff1a9b523058c2eeb6a9d50f5574e2a738200d0d94107d5bc4105e8da3f/fonttools-4.63.0-cp314-cp314t-win_amd64.whl", hash = "sha256:6d4741eb179121cab9eea4cb2393d24492373a260d7945006358c08cfbf45419", size = 2425829, upload-time = "2026-05-14T12:04:26.829Z" },
     { url = "https://files.pythonhosted.org/packages/2c/47/c99d5268f354002ce80f8d029cd9d7d872969da1de8b93d32de4dc56d6f4/fonttools-4.63.0-py3-none-any.whl", hash = "sha256:445af2eab030a16b9171ea8bdda7ebf7d96bda2df88ee182a464252f6e05e20d", size = 1164562, upload-time = "2026-05-14T12:04:29.092Z" },
-]
-
-[[package]]
-name = "fparser"
-version = "0.2.5"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/93/9c/c401210d7545c539e7e7da1fc92069097e96b83d07ef0d56062a0fc41676/fparser-0.2.5.tar.gz", hash = "sha256:2bfdeb22a241a0455cb9a43d0eaacfae88f05bcc05ab136965c73fe1585a06b0", size = 453407, upload-time = "2026-09-01T12:12:48.28Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a6/0e/c83fdfdc62cecf2cab87c19b191b8a3f59f0ce6accf72c43434a0a8f2834/fparser-0.2.5-py3-none-any.whl", hash = "sha256:e250ffcbcd910ed6731df5eb6403076364818fcb2ea34e3b3ba286d5dd469050", size = 661183, upload-time = "2026-09-01T12:12:46.793Z" },
 ]
 
 [[package]]
@@ -1595,7 +1585,7 @@ requires-dist = [
     { name = "cupy-cuda13x", marker = "extra == 'cuda13'", specifier = ">=14.0" },
     { name = "cupy-rocm-7-0", marker = "extra == 'rocm7'", specifier = ">=14.0" },
     { name = "cytoolz", specifier = ">=1.0.1" },
-    { name = "dace", specifier = "==2.0.0b3" },
+    { name = "dace", specifier = "==2.0.0b4" },
     { name = "deepdiff", specifier = ">=8.1.0" },
     { name = "devtools", specifier = ">=0.6" },
     { name = "filelock", specifier = ">=3.18.0,<3.30" },

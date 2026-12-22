@@ -110,7 +110,7 @@ def field_stride_symbol(
     dim: gtx_common.Dimension,
     offset_provider_type: gtx_common.OffsetProviderType | None = None,
 ) -> dace.symbol:
-    return _field_symbol(field_name, dim, "stride", offset_provider_type)
+    return _field_symbol(field_name, dim, "stride", offset_provider_type, nonnegative=True)
 
 
 def _range_symbol_name(field_name: str, axis: str) -> str:
