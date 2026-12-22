@@ -36,6 +36,7 @@ from .gpu_utils import (
 from .inline_fuser import inline_dataflow_into_map
 from .local_double_buffering import gt_create_local_double_buffering
 from .loop_blocking import LoopBlocking
+from .loop_cursors import gt_assign_loop_cursors
 from .map_fusion import (
     HorizontalMapFusionCallback,
     MapFusionHorizontal,
@@ -129,6 +130,7 @@ __all__ = [
     "VerticalMapSplitCallback",
     "constants",
     "gt_apply_concat_where_replacement_on_sdfg",
+    "gt_assign_loop_cursors",
     "gt_auto_optimize",
     "gt_change_strides",
     "gt_check_if_concat_where_node_is_replaceable",
