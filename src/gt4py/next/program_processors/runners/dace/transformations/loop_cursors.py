@@ -40,38 +40,35 @@ def gt_assign_loop_cursors(
     validate_all: bool = False,
     expand_multidimensional_cpu_maps: bool = True,
 ) -> int:
-    """Enables pointer incrementation for global-memory accesses inside loops.
+    """Enables pointer incrementation for affine global-memory accesses inside loops.
 
-    On CPU, the function can first turn multidimensional parallel Maps into nested
-    one-dimensional Maps using DaCe's `MapExpansion` transformation. The outer
-    parallel Map is preserved and the inner Maps are sequential. Then it turns
-    every sequential, one dimensional Map, for example the inner Map created by
-    `LoopBlocking`, into a `LoopRegion`, using DaCe's `MapToForLoop`
-    transformation. It then runs DaCe's `AssignLoopCursors` pass, which attaches
-    a `LoopCursor` access policy to every memlet whose address is affine in the
-    induction variable of an enclosing `LoopRegion`. This applies to these loops
-    and to the scan loops. Code generation then lowers these policies into a
-    loop-carried offset that is incremented on every iteration, instead of
-    recomputing the full offset on every access.
+    Sequential, one-dimensional Maps are converted to `LoopRegion`s. DaCe's
+    `AssignLoopCursors` then attaches a `LoopCursor` policy to each memlet whose
+    address advances by a fixed amount on every iteration of an enclosing loop. Code
+    generation lowers the policy to a loop-carried offset that is incremented on
+    every iteration, instead of recomputing the full offset on every access. On
+    GPU, cursor assignment is restricted to GPU kernels.
 
-    Only memlets that access global memory get a policy: program arguments and
-    transients whose storage is global memory, see `_GLOBAL_MEMORY_STORAGES`.
-    Arrays in registers or on the stack keep the default policy, because a
-    dynamic index into them would force them out of registers. The cursors have
-    the integer width of `INDEX_DTYPE`.
+    Only program arguments and transients in global memory get a cursor. Arrays
+    in registers or on the stack keep their default policy, because dynamic
+    indexing would force them out of registers. Cursor indices use `INDEX_DTYPE`.
+
+    On CPU, multidimensional parallel Maps can optionally be expanded first into
+    nested one-dimensional Maps. The outer parallel Map is preserved and the
+    inner sequential Maps are converted to loops as described above.
 
     Args:
         sdfg: The SDFG to process in place.
-        gpu: If `True`, only assign cursors inside GPU kernels, otherwise assign
-            cursors inside any loop.
+        gpu: Assign cursors only inside GPU kernels.
         validate_all: Validate the SDFG after every conversion of a Map.
-        expand_multidimensional_cpu_maps: If `True`, expand multidimensional CPU
-            parallel Maps before converting sequential Maps into loops. Has no
-            effect if `gpu` is `True`.
+        expand_multidimensional_cpu_maps: Expand multidimensional CPU parallel Maps
+            before converting sequential Maps into loops. Ignored if `gpu` is `True`.
 
     Returns:
         The number of memlets that got a loop cursor.
     """
+    # `AssignLoopCursors` processes nested SDFGs recursively, so the Map
+    # conversions and access-policy filtering must cover the same scopes.
     if not gpu and expand_multidimensional_cpu_maps:
         _gt_expand_multidimensional_cpu_maps(sdfg, validate_all)
     _gt_sequential_maps_to_loops(sdfg, validate_all)

@@ -129,6 +129,37 @@ def test_loop_cursors_on_sequential_map():
     assert np.allclose(res, 2.0 * (ref + 1.0))
 
 
+def test_loop_cursors_in_nested_sdfg():
+    nested_sdfg = _make_sdfg()
+    sdfg = dace.SDFG("nested_loop_cursors")
+    for name in "AB":
+        sdfg.add_array(name, (10, 20), dace.float64)
+    state = sdfg.add_state()
+    nested_node = state.add_nested_sdfg(nested_sdfg, inputs={"A"}, outputs={"B"})
+    state.add_edge(state.add_read("A"), None, nested_node, "A", dace.Memlet("A[0:10, 0:20]"))
+    state.add_edge(nested_node, "B", state.add_write("B"), None, dace.Memlet("B[0:10, 0:20]"))
+    sdfg.validate()
+
+    assigned = gtx_transformations.gt_assign_loop_cursors(sdfg, gpu=False, validate_all=True)
+    sdfg.validate()
+
+    # DaCe assigns cursors recursively; nested Maps must therefore be converted too.
+    assert assigned == 2
+    assert any(
+        isinstance(region, LoopRegion)
+        for region in nested_sdfg.all_control_flow_regions(recursive=True)
+    )
+    policies = _policies(sdfg)
+    for name in "AB":
+        assert sum(isinstance(p, LoopCursor) for p in policies[name]) == 1
+    assert all(p.is_default for p in policies["T"])
+
+    ref = np.random.default_rng(0).random((10, 20))
+    res = np.zeros_like(ref)
+    sdfg(A=ref, B=res)
+    assert np.allclose(res, 2.0 * (ref + 1.0))
+
+
 @pytest.mark.parametrize("dynamic_ranges", [False, True])
 @pytest.mark.parametrize("schedule", [dace.ScheduleType.Default, dace.ScheduleType.CPU_Multicore])
 def test_loop_cursors_on_multidimensional_cpu_map(
