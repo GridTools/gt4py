@@ -1012,7 +1012,7 @@ wheels = [
 [[package]]
 name = "dace"
 version = "2.0.0b4"
-source = { git = "https://github.com/spcl/dace?branch=main#071188d46dc9426dbfc4cbeb68b23a85d16ad9f9" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
@@ -1031,6 +1031,7 @@ dependencies = [
     { name = "sympy" },
     { name = "typing-extensions" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/b5/6d/504cb18a600c988e29e6ea29ee53bd260fe88ba4128410690849c2e0efe4/dace-2.0.0b4.tar.gz", hash = "sha256:8ef58979eeb37a303539f14c6372cb200839a2fdd12c16d598ae1a5f6ba58cd2", size = 7204531, upload-time = "2026-12-22T12:07:00.283Z" }
 
 [[package]]
 name = "debugpy"
@@ -1584,7 +1585,7 @@ requires-dist = [
     { name = "cupy-cuda13x", marker = "extra == 'cuda13'", specifier = ">=14.0" },
     { name = "cupy-rocm-7-0", marker = "extra == 'rocm7'", specifier = ">=14.0" },
     { name = "cytoolz", specifier = ">=1.0.1" },
-    { name = "dace", git = "https://github.com/spcl/dace?branch=main" },
+    { name = "dace", specifier = "==2.0.0b4" },
     { name = "deepdiff", specifier = ">=8.1.0" },
     { name = "devtools", specifier = ">=0.6" },
     { name = "filelock", specifier = ">=3.18.0,<3.30" },
