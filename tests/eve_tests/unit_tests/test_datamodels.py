@@ -1379,7 +1379,7 @@ class TestDatamodelOptions:
     def test_frozendict_default_is_not_mutable(self, recwarn):
         @datamodels.datamodel(frozen="strict")
         class StrictModel:
-            mapping: frozendict.frozendict[str, int] = frozendict.frozendict()  # noqa: RUF009
+            mapping: frozendict.frozendict[str, int] = frozendict.frozendict()
 
         assert not [w for w in recwarn if "Mutable types" in str(w.message)]
 
