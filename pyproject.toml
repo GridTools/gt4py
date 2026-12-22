@@ -456,7 +456,7 @@ dace = { git = "https://github.com/spcl/dace", branch = "main" }
 
 # -- versioningit --
 [tool.versioningit]
-default-version = "1.2.7+unknown.version.details"
+default-version = "1.2.8+unknown.version.details"
 
 [tool.versioningit.format]
 dirty = "{base_version}+dirty"  # Example: 1.2.3+dirty
