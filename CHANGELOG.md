@@ -7,8 +7,8 @@ Notable changes to this project will be documented in this file. The format is b
 ### General
 
 - Update DaCe to 2.0.0b3.
-- Read shared build caches without locking, so that parallel processes starting from the same cache no longer wait for each other.
-- Speed up `eve` tree walks and visitors, and support walking trees deeper than the Python recursion limit. `generic_visit` no longer calls `visit` for immutable leaves (e.g. strings, numbers, `None`) that have no visitor method.
+- Read shared build caches without locking.
+- Speed up `eve` tree walks and visitors.
 
 ### Cartesian
 
@@ -18,18 +18,18 @@ Notable changes to this project will be documented in this file. The format is b
 
 #### Frontend
 
-- Add a `scan` builtin to scan with a field operator directly at the call site, e.g. `scan(add, axis=KDim, forward=True, init=0.0)(a)`. `scan` is now a reserved name: existing field and scan operators called `scan` must be renamed.
-- Allow Cartesian shifts by an `int32` expression known at compile time, e.g. `a(IDim + m)` with `m` a static parameter.
+- Add a `scan` builtin to scan with a field operator directly at the call site, e.g. `scan(add, axis=KDim, init=0.0)(a)`.
+- Allow Cartesian shifts by an integer expression known at compile time, e.g. `a(IDim + m)` with `m` a static parameter.
 
 #### Backend
 
-- Reduce the time to translate programs in the GTFN and DaCe backends.
-- Stop background compilation processes when the main process ends without a regular shutdown, instead of leaving them running.
-- Accept C++ keywords and other names that clash with the generated code (e.g. `new`, `auto`, `main`) as program, parameter and dimension names in the GTFN backend.
+- Speed up program translation in the GTFN and DaCe backends.
+- Stop background compilation processes when the main process dies.
+- Accept C++ keywords (e.g. `new`, `auto`) as names in GTFN programs.
 
 #### Embedded
 
-- Handle out-of-range and skip-value entries in connectivities like the compiled backends: they read unspecified values instead of raising an error, and cells whose neighbors are all skip values stay in the result domain.
+- Accept out-of-range entries in connectivities, like the compiled backends.
 
 ## [1.2.7] - 2026-12-10
 
