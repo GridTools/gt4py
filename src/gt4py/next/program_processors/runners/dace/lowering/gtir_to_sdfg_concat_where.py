@@ -250,7 +250,7 @@ def translate_concat_where(
     # We use the concat domain, stored in the annex, as the domain of output field.
     output_domain = gtir_domain.get_field_domain(node.annex.domain)
     output_dims, output_origin, output_shape = gtir_domain.get_field_layout(output_domain)
-    assert output_dims == node.type.dims
+    assert output_dims == list(node.type.dims)
 
     if isinstance(node.type.dtype, ts.ScalarType):
         dtype = gtx_dace_args.as_dace_type(node.type.dtype)

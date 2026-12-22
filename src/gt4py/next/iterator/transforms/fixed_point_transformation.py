@@ -11,12 +11,12 @@ import enum
 import functools
 from typing import Callable, ClassVar, Optional, Type
 
-from gt4py.next import visitors
+from gt4py import eve
 from gt4py.next.iterator import ir
 from gt4py.next.iterator.type_system import inference as itir_type_inference
 
 
-class FixedPointTransformation(visitors.ImmutableLeafSharingTranslator):
+class FixedPointTransformation(eve.NodeTranslator):
     """
     Base class for iterative transformations that converge when a fixed-point is reached.
     """

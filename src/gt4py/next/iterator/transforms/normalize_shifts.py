@@ -6,12 +6,11 @@
 # Please, refer to the LICENSE file in the root directory.
 # SPDX-License-Identifier: BSD-3-Clause
 
-from gt4py.eve import PreserveLocationVisitor
-from gt4py.next import visitors
+from gt4py.eve import NodeTranslator, PreserveLocationVisitor
 from gt4py.next.iterator import ir
 
 
-class NormalizeShifts(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
+class NormalizeShifts(PreserveLocationVisitor, NodeTranslator):
     def visit_FunCall(self, node: ir.FunCall):
         node = self.generic_visit(node)
         if (

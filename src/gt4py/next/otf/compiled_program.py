@@ -673,7 +673,7 @@ class CompiledProgramsPool(Generic[ffront_stages.DSLDefinitionT]):
                 *self.program_type.definition.pos_only_args,
                 *self.program_type.definition.pos_or_kw_args.values(),
             )
-            kwarg_types = self.program_type.definition.kw_only_args
+            kwarg_types = dict(self.program_type.definition.kw_only_args)
 
         compile_time_args = arguments.CompileTimeArgs(
             offset_provider=offset_provider,

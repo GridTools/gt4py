@@ -9,13 +9,21 @@
 from __future__ import annotations
 
 import typing
-from typing import Final, Iterator, Optional, Sequence, TypeVar
+from typing import Final, Iterator, Optional, TypeVar
+
+import frozendict
 
 from gt4py.eve import datamodels as eve_datamodels, type_definitions as eve_types
 from gt4py.next import common
 
 
-class TypeSpec(eve_datamodels.DataModel, kw_only=False, frozen=True): ...  # type: ignore[call-arg]
+class TypeSpec(eve_datamodels.DataModel, kw_only=False, frozen="strict"):  # type: ignore[call-arg]
+    """Base class of all type specifications.
+
+    Type specifications are strictly immutable, so they are shared instead of copied
+    (by `copy`, `deepcopy` and tree translators). Sequence fields are thus tuples and
+    mapping fields `frozendict`s (lists and dicts are converted on construction).
+    """
 
 
 class DataType(TypeSpec):
@@ -96,13 +104,13 @@ class ScalarKind(eve_types.IntEnum):
 
 class ScalarType(DataType):
     kind: ScalarKind
-    shape: Optional[list[int]] = None
+    shape: eve_datamodels.Coerced[Optional[tuple[int, ...]]] = None
 
     def __str__(self) -> str:
         kind_str = self.kind.name.lower()
         if self.shape is None:
             return kind_str
-        return f"{kind_str}{self.shape}"
+        return f"{kind_str}{list(self.shape)}"
 
 
 class ListType(DataType):
@@ -118,7 +126,7 @@ class ListType(DataType):
 
 
 class FieldType(DataType, CallableType):
-    dims: list[common.Dimension]
+    dims: eve_datamodels.Coerced[tuple[common.Dimension, ...]]
     dtype: ScalarType | ListType
 
     def __str__(self) -> str:
@@ -127,7 +135,7 @@ class FieldType(DataType, CallableType):
 
     @eve_datamodels.validator("dims")
     def _dims_validator(
-        self, attribute: eve_datamodels.Attribute, dims: list[common.Dimension]
+        self, attribute: eve_datamodels.Attribute, dims: tuple[common.Dimension, ...]
     ) -> None:
         common.check_dims(dims)
 
@@ -136,7 +144,7 @@ class TupleType(DataType):
     # TODO(tehrengruber): Remove `DeferredType` again. This was erroneously
     #  introduced before we checked the annotations at runtime. All attributes of
     #  a type that are types themselves must be concrete.
-    types: list[DataType | DimensionType | DeferredType]
+    types: eve_datamodels.Coerced[tuple[DataType | DimensionType | DeferredType, ...]]
 
     def __str__(self) -> str:
         return f"tuple[{', '.join(map(str, self.types))}]"
@@ -170,8 +178,8 @@ ANY_PYTHON_TYPE_NAME: Final[str] = "typing:Any"
 
 
 class NamedCollectionType(DataType):
-    types: list[DataType | DimensionType | DeferredType]
-    keys: list[str]
+    types: eve_datamodels.Coerced[tuple[DataType | DimensionType | DeferredType, ...]]
+    keys: eve_datamodels.Coerced[tuple[str, ...]]
     #: The original python type. It should be only used in the boundaries between
     #: Python and GT4Py DSL, that is, `type translation` and in constructor/extractor
     #: steps for custom containers.
@@ -206,9 +214,9 @@ COLLECTION_TYPE_SPECS: Final[tuple[type[CollectionTypeSpec], ...]] = typing.get_
 
 
 class FunctionType(CallableType):
-    pos_only_args: Sequence[TypeSpec]
-    pos_or_kw_args: dict[str, TypeSpec]
-    kw_only_args: dict[str, TypeSpec]
+    pos_only_args: eve_datamodels.Coerced[tuple[TypeSpec, ...]]
+    pos_or_kw_args: eve_datamodels.Coerced[frozendict.frozendict[str, TypeSpec]]
+    kw_only_args: eve_datamodels.Coerced[frozendict.frozendict[str, TypeSpec]]
     returns: TypeSpec
 
     def __str__(self) -> str:
@@ -227,4 +235,4 @@ class ConstructorType(CallableType):
 
 
 class DomainType(DataType):
-    dims: list[common.Dimension]
+    dims: eve_datamodels.Coerced[tuple[common.Dimension, ...]]

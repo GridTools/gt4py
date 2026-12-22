@@ -252,7 +252,7 @@ def test_invalid_symbol_types():
 @pytest.mark.parametrize(
     "value, expected_dims",
     [
-        (common.Dims[IDim, JDim], [IDim, JDim]),
+        (common.Dims[IDim, JDim], (IDim, JDim)),
         (common.Dims[IDim, np.float64], ValueError),
         (common.Dims["IDim"], ValueError),
     ],

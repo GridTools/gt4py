@@ -307,9 +307,6 @@ class NamespaceProxy(ts.TypeSpec):
             raise AttributeError(key) from None
         return from_value(getattr(obj, key))
 
-    def __deepcopy__(self, _: dict[int, Any]) -> NamespaceProxy:
-        return NamespaceProxy(self._object)  # don't deep copy the module
-
 
 def from_value(value: Any, *, allow_deferred: bool = False) -> ts.TypeSpec:
     """

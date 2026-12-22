@@ -10,15 +10,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import gt4py.next.ffront.program_ast as past
-from gt4py.eve import traits
-from gt4py.next import visitors
+from gt4py.eve import NodeTranslator, traits
 from gt4py.next.type_system import type_translation
 
 
 @dataclass(frozen=True)
-class ClosureVarTypeDeduction(
-    visitors.ImmutableLeafSharingTranslator, traits.VisitorWithSymbolTableTrait
-):
+class ClosureVarTypeDeduction(NodeTranslator, traits.VisitorWithSymbolTableTrait):
     """
     Deduce the type of all closure variable declarations.
 

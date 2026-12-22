@@ -269,7 +269,7 @@ class SubgraphContext:
                 src_subset = ",".join(f"0:{size}" for size in data_desc.shape)
             else:
                 out_dims, out_origin, out_shape = gtir_domain.get_field_layout(domain)
-                assert out_dims == src.gt_type.dims
+                assert out_dims == list(src.gt_type.dims)
                 out, out_desc = sdfg_builder.add_temp_array(self.sdfg, out_shape, data_desc.dtype)
                 src_subset = ",".join(
                     f"{dst_origin - src_origin}:{dst_origin - src_origin + size}"
@@ -916,7 +916,7 @@ class GTIRToSDFG(eve.NodeVisitor, SDFGBuilder):
                 )
             if isinstance(gt_type.dtype, ts.ScalarType):
                 dc_dtype = gtx_dace_args.as_dace_type(gt_type.dtype)
-                all_dims = gt_type.dims
+                all_dims = list(gt_type.dims)
             else:  # for 'ts.ListType' use 'offset_type' as local dimension
                 assert gt_type.dtype.offset_type is not None
                 assert gt_type.dtype.offset_type.kind == gtx_common.DimensionKind.LOCAL
