@@ -17,7 +17,7 @@ from typing import Final
 import dace
 from dace import data as dace_data
 from dace.sdfg import nodes as dace_nodes
-from dace.sdfg.memlet_access_policies import CopyOnAccess
+from dace.sdfg.memlet_access_policies import CopyOnAccess, LoopCursor
 from dace.transformation import dataflow as dace_dataflow
 from dace.transformation.passes.memlet_access_policies import AssignLoopCursors
 
@@ -53,9 +53,10 @@ def gt_assign_loop_cursors(
     generated cursor variables use the integer type derived from GT4Py's
     `next.iterator.builtins.INTEGER_INDEX_BUILTIN`.
 
-    On CPU, multidimensional parallel Maps can optionally be expanded first into
-    nested one-dimensional Maps. The outer parallel Map is preserved and the
-    inner sequential Maps are converted to loops as described above.
+    On CPU, multidimensional parallel Maps at the top-level in each nested SDFG
+    can optionally be expanded first into nested one-dimensional Maps. The outer
+    parallel Map is preserved and the inner sequential Maps are converted to
+    loops as described above.
 
     Args:
         sdfg: The SDFG to process in place.
@@ -78,33 +79,35 @@ def gt_assign_loop_cursors(
         cursor_type=gtir_to_sdfg_types.INDEX_DTYPE,
     ).apply_pass(sdfg, {})
 
-    # DaCe filters arrays by name, but storage can differ between SDFGs. Reset
-    #  non-global policies afterwards; register and stack arrays must keep the
-    #  default policy because dynamic indexing would force them out of registers.
     global_arrays = {
         nsdfg: {data for data in nsdfg.arrays if _is_global_memory(nsdfg, data)}
         for nsdfg in sdfg.all_sdfgs_recursive()
     }
+    # Refine the access policies of memlets that got a cursor.
+    # Only memlets accessing global arrays keep the cursor and are counted.
     assigned = 0
     for nsdfg in sdfg.all_sdfgs_recursive():
         for state in nsdfg.states():
             for edge in state.edges():
                 memlet = edge.data
-                if memlet.access_policy.is_default:
+                if not isinstance(memlet.access_policy, LoopCursor):
                     continue
                 if memlet.data in global_arrays[nsdfg]:
                     assigned += 1
                 else:
+                    # Remove the cursor from non-global arrays because dynamic indexing would force
+                    # register and stack arrays out of registers.
                     memlet.access_policy = CopyOnAccess()
     return assigned
 
 
 def _gt_expand_multidimensional_cpu_maps(sdfg: dace.SDFG, validate_all: bool) -> None:
-    """Exposes the inner dimensions of multidimensional CPU parallel Maps as sequential Maps."""
+    """Expands multidimensional CPU parallel Maps at the SDFG top level."""
     candidates = [
         (node, state)
         for node, state in sdfg.all_nodes_recursive()
         if isinstance(node, dace_nodes.MapEntry)
+        and state.scope_dict()[node] is None
         and (
             node.map.schedule in dace.dtypes.CPU_SCHEDULES
             or node.map.schedule == dace.ScheduleType.Default

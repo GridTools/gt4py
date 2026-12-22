@@ -50,6 +50,7 @@ def _make_sdfg(
 def _make_multidimensional_cpu_sdfg(
     dynamic_ranges: bool = False,
     schedule: dace.ScheduleType = dace.ScheduleType.CPU_Multicore,
+    inside_map: bool = False,
 ) -> dace.SDFG:
     """`B[j, i] = 2 * (A[j, i] + 1)` through a scoped register transient."""
     sdfg = dace.SDFG(
@@ -78,13 +79,25 @@ def _make_multidimensional_cpu_sdfg(
             sdfg.add_scalar(name, dace.int64)
             map_entry.add_in_connector(name)
             state.add_edge(state.add_read(name), None, map_entry, name, dace.Memlet(f"{name}[0]"))
+    if inside_map:
+        outer_entry, outer_exit = state.add_map("outer", {"o": "0:1"})
     producer = state.add_tasklet("producer", {"_a"}, {"_t"}, "_t = _a + 1.0")
     tmp = state.add_access("T")
     consumer = state.add_tasklet("consumer", {"_t"}, {"_b"}, "_b = 2.0 * _t")
-    state.add_memlet_path(a, map_entry, producer, dst_conn="_a", memlet=dace.Memlet("A[j, i]"))
+    if inside_map:
+        state.add_memlet_path(
+            a, outer_entry, map_entry, producer, dst_conn="_a", memlet=dace.Memlet("A[j, i]")
+        )
+    else:
+        state.add_memlet_path(a, map_entry, producer, dst_conn="_a", memlet=dace.Memlet("A[j, i]"))
     state.add_edge(producer, "_t", tmp, None, dace.Memlet("T[j, i]"))
     state.add_edge(tmp, None, consumer, "_t", dace.Memlet("T[j, i]"))
-    state.add_memlet_path(consumer, map_exit, b, src_conn="_b", memlet=dace.Memlet("B[j, i]"))
+    if inside_map:
+        state.add_memlet_path(
+            consumer, map_exit, outer_exit, b, src_conn="_b", memlet=dace.Memlet("B[j, i]")
+        )
+    else:
+        state.add_memlet_path(consumer, map_exit, b, src_conn="_b", memlet=dace.Memlet("B[j, i]"))
     sdfg.validate()
     return sdfg
 
@@ -205,6 +218,22 @@ def test_loop_cursors_on_multidimensional_cpu_map(
     res = np.zeros_like(ref)
     sdfg(A=ref, B=res)
     assert np.allclose(res, 2.0 * (ref + 1.0))
+
+
+def test_loop_cursors_do_not_expand_multidimensional_cpu_map_inside_another_map():
+    sdfg = _make_multidimensional_cpu_sdfg(inside_map=True)
+
+    assigned = gtx_transformations.gt_assign_loop_cursors(sdfg, gpu=False, validate_all=True)
+    sdfg.validate()
+
+    assert assigned == 0
+    maps = {
+        node.map.label: node.map
+        for node, _ in sdfg.all_nodes_recursive()
+        if isinstance(node, dace_nodes.MapEntry)
+    }
+    assert maps["horizontal"].params == ["j", "i"]
+    assert all(p.is_default for ps in _policies(sdfg).values() for p in ps)
 
 
 def test_loop_cursors_do_not_expand_multidimensional_cpu_map_when_disabled():
