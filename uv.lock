@@ -1011,8 +1011,8 @@ wheels = [
 
 [[package]]
 name = "dace"
-version = "2.0.0b3"
-source = { git = "https://github.com/spcl/dace?branch=main#ace1a28841dafa1fa3fc56c1512b0d9cffcb4568" }
+version = "2.0.0b4"
+source = { git = "https://github.com/spcl/dace?branch=main#071188d46dc9426dbfc4cbeb68b23a85d16ad9f9" }
 dependencies = [
     { name = "astunparse" },
     { name = "click" },
