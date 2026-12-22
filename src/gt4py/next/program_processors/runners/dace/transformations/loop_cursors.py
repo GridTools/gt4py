@@ -49,9 +49,9 @@ def gt_assign_loop_cursors(
     every iteration, instead of recomputing the full offset on every access. On
     GPU, cursor assignment is restricted to GPU kernels.
 
-    Only program arguments and transients in global memory get a cursor. Arrays
-    in registers or on the stack keep their default policy, because dynamic
-    indexing would force them out of registers. Cursor indices use `INDEX_DTYPE`.
+    Only program arguments and transients in global memory get a cursor. The
+    generated cursor variables use the integer type derived from GT4Py's
+    `next.iterator.builtins.INTEGER_INDEX_BUILTIN`.
 
     On CPU, multidimensional parallel Maps can optionally be expanded first into
     nested one-dimensional Maps. The outer parallel Map is preserved and the
@@ -78,9 +78,13 @@ def gt_assign_loop_cursors(
         cursor_type=gtir_to_sdfg_types.INDEX_DTYPE,
     ).apply_pass(sdfg, {})
 
-    # `AssignLoopCursors` can only filter arrays by name, but the same name can
-    #  refer to global memory in one nested SDFG and to a register array in
-    #  another one. So the policies on non-global arrays are reset afterwards.
+    # DaCe filters arrays by name, but storage can differ between SDFGs. Reset
+    #  non-global policies afterwards; register and stack arrays must keep the
+    #  default policy because dynamic indexing would force them out of registers.
+    global_arrays = {
+        nsdfg: {data for data in nsdfg.arrays if _is_global_memory(nsdfg, data)}
+        for nsdfg in sdfg.all_sdfgs_recursive()
+    }
     assigned = 0
     for nsdfg in sdfg.all_sdfgs_recursive():
         for state in nsdfg.states():
@@ -88,7 +92,7 @@ def gt_assign_loop_cursors(
                 memlet = edge.data
                 if memlet.access_policy.is_default:
                     continue
-                if _is_global_memory(nsdfg, memlet.data):
+                if memlet.data in global_arrays[nsdfg]:
                     assigned += 1
                 else:
                     memlet.access_policy = CopyOnAccess()
@@ -124,22 +128,16 @@ def _gt_sequential_maps_to_loops(sdfg: dace.SDFG, validate_all: bool) -> None:
     Maps with dynamic ranges are left unchanged because `MapToForLoop` does not support
     scalar range inputs.
     """
-    while True:
-        candidate = next(
-            (
-                (node, state)
-                for node, state in sdfg.all_nodes_recursive()
-                if isinstance(node, dace_nodes.MapEntry)
-                and node.map.schedule == dace.ScheduleType.Sequential
-                and len(node.map.params) == 1
-                # Dynamic Map ranges are read through connectors not starting with `IN_`.
-                and all(conn.startswith("IN_") for conn in node.in_connectors)
-            ),
-            None,
-        )
-        if candidate is None:
-            return
-        map_entry, state = candidate
+    candidates = [
+        (node, state)
+        for node, state in sdfg.all_nodes_recursive()
+        if isinstance(node, dace_nodes.MapEntry)
+        and node.map.schedule == dace.ScheduleType.Sequential
+        and len(node.map.params) == 1
+        # Dynamic Map ranges are read through connectors not starting with `IN_`.
+        and all(conn.startswith("IN_") for conn in node.in_connectors)
+    ]
+    for map_entry, state in candidates:
         dace_dataflow.MapToForLoop.apply_to(sdfg=state.sdfg, map_entry=map_entry, verify=False)
         if validate_all:
             sdfg.validate()
