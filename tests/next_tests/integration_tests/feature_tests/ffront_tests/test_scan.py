@@ -86,7 +86,7 @@ def test_tuple_scalar_scan(cartesian_case):
 @pytest.mark.uses_scan_in_field_operator
 @pytest.mark.uses_tuple_returns
 def test_scan_with_let_bound_field_inputs(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def testee_scan(state: float, a: float, b: float, c: float) -> float:
         return a * state + b - c
 
