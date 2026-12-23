@@ -1337,6 +1337,28 @@ def test_scan_access_with_infinite_bounds():
     )
 
 
+@pytest.mark.parametrize(
+    "scan_domain, error",
+    [
+        (
+            im.ref("d", ts.DomainType(dims=[IDim, KDim])),
+            "must be a call to 'cartesian_domain' or 'unstructured_domain'",
+        ),
+        (im.domain(common.GridType.CARTESIAN, {IDim: (0, 5)}), "range on the scan axis 'KDim'"),
+    ],
+)
+def test_scan_domain_without_scan_range(scan_domain, error):
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    stencil = im.scan(im.lambda_("carry", "it")(im.plus("carry", im.deref("it"))), True, 0.0, KDim)
+    testee = im.as_fieldop(stencil, scan_domain)(im.ref("a", float_ik_field))
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (0, 5)})
+
+    with pytest.raises(ValueError, match=error):
+        infer_domain.infer_expr(
+            testee, domain_utils.SymbolicDomain.from_expr(domain), offset_provider={}
+        )
+
+
 def test_symbolic_domain_sizes(unstructured_offset_provider):
     stencil = im.lambda_("arg0")(im.deref(im.shift("E2V", 1)("arg0")))
     domain = im.domain(common.GridType.UNSTRUCTURED, {Edge: (0, 1)})
