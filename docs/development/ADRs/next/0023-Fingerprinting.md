@@ -200,8 +200,9 @@ rules:
   `make_*_data_deconstructor` map. The iterator/GTIR `lenient_ir_fingerprinter`
   skips `location` and `type` with it; its digests name symbols generated during
   lowering.
-- The ITIR `location` field is marked `gt4py_metadata(fingerprint=False)`, so no
-  fingerprint of an ITIR node includes it, in line with ITIR `==` and `hash`. This
+- The ITIR `location` field is marked `gt4py_metadata(fingerprint=False)`, so the
+  fingerprinters built on the metadata-aware fallback (`strict_fingerprinter`,
+  `lenient_fingerprinter`) leave it out of every ITIR node, in line with ITIR `==` and `hash`. This
   is what keeps the **persistent** (cross-process, on-disk) translation-cache key
   stable when only source locations shift (an unrelated edit above a stencil, a
   moved checkout or virtual environment). `type` is kept in that key.
