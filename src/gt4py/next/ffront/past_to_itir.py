@@ -14,8 +14,8 @@ from typing import Any, Optional, Sequence, cast
 
 import devtools
 
-from gt4py.eve import NodeTranslator, traits
-from gt4py.next import common, config, errors, utils
+from gt4py.eve import traits
+from gt4py.next import common, config, errors, utils, visitors
 from gt4py.next.ffront import (
     fbuiltins,
     gtcallable,
@@ -202,7 +202,9 @@ def _unwrap_tuple_expr(expr: past.Expr, path: tuple[int, ...]) -> tuple[past.Exp
 
 @dataclasses.dataclass
 class ProgramLowering(
-    traits.PreserveLocationVisitor, traits.VisitorWithSymbolTableTrait, NodeTranslator
+    traits.PreserveLocationVisitor,
+    traits.VisitorWithSymbolTableTrait,
+    visitors.ImmutableLeafSharingTranslator,
 ):
     """
     Lower Program AST (PAST) to Iterator IR (ITIR).

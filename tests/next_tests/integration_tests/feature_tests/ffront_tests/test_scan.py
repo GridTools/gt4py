@@ -82,6 +82,42 @@ def test_tuple_scalar_scan(cartesian_case):
     cases.verify(cartesian_case, testee_op, qc, tuple_scalar, out=qc, ref=expected)
 
 
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
+@pytest.mark.uses_tuple_returns
+def test_scan_with_let_bound_field_inputs(cartesian_case):
+    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    def testee_scan(state: float, a: float, b: float, c: float) -> float:
+        return a * state + b - c
+
+    @gtx.field_operator
+    def assemble(
+        x: cases.IKFloatField,
+    ) -> tuple[cases.IKFloatField, cases.IKFloatField, cases.IKFloatField]:
+        a = 2.0 * x
+        c = 3.0 * x
+        return a, x - a - c, c
+
+    @gtx.field_operator
+    def testee(x: cases.IKFloatField) -> cases.IKFloatField:
+        a, b, c = assemble(x)
+        return testee_scan(a, b + 1.0, c)
+
+    x = cases.allocate(cartesian_case, testee, "x")()
+    out = cases.allocate(cartesian_case, testee, cases.RETURN)()
+
+    x_np = x.asnumpy()
+    a, c = 2.0 * x_np, 3.0 * x_np
+    b = x_np - a - c + 1.0
+    expected = np.zeros_like(x_np)
+    state = np.zeros(x_np.shape[0])
+    for k in range(x_np.shape[1]):
+        state = a[:, k] * state + b[:, k] - c[:, k]
+        expected[:, k] = state
+
+    cases.verify(cartesian_case, testee, x, out=out, ref=expected)
+
+
 @pytest.mark.uses_cartesian_shift
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator

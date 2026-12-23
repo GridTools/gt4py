@@ -11,7 +11,7 @@ import dataclasses
 from typing import Any, Callable, Never, Optional
 
 from gt4py import eve
-from gt4py.next import common, utils
+from gt4py.next import common, utils, visitors
 from gt4py.next.ffront import (
     dialect_ast_enums,
     experimental as experimental_builtins,
@@ -87,7 +87,7 @@ def _lower_scan(
 
 
 @dataclasses.dataclass
-class FieldOperatorLowering(eve.PreserveLocationVisitor, eve.NodeTranslator):
+class FieldOperatorLowering(eve.PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     """
     Lower FieldOperator AST (FOAST) to GTIR.
 
