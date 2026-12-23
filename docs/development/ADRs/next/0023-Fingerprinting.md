@@ -349,11 +349,11 @@ What becomes harder / the trade-offs:
   (`CachedStep.persistent` pairs `step_fingerprinter=strict_fingerprinter`), so a
   non-reproducible on-disk step identity — the worst failure mode — cannot occur.
   The **input** half of a persistent key (the program graph behind the gtfn/dace
-  caches) is strict as well. The in-memory caches use lenient fingerprinters
-  (`lenient_fingerprinter`, the frontend `semantic_fingerprinter`), which fall
-  back to a structural identity (code object + defaults + closure cells for
-  functions) only stable per CPython version, which is enough for a key that
-  never leaves the process. The price is two fingerprinters to maintain.
+  caches) is strict as well. The in-memory caches use lenient fingerprinters,
+  which accept identities that are stable only within one process or CPython
+  version (for `lenient_fingerprinter`, a function's code object, defaults and
+  closure cells); that is enough for a key that never leaves the process. The
+  price is two fingerprinters to maintain.
 
 ## Alternatives considered
 

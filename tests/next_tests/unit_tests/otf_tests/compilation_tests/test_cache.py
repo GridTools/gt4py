@@ -21,6 +21,7 @@ from gt4py.next import config, fingerprinting
 from gt4py.next.iterator import ir as itir
 from gt4py.next.otf import arguments, workflow
 from gt4py.next.otf.compilation import cache
+from gt4py.next.type_system import type_specifications as ts
 
 from next_tests.unit_tests.otf_tests.compilation_tests.build_systems_tests.conftest import (
     extension_source_example,
@@ -146,12 +147,14 @@ def _lower_program(path: pathlib.Path) -> itir.Program:
     return module.prog.gtir
 
 
-def _translation_cache_key(path: pathlib.Path) -> str:
+def _translation_cache_key(
+    path: pathlib.Path, args: arguments.CompileTimeArgs | None = None
+) -> str:
     translation_cache = cache.persistent_translation_cache(
         _translation_step, "gtfn", config.BuildCacheLifetime.SESSION
     )
     return translation_cache.cache_key(
-        workflow.ConcreteArtifact(_lower_program(path), arguments.CompileTimeArgs.empty())
+        workflow.ConcreteArtifact(_lower_program(path), args or arguments.CompileTimeArgs.empty())
     )
 
 
@@ -180,6 +183,13 @@ def test_translation_cache_key_distinguishes_programs(tmp_path):
     key = _translation_cache_key(_write_program_module(tmp_path / "a"))
 
     assert key != _translation_cache_key(_write_program_module(tmp_path / "b", factor="3.0"))
+    other_args = arguments.CompileTimeArgs(
+        args=(ts.ScalarType(kind=ts.ScalarKind.FLOAT64),),
+        kwargs={},
+        offset_provider={},
+        argument_descriptor_contexts={},
+    )
+    assert key != _translation_cache_key(_write_program_module(tmp_path / "c"), other_args)
 
 
 def test_translation_cache_key_is_reproducible_in_another_process(tmp_path):
