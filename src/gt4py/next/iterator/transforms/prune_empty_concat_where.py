@@ -152,10 +152,14 @@ class _PruneEmptyConcatWhere(PreserveLocationVisitor, visitors.ImmutableLeafShar
             if not isinstance(node.annex.domain, domain_utils.SymbolicDomain):
                 return node
 
-            if tb.annex.domain.empty():
-                return fb
-            if fb.annex.domain.empty():
-                return tb
+            # The domain of a branch is not the domain it is selected on if it is a scan,
+            #  whose domain is its range.
+            domain = node.annex.domain
+            cond = domain_utils.SymbolicDomain.from_expr(node.args[0])
+            for selected, other in ((cond, fb), (domain_utils.domain_complement(cond), tb)):
+                selected = domain_utils.promote_domain(selected, domain.ranges.keys())
+                if domain_utils.domain_intersection(domain, selected).empty():
+                    return other
 
         return node
 

@@ -273,3 +273,26 @@ def test_prune_equal_branches_containing_unstructured_shift():
     assert actual.annex.domain == domain_utils.SymbolicDomain.from_expr(
         im.domain(common.GridType.UNSTRUCTURED, accessed_domain)
     )
+
+
+def test_prune_never_selected_scan():
+    # The domain of a scan is its range, not the domain it is selected on.
+    scan = im.as_fieldop(
+        im.scan(
+            im.lambda_("carry", "it")(im.plus("carry", im.deref("it"))),
+            True,
+            im.literal_from_value(0.0),
+            K,
+        ),
+        im.domain(common.GridType.UNSTRUCTURED, {K: (0, 10)}),
+    )(im.ref("a", vertex_k_field))
+    testee = im.concat_where(
+        im.domain(common.GridType.UNSTRUCTURED, {K: (itir.InfinityLiteral.NEGATIVE, 0)}),
+        scan,
+        im.ref("b", vertex_k_field),
+    )
+    testee = _infer(testee, {Vertex: (0, 10), K: (5, 10)})
+
+    actual = prune_empty_concat_where(testee, offset_provider={})
+
+    assert actual == im.ref("b")
