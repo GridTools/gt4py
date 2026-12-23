@@ -91,3 +91,11 @@ def test_compiledb_project_is_relocatable(extension_source_example, clean_compil
         assert hasattr(
             importer.import_from_path(relocated_dir / new_data.module), new_data.entry_point_name
         )
+
+
+def test_build_context_id_ignores_renew_compiledb():
+    def build_context_id(**kwargs):
+        return fingerprinting.strict_fingerprinter(compiledb.CompiledbFactory(**kwargs))
+
+    assert build_context_id(renew_compiledb=True) == build_context_id(renew_compiledb=False)
+    assert build_context_id(cmake_extra_flags=["-DX"]) != build_context_id()

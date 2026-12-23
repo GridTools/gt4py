@@ -7,11 +7,18 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import dataclasses
+import importlib.util
+import os
+import pathlib
 import re
+import subprocess
+import sys
+import textwrap
 
 import pytest
 
 from gt4py.next import config, fingerprinting
+from gt4py.next.otf import arguments, workflow
 from gt4py.next.otf.compilation import cache
 
 from next_tests.unit_tests.otf_tests.compilation_tests.build_systems_tests.conftest import (
@@ -104,3 +111,79 @@ def test_folder_name_round_trips_through_documented_pattern(
     assert match["name"] == expected_name
     assert match["version_id"] == config.BUILD_CACHE_VERSION_ID
     assert match["build_context_id"] == (context_id if with_context_id else None)
+
+
+_PROGRAM_MODULE = """
+import gt4py.next as gtx
+
+I = gtx.Dimension("I")
+{blank_lines}
+@gtx.field_operator
+def scale(a: gtx.Field[[I], gtx.float64]) -> gtx.Field[[I], gtx.float64]:
+    return a * {factor}
+
+
+@gtx.program
+def prog(a: gtx.Field[[I], gtx.float64], out: gtx.Field[[I], gtx.float64]):
+    scale(a, out=out)
+"""
+
+
+def _write_program_module(
+    folder: pathlib.Path, *, blank_lines: int = 0, factor: str = "2.0"
+) -> pathlib.Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "program_module.py"
+    path.write_text(_PROGRAM_MODULE.format(blank_lines="\n" * blank_lines, factor=factor))
+    return path
+
+
+def _translation_cache_key(path: pathlib.Path) -> str:
+    spec = importlib.util.spec_from_file_location(f"program_module_{id(path)}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    translation_cache = cache.persistent_translation_cache(
+        _translation_step, "gtfn", config.BuildCacheLifetime.SESSION
+    )
+    return translation_cache.cache_key(
+        workflow.ConcreteArtifact(module.prog.gtir, arguments.CompileTimeArgs.empty())
+    )
+
+
+def _translation_step(inp):
+    return inp
+
+
+def test_translation_cache_key_ignores_source_location(tmp_path):
+    key = _translation_cache_key(_write_program_module(tmp_path / "a"))
+
+    assert key == _translation_cache_key(_write_program_module(tmp_path / "b", blank_lines=7))
+    assert key == _translation_cache_key(_write_program_module(tmp_path / "moved" / "a"))
+
+
+def test_translation_cache_key_distinguishes_programs(tmp_path):
+    key = _translation_cache_key(_write_program_module(tmp_path / "a"))
+
+    assert key != _translation_cache_key(_write_program_module(tmp_path / "b", factor="3.0"))
+
+
+def test_translation_cache_key_is_reproducible_in_another_process(tmp_path):
+    path = _write_program_module(tmp_path / "a")
+    shifted_path = _write_program_module(tmp_path / "b", blank_lines=7)
+    other_process = textwrap.dedent(
+        f"""
+        import pathlib
+        from {__name__} import _translation_cache_key
+        print(_translation_cache_key(pathlib.Path({str(shifted_path)!r})))
+        """
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", other_process],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)},
+    )
+
+    assert result.stdout.strip() == _translation_cache_key(path)

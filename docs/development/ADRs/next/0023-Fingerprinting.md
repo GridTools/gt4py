@@ -197,13 +197,13 @@ rules:
 - `skipping_fields_node_deconstructor("location", "type", ...)` — a cached
   factory returning a per-node `NodeDeconstructor` for `eve.Node`s that skips the
   named child fields, ready to compose as a `concepts.Node` override into a
-  `make_*_data_deconstructor` map. The iterator/GTIR
-  `semantic_fingerprinter` skips `location` and `type`: it keys the **persistent**
-  (cross-process, on-disk) C++/SDFG build cache, which must stay stable when only
-  source locations shift (an unrelated edit above a stencil, a moved checkout) and
-  across the inference passes that fill in `type` after node creation. It composes
-  the skip into `make_lenient_data_deconstructor`, so a program graph is
-  hashed structurally rather than rejected.
+  `make_*_data_deconstructor` map. The iterator/GTIR `lenient_ir_fingerprinter`
+  skips `location` and `type` with it; it names symbols generated during lowering.
+- The ITIR `location` field is marked `gt4py_metadata(fingerprint=False)`, so no
+  fingerprint of an ITIR node includes it, in line with ITIR `==` and `hash`. This
+  is what keeps the **persistent** (cross-process, on-disk) translation-cache key
+  stable when only source locations shift (an unrelated edit above a stencil, a
+  moved checkout or virtual environment). `type` is kept in that key.
 - The FOAST/PAST `semantic_fingerprinter`, by contrast, skips **nothing** — it keys
   the **in-memory** frontend-stage caches, whose cached product (the lowered IR) has
   `SourceLocation`s baked in by `PreserveLocationVisitor`. If two textually identical
@@ -227,7 +227,11 @@ semantic_fingerprinter = fingerprinting.make_fingerprinter(
 This split is deliberate and complementary: a location-only edit changes the
 in-memory ffront key (so the operator is re-lowered in-process, cheaply, with
 correct locations) but leaves the persistent ITIR key unchanged (so the
-expensive C++/SDFG artifact is still a cache hit and is not rebuilt).
+expensive C++/SDFG artifact is still a cache hit and is not rebuilt). The
+generated C++ does not contain locations. The DaCe lowering copies some of them
+into the SDFG's `debuginfo`, which DaCe uses for source maps and not for code
+generation; a translation-cache hit can therefore return an SDFG whose debug
+information points at the locations of the program that filled the entry.
 
 ### Strict vs. lenient: the tolerance axis
 
@@ -268,18 +272,10 @@ identify its inputs):
   (lambda, local closure, dynamically-created backend object) is rejected with a
   hard `TypeError` instead of being baked into a non-reproducible on-disk key.
 - `input_fingerprinter` keys the per-call input half. The gtfn/dace persistent
-  caches use `compilable_program_fingerprinter` (the iterator/GTIR
-  `semantic_fingerprinter`), which is **lenient**: the program graph being
-  compiled is hashed structurally rather than rejected. In practice the ITIR of
-  a compilable program holds no non-importable callables, so lenient and strict
-  agree on it; tolerating the rare exception (a `Mock`-backed value, a
-  dynamically-created connectivity type) is preferred over a hard failure.
-
-The consequence of a lenient input half is that a persistent key is reproducible
-across processes and machines, but only **per CPython version**: should a
-program graph ever contain a structurally-hashed function, an interpreter upgrade
-shifts its key (a spurious rebuild, never a stale-binary reuse, since a
-structural hash still changes when the code changes).
+  translation caches use `strict_fingerprinter` on the `CompilableProgramDef` (the
+  ITIR program and its compile-time arguments), so a program graph holding a
+  non-importable object is rejected with a `TypeError` rather than keyed by a
+  name that does not identify it in another process.
 
 An earlier design inferred the fingerprinter from `isinstance(self.cache, dict)`.
 Making it an explicit parameter keeps the two halves of the key — input identity
@@ -344,21 +340,18 @@ What becomes harder / the trade-offs:
 - Correctness of caching depends on deconstructors being faithful: a deconstructor that
   drops content the cached output actually depends on causes false cache hits. What
   counts as "non-semantic" is therefore per-cache, not absolute — `location` is
-  dropped from the persistent ITIR key (the C++ artifact does not depend on it) but
+  dropped from the persistent ITIR key (the generated code does not depend on it) but
   kept in the frontend-stage keys (the lowered IR embeds it). Skips are chosen
   conservatively against the specific cached product for this reason.
 - The **workflow step** behind a persistent `FileCache` must be importable
   (module-level): a lambda or local closure step is a hard error, by design
   (`CachedStep.persistent` pairs `step_fingerprinter=strict_fingerprinter`), so a
   non-reproducible on-disk step identity — the worst failure mode — cannot occur.
-  Everything else is hashed with `lenient_fingerprinter`, which falls back to a
-  structural identity (code object + defaults + closure cells for functions) only
-  stable per CPython version. The price is two fingerprinters to maintain and the
-  fact that the **input** half of a persistent key (e.g. the program graph behind
-  the gtfn/dace caches) is reproducible only per CPython version, not across
-  interpreter upgrades — acceptable because a structural hash still changes with
-  the code (a stale binary is never reused; at worst a key shifts and triggers a
-  rebuild).
+  The **input** half of a persistent key (the program graph behind the gtfn/dace
+  caches) is strict as well. The in-memory caches use `lenient_fingerprinter`,
+  which falls back to a structural identity (code object + defaults + closure
+  cells for functions) only stable per CPython version, which is enough for a key
+  that never leaves the process. The price is two fingerprinters to maintain.
 
 ## Alternatives considered
 

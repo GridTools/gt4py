@@ -8,8 +8,17 @@
 
 import pytest
 
-from gt4py.next.iterator import ir
 from gt4py import eve
+from gt4py.next import fingerprinting
+from gt4py.next.iterator import ir
+
+
+@pytest.fixture(
+    params=[ir.lenient_ir_fingerprinter, fingerprinting.strict_fingerprinter],
+    ids=["lenient_ir", "strict"],
+)
+def fingerprinter(request):
+    return request.param
 
 
 def test_noninstantiable():
@@ -26,17 +35,17 @@ def test_str():
     assert actual == expected
 
 
-def test_fingerprint():
+def test_fingerprint(fingerprinter):
     loc1 = eve.SourceLocation(filename="loc1", line=1, column=1)
     loc2 = eve.SourceLocation(filename="loc2", line=1, column=1)
     node1 = ir.SymRef(id="abc", location=loc1)
     node2 = ir.SymRef(id="abc", location=loc2)
     node3 = ir.SymRef(id="abcd", location=loc1)
-    assert ir.lenient_ir_fingerprinter(node1) == ir.lenient_ir_fingerprinter(node2)
-    assert ir.lenient_ir_fingerprinter(node1) != ir.lenient_ir_fingerprinter(node3)
+    assert fingerprinter(node1) == fingerprinter(node2)
+    assert fingerprinter(node1) != fingerprinter(node3)
 
 
-def test_fingerprint_nested():
+def test_fingerprint_nested(fingerprinter):
     def node_maker(fun: str, filename: str):
         loc = eve.SourceLocation(filename=filename, line=1, column=1)
         return ir.FunCall(
@@ -48,5 +57,5 @@ def test_fingerprint_nested():
     node1 = node_maker("f1", "loc1")
     node2 = node_maker("f1", "loc2")
     node3 = node_maker("f3", "loc1")
-    assert ir.lenient_ir_fingerprinter(node1) == ir.lenient_ir_fingerprinter(node2)
-    assert ir.lenient_ir_fingerprinter(node1) != ir.lenient_ir_fingerprinter(node3)
+    assert fingerprinter(node1) == fingerprinter(node2)
+    assert fingerprinter(node1) != fingerprinter(node3)
