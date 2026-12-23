@@ -229,10 +229,10 @@ in-memory ffront key (so the operator is re-lowered in-process, cheaply, with
 correct locations) but leaves the persistent ITIR key unchanged (so the
 expensive C++/SDFG artifact is still a cache hit and is not rebuilt). The
 generated C++ does not contain locations. The DaCe lowering copies some of them
-into the SDFG's `debuginfo`, which DaCe uses for source maps and validation
-messages but not for code generation; a translation-cache hit can therefore
-return an SDFG whose debug information points at the locations of the program
-that filled the entry.
+into the SDFG's `debuginfo`, which DaCe uses for source maps and in the messages
+of an SDFG validation, but not for code generation; a translation-cache hit can
+therefore return an SDFG whose debug information points at the locations of the
+program that filled the entry.
 
 ### Strict vs. lenient: the tolerance axis
 
@@ -349,10 +349,11 @@ What becomes harder / the trade-offs:
   (`CachedStep.persistent` pairs `step_fingerprinter=strict_fingerprinter`), so a
   non-reproducible on-disk step identity — the worst failure mode — cannot occur.
   The **input** half of a persistent key (the program graph behind the gtfn/dace
-  caches) is strict as well. The in-memory caches use `lenient_fingerprinter`,
-  which falls back to a structural identity (code object + defaults + closure
-  cells for functions) only stable per CPython version, which is enough for a key
-  that never leaves the process. The price is two fingerprinters to maintain.
+  caches) is strict as well. The in-memory caches use lenient fingerprinters
+  (`lenient_fingerprinter`, the frontend `semantic_fingerprinter`), which fall
+  back to a structural identity (code object + defaults + closure cells for
+  functions) only stable per CPython version, which is enough for a key that
+  never leaves the process. The price is two fingerprinters to maintain.
 
 ## Alternatives considered
 

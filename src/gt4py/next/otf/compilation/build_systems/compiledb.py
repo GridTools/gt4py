@@ -17,7 +17,7 @@ import subprocess
 from typing import Final, Optional, TypeVar
 
 from gt4py._core import file_utils, locking
-from gt4py.next import config, errors, fingerprinting, utils
+from gt4py.next import config, errors, fingerprinting
 from gt4py.next.otf import artifacts
 from gt4py.next.otf.binding import interface
 from gt4py.next.otf.compilation import build_data, cache, compiler
@@ -46,9 +46,7 @@ class CompiledbFactory(
 
     cmake_build_type: config.CMakeBuildType = config.CMakeBuildType.DEBUG
     cmake_extra_flags: list[str] = dataclasses.field(default_factory=list)
-    renew_compiledb: bool = dataclasses.field(
-        default=False, metadata=utils.gt4py_metadata(fingerprint=False)
-    )
+    renew_compiledb: bool = False
 
     def __call__(
         self,
