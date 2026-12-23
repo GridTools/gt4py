@@ -13,7 +13,7 @@ In the context of Field View testing, lacking support for specific ITIR features
 is being developed, we decided to use `pytest` fixtures to exclude unsupported tests.
 
 > [!NOTE]
-> The processor list and the exclusion-matrix example below reflect the state when this ADR was written: `GTFN_CPU_IMPERATIVE` and `GTFN_CPU_WITH_TEMPORARIES` no longer exist. The current processors and their exclusion lists are in `tests/next_tests/definitions.py`. The mechanism described here is unchanged.
+> The processor list and the exclusion-matrix example below reflect the state when this ADR was written: `GTFN_CPU_IMPERATIVE` and `GTFN_CPU_WITH_TEMPORARIES` no longer exist. The current processors and their exclusion lists are in `tests/next_tests/definitions.py`. The mechanism described here is unchanged, except that `XFAIL` entries are applied as strict `xfail` markers, so a test that passes on a backend listed as unsupported fails as an unexpected pass.
 
 ## Context
 

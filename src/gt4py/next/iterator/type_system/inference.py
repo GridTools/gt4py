@@ -16,21 +16,13 @@ from typing import Any, Optional, TypeVar, Union
 
 from gt4py import eve
 from gt4py.eve import concepts
-from gt4py.next import common
+from gt4py.next import common, visitors
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils.common_pattern_matcher import is_applied_as_fieldop, is_call_to
 from gt4py.next.iterator.transforms import symbol_ref_utils, trace_shifts
 from gt4py.next.iterator.type_system import type_specifications as it_ts, type_synthesizer
 from gt4py.next.type_system import type_info, type_specifications as ts
 from gt4py.next.type_system.type_info import primitive_constituents
-
-
-def _is_representable_as_int(s: int | str) -> bool:
-    try:
-        int(s)
-        return True
-    except ValueError:
-        return False
 
 
 def _set_node_type(node: itir.Node, type_: ts.TypeSpec) -> None:
@@ -219,7 +211,7 @@ def _type_synthesizer_from_function_type(fun_type: ts.FunctionType):
     )
 
 
-class SanitizeTypes(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
+class SanitizeTypes(visitors.ImmutableLeafSharingTranslator, eve.VisitorWithSymbolTableTrait):
     PRESERVED_ANNEX_ATTRS = ("domain",)
 
     def visit_Node(self, node: itir.Node, *, symtable: dict[str, itir.Node]) -> itir.Node:
@@ -247,7 +239,7 @@ _INITIAL_CONTEXT = {
 
 
 @dataclasses.dataclass
-class ITIRTypeInference(eve.NodeTranslator):
+class ITIRTypeInference(visitors.ImmutableLeafSharingTranslator):
     """
     ITIR type inference algorithm.
 
@@ -467,15 +459,7 @@ class ITIRTypeInference(eve.NodeTranslator):
     # TODO: revisit what we want to do with OffsetLiterals as we already have an Offset type in
     #  the frontend.
     def visit_OffsetLiteral(self, node: itir.OffsetLiteral, **kwargs) -> it_ts.OffsetLiteralType:
-        if _is_representable_as_int(node.value):
-            return it_ts.OffsetLiteralType(
-                value=ts.ScalarType(
-                    kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper())
-                )
-            )
-        else:
-            assert isinstance(node.value, str)
-            return it_ts.OffsetLiteralType(value=node.value)
+        return it_ts.OffsetLiteralType(value=node.value)
 
     def visit_CartesianOffset(
         self, node: itir.CartesianOffset, *, ctx

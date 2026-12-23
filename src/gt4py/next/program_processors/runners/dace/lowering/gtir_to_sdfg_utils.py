@@ -15,7 +15,7 @@ import dace
 
 from gt4py import eve
 from gt4py.eve.xtyping import NestedTuple
-from gt4py.next import common as gtx_common, utils as gtx_utils
+from gt4py.next import common as gtx_common, utils as gtx_utils, visitors
 from gt4py.next.iterator import ir as gtir
 from gt4py.next.iterator.ir_utils import ir_makers as im
 from gt4py.next.program_processors.runners.dace.lowering import gtir_python_codegen
@@ -71,6 +71,25 @@ def get_map_variable(dim: gtx_common.Dimension) -> str:
     dim = gtx_common.as_non_staggered(dim)
     suffix = "dim" if dim.kind == gtx_common.DimensionKind.LOCAL else ""
     return f"i_{dim.value}_gtx_{dim.kind}{suffix}"
+
+
+def get_dimension_from_map_variable(
+    map_variable: str, kind: gtx_common.DimensionKind
+) -> gtx_common.Dimension:
+    """
+    Recover the dimension of a map variable, see `get_map_variable()`.
+
+    Note that the map variable does not distinguish a staggered dimension from its base
+    dimension, therefore the result is always the base dimension.
+
+    Args:
+        map_variable: Name of the map variable.
+        kind: The kind of the dimension, has to be horizontal or vertical.
+    """
+    assert kind != gtx_common.DimensionKind.LOCAL
+    return gtx_common.Dimension(
+        map_variable.removeprefix("i_").removesuffix(f"_{kind}").removesuffix("_gtx"), kind
+    )
 
 
 def make_tasklet_connector_for(name: str) -> str:
@@ -135,7 +154,7 @@ def replace_invalid_symbols(ir: gtir.Program) -> gtir.Program:
     the input IR is returned without copying it.
     """
 
-    class ReplaceSymbols(eve.PreserveLocationVisitor, eve.NodeTranslator):
+    class ReplaceSymbols(eve.PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
         PRESERVED_ANNEX_ATTRS = ("domain",)
 
         T = TypeVar("T", gtir.Sym, gtir.SymRef)

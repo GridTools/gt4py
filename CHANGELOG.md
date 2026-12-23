@@ -2,6 +2,70 @@
 
 Notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.2.8] - 2026-12-22
+
+### General
+
+- Update DaCe to 2.0.0b3.
+- Read shared build caches without locking.
+- Speed up `eve` tree walks and visitors.
+
+### Cartesian
+
+- Support `gtscript.lazy_function`s imported from `__externals__`.
+
+### Next
+
+#### Frontend
+
+- Add a `scan` builtin to scan with a field operator directly at the call site, e.g. `scan(add, axis=KDim, init=0.0)(a)`.
+- Allow Cartesian shifts by an integer expression known at compile time, e.g. `a(IDim + m)` with `m` a static parameter.
+
+#### Backend
+
+- Speed up program translation in the GTFN and DaCe backends.
+- Stop background compilation processes when the main process dies.
+- Accept C++ keywords (e.g. `new`, `auto`) as names in GTFN programs.
+
+#### Embedded
+
+- Fix an error in embedded execution when a neighbor table contains indices outside the field's domain, even if the program never uses those neighbors.
+
+## [1.2.7] - 2026-12-10
+
+### General
+
+- Require gridtools-cpp>=2.4.0, nanobind>=2.0 and filelock\<3.30.
+- Add a `lazy_import_module` utility to `eve` for lazily importing modules and subpackages.
+
+### Next
+
+#### Frontend
+
+- Accept named collections as program arguments.
+- Allow open bounds in named slices.
+- Add readable infinite ranges, a printed-IR round trip and a `cartesian_shift` helper.
+- Rename `NamedIndex` to `Index` and `NamedRange` to `IndexRange`.
+
+#### Backend
+
+- Import `gt4py.next` and compile DaCe CPU programs without creating a GPU device context.
+- Keep float32 literals in the field's precision in DaCe programs.
+- Fix unit-stride handling for tuple arguments in DaCe programs.
+- Default to persistent memory for temporary fields in the DaCe CPU backend.
+- Reduce indirect indexing for operators that share an output field.
+- Infer static unit strides from the backend allocator layout.
+- Include dimensions of unused field parameters in GTFN code generation.
+- Avoid name clashes between program parameters and generated wrapper identifiers.
+
+#### Embedded
+
+- Speed up the JAX JIT call path by avoiding runtime-checkable protocol checks.
+
+#### Other
+
+- Ship a shallow-water model example under `examples/next`, executed.
+
 ## [1.2.6] - 2026-11-24
 
 ### General

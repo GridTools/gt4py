@@ -10,12 +10,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import gt4py.next.ffront.field_operator_ast as foast
-from gt4py.eve import NodeTranslator, traits
+from gt4py.eve import traits
+from gt4py.next import visitors
 from gt4py.next.type_system import type_translation
 
 
 @dataclass(frozen=True)
-class ClosureVarTypeDeduction(NodeTranslator, traits.VisitorWithSymbolTableTrait):
+class ClosureVarTypeDeduction(
+    visitors.ImmutableLeafSharingTranslator, traits.VisitorWithSymbolTableTrait
+):
     """
     Deduce the type of all closure variable declarations.
 
@@ -41,7 +44,10 @@ class ClosureVarTypeDeduction(NodeTranslator, traits.VisitorWithSymbolTableTrait
                 new_symbol: foast.Symbol = foast.Symbol(
                     id=sym.id,
                     location=sym.location,
-                    type=type_translation.from_value(self.closure_vars[sym.id]),
+                    namespace=sym.namespace,
+                    type=type_translation.from_value(
+                        self.closure_vars[sym.id], allow_deferred=True
+                    ),
                 )
                 new_closure_vars.append(new_symbol)
             else:

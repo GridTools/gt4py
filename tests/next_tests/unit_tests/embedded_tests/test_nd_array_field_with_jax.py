@@ -370,7 +370,7 @@ def test_jax_jit_retraces_per_connectivity_buffer():
 
 
 @pytest.mark.requires_jax
-def test_jax_jit_premap_non_contiguous_inverse_image_raises():
+def test_jax_jit_premap_interior_out_of_range_entry():
     import jax
 
     V = Dimension("V")
@@ -382,8 +382,10 @@ def test_jax_jit_premap_non_contiguous_inverse_image_raises():
     )
     field = common._field(jax.numpy.arange(3, dtype=np.float64), domain=common.domain({V: (0, 3)}))
 
-    with pytest.raises(ValueError, match="non-contiguous"):
-        jax.jit(lambda field, conn: field.premap(conn))(field, conn)
+    result = jax.jit(lambda field, conn: field.premap(conn))(field, conn)
+
+    assert result.domain == common.domain({E: (0, 3)})
+    np.testing.assert_array_equal(result.asnumpy()[[0, 2]], [0.0, 1.0])
 
 
 @pytest.mark.requires_jax

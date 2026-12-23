@@ -282,7 +282,7 @@ class MapPromoter(dace_transformation.SingleStateTransformation):
             #  liberal concerning the positivity assumption, but in GT4Py this is not possible.
             second_map_iterations = second_map_iterations.subs(
                 (
-                    (sym, dace.symbol(sym.name, nonnegative=False))
+                    (sym, dace.symbol(sym.name, integer=True, nonnegative=False))
                     for sym in list(second_map_iterations.free_symbols)
                 )
             )

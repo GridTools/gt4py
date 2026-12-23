@@ -29,9 +29,12 @@ from gt4py.next import (
     max_over,
     min_over,
     neighbor_sum,
+    scan,
+    scan_operator,
     where,
 )
-from gt4py.next.ffront import type_specifications as ts_ffront
+from gt4py.next import common
+from gt4py.next.ffront import field_operator_ast as foast, type_specifications as ts_ffront
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
 from gt4py.next.ffront.experimental import as_offset
 from gt4py.next.ffront.fbuiltins import exp, minimum
@@ -53,6 +56,7 @@ TOff = gtx.FieldOffset("TDim", source=TDim, target=(TDim,))
 RenamedV2EDim = gtx.Dimension("RenamedLocal", gtx.DimensionKind.LOCAL)
 renamed_v2e = gtx.FieldOffset("RenamedTag", source=Edge, target=(Vertex, RenamedV2EDim))
 UDim = gtx.Dimension("UDim")
+KDim = gtx.Dimension("KDim", kind=gtx.DimensionKind.VERTICAL)
 
 
 def test_return():
@@ -123,10 +127,67 @@ def test_premap_cartesian_invalid_fractional_offset():
 
 
 def test_premap_cartesian_non_literal_offset():
-    def foo(inp: gtx.Field[[TDim], float64], i: int):
+    def foo(inp: gtx.Field[[TDim], float64], i: gtx.int32):
         return inp(TDim + i)
 
-    with pytest.raises(errors.DSLError, match="literal right-hand side"):
+    reference = im.as_fieldop(
+        im.lambda_("__it")(im.deref(im.shift(im.cartesian_offset(TDim), "i")("__it")))
+    )("inp")
+
+    lowered = FieldOperatorLowering.apply(FieldOperatorParser.apply_to_function(foo))
+    assert lowered.expr == reference
+
+
+def test_premap_cartesian_non_literal_offset_negated():
+    def foo(inp: gtx.Field[[TDim], float64], i: gtx.int32):
+        return inp(TDim - i)
+
+    reference = im.as_fieldop(
+        im.lambda_("__it")(
+            im.deref(im.shift(im.cartesian_offset(TDim), im.call("neg")("i"))("__it"))
+        )
+    )("inp")
+
+    lowered = FieldOperatorLowering.apply(FieldOperatorParser.apply_to_function(foo))
+    assert lowered.expr == reference
+
+
+TStaggeredDim = common.flip_staggered(TDim)
+
+
+def _shift_tdim(inp: gtx.Field[[TDim], float64], i: gtx.int32):
+    return inp(TDim + i)
+
+
+def _shift_tstaggereddim(inp: gtx.Field[[TStaggeredDim], float64], i: gtx.int32):
+    return inp(TStaggeredDim + i)
+
+
+@pytest.mark.parametrize("dim, foo", [(TDim, _shift_tdim), (TStaggeredDim, _shift_tstaggereddim)])
+@pytest.mark.parametrize("n", [-1, 0, 2])
+def test_premap_cartesian_non_literal_offset_agrees_with_cartesian_shift(dim, foo, n):
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    (offset_type,) = (
+        node.type
+        for node in parsed.walk_values().if_isinstance(foast.BinOp)
+        if isinstance(node.type, ts.OffsetType)
+    )
+    assert common.cartesian_shift(dim, n) == (n, offset_type.source)
+
+
+def test_premap_cartesian_non_literal_offset_must_be_index_type():
+    def foo(inp: gtx.Field[[TDim], float64], x: gtx.float64):
+        return inp(TDim + x)
+
+    with pytest.raises(errors.DSLError, match="must be of index type"):
+        FieldOperatorParser.apply_to_function(foo)
+
+
+def test_premap_cartesian_non_literal_offset_must_be_int32():
+    def foo(inp: gtx.Field[[TDim], float64], m: gtx.int64):
+        return inp(TDim - m)
+
+    with pytest.raises(errors.DSLError, match="must be of index type"):
         FieldOperatorParser.apply_to_function(foo)
 
 
@@ -1000,3 +1061,48 @@ def test_named_collections():
     lowered = FieldOperatorLowering.apply(parsed)
 
     # assert False  # TODO
+
+
+@gtx.field_operator
+def _scan_pass(carry: float64, inp: float64, scalar: float64) -> float64:
+    return carry + inp * scalar
+
+
+def _scan_definition(scan_pass: itir.Expr) -> itir.Lambda:
+    return im.lambda_("carry", "inp", "scalar")(
+        im.call(scan_pass)("carry", im.deref("inp"), im.deref("scalar"))
+    )
+
+
+def test_scan_call():
+    def foo(a: gtx.Field[[TDim, KDim], float64], s: float64) -> gtx.Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, forward=False, init=1.0)(a, s)
+
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    lowered = FieldOperatorLowering.apply(parsed)
+
+    scan_op = im.lambda_("inp", "scalar")(
+        im.as_fieldop(
+            im.scan(_scan_definition("_scan_pass"), False, im.literal_from_value(1.0), KDim)
+        )("inp", "scalar")
+    )
+    reference = im.call(scan_op)("a", "s")
+
+    assert lowered.expr == reference
+
+
+def test_scan_operator():
+    @scan_operator(axis=KDim, forward=False, init=1.0)
+    def foo(carry: float64, inp: float64, scalar: float64) -> float64:
+        return carry + inp * scalar
+
+    lowered = FieldOperatorLowering.apply(foo.foast_stage.foast_node)
+
+    scan_pass = im.lambda_("carry", "inp", "scalar")(
+        im.plus("carry", im.multiplies_("inp", "scalar"))
+    )
+    reference = im.as_fieldop(
+        im.scan(_scan_definition(scan_pass), False, im.literal_from_value(1.0), KDim)
+    )("inp", "scalar")
+
+    assert lowered.expr == reference

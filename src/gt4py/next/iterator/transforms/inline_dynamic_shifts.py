@@ -10,7 +10,7 @@ import dataclasses
 
 import gt4py.next.iterator.ir_utils.common_pattern_matcher as cpm
 from gt4py import eve
-from gt4py.next import common, utils
+from gt4py.next import common, utils, visitors
 from gt4py.next.iterator import ir as itir
 from gt4py.next.iterator.transforms import fuse_as_fieldop, inline_lambdas, trace_shifts
 from gt4py.next.iterator.transforms.symbol_ref_utils import collect_symbol_refs
@@ -32,7 +32,7 @@ def _dynamic_shift_args(node: itir.Expr) -> list[bool] | None:
 
 
 @dataclasses.dataclass
-class InlineDynamicShifts(eve.NodeTranslator, eve.VisitorWithSymbolTableTrait):
+class InlineDynamicShifts(visitors.ImmutableLeafSharingTranslator, eve.VisitorWithSymbolTableTrait):
     offset_provider_type: common.OffsetProviderType
     uids: utils.IDGeneratorPool
 

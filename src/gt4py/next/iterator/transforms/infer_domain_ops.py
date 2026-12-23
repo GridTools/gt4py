@@ -7,8 +7,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 import dataclasses
 
-from gt4py.eve import NodeTranslator, PreserveLocationVisitor
-from gt4py.next import common
+from gt4py.eve import PreserveLocationVisitor
+from gt4py.next import common, visitors
 from gt4py.next.iterator import builtins, ir as itir
 from gt4py.next.iterator.ir_utils import (
     common_pattern_matcher as cpm,
@@ -21,7 +21,7 @@ from gt4py.next.type_system import type_specifications as ts
 
 
 @dataclasses.dataclass
-class InferDomainOps(PreserveLocationVisitor, NodeTranslator):
+class InferDomainOps(PreserveLocationVisitor, visitors.ImmutableLeafSharingTranslator):
     grid_type: common.GridType
 
     @classmethod

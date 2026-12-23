@@ -18,7 +18,7 @@ import types as _types
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Final
 
-from gt4py.eve import NodeTranslator
+from gt4py.next import visitors
 from gt4py.next.iterator import ir
 from gt4py.next.type_system import type_specifications as ts, type_translation
 
@@ -141,7 +141,7 @@ AXIS_KIND_SUFFIX: Final = {
 }
 
 
-class PrettyPrinter(NodeTranslator):
+class PrettyPrinter(visitors.ImmutableLeafSharingTranslator):
     def __init__(
         self,
         indent: int = DEFAULT_INDENT,
@@ -224,7 +224,7 @@ class PrettyPrinter(NodeTranslator):
         raise AssertionError()
 
     def visit_OffsetLiteral(self, node: ir.OffsetLiteral, *, prec: int) -> list[str]:
-        return [str(node.value) + "ₒ"]
+        return [node.value + "ₒ"]
 
     def visit_CartesianOffset(self, node: ir.CartesianOffset, *, prec: int) -> list[str]:
         (domain,) = self.visit(node.domain, prec=0)
