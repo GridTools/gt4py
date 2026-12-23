@@ -229,9 +229,10 @@ in-memory ffront key (so the operator is re-lowered in-process, cheaply, with
 correct locations) but leaves the persistent ITIR key unchanged (so the
 expensive C++/SDFG artifact is still a cache hit and is not rebuilt). The
 generated C++ does not contain locations. The DaCe lowering copies some of them
-into the SDFG's `debuginfo`, which DaCe uses for source maps and not for code
-generation; a translation-cache hit can therefore return an SDFG whose debug
-information points at the locations of the program that filled the entry.
+into the SDFG's `debuginfo`, which DaCe uses for source maps and validation
+messages but not for code generation; a translation-cache hit can therefore
+return an SDFG whose debug information points at the locations of the program
+that filled the entry.
 
 ### Strict vs. lenient: the tolerance axis
 

@@ -11,6 +11,7 @@ import pytest
 from gt4py import eve
 from gt4py.next import fingerprinting
 from gt4py.next.iterator import ir
+from gt4py.next.type_system import type_specifications as ts
 
 
 @pytest.fixture(
@@ -59,3 +60,10 @@ def test_fingerprint_nested(fingerprinter):
     node3 = node_maker("f3", "loc1")
     assert fingerprinter(node1) == fingerprinter(node2)
     assert fingerprinter(node1) != fingerprinter(node3)
+
+
+def test_type_in_strict_fingerprint_only():
+    node1 = ir.SymRef(id="abc", type=ts.ScalarType(kind=ts.ScalarKind.FLOAT64))
+    node2 = ir.SymRef(id="abc", type=ts.ScalarType(kind=ts.ScalarKind.FLOAT32))
+    assert fingerprinting.strict_fingerprinter(node1) != fingerprinting.strict_fingerprinter(node2)
+    assert ir.lenient_ir_fingerprinter(node1) == ir.lenient_ir_fingerprinter(node2)

@@ -18,6 +18,7 @@ import textwrap
 import pytest
 
 from gt4py.next import config, fingerprinting
+from gt4py.next.iterator import ir as itir
 from gt4py.next.otf import arguments, workflow
 from gt4py.next.otf.compilation import cache
 
@@ -138,15 +139,19 @@ def _write_program_module(
     return path
 
 
-def _translation_cache_key(path: pathlib.Path) -> str:
+def _lower_program(path: pathlib.Path) -> itir.Program:
     spec = importlib.util.spec_from_file_location(f"program_module_{id(path)}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module.prog.gtir
+
+
+def _translation_cache_key(path: pathlib.Path) -> str:
     translation_cache = cache.persistent_translation_cache(
         _translation_step, "gtfn", config.BuildCacheLifetime.SESSION
     )
     return translation_cache.cache_key(
-        workflow.ConcreteArtifact(module.prog.gtir, arguments.CompileTimeArgs.empty())
+        workflow.ConcreteArtifact(_lower_program(path), arguments.CompileTimeArgs.empty())
     )
 
 
@@ -155,10 +160,20 @@ def _translation_step(inp):
 
 
 def test_translation_cache_key_ignores_source_location(tmp_path):
-    key = _translation_cache_key(_write_program_module(tmp_path / "a"))
+    path = _write_program_module(tmp_path / "a")
+    shifted_path = _write_program_module(tmp_path / "b", blank_lines=7)
+    moved_path = _write_program_module(tmp_path / "moved" / "a")
 
-    assert key == _translation_cache_key(_write_program_module(tmp_path / "b", blank_lines=7))
-    assert key == _translation_cache_key(_write_program_module(tmp_path / "moved" / "a"))
+    key = _translation_cache_key(path)
+    assert key == _translation_cache_key(shifted_path)
+    assert key == _translation_cache_key(moved_path)
+    filenames = {
+        node.location.filename
+        for p in (path, shifted_path, moved_path)
+        for node in _lower_program(p).pre_walk_values().if_isinstance(itir.Node)
+        if node.location is not None
+    }
+    assert filenames == {str(path), str(shifted_path), str(moved_path)}
 
 
 def test_translation_cache_key_distinguishes_programs(tmp_path):
