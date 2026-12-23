@@ -154,7 +154,6 @@ class ProgramFormatterId(_PythonObjectIdMixin, str, enum.Enum):
 # Special marker that skips all tests. This is not a regular pytest marker, but handled explicitly
 # to avoid needing to mark all tests.
 ALL = "all"
-REQUIRES_ATLAS = "requires_atlas"
 USES_APPLIED_SHIFTS = "uses_applied_shifts"
 USES_CAN_DEREF = "uses_can_deref"
 USES_COMPOSITE_SHIFTS = "uses_composite_shifts"

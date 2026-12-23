@@ -97,13 +97,9 @@ jobs:
           - name: test_eve
             args: ""
           - name: test_next
-            args: "(internal, cpu, nomesh)"
+            args: "(internal, cpu)"
           - name: test_next
-            args: "(dace, cpu, nomesh)"
-          - name: test_next
-            args: "(internal, cpu, atlas)"
-          - name: test_next
-            args: "(dace, cpu, atlas)"
+            args: "(dace, cpu)"
           - name: test_storage
             args: "(cpu)"
         exclude: ${{ fromJSON(needs.define-test-sessions-exclusions.outputs.test-sessions-exclusions) }}

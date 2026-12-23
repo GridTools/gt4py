@@ -62,11 +62,6 @@ def test_every_requirement_marker_has_a_probe():
     )
 
 
-@pytest.mark.requires_atlas
-def test_requires_atlas_marker_is_enforced():
-    importlib.import_module("atlas4py")
-
-
 @pytest.mark.requires_jax
 def test_requires_jax_marker_is_enforced():
     importlib.import_module("jax")
