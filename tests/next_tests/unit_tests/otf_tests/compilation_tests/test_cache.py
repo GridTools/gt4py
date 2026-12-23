@@ -170,13 +170,17 @@ def test_translation_cache_key_ignores_source_location(tmp_path):
     key = _translation_cache_key(path)
     assert key == _translation_cache_key(shifted_path)
     assert key == _translation_cache_key(moved_path)
-    filenames = {
-        node.location.filename
-        for p in (path, shifted_path, moved_path)
-        for node in _lower_program(p).pre_walk_values().if_isinstance(itir.Node)
-        if node.location is not None
-    }
-    assert filenames == {str(path), str(shifted_path), str(moved_path)}
+    def locations(p: pathlib.Path) -> set[tuple[str, int]]:
+        return {
+            (node.location.filename, node.location.line)
+            for node in _lower_program(p).pre_walk_values().if_isinstance(itir.Node)
+            if node.location is not None
+        }
+
+    assert {filename for filename, _ in locations(path)} == {str(path)}
+    assert {filename for filename, _ in locations(moved_path)} == {str(moved_path)}
+    lines = {line for _, line in locations(path)}
+    assert {line for _, line in locations(shifted_path)} == {line + 7 for line in lines}
 
 
 def test_translation_cache_key_distinguishes_programs(tmp_path):

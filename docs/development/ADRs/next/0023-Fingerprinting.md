@@ -198,7 +198,8 @@ rules:
   factory returning a per-node `NodeDeconstructor` for `eve.Node`s that skips the
   named child fields, ready to compose as a `concepts.Node` override into a
   `make_*_data_deconstructor` map. The iterator/GTIR `lenient_ir_fingerprinter`
-  skips `location` and `type` with it; it names symbols generated during lowering.
+  skips `location` and `type` with it; its digests name symbols generated during
+  lowering.
 - The ITIR `location` field is marked `gt4py_metadata(fingerprint=False)`, so no
   fingerprint of an ITIR node includes it, in line with ITIR `==` and `hash`. This
   is what keeps the **persistent** (cross-process, on-disk) translation-cache key
