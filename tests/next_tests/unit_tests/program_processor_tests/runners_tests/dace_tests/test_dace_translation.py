@@ -53,7 +53,8 @@ IJFTYPE = ts.FieldType(dims=[IDim, JDim], dtype=FLOAT_TYPE)
         pytest.param(core_defs.DeviceType.CPU, id="CPU"),
         pytest.param(core_defs.DeviceType.CUDA, id="CUDA"),
         pytest.param(core_defs.DeviceType.ROCM, id="ROCM"),
-    ]
+    ],
+    ids=["CPU", "CUDA", "ROCM"],
 )
 def device_type(request) -> Iterator[core_defs.DeviceType]:
     # DaCe caches the GPU backend (`cuda` or `hip`) on first use, see `get_gpu_backend()`,
@@ -587,7 +588,7 @@ def _check_cpu_sdfg_call(sdfg: dace.SDFG) -> None:
     assert not _are_streams_synchronized(sdfg, core_defs.DeviceType.CPU)
 
 
-@pytest.mark.parametrize("sync_call", [False, True])
+@pytest.mark.parametrize("sync_call", [False, True], ids=["async", "sync"])
 def test_generate_sdfg_sync_call(sync_call: bool, device_type: core_defs.DeviceType):
     """Verify that the flag `sync_sdfg_call` takes effect on the SDFG generation."""
     program_name = "field_ir_{}_sync_call".format("with" if sync_call else "without")
