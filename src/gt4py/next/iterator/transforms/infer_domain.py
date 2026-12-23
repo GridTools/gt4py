@@ -570,14 +570,9 @@ def infer_expr(
                 f"'unstructured_domain', got '{scan_domain}'."
             )
         scan_range = _extract_scan_axis(SymbolicDomain.from_expr(scan_domain), scan_dim)
-        if scan_dim not in scan_range:
-            raise ValueError(
-                f"The domain of a scan must have a range on the scan axis '{scan_dim.value}', "
-                f"got '{scan_domain}'."
-            )
         # The original access is no longer available when keeping domains after `concat_where`
         # lowering.
-        if not keep_existing_domains:
+        if scan_dim in scan_range and not keep_existing_domains:
             gtx_utils.tree_map(lambda d: _validate_scan_access(d, scan_dim, scan_range[scan_dim]))(
                 domain
             )
