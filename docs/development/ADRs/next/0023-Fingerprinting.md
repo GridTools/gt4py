@@ -202,10 +202,11 @@ rules:
   lowering.
 - The ITIR `location` field is marked `gt4py_metadata(fingerprint=False)`, so the
   fingerprinters built on the metadata-aware fallback (`strict_fingerprinter`,
-  `lenient_fingerprinter`) leave it out of every ITIR node, in line with ITIR `==` and `hash`. This
-  is what keeps the **persistent** (cross-process, on-disk) translation-cache key
-  stable when only source locations shift (an unrelated edit above a stencil, a
-  moved checkout or virtual environment). `type` is kept in that key.
+  `lenient_fingerprinter`) leave it out of every ITIR node, in line with ITIR `==`
+  and `hash`. This is what keeps the **persistent** (cross-process, on-disk)
+  translation-cache key stable when only source locations shift (an unrelated
+  edit above a stencil, a moved checkout or virtual environment). `type` is kept
+  in that key.
 - The FOAST/PAST `semantic_fingerprinter`, by contrast, skips **nothing** — it keys
   the **in-memory** frontend-stage caches, whose cached product (the lowered IR) has
   `SourceLocation`s baked in by `PreserveLocationVisitor`. If two textually identical
