@@ -50,6 +50,29 @@ def dead_code_elimination(
     and `tuple_get` propagation would also remove the tuple. Additionally, `non_trivial_expr`,
     must be a non-trivial expression as otherwise cps tuple inlining would also resolve this case.
     """
+    # A single round can leave dead code behind: the last `InlineLambdas` can expose a constant
+    # after `ConstantFolding` ran, e.g.
+    # ```
+    # (λ(a, m) → let tmp = as_fieldop(...)(a) in if_(m == 8, a, tmp + tmp))(a, 8)
+    # ```
+    # becomes `let tmp = as_fieldop(...)(a) in if_(8 == 8, a, tmp + tmp)`, so repeat until the
+    # program does not change anymore.
+    for _ in range(10):
+        eliminated = _dead_code_elimination_round(
+            program, uids=uids, offset_provider_type=offset_provider_type
+        )
+        if eliminated == program:
+            return eliminated
+        program = eliminated
+    raise RuntimeError("Dead code elimination did not converge.")
+
+
+def _dead_code_elimination_round(
+    program: itir.Program,
+    *,
+    uids: utils.IDGeneratorPool,
+    offset_provider_type: common.OffsetProviderType,
+) -> itir.Program:
     # ensure all constant let bindings are inlined
     # `let var=True in if_(var, val1, val2) end` -> `if_(True, val1, val2)`
     # TODO(tehrengruber): we only want to inline literals here

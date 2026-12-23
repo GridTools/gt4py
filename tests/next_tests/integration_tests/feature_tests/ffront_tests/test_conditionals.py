@@ -43,6 +43,38 @@ def test_simple_if(condition, cartesian_case):
     cases.verify(cartesian_case, simple_if, a, b, condition, out=out, ref=a if condition else b)
 
 
+@gtx.field_operator
+def _static_condition(a: cases.IField, b: cases.IField, condition: bool) -> cases.IField:
+    tmp = a + b
+    return a if condition else tmp * tmp
+
+
+@gtx.program
+def _static_condition_program(a: cases.IField, b: cases.IField, condition: bool, out: cases.IField):
+    _static_condition(a, b, condition, out=out)
+
+
+@pytest.mark.uses_scalar_in_control_flow
+@pytest.mark.parametrize("condition", [True, False])
+def test_static_condition(condition, cartesian_case):
+    program = _static_condition_program.with_static_params("condition")
+    a = cases.allocate(cartesian_case, program, "a")()
+    b = cases.allocate(cartesian_case, program, "b")()
+    out = cases.allocate(cartesian_case, program, "out")()
+    tmp = a.asnumpy() + b.asnumpy()
+
+    cases.verify(
+        cartesian_case,
+        program,
+        a,
+        b,
+        condition,
+        out,
+        inout=out,
+        ref=a.asnumpy() if condition else tmp * tmp,
+    )
+
+
 # TODO(tehrengruber): test with fields on different domains
 @pytest.mark.uses_scalar_in_control_flow
 @pytest.mark.parametrize("condition1", [True, False])
