@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, ClassVar, List, Optional
 import gt4py.eve as eve
 from gt4py.eve import Coerced, SymbolName, SymbolRef, concepts, utils as eve_utils
 from gt4py.eve.traits import SymbolTableTrait, ValidatedSymbolTableTrait
-from gt4py.next import common, fingerprinting
+from gt4py.next import common, fingerprinting, utils
 from gt4py.next.iterator.builtins import BUILTINS
 from gt4py.next.type_system import type_specifications as ts
 
@@ -32,7 +32,12 @@ lenient_ir_fingerprinter: fingerprinting.Fingerprinter = fingerprinting.make_fin
 
 @eve_utils.noninstantiable
 class Node(eve.Node):
-    location: Optional[concepts.SourceLocation] = eve.field(default=None, repr=False, compare=False)
+    location: Optional[concepts.SourceLocation] = eve.field(
+        default=None,
+        repr=False,
+        compare=False,
+        metadata=utils.gt4py_metadata(fingerprint=False),
+    )
 
     # TODO(tehrengruber): include in comparison if value is not None
     type: Optional[ts.TypeSpec] = eve.field(default=None, repr=False, compare=False)
