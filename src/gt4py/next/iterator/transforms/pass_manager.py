@@ -22,6 +22,7 @@ from gt4py.next.iterator.transforms import (
     inline_dynamic_shifts,
     inline_fundefs,
     inline_lifts,
+    inline_scan_domains,
     prune_empty_concat_where,
     remove_broadcast,
     symbol_ref_utils,
@@ -179,6 +180,7 @@ def apply_common_transforms(
     )  # domain inference does not support dynamic offsets yet
     ir = infer_domain_ops.InferDomainOps.apply(ir)
     ir = concat_where.canonicalize_domain_argument(ir)
+    ir = inline_scan_domains.inline_scan_domains(ir)  # before domain inference
 
     ir = infer_domain.infer_program(
         ir,
@@ -299,6 +301,7 @@ def apply_fieldview_transforms(
     ir = infer_domain_ops.InferDomainOps.apply(ir)
     ir = concat_where.canonicalize_domain_argument(ir)
     ir = ConstantFolding.apply(ir)  # type: ignore[assignment]  # always an itir.Program
+    ir = inline_scan_domains.inline_scan_domains(ir)  # before domain inference
 
     ir = infer_domain.infer_program(
         ir,

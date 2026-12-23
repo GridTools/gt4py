@@ -883,6 +883,51 @@ def test_scan_range_bound_named_like_pass_parameter(cartesian_case):
 
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
+@pytest.mark.parametrize("computed_input", [False, True])
+def test_scans_with_shared_computed_range_bound(cartesian_case, computed_input):
+    @gtx.field_operator
+    def add(carry: float, inp: float) -> float:
+        return carry + inp
+
+    @gtx.field_operator
+    def add_twice(carry: float, inp: float) -> float:
+        return carry + 2.0 * inp
+
+    @gtx.field_operator
+    def scans(inp: cases.IKFloatField, k_start: int32) -> cases.IKFloatField:
+        start = k_start + 1
+        return scan(add, range=(KDim, start, 9), forward=True, init=0.0)(inp) + scan(
+            add_twice, range=(KDim, start, 9), forward=True, init=0.0
+        )(inp)
+
+    @gtx.field_operator
+    def scans_of_computed_input(inp: cases.IKFloatField, k_start: int32) -> cases.IKFloatField:
+        shifted = inp + 1.0
+        return scans(shifted, k_start) + shifted
+
+    @gtx.program
+    def prog_of_input(inp: cases.IKFloatField, k_start: int32, out: cases.IKFloatField):
+        scans(inp, k_start, out=out, domain={IDim: (0, 5), KDim: (2, 9)})
+
+    @gtx.program
+    def prog_of_computed_input(inp: cases.IKFloatField, k_start: int32, out: cases.IKFloatField):
+        scans_of_computed_input(inp, k_start, out=out, domain={IDim: (0, 5), KDim: (2, 9)})
+
+    prog = prog_of_computed_input if computed_input else prog_of_input
+
+    inp = cases.allocate(cartesian_case, prog, "inp")()
+    out = cases.allocate(cartesian_case, prog, "out").zeros()()
+    scan_inp = inp.asnumpy() + 1.0 if computed_input else inp.asnumpy()
+    ref = np.zeros_like(scan_inp)
+    ref[:, 2:] = 3.0 * np.cumsum(scan_inp[:, 2:], axis=1) + (
+        scan_inp[:, 2:] if computed_input else 0.0
+    )
+
+    cases.verify(cartesian_case, prog, inp, 1, out, inout=out, ref=ref)
+
+
+@pytest.mark.uses_scan
+@pytest.mark.uses_scan_in_field_operator
 @pytest.mark.uses_tuple_returns
 @pytest.mark.uses_program_with_sliced_out_arguments
 def test_scan_range_tuple_outputs_on_different_domains(cartesian_case):
