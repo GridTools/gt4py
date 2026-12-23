@@ -170,6 +170,7 @@ def test_translation_cache_key_ignores_source_location(tmp_path):
     key = _translation_cache_key(path)
     assert key == _translation_cache_key(shifted_path)
     assert key == _translation_cache_key(moved_path)
+
     def locations(p: pathlib.Path) -> set[tuple[str, int]]:
         return {
             (node.location.filename, node.location.line)
