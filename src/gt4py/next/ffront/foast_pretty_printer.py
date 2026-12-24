@@ -189,7 +189,7 @@ class _PrettyPrinter(TemplatedGenerator):
     FieldOperator = as_fmt("@field_operator\n{definition}")
 
     ScanOperator = as_fmt(
-        "@scan_operator(axis={axis}, forward={forward}, init={init})\n{definition}"
+        "@scan_operator(range={range}, forward={forward}, init={init})\n{definition}"
     )
 
     def _precedence(self, node: foast.LocatedNode) -> int:

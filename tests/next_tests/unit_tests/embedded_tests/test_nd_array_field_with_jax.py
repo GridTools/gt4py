@@ -715,7 +715,7 @@ def test_jax_jit_scan_operator():
 
     K = Dimension("K", kind=DimensionKind.VERTICAL)
 
-    @gtx.scan_operator(axis=K, forward=True, init=0.0)
+    @gtx.scan_operator(range=(K, 0, 4), forward=True, init=0.0)
     def scaled_cumsum(state: gtx.float64, x: gtx.float64, a: gtx.float64) -> gtx.float64:
         return state + a * x
 

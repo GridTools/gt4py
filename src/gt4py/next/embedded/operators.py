@@ -36,6 +36,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
     forward: bool
     init: xtyping.MaybeNestedInTuple[core_defs.ScalarT]
     axis: common.Dimension
+    range: common.UnitRange
 
     def __call__(  # type: ignore[override]
         self,
@@ -48,13 +49,7 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         scan_axis = self.axis
         all_args = [*args, *kwargs.values()]
         domain_intersection = _intersect_scan_args(*all_args)
-        scan_range = next(
-            (nr for nr in embedded_context.get_column_ranges() if nr.dim == scan_axis), None
-        )
-        if scan_range is None:
-            raise errors.exceptions.EmbeddedExecutionError(
-                f"Scan axis '{scan_axis}' has no range, or ranges that differ, in the output domain."
-            )
+        scan_range = common.IndexRange(scan_axis, self.range)
         if scan_axis in domain_intersection.dims:
             scan_range = common.IndexRange(
                 scan_axis, scan_range.value & domain_intersection[scan_axis].value
@@ -100,12 +95,6 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
         return res
 
 
-def _get_out_domain(out: xtyping.MaybeNestedInTuple[common.MutableField]) -> common.Domain:
-    return embedded_common.domain_intersection(
-        *[f.domain for f in utils.flatten_nested_tuple((out,))]
-    )
-
-
 def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) -> Optional[_R]:
     if "out" in kwargs:
         # called from program or direct field_operator as program
@@ -133,13 +122,10 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
             container_extracted_out,
             common.MutableField,  # type: ignore[type-abstract]  # MutableField is abstract/generic
         )
-        out_domain = (
-            utils.tree_map(common.domain)(domain)
-            if domain is not None
-            else _get_out_domain(container_extracted_out)
-        )
-
-        new_context_kwargs["column_ranges"] = _get_vertical_ranges(out_domain)
+        if domain is not None:
+            out_domain = utils.tree_map(common.domain)(domain)
+        else:
+            out_domain = utils.tree_map(lambda f: f.domain)(container_extracted_out)
 
         with embedded_context.update(**new_context_kwargs):
             res = op(*args, **kwargs)
@@ -152,18 +138,6 @@ def field_operator_call(op: EmbeddedOperator[_R, _P], args: Any, kwargs: Any) ->
             # assuming we wanted to call the field_operator as program, otherwise `offset_provider` would not be there
             raise errors.MissingArgumentError(None, "out", True)
         return op(*args, **kwargs)
-
-
-def _get_vertical_ranges(
-    domain: xtyping.MaybeNestedInTuple[common.Domain],
-) -> tuple[common.IndexRange, ...]:
-    ranges: dict[common.Dimension, common.IndexRange] = {}
-    ambiguous: set[common.Dimension] = set()
-    for d in utils.flatten_nested_tuple((domain,)):
-        for nr in d:
-            if nr.dim.kind == common.DimensionKind.VERTICAL and ranges.setdefault(nr.dim, nr) != nr:
-                ambiguous.add(nr.dim)
-    return tuple(nr for dim, nr in ranges.items() if dim not in ambiguous)
 
 
 def _tuple_assign_field(

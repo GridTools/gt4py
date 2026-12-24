@@ -25,7 +25,9 @@ def test_scan_init_duplicated(cartesian_case):
     GTFN currently doesn't like if the expression gets cse-extracted.
     """
 
-    @gtx.scan_operator(axis=KDim, forward=True, init=((1.0,), (1.0,)))
+    @gtx.scan_operator(
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=((1.0,), (1.0,))
+    )
     def testee_scan(
         state: tuple[tuple[float], tuple[float]], inp: float
     ) -> tuple[tuple[float], tuple[float]]:

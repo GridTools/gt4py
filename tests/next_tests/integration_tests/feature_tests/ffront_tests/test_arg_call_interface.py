@@ -144,7 +144,7 @@ def test_call_field_operator_from_program(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_scan_in_field_operator
 def test_call_scan_operator_from_field_operator(cartesian_case):
-    @scan_operator(axis=KDim, forward=True, init=0.0)
+    @scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def testee_scan(state: float, x: float, y: float) -> float:
         return state + x + 2.0 * y
 
@@ -167,7 +167,7 @@ def test_call_scan_operator_from_field_operator(cartesian_case):
 
 @pytest.mark.uses_scan
 def test_call_scan_operator_from_program(cartesian_case):
-    @scan_operator(axis=KDim, forward=True, init=0.0)
+    @scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def testee_scan(state: float, x: float, y: float) -> float:
         return state + x + 2.0 * y
 
@@ -258,7 +258,12 @@ def test_missing_arg_field_operator(cartesian_case):
 def test_missing_arg_scan_operator(cartesian_case):
     """Test that calling a scan_operator without required args raises an error."""
 
-    @gtx.scan_operator(backend=cartesian_case.backend, axis=KDim, init=0.0, forward=True)
+    @gtx.scan_operator(
+        backend=cartesian_case.backend,
+        range=(KDim, 0, cartesian_case.default_sizes[KDim]),
+        init=0.0,
+        forward=True,
+    )
     def sum(state: float, a: float) -> float:
         return state + a
 

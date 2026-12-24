@@ -809,7 +809,7 @@ def _scan_pass(carry: float, inp: float) -> float:
 
 def test_scan_call():
     def scan_call(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, init=0.0)(a)
+        return scan(_scan_pass, range=(KDim, 0, 10), init=0.0)(a)
 
     parsed = FieldOperatorParser.apply_to_function(scan_call)
 
@@ -821,14 +821,22 @@ def test_scan_call():
 def test_scan_operator_field_param():
     with pytest.raises(errors.DSLError, match=r"must take and return scalars"):
 
-        @scan_operator(axis=KDim, forward=True, init=0.0)
+        @scan_operator(range=(KDim, 0, 10), forward=True, init=0.0)
         def field_param(carry: float, inp: Field[[TDim, KDim], float64]) -> float:
             return carry
 
 
+def test_scan_operator_missing_range():
+    with pytest.raises(TypeError, match=r"missing 1 required keyword-only argument: 'range'"):
+
+        @scan_operator(forward=True, init=0.0)
+        def missing_range(carry: float, inp: float) -> float:
+            return carry + inp
+
+
 def test_scan_call_not_called():
     def scan_not_called(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        op = scan(_scan_pass, axis=KDim, init=0.0)
+        op = scan(_scan_pass, range=(KDim, 0, 10), init=0.0)
         return a
 
     with pytest.raises(
@@ -837,12 +845,43 @@ def test_scan_call_not_called():
         _ = FieldOperatorParser.apply_to_function(scan_not_called)
 
 
-def test_scan_call_missing_axis():
-    def missing_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+def test_scan_call_missing_range():
+    def missing_range(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
         return scan(_scan_pass, init=0.0)(a)
 
-    with pytest.raises(errors.DSLError, match=r"missing a required .*argument: 'axis'"):
-        _ = FieldOperatorParser.apply_to_function(missing_axis)
+    with pytest.raises(errors.DSLError, match=r"missing a required .*argument: 'range'"):
+        _ = FieldOperatorParser.apply_to_function(missing_range)
+
+
+def test_scan_call_axis_instead_of_range():
+    def axis_instead_of_range(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, axis=KDim, init=0.0)(a)
+
+    with pytest.raises(errors.DSLError, match=r"missing a required .*argument: 'range'"):
+        _ = FieldOperatorParser.apply_to_function(axis_instead_of_range)
+
+
+def test_scan_call_malformed_range():
+    def malformed_range(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, range=(KDim, 0.0, 10), init=0.0)(a)
+
+    with pytest.raises(
+        errors.DSLError, match=r"'range' to scan operator '_scan_pass' must be a tuple"
+    ):
+        _ = FieldOperatorParser.apply_to_function(malformed_range)
+
+
+def test_scan_call_runtime_range():
+    def runtime_range(
+        a: Field[[TDim, KDim], float64], start: int32, stop: int32
+    ) -> Field[[TDim, KDim], float64]:
+        return scan(_scan_pass, range=(KDim, start, stop), init=0.0)(a)
+
+    parsed = FieldOperatorParser.apply_to_function(runtime_range)
+
+    assert parsed.type.returns == ts.FieldType(
+        dims=[TDim, KDim], dtype=ts.ScalarType(kind=ts.ScalarKind.FLOAT64)
+    )
 
 
 def test_scan_call_axis_positional():
@@ -855,7 +894,7 @@ def test_scan_call_axis_positional():
 
 def test_scan_call_unexpected_kwarg():
     def unexpected_kwarg(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, init=0.0, backward=True)(a)
+        return scan(_scan_pass, range=(KDim, 0, 10), init=0.0, backward=True)(a)
 
     with pytest.raises(errors.DSLError, match=r"unexpected keyword argument 'backward'"):
         _ = FieldOperatorParser.apply_to_function(unexpected_kwarg)
@@ -863,10 +902,11 @@ def test_scan_call_unexpected_kwarg():
 
 def test_scan_call_non_vertical_axis():
     def non_vertical_axis(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=TDim, init=0.0)(a)
+        return scan(_scan_pass, range=(TDim, 0, 10), init=0.0)(a)
 
     with pytest.raises(
-        errors.DSLError, match=r"'axis' to scan operator '_scan_pass' must be a vertical dimension"
+        errors.DSLError,
+        match=r"dimension in argument 'range' to scan operator '_scan_pass' must be a vertical dimension",
     ):
         _ = FieldOperatorParser.apply_to_function(non_vertical_axis)
 
@@ -875,7 +915,7 @@ def test_scan_call_non_constant_forward():
     def non_constant_forward(
         a: Field[[TDim, KDim], float64], forward: bool
     ) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, init=0.0, forward=forward)(a)
+        return scan(_scan_pass, range=(KDim, 0, 10), init=0.0, forward=forward)(a)
 
     with pytest.raises(
         errors.DSLError,
@@ -888,7 +928,7 @@ def test_scan_call_non_constant_init():
     def non_constant_init(
         a: Field[[TDim, KDim], float64], init: float64
     ) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, init=init)(a)
+        return scan(_scan_pass, range=(KDim, 0, 10), init=init)(a)
 
     with pytest.raises(
         errors.DSLError,
@@ -909,7 +949,7 @@ def _scan_pass_state(carry: _State, inp: float) -> _State:
 
 def test_scan_call_named_collection_init():
     def named_collection_init(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass_state, axis=KDim, init=_State(value=0.0))(a).value
+        return scan(_scan_pass_state, range=(KDim, 0, 10), init=_State(value=0.0))(a).value
 
     parsed = FieldOperatorParser.apply_to_function(named_collection_init)
 
@@ -922,7 +962,7 @@ def test_scan_call_non_constant_named_collection_init():
     def non_constant_named_collection_init(
         a: Field[[TDim, KDim], float64], init: float64
     ) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass_state, axis=KDim, init=_State(value=init))(a).value
+        return scan(_scan_pass_state, range=(KDim, 0, 10), init=_State(value=init))(a).value
 
     with pytest.raises(
         errors.DSLError,
@@ -933,7 +973,7 @@ def test_scan_call_non_constant_named_collection_init():
 
 def test_scan_call_wrong_init_type():
     def wrong_init_type(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, init=0)(a)
+        return scan(_scan_pass, range=(KDim, 0, 10), init=0)(a)
 
     with pytest.raises(errors.DSLError, match=r"Argument 'init' to scan operator '_scan_pass'"):
         _ = FieldOperatorParser.apply_to_function(wrong_init_type)
@@ -941,7 +981,7 @@ def test_scan_call_wrong_init_type():
 
 def test_scan_call_pass_not_a_field_operator():
     def pass_is_builtin(a: Field[[TDim, KDim], float64]) -> Field[[TDim, KDim], float64]:
-        return scan(where, axis=KDim, init=0.0)(a)
+        return scan(where, range=(KDim, 0, 10), init=0.0)(a)
 
     with pytest.raises(errors.DSLError, match=r"The scan pass must be a field operator"):
         _ = FieldOperatorParser.apply_to_function(pass_is_builtin)
@@ -949,7 +989,7 @@ def test_scan_call_pass_not_a_field_operator():
 
 def test_scan_call_without_field_args():
     def scalar_args(a: float64) -> Field[[TDim, KDim], float64]:
-        return scan(_scan_pass, axis=KDim, init=0.0)(a)
+        return scan(_scan_pass, range=(KDim, 0, 10), init=0.0)(a)
 
     with pytest.raises(
         errors.DSLError,

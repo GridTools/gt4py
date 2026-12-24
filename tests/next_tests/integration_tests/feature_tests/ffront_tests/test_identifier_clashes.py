@@ -63,7 +63,7 @@ def test_program_parameter_named_like_dimension(cartesian_case):
 @pytest.mark.uses_scan
 @pytest.mark.uses_cpp_keywords_as_names
 def test_scan_operator_parameters_and_local_names(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def testee_scan(new: float64, auto: float64) -> float64:
         this = auto * 2.0
         return new + this * this
@@ -80,7 +80,7 @@ def test_scan_operator_parameters_and_local_names(cartesian_case):
 
 @pytest.mark.uses_scan
 def test_scan_operator_parameter_named_like_builtin(cartesian_case):
-    @gtx.scan_operator(axis=KDim, forward=True, init=0.0)
+    @gtx.scan_operator(range=(KDim, 0, cartesian_case.default_sizes[KDim]), forward=True, init=0.0)
     def testee_scan(state: float64, log: float64) -> float64:
         return state + log
 

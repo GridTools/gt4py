@@ -75,9 +75,24 @@ def func_to_foast(inp: DSLFieldOperatorDef) -> FOASTOperatorDef:
     try:
         foast_definition_node = FieldOperatorParser.apply(source_def, closure_vars, annotations)
         loc = foast_definition_node.location
+
+        def attribute_node(key: str, value: Any) -> foast.Expr:
+            if key == "range":
+                return foast.TupleExpr(
+                    elts=[
+                        foast.Constant(
+                            value=element, type=type_translation.from_value(element), location=loc
+                        )
+                        for element in value
+                    ],
+                    location=loc,
+                )
+            return foast.Constant(
+                value=value, type=type_translation.from_value(value), location=loc
+            )
+
         operator_attribute_nodes = {
-            key: foast.Constant(value=value, type=type_translation.from_value(value), location=loc)
-            for key, value in inp.attributes.items()
+            key: attribute_node(key, value) for key, value in inp.attributes.items()
         }
         untyped_foast_node = inp.node_class(
             id=foast_definition_node.id,

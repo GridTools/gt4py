@@ -116,7 +116,7 @@ def test_default_backend_is_respected_scan_operator(cartesian_case):
     """Test that manually calling the scan operator without setting the backend raises an error."""
 
     # Important not to set the backend here!
-    @gtx.scan_operator(axis=KDim, init=0.0, forward=True)
+    @gtx.scan_operator(range=(KDim, 0, 10), init=0.0, forward=True)
     def sum(state: float, a: float) -> float:
         return state + a
 

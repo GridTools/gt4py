@@ -178,6 +178,41 @@ def _extract_scan_axis(
     return {axis: domain.ranges[axis]} if axis in domain.ranges else {}
 
 
+def _integer_value(expr: itir.Expr) -> Optional[int]:
+    folded = constant_folding.ConstantFolding.apply(expr)
+    if isinstance(folded, itir.Literal) and type_info.is_integral_scalar(folded.type):
+        return int(folded.value)
+    return None
+
+
+def _validate_scan_access(
+    domain: NonTupleDomainAccess,
+    axis: common.Dimension,
+    scan_range: domain_utils.SymbolicRange,
+) -> None:
+    if (
+        isinstance(domain, DomainAccessDescriptor)
+        or axis not in domain.ranges
+        or domain.empty() is not False
+    ):
+        return
+    accessed_range = domain.ranges[axis]
+
+    accessed_start, accessed_stop = (
+        _integer_value(accessed_range.start),
+        _integer_value(accessed_range.stop),
+    )
+    scan_start, scan_stop = _integer_value(scan_range.start), _integer_value(scan_range.stop)
+    if (accessed_start is not None and scan_start is not None and accessed_start < scan_start) or (
+        accessed_stop is not None and scan_stop is not None and accessed_stop > scan_stop
+    ):
+        raise ValueError(
+            f"Scan access on axis '{axis.value}' is outside the scan range: "
+            f"accessed [{accessed_range.start}, {accessed_range.stop}), "
+            f"scan range [{scan_range.start}, {scan_range.stop})."
+        )
+
+
 def _infer_as_fieldop(
     applied_fieldop: itir.FunCall,
     target_domain: DomainAccess,
@@ -495,8 +530,10 @@ def infer_expr(
         bidirectional=False if not isinstance(expr.type, ts.DeferredType) else True,
     )
 
-    if cpm.is_applied_as_fieldop(expr) and cpm.is_call_to(expr.fun.args[0], "scan"):
-        axis_literal = expr.fun.args[0].args[3]
+    if cpm.is_applied_scan(expr):
+        scan_expr = expr.fun.args[0]
+        assert isinstance(scan_expr, itir.FunCall)
+        axis_literal = scan_expr.args[3]
         assert isinstance(axis_literal, itir.AxisLiteral)
         axis = ir_misc.dim_from_axis_literal(axis_literal)
         additional_dims = gtx_utils.tree_map(
@@ -518,6 +555,34 @@ def infer_expr(
             else d
         )
     )(domain, el_types, additional_dims)
+
+    # A scan is computed on the vertical range of its domain argument, independent of the
+    # domain it is accessed on.
+    if cpm.is_applied_scan(expr) and len(expr.fun.args) == 2:
+        scan_expr, scan_domain = expr.fun.args
+        assert isinstance(scan_expr, itir.FunCall)
+        scan_axis = scan_expr.args[3]
+        assert isinstance(scan_axis, itir.AxisLiteral)
+        scan_dim = ir_misc.dim_from_axis_literal(scan_axis)
+        if not cpm.is_call_to(scan_domain, ("cartesian_domain", "unstructured_domain")):
+            raise ValueError(
+                "The domain of a scan must be a call to 'cartesian_domain' or "
+                f"'unstructured_domain', got '{scan_domain}'."
+            )
+        scan_range = _extract_scan_axis(SymbolicDomain.from_expr(scan_domain), scan_dim)
+        # The original access is no longer available when keeping domains after `concat_where`
+        # lowering.
+        if scan_dim in scan_range and not keep_existing_domains:
+            gtx_utils.tree_map(lambda d: _validate_scan_access(d, scan_dim, scan_range[scan_dim]))(
+                domain
+            )
+        domain = gtx_utils.tree_map(
+            lambda d: (
+                SymbolicDomain(d.grid_type, {**d.ranges, **scan_range})
+                if isinstance(d, SymbolicDomain)
+                else d
+            )
+        )(domain)
 
     inferred_expr, accessed_domains = _infer_expr(
         expr,

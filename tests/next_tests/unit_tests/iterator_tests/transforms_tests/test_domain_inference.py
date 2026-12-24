@@ -22,7 +22,7 @@ from gt4py.next.iterator.ir_utils import (
     domain_utils,
     ir_makers as im,
 )
-from gt4py.next.iterator.transforms import infer_domain
+from gt4py.next.iterator.transforms import concat_where, infer_domain
 from gt4py.next.iterator.transforms.constant_folding import ConstantFolding
 from gt4py.next.type_system import type_specifications as ts
 from next_tests.integration_tests.cases_utils import IDim, JDim, KDim
@@ -1173,6 +1173,183 @@ def test_scan():
         domain,
         {"a": im.domain(common.GridType.CARTESIAN, {IDim: (1, 12)})},
     )
+
+
+@pytest.mark.parametrize("accessed_range", [(2, 4), (0, 10)])
+def test_scan_pinned_vertical_range(accessed_range):
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    stencil = im.scan(im.lambda_("carry", "it")(im.plus("carry", im.deref("it"))), True, 0.0, KDim)
+    pinned = im.domain(
+        common.GridType.CARTESIAN,
+        {IDim: (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE), KDim: (0, 10)},
+    )
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: accessed_range})
+    testee = im.as_fieldop(stencil, pinned)(im.ref("a", float_ik_field))
+    inferred = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (0, 10)})
+    expected = im.as_fieldop(stencil, inferred)(im.ref("a", float_ik_field))
+
+    run_test_expr(testee, expected, domain, {"a": inferred})
+
+
+def _scan_with_pinned_range(
+    vertical_range: tuple[itir.Expr | int, itir.Expr | int] = (2, 5),
+) -> itir.FunCall:
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    stencil = im.scan(im.lambda_("carry", "it")(im.plus("carry", im.deref("it"))), True, 0.0, KDim)
+    pinned = im.domain(
+        common.GridType.CARTESIAN,
+        {
+            IDim: (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE),
+            KDim: vertical_range,
+        },
+    )
+    return im.as_fieldop(stencil, pinned)(im.ref("a", float_ik_field))
+
+
+@pytest.mark.parametrize("accessed_range", [(0, 2), (5, 7)])
+def test_scan_access_outside_pinned_vertical_range(accessed_range):
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: accessed_range})
+
+    with pytest.raises(
+        ValueError,
+        match=rf"KDim.*accessed \[{accessed_range[0]}, {accessed_range[1]}\), "
+        r"scan range \[2, 5\)",
+    ):
+        infer_domain.infer_expr(
+            _scan_with_pinned_range(),
+            domain_utils.SymbolicDomain.from_expr(domain),
+            offset_provider={},
+        )
+
+
+@pytest.mark.parametrize(
+    "ranges",
+    [
+        {IDim: (0, 5), KDim: (6, 6)},
+        {IDim: (0, 0), KDim: (5, 7)},
+        {IDim: (0, 1), KDim: (0, im.ref("n", ts.ScalarType(kind=ts.ScalarKind.INT32)))},
+    ],
+)
+def test_scan_possibly_empty_access_outside_pinned_vertical_range(ranges):
+    domain = im.domain(common.GridType.CARTESIAN, ranges)
+
+    infer_domain.infer_expr(
+        _scan_with_pinned_range(),
+        domain_utils.SymbolicDomain.from_expr(domain),
+        offset_provider={},
+    )
+
+
+def test_scan_access_shifted_outside_pinned_vertical_range():
+    shifted = im.as_fieldop(im.lambda_("it")(im.deref(im.shift(Koff, 1)("it"))))(
+        _scan_with_pinned_range()
+    )
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (1, 5)})
+
+    with pytest.raises(ValueError, match=r"KDim.*accessed \[2, 6\), scan range \[2, 5\)"):
+        infer_domain.infer_expr(
+            shifted,
+            domain_utils.SymbolicDomain.from_expr(domain),
+            offset_provider={},
+        )
+
+
+def test_scan_access_clipped_by_concat_where():
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (0, 5)})
+    cond = im.domain(common.GridType.CARTESIAN, {KDim: (2, itir.InfinityLiteral.POSITIVE)})
+    testee = im.concat_where(
+        cond, _scan_with_pinned_range(), im.as_fieldop("deref")(im.ref("a", float_ik_field))
+    )
+
+    actual, _ = infer_domain.infer_expr(
+        testee, domain_utils.SymbolicDomain.from_expr(domain), offset_provider={}
+    )
+
+    expected = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (2, 5)})
+    assert actual.args[1].fun.args[1] == expected
+
+    lowered = concat_where.transform_to_as_fieldop(actual)
+    infer_domain.infer_expr(
+        lowered,
+        domain_utils.SymbolicDomain.from_expr(domain),
+        offset_provider={},
+        keep_existing_domains=True,
+    )
+
+
+def test_scan_tuple_access_outside_pinned_vertical_range():
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    stencil = im.scan(
+        im.lambda_("carry", "it")(
+            im.make_tuple(
+                im.plus(im.tuple_get(0, "carry"), im.deref("it")),
+                im.plus(im.tuple_get(1, "carry"), im.deref("it")),
+            )
+        ),
+        True,
+        im.make_tuple(0.0, 0.0),
+        KDim,
+    )
+    pinned = im.domain(
+        common.GridType.CARTESIAN,
+        {
+            IDim: (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE),
+            KDim: (2, 5),
+        },
+    )
+    testee = im.as_fieldop(stencil, pinned)(im.ref("a", float_ik_field))
+    inside = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (2, 5)})
+    outside = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (5, 7)})
+
+    with pytest.raises(ValueError, match=r"KDim.*accessed \[5, 7\), scan range \[2, 5\)"):
+        infer_domain.infer_expr(
+            testee,
+            (
+                domain_utils.SymbolicDomain.from_expr(inside),
+                domain_utils.SymbolicDomain.from_expr(outside),
+            ),
+            offset_provider={},
+        )
+
+
+def test_scan_access_with_symbolic_bound():
+    index_type = ts.ScalarType(kind=ts.ScalarKind.INT32)
+    scan = _scan_with_pinned_range((im.ref("k_start", index_type), 5))
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (0, 2)})
+
+    infer_domain.infer_expr(scan, domain_utils.SymbolicDomain.from_expr(domain), offset_provider={})
+
+
+def test_scan_access_with_infinite_bounds():
+    domain = im.domain(
+        common.GridType.CARTESIAN,
+        {
+            IDim: (0, 5),
+            KDim: (itir.InfinityLiteral.NEGATIVE, itir.InfinityLiteral.POSITIVE),
+        },
+    )
+
+    infer_domain.infer_expr(
+        _scan_with_pinned_range(),
+        domain_utils.SymbolicDomain.from_expr(domain),
+        offset_provider={},
+    )
+
+
+def test_scan_domain_not_a_domain_call():
+    float_ik_field = ts.FieldType(dims=[IDim, KDim], dtype=float_type)
+    stencil = im.scan(im.lambda_("carry", "it")(im.plus("carry", im.deref("it"))), True, 0.0, KDim)
+    scan_domain = im.ref("d", ts.DomainType(dims=[IDim, KDim]))
+    testee = im.as_fieldop(stencil, scan_domain)(im.ref("a", float_ik_field))
+    domain = im.domain(common.GridType.CARTESIAN, {IDim: (0, 5), KDim: (0, 5)})
+
+    with pytest.raises(
+        ValueError, match="must be a call to 'cartesian_domain' or 'unstructured_domain'"
+    ):
+        infer_domain.infer_expr(
+            testee, domain_utils.SymbolicDomain.from_expr(domain), offset_provider={}
+        )
 
 
 def test_symbolic_domain_sizes(unstructured_offset_provider):
