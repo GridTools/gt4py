@@ -76,6 +76,13 @@ class ScanOperator(EmbeddedOperator[xtyping.MaybeNestedInTuple[core_defs.ScalarT
             like=field_utils.first_buffer(*(arguments.extract(arg) for arg in all_args)),
         )
 
+        # a lazy field would be computed again for every point that is read
+        like = utils.flatten_nested_tuple((arguments.extract(res),))[0]
+        args = _compute_lazy_fields(args, out_domain, like)
+        kwargs = dict(
+            zip(kwargs, _compute_lazy_fields(tuple(kwargs.values()), out_domain, like), strict=True)
+        )
+
         def scan_loop(hpos: Sequence[common.Index]) -> None:
             acc: xtyping.MaybeNestedInTuple[core_defs.ScalarT] = self.init
             for k in scan_range.value if self.forward else reversed(scan_range.value):
@@ -209,6 +216,18 @@ def _tuple_assign_value(
         target[pos] = source
 
     impl(target, source)
+
+
+def _compute_lazy_fields(args: Any, domain: common.Domain, like: Any) -> Any:
+    """Replace the lazy fields in `args` by their values on `domain`, in the array library of `like`."""
+    # imported here, because `nd_array_field` imports the builtins, which import this module
+    from gt4py.next.embedded import nd_array_field
+
+    return named_collections.tree_map_named_collection(
+        lambda arg: (
+            arg.values(domain, like=like) if isinstance(arg, nd_array_field.LazyField) else arg
+        )
+    )(args)
 
 
 def _tuple_at(

@@ -36,7 +36,7 @@ from gt4py.next import (
 from gt4py.next import common
 from gt4py.next.ffront import field_operator_ast as foast, type_specifications as ts_ffront
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
-from gt4py.next.ffront.experimental import as_offset
+from gt4py.next.ffront.experimental import as_offset, index
 from gt4py.next.ffront.fbuiltins import exp, minimum
 from gt4py.next.ffront.foast_to_gtir import FieldOperatorLowering
 from gt4py.next.ffront.func_to_foast import FieldOperatorParser
@@ -206,6 +206,20 @@ def test_premap_cartesian_syntax():
     for f in (foo, foo_float):
         lowered = FieldOperatorLowering.apply(FieldOperatorParser.apply_to_function(f))
         assert lowered.expr == reference
+
+
+def test_index():
+    def foo(inp: gtx.Field[[TDim], int32]):
+        return inp + index(TDim)
+
+    parsed = FieldOperatorParser.apply_to_function(foo)
+    lowered = FieldOperatorLowering.apply(parsed)
+
+    reference = im.op_as_fieldop("plus")(
+        "inp", im.as_fieldop(im.lambda_("__index")(im.deref("__index")))(im.index(TDim))
+    )
+
+    assert lowered.expr == reference
 
 
 def test_as_offset():

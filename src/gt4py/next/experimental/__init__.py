@@ -9,12 +9,13 @@
 import importlib
 from typing import Any, Final
 
-from gt4py.next.ffront.experimental import as_offset, concat_where
+from gt4py.next.ffront.experimental import as_offset, concat_where, index
 
 
 __all__ = [
     "as_offset",
     "concat_where",
+    "index",
 ]
 
 #: The eager embedded backends, and the array namespace each allocates with
