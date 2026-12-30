@@ -1099,6 +1099,17 @@ class IndexField(common.Field):
             assert isinstance(r, core_defs.INTEGRAL_TYPES)
             # TODO(tehrengruber): Use a regular zero dimensional field instead.
             return self.__class__(self._dimension, r)
+        if (
+            self._cur_index is None
+            and isinstance(item, common.Domain)
+            and item.dims == (self._dimension,)
+            and common.Domain.is_finite(item)
+        ):
+            # e.g. the index field written to an output
+            (rng,) = item.ranges
+            return common._field(  # type: ignore[return-value] # a bounded index field has a buffer
+                np.arange(rng.start, rng.stop, dtype=self.dtype.scalar_type), domain=item
+            )
         # TODO: set a domain...
         raise NotImplementedError()
 

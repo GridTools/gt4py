@@ -1256,6 +1256,22 @@ class FieldOperatorTypeDeduction(
             location=node.location,
         )
 
+    def _visit_index(self, node: foast.Call, **kwargs: Any) -> foast.Call:
+        dim_type = node.args[0].type
+        assert isinstance(dim_type, ts.DimensionType)
+        return foast.Call(
+            func=node.func,
+            args=node.args,
+            kwargs=node.kwargs,
+            location=node.location,
+            type=ts.FieldType(
+                dims=[dim_type.dim],
+                dtype=ts.ScalarType(
+                    kind=getattr(ts.ScalarKind, builtins.INTEGER_INDEX_BUILTIN.upper())
+                ),
+            ),
+        )
+
     def _visit_broadcast(self, node: foast.Call, **kwargs: Any) -> foast.Call:
         arg_type = cast(ts.FieldType | ts.ScalarType, node.args[0].type)
         broadcast_dims_expr = cast(foast.TupleExpr, node.args[1]).elts

@@ -17,7 +17,7 @@ import math
 import operator
 from collections.abc import Callable, Sequence
 from types import ModuleType
-from typing import Any, Never, Optional, ParamSpec, TypeAlias, TypeVar, cast
+from typing import Any, Final, Never, Optional, ParamSpec, TypeAlias, TypeVar, cast
 
 import array_api_compat
 import numpy as np
@@ -40,6 +40,8 @@ def _ops_of(*values: Any) -> array_ops.ArrayOps:
     for v in values:
         if isinstance(v, NdArrayField):
             return array_ops.of(v._ndarray)
+    if any(isinstance(v, LazyField) for v in values):
+        return array_ops.default()
     raise AssertionError("No 'NdArrayField' found in the arguments.")
 
 
@@ -47,6 +49,9 @@ def _make_builtin(
     builtin_name: str, array_builtin_name: str, reverse: bool = False
 ) -> Callable[..., NdArrayField]:
     def _builtin_op(*fields: common.Field | core_defs.Scalar) -> NdArrayField:
+        if any(isinstance(f, LazyField) for f in fields):
+            return _apply_lazily(_builtin_op, *fields)  # type: ignore[return-value] # the result is a `LazyField` if no field bounds it
+
         ops = _ops_of(*fields)
         op = ops.elementwise_function(array_builtin_name)
 
@@ -102,8 +107,91 @@ _P = ParamSpec("_P")
 _R = TypeVar("_R", _Value, tuple[_Value, ...])
 
 
+class _FieldOperations:
+    """The operations of a field that do not depend on how it holds its values."""
+
+    @classmethod
+    def __gt_builtin_func__(cls, /, func: fbuiltins.BuiltInFunction[_R, _P]) -> Callable[_P, _R]:
+        return _builtin_implementations.get(func, NotImplemented)
+
+    @property
+    def codomain(self: common.Field) -> Any:
+        return self.dtype.scalar_type
+
+    def __call__(
+        self: common.Field,
+        index_field: common.Connectivity | fbuiltins.FieldOffset,
+        *args: common.Connectivity | fbuiltins.FieldOffset,
+    ) -> common.Field:
+        return functools.reduce(
+            lambda field, current_index_field: field.premap(current_index_field),
+            [index_field, *args],
+            self,
+        )
+
+    __abs__ = _make_builtin("abs", "abs")
+
+    __neg__ = _make_builtin("neg", "negative")
+
+    __add__ = __radd__ = _make_builtin("add", "add")
+
+    __pos__ = _make_builtin("pos", "positive")
+
+    __sub__ = _make_builtin("sub", "subtract")
+    __rsub__ = _make_builtin("sub", "subtract", reverse=True)
+
+    __mul__ = __rmul__ = _make_builtin("mul", "multiply")
+
+    __truediv__ = _make_builtin("div", "divide")
+    __rtruediv__ = _make_builtin("div", "divide", reverse=True)
+
+    __floordiv__ = _make_builtin("floordiv", "floor_divide")
+    __rfloordiv__ = _make_builtin("floordiv", "floor_divide", reverse=True)
+
+    __pow__ = _make_builtin("pow", "power")
+
+    __mod__ = _make_builtin("mod", "mod")
+    __rmod__ = _make_builtin("mod", "mod", reverse=True)
+
+    __ne__ = _make_builtin("not_equal", "not_equal")  # type: ignore # mypy wants return `bool`
+
+    __gt__ = _make_builtin("greater", "greater")
+
+    __ge__ = _make_builtin("greater_equal", "greater_equal")
+
+    __lt__ = _make_builtin("less", "less")
+
+    __le__ = _make_builtin("less_equal", "less_equal")
+
+    def __and__(self: common.Field, other: Any) -> common.Field:
+        if self.dtype == core_defs.BoolDType():
+            return _make_builtin("logical_and", "logical_and")(self, other)
+        raise NotImplementedError("'__and__' not implemented for non-'bool' fields.")
+
+    __rand__ = __and__
+
+    def __or__(self: common.Field, other: Any) -> common.Field:
+        if self.dtype == core_defs.BoolDType():
+            return _make_builtin("logical_or", "logical_or")(self, other)
+        raise NotImplementedError("'__or__' not implemented for non-'bool' fields.")
+
+    __ror__ = __or__
+
+    def __xor__(self: common.Field, other: Any) -> common.Field:
+        if self.dtype == core_defs.BoolDType():
+            return _make_builtin("logical_xor", "logical_xor")(self, other)
+        raise NotImplementedError("'__xor__' not implemented for non-'bool' fields.")
+
+    __rxor__ = __xor__
+
+    def __invert__(self: common.Field) -> common.Field:
+        if self.dtype == core_defs.BoolDType():
+            return _make_builtin("invert", "invert")(self)
+        raise NotImplementedError("'__invert__' not implemented for non-'bool' fields.")
+
+
 @dataclasses.dataclass(frozen=True)
-class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
+class NdArrayField(_FieldOperations, common.MutableField[common.DimsT, core_defs.ScalarT]):
     """
     Field backed by an array of any Array API compatible library.
 
@@ -120,10 +208,6 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         # TODO(havogt): return the Array API namespace (`array_ops.of(self._ndarray).xp`) instead of the library's
         #   own module; users comparing it to `numpy` should query the device instead.
         return array_ops.of(self._ndarray).array_ns
-
-    @classmethod
-    def __gt_builtin_func__(cls, /, func: fbuiltins.BuiltInFunction[_R, _P]) -> Callable[_P, _R]:
-        return _builtin_implementations.get(func, NotImplemented)
 
     def __getstate__(self) -> dict[str, Any]:
         # Serialize only the dataclass fields, excluding cached properties
@@ -172,10 +256,6 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
     @property
     def domain(self) -> common.Domain:
         return self._domain
-
-    @property
-    def codomain(self) -> type[core_defs.ScalarT]:
-        return self.dtype.scalar_type
 
     @functools.cached_property
     def dtype(self) -> core_defs.DType[core_defs.ScalarT]:
@@ -317,17 +397,6 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
 
         return _gather_premap(self, *cast(list[common.GatherConnectivity], conn_fields))
 
-    def __call__(
-        self,
-        index_field: common.Connectivity | fbuiltins.FieldOffset,
-        *args: common.Connectivity | fbuiltins.FieldOffset,
-    ) -> common.Field:
-        return functools.reduce(
-            lambda field, current_index_field: field.premap(current_index_field),
-            [index_field, *args],
-            self,
-        )
-
     def restrict(self, index: common.AnyIndexSpec) -> NdArrayField:
         new_domain, buffer_slice = self._slice(index)
         return self.__class__.from_array(self.ndarray[buffer_slice], domain=new_domain)
@@ -342,6 +411,8 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         target_domain, target_slice = self._slice(index, for_assignment=True)
 
         assigned: core_defs.NDArrayObject | core_defs.Scalar | np.generic
+        if isinstance(value, LazyField):
+            value = value.values(like=self)
         if isinstance(value, common.Field):
             if not value.domain == target_domain:
                 raise ValueError(
@@ -368,67 +439,8 @@ class NdArrayField(common.MutableField[common.DimsT, core_defs.ScalarT]):
         if "__gt_buffer_info__" in self.__dict__:
             self.__dict__["__gt_buffer_info__"] = array_ops.of(new_buffer).buffer_info(new_buffer)
 
-    __abs__ = _make_builtin("abs", "abs")
-
-    __neg__ = _make_builtin("neg", "negative")
-
-    __add__ = __radd__ = _make_builtin("add", "add")
-
-    __pos__ = _make_builtin("pos", "positive")
-
-    __sub__ = _make_builtin("sub", "subtract")
-    __rsub__ = _make_builtin("sub", "subtract", reverse=True)
-
-    __mul__ = __rmul__ = _make_builtin("mul", "multiply")
-
-    __truediv__ = _make_builtin("div", "divide")
-    __rtruediv__ = _make_builtin("div", "divide", reverse=True)
-
-    __floordiv__ = _make_builtin("floordiv", "floor_divide")
-    __rfloordiv__ = _make_builtin("floordiv", "floor_divide", reverse=True)
-
-    __pow__ = _make_builtin("pow", "power")
-
-    __mod__ = _make_builtin("mod", "mod")
-    __rmod__ = _make_builtin("mod", "mod", reverse=True)
-
-    __ne__ = _make_builtin("not_equal", "not_equal")  # type: ignore # mypy wants return `bool`
-
-    __eq__ = _make_builtin("equal", "equal")  # type: ignore # mypy wants return `bool`
-
-    __gt__ = _make_builtin("greater", "greater")
-
-    __ge__ = _make_builtin("greater_equal", "greater_equal")
-
-    __lt__ = _make_builtin("less", "less")
-
-    __le__ = _make_builtin("less_equal", "less_equal")
-
-    def __and__(self, other: common.Field | core_defs.ScalarT) -> NdArrayField:
-        if self.dtype == core_defs.BoolDType():
-            return _make_builtin("logical_and", "logical_and")(self, other)
-        raise NotImplementedError("'__and__' not implemented for non-'bool' fields.")
-
-    __rand__ = __and__
-
-    def __or__(self, other: common.Field | core_defs.ScalarT) -> NdArrayField:
-        if self.dtype == core_defs.BoolDType():
-            return _make_builtin("logical_or", "logical_or")(self, other)
-        raise NotImplementedError("'__or__' not implemented for non-'bool' fields.")
-
-    __ror__ = __or__
-
-    def __xor__(self, other: common.Field | core_defs.ScalarT) -> NdArrayField:
-        if self.dtype == core_defs.BoolDType():
-            return _make_builtin("logical_xor", "logical_xor")(self, other)
-        raise NotImplementedError("'__xor__' not implemented for non-'bool' fields.")
-
-    __rxor__ = __xor__
-
-    def __invert__(self) -> NdArrayField:
-        if self.dtype == core_defs.BoolDType():
-            return _make_builtin("invert", "invert")(self)
-        raise NotImplementedError("'__invert__' not implemented for non-'bool' fields.")
+    # not inherited: a dataclass replaces an inherited `__eq__`
+    __eq__ = _make_builtin("equal", "equal")  # type: ignore[assignment] # mypy wants return `bool`
 
     def _slice(
         self, index: common.AnyIndexSpec, *, for_assignment: bool = False
@@ -459,6 +471,167 @@ def _broadcast_axes_slice(
         else s
         for s, size, rng in zip(slice_, shape, domain.ranges, strict=True)
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class LazyField(_FieldOperations, common.Field):
+    """
+    Field without a buffer, whose values are computed on the finite domain they are requested on.
+
+    Its domain may be unbounded, as the one of the index field of a dimension. An element-wise
+    operation with a `LazyField` gives an `NdArrayField` if a field with a buffer bounds the
+    domain of the result, and a `LazyField` otherwise.
+    """
+
+    _domain: common.Domain
+    #: Computes the values on a finite sub-domain of `_domain`, in the array library and on the
+    #: device of the given field
+    _values: Callable[[common.Domain, NdArrayField], NdArrayField]
+
+    __eq__ = NdArrayField.__eq__  # type: ignore[assignment] # see `NdArrayField`
+
+    @property
+    def domain(self) -> common.Domain:
+        return self._domain
+
+    @functools.cached_property
+    def dtype(self) -> core_defs.DType:
+        # the values on an empty sub-domain have the dtype, without computing anything
+        empty_ranges = (
+            common.UnitRange(bound, bound)
+            for rng in self._domain.ranges
+            for bound in [
+                next((b for b in (rng.start, rng.stop) if not isinstance(b, common.Infinity)), 0)
+            ]
+        )
+        return self.values(common.Domain(dims=self._domain.dims, ranges=tuple(empty_ranges))).dtype
+
+    @property
+    def __gt_origin__(self) -> tuple[int, ...]:
+        return self.values().__gt_origin__
+
+    @property
+    def ndarray(self) -> core_defs.NDArrayObject:
+        return self.values().ndarray
+
+    def asnumpy(self) -> np.ndarray:
+        return self.values().asnumpy()
+
+    def as_scalar(self) -> core_defs.Scalar:
+        return self.values().as_scalar()
+
+    def values(
+        self, domain: Optional[common.Domain] = None, *, like: Optional[NdArrayField] = None
+    ) -> NdArrayField:
+        """
+        Compute the values of the field.
+
+        Args:
+            domain: A finite domain inside the domain of the field, by default all of it.
+                Dimensions the field does not have are ignored.
+            like: Field to take the array library and device from, NumPy if not given.
+
+        Raises:
+            NotImplementedError: If the values are requested on an unbounded domain.
+        """
+        domain = (
+            self._domain
+            if domain is None
+            else common.Domain(*(domain[dim] for dim in self._domain.dims))
+        )
+        if not common.Domain.is_finite(domain):
+            raise NotImplementedError(
+                f"A field has no values on the unbounded domain '{domain}': restrict it, or"
+                " combine it with a field that bounds it."
+            )
+        return self._values(domain, _NUMPY_FIELD if like is None else like)
+
+    def restrict(self, index: common.AnyIndexSpec) -> common.Field:  # type: ignore[override] # an `NdArrayField` if a point is selected
+        index_sequence = common.as_any_index_sequence(
+            embedded_common.canonicalize_any_index_sequence(index)
+        )
+        if not common.is_absolute_index_sequence(index_sequence):
+            return self.values().restrict(index)
+        # a point is selected from the values on the range holding it
+        selection = [e for e in index_sequence if e.dim in self._domain.dims]
+        ranges = [
+            common.IndexRange(e.dim, common.UnitRange(e.value, e.value + 1))
+            if isinstance(e, common.Index)
+            else e
+            for e in selection
+        ]
+        restricted = LazyField(embedded_common.sub_domain(self._domain, ranges), self._values)
+        return restricted if ranges == selection else restricted.values()[selection]
+
+    __getitem__ = restrict  # type: ignore[assignment] # see `restrict`
+
+    def premap(self, *connectivities: common.Connectivity | fbuiltins.FieldOffset) -> common.Field:
+        if not all(isinstance(c, common.CartesianConnectivity) for c in connectivities):
+            return self.values().premap(*connectivities)  # rearranging values needs all of them
+        shifts = cast(tuple[common.CartesianConnectivity, ...], connectivities)
+
+        def values(domain: common.Domain, like: NdArrayField) -> NdArrayField:
+            image = domain
+            for shift in shifts:
+                image = image.replace(
+                    shift.domain_dim,
+                    common.IndexRange(
+                        shift.codomain, domain[shift.domain_dim].value + shift.offset
+                    ),
+                )
+            return _domain_premap(self._values(image, like), *shifts)
+
+        return LazyField(_premap_domain(self._domain, *shifts), values)
+
+
+#: Field for the default of the array library and device of the values of a `LazyField`
+_NUMPY_FIELD: Final = NdArrayField.from_array(np.empty(()), domain=common.Domain())
+
+
+def index_field(dim: common.Dimension) -> LazyField:
+    """Return the field of the indices of `dim`, defined on all of them."""
+    return LazyField(
+        common.Domain(common.IndexRange(dim, common.UnitRange.infinite())),
+        lambda domain, like: NdArrayField.from_array(
+            _identity_index_array(
+                domain,
+                dim,
+                array_ops.of(like._ndarray),
+                like=like.ndarray,
+                dtype=fbuiltins.IndexType,
+            ),
+            domain=domain,
+        ),
+    )
+
+
+def _apply_lazily(op: Callable[..., NdArrayField], *args: Any) -> common.Field:
+    """
+    Apply the element-wise `op` to `args`, of which at least one is a `LazyField`.
+
+    The result is computed if a field with a buffer bounds its domain, and is a `LazyField` otherwise.
+    """
+    fields = [arg for arg in args if isinstance(arg, common.Field)]
+    bounding_field = next((field for field in fields if isinstance(field, NdArrayField)), None)
+
+    def values(domain: common.Domain, like: NdArrayField) -> NdArrayField:
+        like = like if bounding_field is None else bounding_field
+        return op(
+            *(
+                arg.values(domain, like=like)
+                if isinstance(arg, LazyField)
+                else arg[domain]
+                if isinstance(arg, common.Field)
+                else arg
+                for arg in args
+            )
+        )
+
+    result = LazyField(
+        embedded_common.domain_intersection(*(field.domain for field in fields)), values
+    )
+    is_bounded = bounding_field is not None and common.Domain.is_finite(result.domain)
+    return result.values() if is_bounded else result
 
 
 class StaticValues(enum.Enum):
@@ -517,7 +690,11 @@ class NdArrayConnectivityField(
         raise NotImplementedError()
 
     @property
-    def codomain(self) -> common.DimT:  # type: ignore[override] # TODO(havogt): instead of inheriting from NdArrayField, steal implementation or common base
+    def codomain(
+        self,
+    ) -> (
+        common.DimT
+    ):  # TODO(havogt): instead of inheriting from NdArrayField, steal implementation or common base
         return self._codomain
 
     @property
@@ -595,23 +772,29 @@ class NdArrayConnectivityField(
     __getitem__ = restrict
 
 
-def _domain_premap(data: NdArrayField, *connectivities: common.Connectivity) -> NdArrayField:
-    """`premap` implementation transforming only the field domain not the data (i.e. translation and relocation)."""
-    new_domain = data.domain
+def _premap_domain(domain: common.Domain, *connectivities: common.Connectivity) -> common.Domain:
+    """Domain of a field on `domain` after a `premap` that only transforms the domain."""
+    new_domain = domain
     for connectivity in connectivities:
         dim = connectivity.codomain
-        dim_idx = data.domain.dim_index(dim)
+        dim_idx = domain.dim_index(dim)
         if dim_idx is None:
             raise ValueError(
                 f"Incompatible index field expects a data field with dimension '{dim}'"
-                f"but got '{data.domain}'."
+                f"but got '{domain}'."
             )
 
-        current_range: common.UnitRange = data.domain[dim_idx].value
+        current_range: common.UnitRange = domain[dim_idx].value
         new_ranges = connectivity._inverse_image(current_range)
         new_domain = new_domain.replace(dim_idx, *new_ranges)
+    return new_domain
 
-    return data.__class__.from_array(data._ndarray, domain=new_domain, dtype=data.dtype)
+
+def _domain_premap(data: NdArrayField, *connectivities: common.Connectivity) -> NdArrayField:
+    """`premap` implementation transforming only the field domain not the data (i.e. translation and relocation)."""
+    return data.__class__.from_array(
+        data._ndarray, domain=_premap_domain(data.domain, *connectivities), dtype=data.dtype
+    )
 
 
 def _gather_output_domain(
@@ -797,6 +980,8 @@ def _register_builtin(builtin: fbuiltins.BuiltInFunction, impl: Callable[..., An
     """Register `impl` for `builtin`, unless the `ArrayOps` of the first field argument replaces it."""
 
     def dispatch(*args: Any, **kwargs: Any) -> Any:
+        if builtin in _LAZY_BUILTINS and any(isinstance(arg, LazyField) for arg in args):
+            return _apply_lazily(functools.partial(dispatch, **kwargs), *args)
         return _ops_of(*args).builtin_overrides.get(builtin, impl)(*args, **kwargs)
 
     dispatch.__name__ = getattr(impl, "__name__", builtin.name)
@@ -835,6 +1020,15 @@ _register_builtin(
     _make_builtin("fmod", "fmod"),
 )
 _register_builtin(fbuiltins.where, _make_builtin("where", "where"))
+
+#: The element-wise builtins, which accept a `LazyField`
+_LAZY_BUILTINS: Final = frozenset(
+    {
+        fbuiltins.where,
+        fbuiltins.astype,
+        *(getattr(fbuiltins, name) for name in fbuiltins.MATH_BUILTIN_NAMES),
+    }
+)
 
 
 def _to_field(value: common.Field | core_defs.Scalar, like: NdArrayField) -> common.Field:
@@ -1150,7 +1344,16 @@ def _broadcast(field: common.Field, new_dimensions: Sequence[common.Dimension]) 
         else:
             domain_slice.append(None)
             index_ranges.append(common.IndexRange(dim, common.UnitRange.infinite()))
-    return common._field(field.ndarray[tuple(domain_slice)], domain=common.Domain(*index_ranges))
+    new_domain = common.Domain(*index_ranges)
+    if isinstance(field, LazyField):
+        values = field.values
+        return LazyField(
+            new_domain,
+            lambda domain, like: cast(
+                NdArrayField, _broadcast(values(domain, like=like), new_dimensions)[domain]
+            ),
+        )
+    return common._field(field.ndarray[tuple(domain_slice)], domain=new_domain)
 
 
 def _builtins_broadcast(

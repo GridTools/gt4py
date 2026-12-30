@@ -36,7 +36,7 @@ from gt4py.next.embedded import (
 )
 from gt4py.next.embedded.nd_array_field import _get_slices_from_domain_slice
 from gt4py.next.ffront import fbuiltins
-from gt4py.next.ffront.experimental import as_offset, concat_where
+from gt4py.next.ffront.experimental import as_offset, concat_where, index
 
 from next_tests.integration_tests.feature_tests.math_builtin_test_data import math_builtin_test_data
 from next_tests.unit_tests.conftest import (
@@ -2893,3 +2893,121 @@ def test_scan_result_on_non_default_device_of_inputs():
 
     assert result.ndarray.device == data.device
     np.testing.assert_array_equal(result.asnumpy(), [1.0, 2.0, 3.0, 4.0])
+
+
+def test_index_field_is_unbounded():
+    field = index(D0)
+
+    assert field.domain == Domain(IndexRange(D0, UnitRange.infinite()))
+    assert field.dtype == core_defs.dtype(fbuiltins.IndexType)
+    with pytest.raises(NotImplementedError, match="has no values on the unbounded domain"):
+        field.ndarray
+
+
+def test_index_field_restricted_to_range_and_index():
+    field = index(D0)
+
+    on_range = field[IndexRange(D0, UnitRange(-1, 3))]
+    assert on_range.domain == common.domain({D0: (-1, 3)})
+    assert on_range.dtype == core_defs.dtype(fbuiltins.IndexType)
+    np.testing.assert_array_equal(on_range.asnumpy(), [-1, 0, 1, 2])
+
+    # an index of another dimension does not select anything
+    assert field[(Index(D1, 0), Index(D0, 5))].as_scalar() == 5
+    assert field[Index(D1, 0)].domain == field.domain
+
+
+def test_index_field_takes_bounds_and_array_library_from_other_field(nd_array_implementation):
+    data = asarray(nd_array_implementation, np.full((3, 2), 10, dtype=np.int32))
+    field = common._field(data, domain=common.domain({D0: (2, 5), D1: 2}))
+
+    for result in (field + index(D0), index(D0) + field):
+        assert isinstance(result, nd_array_field.NdArrayField)
+        assert result.domain == field.domain
+        assert array_api_compat.array_namespace(result.ndarray) is array_api_compat.array_namespace(
+            data
+        )
+        np.testing.assert_array_equal(result.asnumpy(), [[12, 12], [13, 13], [14, 14]])
+
+    mask = fbuiltins.where(index(D0) < field - 7, field, 0)
+    np.testing.assert_array_equal(mask.asnumpy(), [[10, 10], [0, 0], [0, 0]])
+
+
+def test_operations_on_index_field_without_other_bounds_are_lazy(nd_array_implementation):
+    # each of these is unbounded in D0, and gets its values from the field it is combined with last
+    data = asarray(nd_array_implementation, np.asarray([10, 20, 30, 40], dtype=np.int32))
+    field = common._field(data, domain=common.domain({D0: (1, 5)}))
+    per_d1 = common._field(
+        asarray(nd_array_implementation, np.asarray([2, 4], dtype=np.int32)),
+        domain=common.domain({D1: 2}),
+    )
+
+    lazy_fields = {
+        "scalar": (index(D0) + 1) * 2,  # 4, 6, 8, 10
+        "comparison": index(D0) < 3,  # True, True, False, False
+        "astype": fbuiltins.astype(index(D0), np.float64) / 2.0,  # 0.5, 1.0, 1.5, 2.0
+        "shift": index(D0)(D0 + 1),  # 2, 3, 4, 5
+        "builtin": fbuiltins.maximum(index(D0), 3),  # 3, 3, 3, 4
+    }
+    for lazy_field in lazy_fields.values():
+        assert isinstance(lazy_field, nd_array_field.LazyField)
+        assert lazy_field.domain == Domain(IndexRange(D0, UnitRange.infinite()))
+    assert lazy_fields["comparison"].dtype == core_defs.dtype(bool)
+    assert lazy_fields["astype"].dtype == core_defs.dtype(np.float64)
+
+    np.testing.assert_array_equal((field + lazy_fields["scalar"]).asnumpy(), [14, 26, 38, 50])
+    np.testing.assert_array_equal(
+        fbuiltins.where(lazy_fields["comparison"], field, 0).asnumpy(), [10, 20, 0, 0]
+    )
+    np.testing.assert_array_equal(
+        (lazy_fields["astype"] * fbuiltins.astype(field, np.float64)).asnumpy(),
+        [5.0, 20.0, 45.0, 80.0],
+    )
+    np.testing.assert_array_equal((field + lazy_fields["shift"]).asnumpy(), [12, 23, 34, 45])
+    np.testing.assert_array_equal((field + lazy_fields["builtin"]).asnumpy(), [13, 23, 33, 44])
+
+    # a field without D0 does not bound it: the mask of the levels below a per-column depth
+    below = index(D0) < per_d1
+    assert isinstance(below, nd_array_field.LazyField)
+    assert below.domain == Domain(
+        IndexRange(D0, UnitRange.infinite()), IndexRange(D1, UnitRange(0, 2))
+    )
+    result = fbuiltins.where(below, field, 0)
+    assert isinstance(result, nd_array_field.NdArrayField)
+    assert array_api_compat.array_namespace(result.ndarray) is array_api_compat.array_namespace(
+        data
+    )
+    np.testing.assert_array_equal(result.asnumpy(), [[10, 10], [0, 20], [0, 30], [0, 0]])
+
+
+def test_broadcast_index_field():
+    field = fbuiltins.broadcast(index(D0), (D0, D1))
+
+    assert field.domain == Domain(
+        IndexRange(D0, UnitRange.infinite()), IndexRange(D1, UnitRange.infinite())
+    )
+    ones = common._field(np.ones((2, 3), dtype=np.int32), domain=common.domain({D0: 2, D1: 3}))
+    np.testing.assert_array_equal((field * ones).asnumpy(), [[0, 0, 0], [1, 1, 1]])
+
+
+def test_assign_index_field(nd_array_implementation):
+    target = common._field(
+        asarray(nd_array_implementation, np.zeros((3, 2), dtype=np.int32)),
+        domain=common.domain({D0: (2, 5), D1: 2}),
+    )
+    domain = common.domain({D0: (3, 5)})
+
+    target[(IndexRange(D0, UnitRange(3, 5)), Index(D1, 1))] = (index(D0) * 10)[domain]
+
+    np.testing.assert_array_equal(target.asnumpy(), [[0, 0], [0, 30], [0, 40]])
+
+
+def test_index_field_unsupported_operations():
+    field = index(D0)
+
+    with pytest.raises(NotImplementedError, match="has no values on the unbounded domain"):
+        field[0]
+    with pytest.raises(NotImplementedError, match="has no values on the unbounded domain"):
+        (field + 1)[IndexRange(D0, UnitRange(0, common.Infinity.POSITIVE))].ndarray
+    with pytest.raises(NotImplementedError, match="has no values on the unbounded domain"):
+        concat_where(D0 < 2, field, common._field(np.ones(4), domain=common.domain({D0: 4})))

@@ -32,7 +32,7 @@ from gt4py.next import (
     scan_operator,
     where,
 )
-from gt4py.next.ffront.experimental import concat_where
+from gt4py.next.ffront.experimental import concat_where, index
 from gt4py.next.ffront.ast_passes import single_static_assign as ssa
 from gt4py.next.ffront.experimental import as_offset
 from gt4py.next.ffront.func_to_foast import FieldOperatorParser
@@ -162,6 +162,25 @@ def test_compare_wrong_dtype():
 
     with pytest.raises(errors.DSLError, match=r"Incompatible datatypes"):
         _ = FieldOperatorParser.apply_to_function(compare)
+
+
+def test_index():
+    def testee(a: Field[[TDim], float]):
+        return index(TDim)
+
+    parsed = FieldOperatorParser.apply_to_function(testee)
+
+    assert parsed.body.stmts[0].value.type == ts.FieldType(
+        dims=[TDim], dtype=ts.ScalarType(kind=ts.ScalarKind.INT32)
+    )
+
+
+def test_index_of_non_dimension():
+    def testee(a: Field[[TDim], float]):
+        return index(a)
+
+    with pytest.raises(errors.DSLError, match="Invalid argument types in call to 'index'"):
+        _ = FieldOperatorParser.apply_to_function(testee)
 
 
 def test_concat_where():

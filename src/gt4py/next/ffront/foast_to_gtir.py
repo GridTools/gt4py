@@ -504,6 +504,14 @@ class FieldOperatorLowering(eve.PreserveLocationVisitor, visitors.ImmutableLeafS
             create_concat_where, (true_branch, false_branch), node.type, arg_types=branch_types
         )
 
+    def _visit_index(self, node: foast.Call, **kwargs: Any) -> itir.FunCall:
+        assert isinstance(node.args[0].type, ts.DimensionType)
+        # Wrapped in a field operator: an expression written to an output has to be one, and the
+        # index field can be the result of a field operator.
+        return im.as_fieldop(im.lambda_("__index")(im.deref("__index")))(
+            im.index(node.args[0].type.dim)
+        )
+
     def _visit_broadcast(self, node: foast.Call, **kwargs: Any) -> itir.FunCall:
         return im.call("broadcast")(*self.visit(node.args, **kwargs))
 

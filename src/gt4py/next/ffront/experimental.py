@@ -49,4 +49,25 @@ def concat_where(
     raise NotImplementedError()
 
 
-EXPERIMENTAL_FUN_BUILTIN_NAMES = ["as_offset", "concat_where"]
+@BuiltInFunction
+def index(dim: common.Dimension, /) -> common.Field:
+    """
+    Return the field of the indices of `dim`: its value at a point is the index of that point in `dim`.
+
+    The field is defined on `dim` only, on all of its indices, and its values are of type
+    `IndexType`.
+
+    Args:
+        dim: The dimension to take the indices of.
+
+    Examples:
+        >>> where(index(KDim) < k_start, 0.0, a)  # doctest: +SKIP
+        >>> scan(my_pass, axis=KDim, init=0.0)(a, index(KDim))  # doctest: +SKIP
+    """
+    # imported here, because `nd_array_field` imports this module
+    from gt4py.next.embedded import nd_array_field
+
+    return nd_array_field.index_field(dim)
+
+
+EXPERIMENTAL_FUN_BUILTIN_NAMES = ["as_offset", "concat_where", "index"]
